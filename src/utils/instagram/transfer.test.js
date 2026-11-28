@@ -1,4 +1,4 @@
-import { transferInput, transferSlides, transferCaption, transferImageUrls, transferFrame, TRANSFER_FRAME_WINDOWS } from "./transfer";
+import { transferInput, transferSlides, transferCaption, transferImageUrls, transferFrame, TRANSFER_FRAME_WINDOWS, isGeneric } from "./transfer";
 import { IG_W, IG_H } from "./posts";
 
 // A fixed-width font stands in for Bebas Neue.
@@ -154,4 +154,23 @@ test("the highlight frames: a clear window in each post's look", () => {
   });
   expect(transferFrame(transferInput({ kind: "portal", player, from: auburn }), env)).toContain("TO BE DETERMINED");
   expect(transferFrame(transferInput({ kind: "transfer", player, from: auburn, to: lsu }), env)).toContain("AUBURN TO LSU");
+});
+
+test("transferred, generic (no school yet): We-Draft colors, the portal mark, no blank names", () => {
+  ["welcome", "classic"].forEach((design) => {
+    const input = transferInput({ kind: "transfer", design, player, from: auburn, report, carousel: true });
+    expect(isGeneric(input)).toBe(true);
+    const slides = transferSlides(input, env);
+    slides.forEach((s) => valid(s.svg));
+    const all = slides.map((s) => s.svg).join("");
+    expect(all).not.toContain("WHAT  ");
+    expect(all).toContain("HIS NEW SCHOOL");
+    // The portal mark stands in for the new logo.
+    expect(all).toContain("<ellipse");
+    valid(transferFrame(input, env));
+    expect(transferFrame(input, env)).toContain("FROM AUBURN");
+  });
+  const branded = transferInput({ kind: "transfer", player, from: auburn, to: lsu, report });
+  expect(isGeneric(branded)).toBe(false);
+  expect(transferSlides(branded, env)[0].svg).not.toContain("HIS NEW SCHOOL");
 });

@@ -18,6 +18,10 @@
 //              Bios together: pick a player, edit all three for him, with
 //              his college stats and King Cold's evaluation beside them.
 //              On a desktop it replaces those three buttons.
+//   Posts      (user, 2026-11-28) Transfer Portal Instagram posts: a
+//              generic one saved ahead gets his new school when he commits
+//              (redrawn, its film videos re-branded), then review, caption,
+//              publish — components/GoPosts.jsx
 //   Instagram  (desktop only — user, 2026-11-24) players' Instagram
 //              usernames: the same save as Admin → Social (api/instagram.js
 //              contact-save → a Pending account there), which keeps one
@@ -27,7 +31,7 @@
 // Has one toggle and a search to edit what's already in the system.
 // Every save writes straight away, one player at a time.
 import { useEffect, useMemo, useState } from "react";
-import { collection, deleteField, doc, getDoc, getDocs, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
+import { collection, deleteField, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { db } from "../firebase";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { gradeLabel } from "../utils/gradeScale";
@@ -40,6 +44,7 @@ import { useCareerPath } from "./PlayerEligibilityInfo";
 import { loadTakes, saveTakes, withLine, linesOf, takeCount, unknownVars } from "../utils/playerTakes";
 import { lineText, TAKE_KEY } from "../utils/draftSim/analysts";
 import { SIM_YEARS } from "../utils/draftSim/years";
+import GoPosts from "./GoPosts";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -93,6 +98,13 @@ export default function AdminGo() {
       .catch(() => setIgContacts(false));
   }, [isMobile, igContacts]);
   const [toast, setToast] = useState(null); // { text, undo? }
+  // Generic transfer posts waiting on a school (the Posts button's count).
+  const [genericPosts, setGenericPosts] = useState(null);
+  useEffect(() => {
+    getDocs(query(collection(db, "instagramPosts"), orderBy("updatedAt", "desc"), limit(200)))
+      .then((snap) => setGenericPosts(snap.docs.map((d) => d.data()).filter((p) => p.type === "transfer" && !String(p.state?.toName || "").trim() && p.status !== "published" && p.status !== "posted").length))
+      .catch(() => setGenericPosts(0));
+  }, [task]);
   // Desktop: Write-ups / Sim takes / Bios live together on the Players desk;
   // a phone keeps the three separate (and has no desk or Instagram).
   useEffect(() => {
@@ -157,6 +169,7 @@ export default function AdminGo() {
     ] : [{ key: "desk", icon: "✍️", label: "Players", n: deskMissing, sub: "need work" }]),
     { key: "portal", icon: "🔁", label: "Portal", n: inPortal, sub: "in portal" },
     { key: "bdays", icon: "🎂", label: "Birthdays", n: bdaysMissing, sub: "missing" },
+    { key: "posts", icon: "🖼️", label: "Posts", n: genericPosts, sub: "need a school" },
     // Desktop only.
     ...(isMobile ? [] : [{ key: "ig", icon: "📸", label: "Instagram", n: igMissing, sub: "missing" }]),
   ];
@@ -181,6 +194,7 @@ export default function AdminGo() {
           : task === "takes" ? <TakesTask players={simPlayers} grades={grades} takes={takes} setTakes={setTakes} flash={flash} />
           : task === "bios" ? <BiosTask players={live} grades={grades} update={update} flash={flash} />
           : task === "portal" ? <PortalTask players={players} update={update} flash={flash} />
+          : task === "posts" ? <GoPosts flash={flash} />
           : task === "desk" && !isMobile ? <PlayerDesk players={live} grades={grades} listed={listed} lists={lists} blurbs={blurbs} setBlurbs={setBlurbs}
             takes={takes} setTakes={setTakes} simIds={simIds} needsOf={needsOf} update={update} flash={flash} />
           : task === "ig" && !isMobile ? <InstagramTask players={live} grades={grades} contacts={igContacts} setContacts={setIgContacts} flash={flash} />

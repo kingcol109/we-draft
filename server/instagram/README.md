@@ -413,3 +413,21 @@ DMs** still picks up the people.
 - Articles from responses.
 - Message types other than text/attachments, edits and deletes: reactions,
   postbacks and read receipts are ignored.
+
+## Film videos and the bucket's CORS rule (2026-11-28)
+
+A post's Film Manager videos (src/utils/instagram/filmClip.js) are uploaded
+twice to `ig-videos/`: the final clip (film + the post's frame) and a clean
+copy (the same film, no frame). Both are listed in the post's `videoPaths`,
+so the hourly sweep keeps them. When a generic transfer post gets its school
+(Admin → Go → Posts on a phone), the browser reads the clean copy through a
+signed URL, draws the new frame over it and uploads the result.
+
+Reading a clip in the browser needs the bucket to answer with CORS. The
+bucket stays private (signed URLs only); the rule only lets these origins
+read what a signed URL already allows. Set it once, as a project owner:
+
+    gcloud storage buckets update gs://we-draft.firebasestorage.app --cors-file=storage-cors.json
+
+(or `gsutil cors set storage-cors.json gs://we-draft.firebasestorage.app`).
+Without it, the PC still re-brands by rendering again from the local film.

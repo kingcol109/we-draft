@@ -1,0 +1,8 @@
+[
+  {
+    "origin": ["https://we-draft.com", "https://www.we-draft.com", "http://localhost:3000"],
+    "method": ["GET", "HEAD"],
+    "responseHeader": ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Range"],
+    "maxAgeSeconds": 3600
+  }
+]

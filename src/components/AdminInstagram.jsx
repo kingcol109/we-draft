@@ -37,7 +37,7 @@ import { addDoc, collection, deleteDoc, doc, documentId, getDoc, getDocs, limit,
 import { db } from "../firebase";
 import { useAuth } from "../context/AuthContext";
 import { sanitizeImgur } from "./MarginAds";
-import { BLUE, GOLD, field, label, btn, linkBtn, fileName, fmtET, envFor, loadFeatureImage, svgToJpegBase64, downloadSvg, focusFor, FOCUS, NO_ADJUST, PhotoAdjust, useDragAdjust, useSvgUrls, toLocalInput, fromLocalInput, nextHour, WhenPicker, svgToBlob, shrinkToFit, thumbOf } from "./SocialMakerKit";
+import { BLUE, GOLD, field, label, btn, linkBtn, fileName, fmtET, envFor, loadFeatureImage, downloadSvg, focusFor, FOCUS, NO_ADJUST, PhotoAdjust, useDragAdjust, useSvgUrls, toLocalInput, fromLocalInput, nextHour, WhenPicker, svgToBlob, shrinkToFit, thumbOf } from "./SocialMakerKit";
 import { headshotsFor } from "./AdminSideGraphics";
 import { fetchNflBranding } from "../utils/draftProfileData";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
@@ -50,12 +50,18 @@ import { spotlightSlides, spotlightInput, spotlightCaption, spotlightImageUrls, 
 import { useCareerPath } from "./PlayerEligibilityInfo";
 import { fetchEspnCareer } from "./PlayerEspnStats";
 import { customInput, customSlides, customCaption, customImageUrls, customCutoutUrls, customPlayerIds, customTagSpots, layerBox, newLayer, blankSlide, LAYER_LABELS } from "../utils/instagram/custom";
-import { transferSlides, transferInput, transferCaption, transferImageUrls, transferFrame, TRANSFER_DESIGNS, TRANSFER_STATS } from "../utils/instagram/transfer";
+import { transferCaption, TRANSFER_DESIGNS } from "../utils/instagram/transfer";
 import { firstPickAdjust } from "../utils/instagram/firstPick";
-import { STATS_SEASON, DEFAULT_STATS, statLabel, statValue, seasonKeys } from "../utils/risers";
+import { STATS_SEASON } from "../utils/risers";
 import { shortInput, shortFrame, shortEnd, shortImageUrls, shortDefaults, SHORT_TEXTS, SHORT_W, SHORT_H } from "../utils/instagram/short";
-import { igApi, uploadVideo, videoInfo } from "../utils/instagram/api";
+import { igApi } from "../utils/instagram/api";
 import { postToSite, siteTitle, siteShortTitle, siteSlug } from "../utils/instagram/sitePost";
+import { carouselOrder, videoMapOf, sendSlides, runUntilDone, svgThumb as thumbAt, plain, videoPathsOf } from "../utils/instagram/publishFlow";
+import PostVideos, { useVideoUrls } from "./instagram/FilmClips";
+import { rebrandVideos, savedVideo } from "../utils/instagram/filmVideos";
+import { loadTransferPlayer, loadSchools, transferInputFor, drawTransfer, transferWindow } from "../utils/instagram/transferPost";
+import { isGeneric } from "../utils/instagram/transfer";
+import { FRAME_WINDOW as SPOTLIGHT_WINDOW } from "../utils/instagram/spotlight";
 import { X_MAX_MEDIA, textFromCaption } from "../utils/x/posts";
 import { MEDIA_MAX_CHARS, saveXPost } from "../utils/x/store";
 import WdLogo from "../assets/Logo2.png";
@@ -112,63 +118,8 @@ const CHOOSABLE = ["draft", "ready", "posted"];
 const THUMB_W = 216;
 const locked = (status) => status === "scheduled" || status === "publishing" || status === "published";
 
-// Runs the post's publish (server) until Instagram is done with it: each
-// call goes up to ~4 minutes and returns pending if Instagram is still
-// processing, then picks up where it was.
-async function runUntilDone(postId, attempt, onPhase) {
-  for (let k = 0; k < 6; k++) {
-    const r = await igApi("publish", { postId, attempt });
-    if (!r.pending) return r;
-    onPhase?.("Instagram is still processing…");
-    await new Promise((res) => setTimeout(res, 15000));
-  }
-  return { pending: true };
-}
 const igLink = { color: BLUE, fontWeight: 900, fontSize: "11px", textDecoration: "none" };
 
-// Slide 1 as a small JPEG data URI.
-async function svgThumb(svg) {
-  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-  try {
-    const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = url; });
-    const c = document.createElement("canvas");
-    // The slide's own shape (a Short's is taller).
-    const [, sw, sh] = svg.match(/<svg[^>]*?width="(\d+)"[^>]*?height="(\d+)"/) || [0, IG_W, IG_H];
-    c.width = THUMB_W;
-    c.height = Math.round((THUMB_W * Number(sh)) / Number(sw));
-    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.72);
-  } catch {
-    return "";
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-// Firestore takes no undefined: the state as plain JSON.
-const plain = (v) => JSON.parse(JSON.stringify(v ?? null));
-
-// The clips a carousel takes (server/instagram/videos.js says the same).
-const VIDEO_TYPES = ["video/mp4", "video/quicktime"];
-const VIDEO_MAX_BYTES = 100 * 1024 * 1024;
-
-// The carousel in order: the drawn slides ({ svg }), each video ({ video:
-// its ig-videos path }) put in at its place (at: its slide index).
-function carouselOrder(svgs, videos = []) {
-  const out = svgs.map((svg) => ({ svg }));
-  [...videos].sort((a, b) => a.at - b.at).forEach((v) => out.splice(Math.min(v.at, out.length), 0, { video: v.path }));
-  return out;
-}
-// Sends the drawn slides of a started publish (the server copies the videos itself).
-async function sendSlides(postId, attempt, order, setPhase) {
-  const drawn = order.filter((s) => s.svg).length;
-  let k = 0;
-  for (let i = 0; i < order.length; i++) {
-    if (!order[i].svg) continue;
-    setPhase(`Sending slide ${++k} of ${drawn}…`);
-    await igApi("stage", { postId, attempt, index: i, jpeg: await svgToJpegBase64(order[i].svg) });
-  }
-}
-const videoMapOf = (order) => Object.fromEntries(order.map((s, i) => (s.video ? [i, s.video] : null)).filter(Boolean));
 
 // Send to X: starts an X draft from this post: its slides (the first four, X's
 // most) and its caption's opening, linked back to this post. It's a separate
@@ -290,7 +241,9 @@ function TagPicker({ tags, order, disabled, dropped }) {
 // new (a fresh draft) from here. videos: [{ at, path }] — uploaded clips in
 // the carousel (the Spotlight's); hold: why it can't save or publish yet;
 // saveOnly: save it, nothing else (a Short's frame — the video's made elsewhere).
-function SaveBar({ type, defaultName, stateNow, caption, svgs, post, setPost, onSaved, setMsg, playerIds = [], subject = null, videos = [], hold = "", saveOnly = false, tagSpots = null }) {
+// holdPublish: why it can be saved but not published yet (a generic
+// transfer post — no school picked; its videos in an old look).
+function SaveBar({ type, defaultName, stateNow, caption, svgs, post, setPost, onSaved, setMsg, playerIds = [], subject = null, videos = [], hold = "", holdPublish = "", saveOnly = false, tagSpots = null, extra = null }) {
   const { user } = useAuth();
   const sendToX = useContext(SendToXContext);
   const [name, setName] = useState(post?.name || "");
@@ -300,6 +253,7 @@ function SaveBar({ type, defaultName, stateNow, caption, svgs, post, setPost, on
   const status = post?.status || "draft";
   const isLocked = locked(status);
   const off = busy || !svgs.length || !!hold;
+  const pubOff = off || !!holdPublish;
   // Where it's on the site (instagramPosts.site — Post to site below).
   const [site, setSite] = useState(null);
   const [savedTags, setSavedTags] = useState(null);
@@ -320,11 +274,12 @@ function SaveBar({ type, defaultName, stateNow, caption, svgs, post, setPost, on
   const save = async (asNew, quiet = false) => {
     if (!svgs.length) return null;
     const data = {
-      type, name: shown, state: plain(stateNow()), caption, slides: svgs.length + videos.length, thumb: await svgThumb(svgs[0]),
+      type, name: shown, state: plain(stateNow()), caption, slides: svgs.length + videos.length, thumb: await thumbAt(svgs[0], THUMB_W),
       playerIds: [...new Set(playerIds.filter(Boolean))], subject: plain(subject), updatedAt: serverTimestamp(),
       // The clips it uses (server/instagram/videos.js keeps a clip while a saved post lists it).
-      videoPaths: videos.map((v) => v.path),
+      videoPaths: videoPathsOf(videos),
       ...(saveOnly ? {} : { userTags: tags.userTags() }),
+      ...(extra ? plain(extra()) : {}),
     };
     let id = asNew ? null : post?.id;
     if (id) await updateDoc(doc(db, "instagramPosts", id), data);
@@ -396,7 +351,7 @@ function SaveBar({ type, defaultName, stateNow, caption, svgs, post, setPost, on
   const publish = async () => {
     const order = carouselOrder(svgs, videos);
     const n = order.length;
-    if (!svgs.length || busy || hold) return;
+    if (!svgs.length || busy || hold || holdPublish) return;
     if (!window.confirm(`Publish this ${n > 1 ? `${n}-slide carousel` : "post"} to @wedraftsite now?\n\nIt goes live on Instagram right away, with the caption as written.`)) return;
     setBusy(true);
     let id = null;
@@ -429,7 +384,7 @@ function SaveBar({ type, defaultName, stateNow, caption, svgs, post, setPost, on
     const order = carouselOrder(svgs, videos);
     const n = order.length;
     const at = fromLocalInput(when);
-    if (!svgs.length || busy || hold || !Number.isFinite(at)) return;
+    if (!svgs.length || busy || hold || holdPublish || !Number.isFinite(at)) return;
     if (!window.confirm(`Schedule this ${n > 1 ? `${n}-slide carousel` : "post"} for ${fmtET(at)}?\n\nIt posts to @wedraftsite then, with the slides and caption as they are now.`)) return;
     setBusy(true);
     let id = null;
@@ -464,25 +419,25 @@ function SaveBar({ type, defaultName, stateNow, caption, svgs, post, setPost, on
         {!isLocked && <button onClick={() => saveClick(false)} disabled={off} style={{ ...btn(true), padding: "5px 14px", opacity: off ? 0.5 : 1 }}>{post?.id ? "Save changes" : "Save"}</button>}
         {post?.id && <button onClick={() => saveClick(true)} disabled={off} style={{ ...btn(false), padding: "5px 14px" }}>Save as new</button>}
         {!isLocked && status !== "posted" && !saveOnly && (
-          <button onClick={publish} disabled={off} title="Save, then post these slides to @wedraftsite"
-            style={{ ...btn(true), background: GOLD, color: "#1d2433", padding: "5px 14px", opacity: off ? 0.5 : 1 }}>
+          <button onClick={publish} disabled={pubOff} title={holdPublish || "Save, then post these slides to @wedraftsite"}
+            style={{ ...btn(true), background: GOLD, color: "#1d2433", padding: "5px 14px", opacity: pubOff ? 0.5 : 1 }}>
             {status === "failed" ? "Retry publishing" : "Publish to Instagram"}
           </button>
         )}
         {!isLocked && status !== "posted" && !when && !saveOnly && (
-          <button onClick={() => setWhen(toLocalInput(nextHour()))} disabled={off} title="Post these slides to @wedraftsite at a time you pick"
-            style={{ ...btn(false), padding: "5px 14px", opacity: off ? 0.5 : 1 }}>Schedule…</button>
+          <button onClick={() => setWhen(toLocalInput(nextHour()))} disabled={pubOff} title={holdPublish || "Post these slides to @wedraftsite at a time you pick"}
+            style={{ ...btn(false), padding: "5px 14px", opacity: pubOff ? 0.5 : 1 }}>Schedule…</button>
         )}
         {!saveOnly && (
-          <button onClick={() => (siteForm ? setSiteForm(null) : openSiteForm())} disabled={busy || !svgs.length || !!hold} title={site ? "Update the article this post made on the site" : "Make an article on the site from this post: the slides as a gallery, the caption as its text"}
-            style={{ ...btn(false), padding: "5px 14px", opacity: busy || !svgs.length || hold ? 0.5 : 1 }}>{site ? "Update on site" : "Post to site"}</button>
+          <button onClick={() => (siteForm ? setSiteForm(null) : openSiteForm())} disabled={busy || !svgs.length || !!hold || !!holdPublish} title={site ? "Update the article this post made on the site" : "Make an article on the site from this post: the slides as a gallery, the caption as its text"}
+            style={{ ...btn(false), padding: "5px 14px", opacity: busy || !svgs.length || hold || holdPublish ? 0.5 : 1 }}>{site ? "Update on site" : "Post to site"}</button>
         )}
         {site?.slug && !saveOnly && <a href={`/news/${site.slug}`} target="_blank" rel="noopener noreferrer" style={{ ...linkBtn, fontSize: "11px" }}>View on site ↗</a>}
         {sendToX && !saveOnly && (
           <button onClick={xDraft} disabled={off} title="Start an X draft from this post: its first slides and caption, with its own text and time" style={{ ...btn(false), padding: "5px 14px", opacity: off ? 0.5 : 1 }}>Send to X…</button>
         )}
         {busy && <span style={{ fontSize: "11px", fontWeight: 800, color: BLUE }}>{phase || "Saving…"}</span>}
-        {hold && !busy && <span style={{ fontSize: "11px", fontWeight: 800, color: "#b7791f" }}>{hold}</span>}
+        {(hold || holdPublish) && !busy && <span style={{ fontSize: "11px", fontWeight: 800, color: "#b7791f" }}>{hold || holdPublish}</span>}
       </div>
       {!saveOnly && <TagPicker tags={tags} order={carouselOrder(svgs, videos)} disabled={isLocked || busy} dropped={post?.ig?.tagsDropped} />}
       {siteForm && !saveOnly && (
@@ -507,7 +462,7 @@ function SaveBar({ type, defaultName, stateNow, caption, svgs, post, setPost, on
       {when && !isLocked && (
         <div style={{ display: "flex", gap: "6px", marginTop: "6px", alignItems: "center", flexWrap: "wrap" }}>
           <WhenPicker value={when} onChange={setWhen} />
-          <button onClick={scheduleIt} disabled={busy || !!hold || !Number.isFinite(fromLocalInput(when))} style={{ ...btn(true), background: STATUS.scheduled[1], padding: "5px 14px", opacity: busy ? 0.5 : 1 }}>Schedule</button>
+          <button onClick={scheduleIt} disabled={busy || !!hold || !!holdPublish || !Number.isFinite(fromLocalInput(when))} style={{ ...btn(true), background: STATUS.scheduled[1], padding: "5px 14px", opacity: busy ? 0.5 : 1 }}>Schedule</button>
           <button onClick={() => setWhen("")} disabled={busy} style={linkBtn}>Never mind</button>
         </div>
       )}
@@ -619,6 +574,7 @@ function SavedPosts({ version, onOpen, setMsg }) {
                 <div style={{ fontSize: "12px", fontWeight: 900, color: "#1d2433", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={p.name}>{p.name}</div>
                 <div style={{ fontSize: "10px", fontWeight: 800, color: "#8a97ab" }}>{POST_TYPES[p.type] || p.type} · {p.slides || 1} slide{p.slides === 1 ? "" : "s"}</div>
                 <div style={{ fontSize: "10px", fontWeight: 700, color: "#8a97ab" }}>{when(p.updatedAt)}</div>
+                {p.type === "transfer" && !String(p.state?.toName || "").trim() && <div style={{ fontSize: "10px", fontWeight: 900, color: BLUE }}>GENERIC · needs a school</div>}
                 {(() => {
                   const s = p.status || "draft";
                   const [text, color] = STATUS[s] || [s, "#8a97ab"];
@@ -1259,8 +1215,7 @@ function SpotlightMaker({ setMsg, saved, onSaved }) {
   // Highlight clips, after the cover: [{ path (ig-videos/…), name, bytes,
   // duration, w, h }]; their preview links by path; the one uploading.
   const [videos, setVideos] = useState([]);
-  const [videoUrls, setVideoUrls] = useState({});
-  const [uploading, setUploading] = useState(null);
+  const [vidHold, setVidHold] = useState("");
   // The frame to edit his highlight clip under (a transparent PNG to download).
   const [frame, setFrame] = useState("");
   const [adjust, setAdjust] = useState(NO_ADJUST);
@@ -1377,46 +1332,8 @@ function SpotlightMaker({ setMsg, saved, onSaved }) {
   const urls = useSvgUrls(svgs);
   const base = player ? `wedraft-spotlight-${fileName(`${player.First}-${player.Last}`)}` : "";
 
-  // A saved clip's preview: a short-lived link from the server (a new upload
-  // plays from the file itself). The link lasts an hour; a preview that won't
-  // load (it's expired) asks for a new one, once a minute at most.
-  const previewLink = (path) => igApi("video-url", { path })
-    .then((r) => setVideoUrls((u) => ({ ...u, [path]: r.url })))
-    .catch((e) => setMsg(`Couldn't load a video's preview: ${e.message}`));
-  useEffect(() => {
-    videos.filter((v) => !videoUrls[v.path]).forEach((v) => previewLink(v.path));
-  }, [videos]); // eslint-disable-line react-hooks/exhaustive-deps
-  const relinkedAt = useRef({});
-  const relink = (path) => {
-    if (String(videoUrls[path] || "").startsWith("blob:") || Date.now() - (relinkedAt.current[path] || 0) < 60e3) return;
-    relinkedAt.current[path] = Date.now();
-    previewLink(path);
-  };
-  const videoUrlsRef = useRef(videoUrls);
-  videoUrlsRef.current = videoUrls;
-  useEffect(() => () => Object.values(videoUrlsRef.current).forEach((u) => u.startsWith("blob:") && URL.revokeObjectURL(u)), []);
-  const addVideo = async (file) => {
-    if (!file) return;
-    if (!VIDEO_TYPES.includes(file.type)) { setMsg("Instagram takes MP4 or MOV videos."); return; }
-    if (file.size > VIDEO_MAX_BYTES) { setMsg(`That clip is ${Math.round(file.size / 1048576)} MB; Instagram takes up to 100 MB.`); return; }
-    if (slides.length + videos.length >= IG_MAX_SLIDES) { setMsg(`A carousel takes ${IG_MAX_SLIDES} slides at most.`); return; }
-    let info;
-    try { info = await videoInfo(file); } catch (e) { setMsg(`Couldn't read that clip: ${e.message}`); return; }
-    if (!(info.duration >= 3)) { setMsg("A carousel video has to be at least 3 seconds long."); return; }
-    setUploading({ name: file.name, pct: 0 });
-    setMsg("");
-    try {
-      const r = await uploadVideo(file, (pct) => setUploading({ name: file.name, pct }));
-      setVideoUrls((u) => ({ ...u, [r.path]: URL.createObjectURL(file) }));
-      setVideos((vs) => [...vs, { path: r.path, name: file.name, bytes: r.bytes, duration: Math.round(info.duration * 10) / 10, w: info.w, h: info.h }]);
-    } catch (e) {
-      setMsg(`Couldn't upload the video: ${e.message}`);
-    } finally {
-      setUploading(null);
-    }
-  };
+  const { videoUrls, setVideoUrls, relink } = useVideoUrls(videos, setMsg);
   const frameUrl = useSvgUrls(useMemo(() => (frame ? [frame] : []), [frame]))[0];
-  const moveVideo = (k, d) => setVideos((vs) => { const n = [...vs]; [n[k], n[k + d]] = [n[k + d], n[k]]; return n; });
   // The preview's tiles in carousel order: the cover, the clips, the rest.
   const tiles = slides.length ? [{ slide: 0 }, ...videos.map((v) => ({ video: v })), ...slides.slice(1).map((_, k) => ({ slide: k + 1 }))] : [];
   const downloadAll = async () => {
@@ -1521,28 +1438,8 @@ function SpotlightMaker({ setMsg, saved, onSaved }) {
               {data.report.posRank ? ` · #${data.report.posRank} ${player.Position}` : ""}{data.report.fits.length ? ` · ${data.report.fits.length} NFL fit${data.report.fits.length === 1 ? "" : "s"}` : ""}
             </div>
             <div>
-              <div style={label}>Highlight videos · after the cover</div>
-              {videos.map((v, k) => (
-                <div key={v.path} style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 800, color: "#33415a", marginBottom: "4px" }}>
-                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={v.name}>
-                    {k + 2} · {v.name} <span style={{ color: "#8a97ab", fontWeight: 700 }}>{v.duration ? `${v.duration}s` : ""}{v.bytes ? ` · ${Math.max(1, Math.round(v.bytes / 1048576))} MB` : ""}</span>
-                  </span>
-                  {k > 0 && <button onClick={() => moveVideo(k, -1)} style={linkBtn} title="Earlier">↑</button>}
-                  {k < videos.length - 1 && <button onClick={() => moveVideo(k, 1)} style={linkBtn} title="Later">↓</button>}
-                  <button onClick={() => setVideos((vs) => vs.filter((x) => x.path !== v.path))} style={{ ...linkBtn, color: "#a52a1e" }}>REMOVE</button>
-                </div>
-              ))}
-              {videos.some((v) => v.duration > 60) && <div style={{ fontSize: "11px", fontWeight: 700, color: "#b7791f", marginBottom: "4px" }}>A clip over 60 seconds may be refused by Instagram in a carousel.</div>}
-              {videos.some((v) => v.w && v.h && Math.abs(v.w / v.h - 0.8) > 0.03) && <div style={{ fontSize: "11px", fontWeight: 700, color: "#b7791f", marginBottom: "4px" }}>Instagram shows a carousel in the cover&apos;s 4:5 shape: a clip of another shape may be cropped.</div>}
-              {uploading
-                ? <div style={{ fontSize: "12px", fontWeight: 800, color: BLUE }}>Uploading {uploading.name}… {Math.round(uploading.pct * 100)}%</div>
-                : (
-                  <label style={{ ...btn(false), display: "inline-block", padding: "5px 12px", cursor: "pointer" }}>
-                    + Add a video
-                    <input type="file" accept="video/mp4,video/quicktime" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; addVideo(f); }} />
-                  </label>
-                )}
-              <div style={{ fontSize: "11px", fontWeight: 700, color: "#8a97ab", marginTop: "4px" }}>MP4 or MOV, up to 100 MB. Saved with the post; Download saves the drawn slides only.</div>
+              <PostVideos player={player} videos={videos} setVideos={setVideos} win={SPOTLIGHT_WINDOW} frameSvg={frame} room={IG_MAX_SLIDES - slides.length - videos.length}
+                setMsg={setMsg} setVideoUrls={setVideoUrls} onBusy={setVidHold} />
               {frame && (
                 <div style={{ display: "flex", gap: "10px", alignItems: "center", marginTop: "8px" }}>
                   <img src={frameUrl} alt="Highlight video frame" style={{ width: "72px", aspectRatio: `${IG_W} / ${IG_H}`, borderRadius: "5px", border: "1px solid #d5dce6", background: "repeating-conic-gradient(#d5dce6 0 25%, #fff 0 50%) 0 0 / 12px 12px" }} />
@@ -1559,8 +1456,8 @@ function SpotlightMaker({ setMsg, saved, onSaved }) {
             </div>
             <SaveBar type="spotlight" defaultName={`Spotlight · ${player.First} ${player.Last}`} caption={cap.caption} svgs={svgs} post={post} setPost={setPost} onSaved={onSaved} setMsg={setMsg}
               playerIds={[player.id]} subject={{ kind: "player", playerId: player.id }}
-              videos={videos.map((v, k) => ({ at: 1 + k, path: v.path }))} hold={uploading ? "Wait for the video to finish uploading." : ""}
-              stateNow={() => ({ playerId: player.id, photoUrl, focus, advance, adjust, look, accent, badge, showRanks, showFits, strengthCount, weaknessCount, showStats, showCareer, statEdit, videos })} />
+              videos={videos.map((v, k) => ({ at: 1 + k, path: v.path, cleanPath: v.cleanPath }))} hold={vidHold}
+              stateNow={() => ({ playerId: player.id, photoUrl, focus, advance, adjust, look, accent, badge, showRanks, showFits, strengthCount, weaknessCount, showStats, showCareer, statEdit, videos: videos.map(savedVideo) })} />
             <CaptionBox c={cap} />
           </>
         )}
@@ -1786,8 +1683,15 @@ function TransferMaker({ kind, setMsg, saved, onSaved }) {
   const [design, setDesign] = useState(st.design || "welcome");
   const [showStats, setShowStats] = useState(st.showStats !== false);
   const [slides, setSlides] = useState([]);
-  // The frame to edit his highlight clip under (a transparent PNG to download).
+  // The frame his videos sit under (and a transparent PNG to download).
   const [frame, setFrame] = useState("");
+  // His videos (components/instagram/FilmClips.jsx): uploaded clips and
+  // Film Manager plays rendered under the frame — a film video re-brands
+  // when the school changes (Update videos).
+  const [videos, setVideos] = useState(() => (Array.isArray(st.videos) ? st.videos.filter((v) => v?.path) : []));
+  const [vidHold, setVidHold] = useState("");
+  const [rebranding, setRebranding] = useState("");
+  const { videoUrls, setVideoUrls, relink } = useVideoUrls(videos, setMsg);
   // A shot placed for First Pick starts where it was placed (and stands centered).
   const choosePhoto = (url, shot = null) => {
     setPhotoUrl(url);
@@ -1799,8 +1703,7 @@ function TransferMaker({ kind, setMsg, saved, onSaved }) {
     getDocs(collection(db, "players")).then((snap) => setPlayers(snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .filter((p) => p.First && p.Last).sort((a, b) => a.Last.localeCompare(b.Last) || a.First.localeCompare(b.First))))
       .catch((e) => setMsg(`Couldn't load players: ${e.message}`));
-    getDocs(collection(db, "schools")).then((snap) => setSchools(snap.docs.map((d) => d.data()).filter((s) => s.School).sort((a, b) => a.School.localeCompare(b.School))))
-      .catch((e) => setMsg(`Couldn't load schools: ${e.message}`));
+    loadSchools().then(setSchools).catch((e) => setMsg(`Couldn't load schools: ${e.message}`));
   }, [setMsg]);
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1812,24 +1715,10 @@ function TransferMaker({ kind, setMsg, saved, onSaved }) {
     setSearch("");
     setMsg("");
     try {
-      const [photoSnap, evalSnap, classSnap, cfbdSnap] = await Promise.all([
-        getDoc(doc(db, "playerPhotos", p.id)),
-        getDocs(collection(db, "players", p.id, "evaluations")),
-        getSiteSnapshot(`class_${p.Eligible}_${p.Position}`),
-        getDocs(query(collection(db, "cfbdPlayers"), where("wedraftPlayerId", "==", p.id))).catch(() => null),
-      ]);
-      const ph = photoSnap.exists() ? photoSnap.data() : {};
-      // Placed shots first: they land where they were placed.
-      const action = [...(ph.action || [])].sort((a, b) => (b?.firstPick ? 1 : 0) - (a?.firstPick ? 1 : 0));
-      // His CFBD season line (a verified link first): his position's stats, then whatever else he has.
-      const lines = (cfbdSnap?.docs || []).map((d) => d.data()).filter((d) => d.mappingStatus !== "rejected");
-      const season = (lines.find((d) => d.seasons?.[STATS_SEASON] && d.mappingStatus === "verified") || lines.find((d) => d.seasons?.[STATS_SEASON]))?.seasons?.[STATS_SEASON] || null;
-      const has = (k) => statValue(season, k) !== "";
-      const extra = seasonKeys(season).flatMap(([c, ks]) => ks.map((k) => `${c}.${k}`));
-      const keys = [...new Set([...(DEFAULT_STATS[p.Position] || []).filter(has), ...extra.filter(has)])].slice(0, TRANSFER_STATS);
-      const stats = keys.map((key) => ({ key, label: statLabel(key), value: statValue(season, key) }));
+      const loaded = await loadTransferPlayer(p);
+      const { action } = loaded;
       setPlayer(p);
-      setData({ action, stats, report: scoutingReport({ player: p, evaluations: evalSnap.docs.map((d) => d.data()), classSnap, teamNames: NFL_TEAMS }) });
+      setData(loaded);
       if (restore) {
         setPhotoUrl(restore.photoUrl ?? "");
         setFocus(restore.focus || "center");
@@ -1854,24 +1743,19 @@ function TransferMaker({ kind, setMsg, saved, onSaved }) {
       .catch((e) => setMsg(`Couldn't open it: ${e.message}`));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const schoolDoc = (name) => (schools || []).find((s) => s.School === name) || {};
-  const input = useMemo(() => (player && data && schools ? {
-    ...transferInput({
-      kind, design, player, from: schoolDoc(fromName), fromName, to: schoolDoc(toName), toName, photo: photoUrl ? { url: photoUrl } : null, report: data.report, carousel, kicker, headline, note, brandLogo: WdLogo, badgeLogo: WdBadge,
-      stats: showStats ? data.stats : [], statsTitle: `${STATS_SEASON} season${fromName ? ` at ${fromName}` : ""}`,
-    }),
-    focus, adjust,
-  } : null), [kind, design, showStats, player, data, schools, fromName, toName, photoUrl, carousel, kicker, headline, note, focus, adjust]); // eslint-disable-line react-hooks/exhaustive-deps
+  const input = useMemo(() => (player && data && schools ? transferInputFor({
+    kind, player, data, schools, state: { fromName, toName, carousel, photoUrl, focus, adjust, kicker, headline, note, design, showStats },
+  }) : null), [kind, design, showStats, player, data, schools, fromName, toName, photoUrl, carousel, kicker, headline, note, focus, adjust]);
   const cap = useCaption(saved, useMemo(() => (input ? transferCaption(input) : ""), [input]));
 
   useEffect(() => {
     if (!input) { setSlides([]); setFrame(""); return; }
     let live = true;
-    envFor(input, input.photo ? { [input.photo]: loadFeatureImage(input.photo, true) } : {}, transferImageUrls(input)).then((env) => {
+    drawTransfer(input).then((r) => {
       if (!live) return;
-      setSlides(transferSlides(input, env));
-      setFrame(transferFrame(input, env));
-      if (input.photo && !env.images[input.photo]) setMsg("Couldn't load that photo — it may not allow downloads (try an imgur link).");
+      setSlides(r.slides);
+      setFrame(r.frame);
+      if (r.missingPhoto) setMsg("Couldn't load that photo — it may not allow downloads (try an imgur link).");
     }).catch((e) => setMsg(`Couldn't draw: ${e.message}`));
     return () => { live = false; };
   }, [input, setMsg]);
@@ -1880,7 +1764,26 @@ function TransferMaker({ kind, setMsg, saved, onSaved }) {
   const base = player ? `wedraft-${kind}-${fileName(`${player.First}-${player.Last}`)}` : "";
   const frameUrl = useSvgUrls(useMemo(() => (frame ? [frame] : []), [frame]))[0];
   const known = (name) => !name || (schools || []).some((s) => s.School === name);
-  const hold = isTransfer && !toName.trim() ? "Pick the school he's going to." : "";
+  // Saved before he picks a school: the generic look (We-Draft blue / gold,
+  // the portal mark) — it saves, but publishes only once the school is in
+  // and its videos are in the school's look (user, 2026-11-28).
+  const generic = !!input && isGeneric(input);
+  const brand = isTransfer ? toName.trim() : "";
+  const stale = videos.filter((v) => v.film && (v.brand || "") !== brand).length;
+  const holdPublish = generic ? "Generic — pick the school he's going to before publishing." : stale ? `Update the videos for ${brand || "this look"} first.` : "";
+  const updateVideos = async () => {
+    if (!frame || rebranding) return;
+    try {
+      const next = await rebrandVideos(videos, { frameSvg: frame, brand, onPhase: setRebranding });
+      next.forEach((v) => { if (v.previewBlob) setVideoUrls((u) => ({ ...u, [v.path]: URL.createObjectURL(v.previewBlob) })); });
+      setVideos(next);
+      setMsg(`Videos updated${brand ? ` for ${brand}` : ""} — save the post to keep them.`);
+    } catch (e) {
+      setMsg(`Couldn't update the videos: ${e.message}`);
+    } finally {
+      setRebranding("");
+    }
+  };
   const slideNames = { portal: "Cover", "his-file": "His file", "where-next": "Where next?", transfer: "Cover", "what-they-get": "What they get" };
 
   return (
@@ -1963,18 +1866,29 @@ function TransferMaker({ kind, setMsg, saved, onSaved }) {
             </div>
             <div><div style={label}>Note under his name (optional)</div><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="2 YEARS OF ELIGIBILITY" style={field} /></div>
             <div><button onClick={() => Promise.all(slides.map((s, i) => downloadSvg(s.svg, `${base}-${i + 1}-${s.name}`))).catch((e) => setMsg(`Couldn't export: ${e.message}`))} disabled={!slides.length} style={{ ...btn(true), opacity: slides.length ? 1 : 0.5 }}>Download {slides.length > 1 ? `all (${slides.length})` : "PNG"}</button></div>
+            <PostVideos player={player} videos={videos} setVideos={setVideos} win={transferWindow(kind)} frameSvg={frame} brand={brand} room={IG_MAX_SLIDES - slides.length - videos.length}
+              setMsg={setMsg} setVideoUrls={setVideoUrls} onBusy={setVidHold} />
+            {stale > 0 && !generic && (
+              <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                <button onClick={updateVideos} disabled={!!rebranding || !frame} style={{ ...btn(true), padding: "5px 14px", opacity: rebranding ? 0.5 : 1 }}>Update videos for {brand || "this look"}</button>
+                {rebranding && <span style={{ fontSize: "11px", fontWeight: 800, color: BLUE }}>{rebranding}</span>}
+              </div>
+            )}
+            {generic && <div style={{ fontSize: "11px", fontWeight: 800, color: BLUE }}>Generic: We-Draft blue and gold with the portal mark where his new school goes. Save it now; when he commits, pick the school here or in Go → Posts and it&apos;s branded.</div>}
             {frame && (
               <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
                 <img src={frameUrl} alt="Highlight video frame" style={{ width: "72px", aspectRatio: `${IG_W} / ${IG_H}`, borderRadius: "5px", border: "1px solid #d5dce6", background: "repeating-conic-gradient(#d5dce6 0 25%, #fff 0 50%) 0 0 / 12px 12px" }} />
                 <div>
                   <button onClick={() => downloadSvg(frame, `${base}-highlight-frame`).catch((e) => setMsg(`Couldn't export: ${e.message}`))} style={{ ...btn(false), padding: "5px 12px" }}>Download video frame</button>
-                  <div style={{ fontSize: "11px", fontWeight: 700, color: "#8a97ab", marginTop: "3px" }}>A {IG_W}×{IG_H} PNG with a clear window for his highlight clip, in this post's {isTransfer ? "transfer" : "portal"} look.</div>
+                  <div style={{ fontSize: "11px", fontWeight: 700, color: "#8a97ab", marginTop: "3px" }}>A {IG_W}×{IG_H} PNG with a clear window, to edit a clip under elsewhere, in this post&apos;s {isTransfer ? "transfer" : "portal"} look.</div>
                 </div>
               </div>
             )}
             <SaveBar type={kind} defaultName={`${isTransfer ? "Transfer" : "Portal"} · ${player.First} ${player.Last}`} caption={cap.caption} svgs={svgs} post={post} setPost={setPost} onSaved={onSaved} setMsg={setMsg}
-              playerIds={[player.id]} subject={{ kind: "player", playerId: player.id }} hold={hold}
-              stateNow={() => ({ playerId: player.id, fromName, toName, carousel, photoUrl, focus, adjust, kicker, headline, note, design, showStats })} />
+              playerIds={[player.id]} subject={{ kind: "player", playerId: player.id }} hold={vidHold || (rebranding ? "Wait for the videos to update." : "")} holdPublish={holdPublish}
+              videos={videos.map((v, k) => ({ at: 1 + k, path: v.path, cleanPath: v.cleanPath }))}
+              extra={() => ({ generic })}
+              stateNow={() => ({ playerId: player.id, fromName, toName, carousel, photoUrl, focus, adjust, kicker, headline, note, design, showStats, videos: videos.map(savedVideo) })} />
             <CaptionBox c={cap} />
           </>
         )}
@@ -1983,13 +1897,25 @@ function TransferMaker({ kind, setMsg, saved, onSaved }) {
         <div style={label}>Preview · {IG_W}×{IG_H}{slides.length > 1 ? " · click a slide to download it" : ""}</div>
         {!slides.length && <div style={{ fontSize: "13px", fontWeight: 700, color: "#8a97ab" }}>Pick a player.</div>}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 420px))", gap: "12px" }}>
-          {slides.map((s, i) => {
+          {(slides.length ? [{ slide: 0 }, ...videos.map((v) => ({ video: v })), ...slides.slice(1).map((_, k) => ({ slide: k + 1 }))] : []).map((tl, n) => {
+            if (tl.video) {
+              return (
+                <div key={tl.video.path} style={{ border: "1px solid #d5dce6", borderRadius: "8px", background: "#fff", overflow: "hidden" }}>
+                  {videoUrls[tl.video.path]
+                    ? <video src={videoUrls[tl.video.path]} onError={() => relink(tl.video.path)} controls muted playsInline preload="metadata" style={{ width: "100%", display: "block", aspectRatio: `${IG_W} / ${IG_H}`, objectFit: "cover", background: "#000" }} />
+                    : <div style={{ aspectRatio: `${IG_W} / ${IG_H}`, background: "#0b1426" }} />}
+                  <div style={{ fontSize: "11px", fontWeight: 900, color: "#5b6b84", padding: "5px 8px" }}>{n + 1} · Video · {tl.video.name}{tl.video.film && (tl.video.brand || "") !== brand ? " · old look" : ""}</div>
+                </div>
+              );
+            }
+            const i = tl.slide;
+            const s = slides[i];
             const movable = i === 0 && photoUrl;
             return (
               <button key={s.name} data-transfer-slide={s.name} onClick={() => { if (!(movable && drag.swallowClick())) downloadSvg(s.svg, `${base}-${i + 1}-${s.name}`).catch((e) => setMsg(`Couldn't export: ${e.message}`)); }}
                 title={movable ? "Drag to move his photo · click to download" : "Download this slide"} style={{ border: "1px solid #d5dce6", borderRadius: "8px", padding: 0, background: "#fff", cursor: "pointer", overflow: "hidden", textAlign: "left" }}>
                 {urls[i] && <img src={urls[i]} alt={`Slide ${i + 1}`} {...(movable ? drag.handlers : {})} style={{ width: "100%", display: "block", aspectRatio: `${IG_W} / ${IG_H}`, ...(movable ? drag.handlers.style : {}) }} />}
-                <div style={{ fontSize: "11px", fontWeight: 900, color: "#5b6b84", padding: "5px 8px" }}>{i + 1} · {slideNames[s.name] || s.name}</div>
+                <div style={{ fontSize: "11px", fontWeight: 900, color: "#5b6b84", padding: "5px 8px" }}>{n + 1} · {slideNames[s.name] || s.name}</div>
               </button>
             );
           })}

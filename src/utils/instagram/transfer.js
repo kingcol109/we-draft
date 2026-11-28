@@ -475,6 +475,26 @@ function portalNext(env, input) {
 
 // ── The transfer ──
 // The new school's colors, and what reads on them.
+// The generic look (user, 2026-11-28): a transfer post saved before he picks
+// a school — We-Draft's blue and gold (newColors' fallbacks), a portal mark
+// wherever the new school's logo goes. Picking the school later is all it takes.
+export const isGeneric = (input) => input.kind === "transfer" && !input.to.name;
+function portalMark(x, y, w, h, op = 1) {
+  const r = Math.min(w, h) / 2;
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  return `<g opacity="${op}"><circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(r * 0.96)}" fill="${GOLD}"/>`
+    + `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(r * 0.96)}" fill="none" stroke="#ffffff" stroke-width="${r1(r * 0.06)}"/>`
+    + `<ellipse cx="${r1(cx)}" cy="${r1(cy)}" rx="${r1(r * 0.36)}" ry="${r1(r * 0.48)}" fill="none" stroke="${NAVY}" stroke-width="${r1(r * 0.12)}"/>`
+    + `<ellipse cx="${r1(cx)}" cy="${r1(cy)}" rx="${r1(r * 0.16)}" ry="${r1(r * 0.24)}" fill="${NAVY}"/></g>`;
+}
+// The new school's logo in a box — or, generic, the portal mark.
+function newLogo(env, input, x, y, w, h, op = 1) {
+  if (!input.to.name) return portalMark(x, y, w, h, op);
+  return image(env, input.to.logoDark, x, y, w, h, "xMidYMid meet", op);
+}
+const newName = (input) => up(input.to.name || "HIS NEW SCHOOL");
+
 function newColors(input) {
   const bg = input.to.color || BLUE;
   const second = input.to.color2 || GOLD;
@@ -510,7 +530,7 @@ function classicCover(env, input, total) {
     + oldWedge(env, input, c)
     // The drive: chevrons from the wedge to the new logo.
     + chevrons(WEDGE.top - 50, 165, c.pop, 3, 1.5, 36)
-    + image(env, input.to.logoDark, W - PAD - 300 + 20, 16, 300, 300);
+    + newLogo(env, input, W - PAD - 300 + 20, 16, 300, 300);
   const word = up(input.kicker || "TRANSFER");
   // Him. No photo: the logos are already up top, so the word takes his place.
   body += hasShot ? playerShot(env, input) : fitLine(env, CX, 640, word, 300, W - 80, c.ink, { anchor: "middle", spacing: 6 }).svg;
@@ -527,7 +547,7 @@ function classicCover(env, input, total) {
   const info = up([input.pos, input.note].filter(Boolean).join(DOT));
   body += fitLine(env, PAD - 3, 1116, up(`${input.first} ${input.last}`), 170, W2, "#ffffff", { spacing: 2, min: 70 }).svg
     + fitLine(env, PAD, 1182, info, 44, W2, "#ffffff", { spacing: 2, opacity: 0.92 }).svg;
-  body += footer(env, themeOf("dark"), { logo: input.brandLogo, cta: total > 1 ? `SWIPE: WHAT ${up(input.to.name)} GETS` : input.address, more: total > 1 });
+  body += footer(env, themeOf("dark"), { logo: input.brandLogo, cta: total > 1 ? `SWIPE: WHAT ${newName(input)} GETS` : input.address, more: total > 1 });
   return svgDoc(env, transferDefs(c), body, c.bg);
 }
 
@@ -587,7 +607,7 @@ function welcomeCover(env, input, total) {
   const c = newColors(input);
   const W2 = W - PAD * 2;
   const hasShot = hasImage(env, input.photo);
-  const word = up(input.to.mascot || input.to.name);
+  const word = up(input.to.mascot || input.to.name || "TRANSFER PORTAL");
   // ── The top: their colors lit from behind him ──
   let body = `<rect width="${W}" height="${SPLIT}" fill="url(#wLight)"/>`
     + rays()
@@ -606,16 +626,16 @@ function welcomeCover(env, input, total) {
     + text(PAD + 6, ty + th / 2 + ts * 0.35, tag, ts, textOn(c.pop, c.deep), { spacing: 4 });
   body += badgeMark(env, input.badgeLogo, W - PAD + 10, ty + th / 2 - 4, 104).svg;
   // Him (no photo: their logo, big, in his place).
-  body += hasShot ? playerShot(env, input) : image(env, input.to.logoDark, CX - 260, 160, 520, 520);
+  body += hasShot ? playerShot(env, input) : newLogo(env, input, CX - 260, 160, 520, 520);
 
   // ── The line, then: him beside their logo, and the move — old school → new ──
   const stripes = Array.from({ length: 14 }, (_, k) => `<rect x="${k * 130 - 200}" y="${SPLIT}" width="54" height="${H - SPLIT}" fill="${c.bg}" fill-opacity="0.16" transform="skewX(-24)"/>`).join("");
   body += splitPanel("url(#wPanel)", c.pop, `<g clip-path="url(#wClip)">${stripes}</g>`);
   const LOGO = 214;
-  const hasLogo = hasImage(env, input.to.logoDark);
+  const hasLogo = !input.to.name || hasImage(env, input.to.logoDark);
   const nameX = hasLogo ? PAD + LOGO + 26 : PAD;
   const nameW = W - PAD - nameX;
-  if (hasLogo) body += image(env, input.to.logoDark, PAD - 4, SPLIT + 34, LOGO, LOGO);
+  if (hasLogo) body += newLogo(env, input, PAD - 4, SPLIT + 34, LOGO, LOGO);
   body += fitLine(env, nameX, SPLIT + 104, up(input.first), 72, nameW, "#ffffff", { spacing: 3, opacity: 0.86, min: 30 }).svg;
   const last = up(input.last);
   body += text(nameX - 3, SPLIT + 246, last, fitSize(env, last, 160, nameW, 60, 2), "#ffffff", { spacing: 2 });
@@ -635,7 +655,7 @@ function welcomeCover(env, input, total) {
     const lg = hasImage(env, sc.logoDark) ? 64 : 0;
     return { sc, op, lg, name: up(sc.name) };
   };
-  const sides = [school(input.from, 0.72), school(input.to, 1)].filter((t) => t.name);
+  const sides = [school(input.from, 0.72), input.to.name ? school(input.to, 1) : { sc: input.to, op: 1, lg: 64, name: "TBD", generic: true }].filter((t) => t.name);
   const room = (W - PAD - x - (sides.length > 1 ? ARROW : 0) - sides.reduce((n, t) => n + t.lg, 0)) / Math.max(1, sides.length);
   sides.forEach((t, i) => {
     if (i) {
@@ -647,14 +667,14 @@ function welcomeCover(env, input, total) {
       x += ARROW;
     }
     if (t.lg) {
-      body += image(env, t.sc.logoDark, x, ry - 44, 54, 54, "xMidYMid meet", t.op < 1 ? 0.85 : 1);
+      body += t.generic ? portalMark(x, ry - 44, 54, 54) : image(env, t.sc.logoDark, x, ry - 44, 54, 54, "xMidYMid meet", t.op < 1 ? 0.85 : 1);
       x += t.lg;
     }
     const f = fitLine(env, x, ry, t.name, 42, room, "#ffffff", { spacing: 2, min: 20, opacity: t.op });
     body += f.svg;
     x += Math.min(room, widthOf(env, t.name, f.size, 2)) + 10;
   });
-  body += footer(env, themeOf("dark"), { logo: input.brandLogo, cta: total > 1 ? `SWIPE: WHAT ${up(input.to.name)} GETS` : input.address, more: total > 1 });
+  body += footer(env, themeOf("dark"), { logo: input.brandLogo, cta: total > 1 ? `SWIPE: WHAT ${newName(input)} GETS` : input.address, more: total > 1 });
   const defs = welcomeDefs(c) + `<clipPath id="wClip"><rect y="${SPLIT}" width="${W}" height="${BOTTOM - SPLIT}"/></clipPath>`;
   return svgDoc(env, defs, body, c.deep);
 }
@@ -670,10 +690,10 @@ function transferReport(env, input) {
   const a = PAD;
   const b = W - PAD - lg;
   let body = `<rect width="${W}" height="${H}" fill="${c.deep}"/><rect width="${W}" height="${header}" fill="url(#wash)"/><rect y="${header}" width="${W}" height="8" fill="${c.pop}"/>`
-    + fitLine(env, CX, 86, up(`WHAT ${input.to.name} IS GETTING`), 66, W2, c.ink, { anchor: "middle", spacing: 3 }).svg
+    + fitLine(env, CX, 86, `WHAT ${newName(input)} IS GETTING`, 66, W2, c.ink, { anchor: "middle", spacing: 3 }).svg
     + image(env, input.from.logoDark, a, 112, lg, lg, "xMidYMid meet", 0.8)
     + chevrons(CX - 60, 182, c.pop, 4, 1.15, 34)
-    + image(env, input.to.logoDark, b, 112, lg, lg)
+    + newLogo(env, input, b, 112, lg, lg)
     + fitLine(env, CX, 300, up(`${input.first} ${input.last}`), 74, W2, c.ink, { anchor: "middle", spacing: 2 }).svg
     + fitLine(env, CX, 352, up([input.pos, input.note].filter(Boolean).join(DOT)), 38, W2, c.ink, { anchor: "middle", spacing: 2, opacity: 0.85 }).svg;
   const pc = { panel: "rgba(255,255,255,0.08)", edge: "#ffffff", ink: "#ffffff", soft: "#c9d2e0", accent: readableOn(c.pop, c.deep, 2.2) === c.pop ? c.pop : GOLD };
@@ -778,7 +798,7 @@ function transferFrameSvg(env, input) {
     + image(env, input.from.logoDark, 24, 18, 160, 112);
   const my = 80;
   body += chevrons(wt + 34, my, c.pop, 3, 1, 30)
-    + image(env, input.to.logoDark, wt + 150, my - 60, 120, 120);
+    + newLogo(env, input, wt + 150, my - 60, 120, 120);
   body += badgeMark(env, input.badgeLogo, W - PAD, my).svg;
 
   body += frameWindow(win, c.pop, "#ffffff");
@@ -792,7 +812,7 @@ function transferFrameSvg(env, input) {
   body += `<g transform="skewX(-12)"><rect x="${r1(PAD + (by + bh) * 0.2126)}" y="${by}" width="${r1(ww)}" height="${bh}" fill="${c.pop}"/></g>`
     + text(PAD + 25, by + bh / 2 + ws * 0.35, word, ws, textOn(c.pop, c.deep), { spacing: 5 });
   // (Bebas Neue has no arrow glyph.)
-  const route = input.from.name && input.to.name ? up(`${input.from.name} TO ${input.to.name}`) : up(input.from.name || input.to.name);
+  const route = input.from.name && input.to.name ? up(`${input.from.name} TO ${input.to.name}`) : input.from.name ? up(`FROM ${input.from.name}`) : up(input.to.name);
   const rx = PAD + ww + 30;
   body += fitLine(env, rx, by + bh / 2 + 12, route, 34, W - PAD - rx, "#ffffff", { spacing: 2, opacity: 0.9 }).svg;
   const info = up([input.pos, input.note].filter(Boolean).join(DOT));
