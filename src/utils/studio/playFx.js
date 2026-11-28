@@ -1,0 +1,173 @@
+// src/utils/studio/playFx.js
+//
+// Edits on a play in a breakdown video (user, 2026-11-28): each use of a
+// play in a section (an `assign` item: { play, in, out, overlay, fx }) can
+// carry fx — this video only, never the Film Manager's play:
+//
+//   { id, kind: "pause",  at, dur }            freeze on the frame at `at` for dur s
+//   { id, kind: "rewind", at, back, speed }    at `at`, run back `back` s (speed× — 2
+//                                              by default), then play forward again to `at`
+//   { id, kind: "circle", at, until, x, y, r, style, who, look, tagDx, tagDy }
+//                                              a mark on a player, the Film Manager's way (user,
+//                                              2026-11-28): placed where it disappears (until, game
+//                                              time), showing from `at` (the play's start by default);
+//                                              older ones carry dur instead of until — style
+//                                              (user, 2026-11-28, plug and play): ring (generic,
+//                                              default), fmcircle / fmarrow (the Film Manager's
+//                                              marks), playerid (Video Assets' Player
+//                                              Identification — who = the player named on it,
+//                                              null = the video's player); from when the play
+//                                              reaches `at`, for dur s (x, y, r: 0–1 of
+//                                              the film window — r of its height)
+//   { id, kind: "draw",   at, dur, pts, color, arrow } a line drawn on (pts: [[x, y]] 0–1),
+//                                              held dur s; an arrowhead only when arrow
+//                                              (user, 2026-11-28: none by default)
+//
+// `at` is always a time in the game file (the play's own clock). Pauses and
+// rewinds make the play longer on the video's timeline; circles and
+// drawings ride along.
+//
+// editOf(item) lays the play out as segments:
+//   fwd  { from, to }         plays forward
+//   hold { at }               the frame at `at`, still
+//   rev  { from, to, speed }  plays backward (from > to)
+// each { start, len } in the play's own (output) seconds.
+
+export const FX_DEFAULTS = { pause: { dur: 1.5 }, rewind: { back: 2, speed: 2 }, circle: { r: 0.12, style: "ring", look: "wd" }, draw: { dur: 2.5, color: "#f6a21d", arrow: false } };
+
+export function editOf(item) {
+  const a = Number(item.in) || 0;
+  const b = Math.max(a, Number(item.out) || 0);
+  const segs = [];
+  let t = 0;
+  const push = (s) => { if (s.len > 0.0005) { segs.push({ ...s, start: t }); t += s.len; } };
+  let cur = a;
+  const cuts = (item.fx || []).filter((f) => (f.kind === "pause" || f.kind === "rewind") && f.at > a && f.at < b).sort((x, y) => x.at - y.at || (x.kind === "pause" ? -1 : 1));
+  cuts.forEach((f) => {
+    if (f.at > cur) { push({ kind: "fwd", from: cur, to: f.at, len: f.at - cur }); cur = f.at; }
+    if (f.kind === "pause") push({ kind: "hold", at: f.at, len: Math.max(0, Number(f.dur) || 0) });
+    else {
+      const to = Math.max(a, f.at - Math.max(0, Number(f.back) || 0));
+      const speed = Math.max(0.25, Number(f.speed) || 2);
+      push({ kind: "rev", from: f.at, to, speed, len: (f.at - to) / speed });
+      push({ kind: "fwd", from: to, to: f.at, len: f.at - to, replay: true });
+    }
+  });
+  if (b > cur) push({ kind: "fwd", from: cur, to: b, len: b - cur });
+  return { segs, len: t };
+}
+export const editLen = (item) => editOf(item).len;
+
+// The play's frame at its own (output) second `local` → { src, mode: fwd | hold | rev }.
+export function srcAt(item, local, ed = editOf(item)) {
+  if (!ed.segs.length) return { src: Number(item.in) || 0, mode: "hold" };
+  const s = ed.segs.find((x) => local < x.start + x.len) || ed.segs[ed.segs.length - 1];
+  const u = Math.max(0, Math.min(s.len, local - s.start));
+  if (s.kind === "hold") return { src: s.at, mode: "hold" };
+  if (s.kind === "rev") return { src: s.from - u * s.speed, mode: "rev" };
+  return { src: s.from + u, mode: "fwd" };
+}
+
+// When (output seconds) the play first reaches game time `at` going forward.
+export function localOf(item, at, ed = editOf(item)) {
+  const s = ed.segs.find((x) => x.kind === "fwd" && !x.replay && at >= x.from - 0.0005 && at <= x.to + 0.0005)
+    || ed.segs.find((x) => x.kind === "hold" && Math.abs(x.at - at) < 0.0005);
+  if (!s) return null;
+  return s.kind === "hold" ? s.start : s.start + (at - s.from);
+}
+
+// The circles / drawings showing at `local`: [{ fx, p (0–1 into it), age (s) }].
+// A circle with `until` runs to when the play reaches that moment — through a pause there.
+export function untilOf(item, f, ed = editOf(item)) {
+  let to = localOf(item, f.until, ed);
+  if (to == null) return f.until >= (Number(item.out) || 0) ? ed.len : null;
+  const hold = ed.segs.find((x) => x.kind === "hold" && Math.abs(x.at - f.until) < 0.0005);
+  if (hold) to = hold.start + hold.len;
+  return to;
+}
+export function marksAt(item, local, ed = editOf(item)) {
+  return (item.fx || []).filter((f) => f.kind === "circle" || f.kind === "draw").flatMap((f) => {
+    const from = f.at <= (Number(item.in) || 0) + 0.0005 ? 0 : localOf(item, f.at, ed);
+    if (from == null) return [];
+    const to = f.kind === "circle" && f.until != null ? untilOf(item, f, ed) : null;
+    const dur = Math.max(0.2, to != null ? to - from : Number(f.dur) || 2);
+    if (local < from || local >= from + dur) return [];
+    return [{ fx: f, p: (local - from) / dur, age: local - from }];
+  });
+}
+
+export const CIRCLE_STYLES = [["ring", "Generic ring"], ["fmcircle", "Film Manager circle"], ["fmarrow", "Film Manager arrow"], ["playerid", "Player ID (name tag)"]];
+
+// Draws them over the film window `box` (canvas units). opts.drawFm: the Film
+// Manager's drawMark (kind, x, y, size, color). Player ID marks are drawn by
+// the studio (they're async — AdminVideoAssets.drawPlayerId).
+export function drawMarks(ctx, box, marks, opts = {}) {
+  marks.forEach(({ fx, age, p }) => {
+    if (fx.kind === "circle" && fx.style === "playerid") return;
+    const fade = Math.min(1, age / 0.2, ((1 - p) * (age / Math.max(0.0001, p))) / 0.25);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, fade);
+    if (fx.kind === "circle" && (fx.style === "fmcircle" || fx.style === "fmarrow") && opts.drawFm) {
+      const r = Math.max(8, (fx.r || 0.12) * box.h) * (0.7 + 0.3 * Math.min(1, age / 0.2));
+      opts.drawFm(ctx, fx.style === "fmarrow" ? "arrow" : "circle", box.x + fx.x * box.w, box.y + fx.y * box.h, r, fx.color || "#f6a21d");
+    } else if (fx.kind === "circle") {
+      const cx = box.x + fx.x * box.w;
+      const cy = box.y + fx.y * box.h;
+      const r = Math.max(8, (fx.r || 0.12) * box.h) * (0.6 + 0.4 * Math.min(1, age / 0.25));
+      // The rest dimmed, a gold ring around him.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(box.x, box.y, box.w, box.h);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2, true);
+      ctx.fillStyle = "rgba(0,0,0,0.38)";
+      ctx.fill("evenodd");
+      ctx.restore();
+      ctx.lineWidth = Math.max(4, box.h * 0.008);
+      ctx.strokeStyle = fx.color || "#f6a21d";
+      ctx.shadowColor = "rgba(0,0,0,0.6)";
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (fx.kind === "draw" && fx.pts?.length > 1) {
+      // Drawn on over its first 0.7 s, then held.
+      const pts = fx.pts.map(([x, y]) => [box.x + x * box.w, box.y + y * box.h]);
+      const lens = [0];
+      for (let i = 1; i < pts.length; i += 1) lens.push(lens[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      const total = lens[lens.length - 1] || 1;
+      const upTo = total * Math.min(1, age / 0.7);
+      ctx.lineWidth = Math.max(5, box.h * 0.009);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = fx.color || "#f6a21d";
+      ctx.shadowColor = "rgba(0,0,0,0.6)";
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      let end = pts[0];
+      let prev = pts[0];
+      for (let i = 1; i < pts.length; i += 1) {
+        if (lens[i] <= upTo) { ctx.lineTo(pts[i][0], pts[i][1]); prev = pts[i - 1]; end = pts[i]; continue; } // eslint-disable-line no-continue
+        const k = (upTo - lens[i - 1]) / Math.max(0.0001, lens[i] - lens[i - 1]);
+        end = [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k];
+        prev = pts[i - 1];
+        ctx.lineTo(end[0], end[1]);
+        break;
+      }
+      ctx.stroke();
+      // The arrowhead (when it has one), once it's drawn out.
+      if (fx.arrow && upTo >= total - 0.5) {
+        const ang = Math.atan2(end[1] - prev[1], end[0] - prev[0]);
+        const hl = Math.max(18, box.h * 0.035);
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.beginPath();
+        ctx.moveTo(end[0] + Math.cos(ang) * hl * 0.4, end[1] + Math.sin(ang) * hl * 0.4);
+        ctx.lineTo(end[0] - Math.cos(ang - 0.5) * hl, end[1] - Math.sin(ang - 0.5) * hl);
+        ctx.lineTo(end[0] - Math.cos(ang + 0.5) * hl, end[1] - Math.sin(ang + 0.5) * hl);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  });
+}

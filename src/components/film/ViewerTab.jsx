@@ -1038,14 +1038,20 @@ export default function ViewerTab({ games, fileFor, gate, ready, filmPool }) {
     .sort((a, b) => String(b.g.date || b.season).localeCompare(String(a.g.date || a.season)) || a.name.localeCompare(b.name)), [games]);
   const foundGames = useMemo(() => gameRows.filter((r) => (!yr || r.season === yr) && (!s || r.hay.includes(s))).slice(0, 300), [gameRows, yr, s]);
 
-  const pickPlayer = (p) => { setWho(person(p)); setGame(null); setPlays(null); setAt(0); setLabelF("all"); };
-  const pickGame = (g) => { setGame(g); setWho(null); setPlays(null); setFeat(null); };
+  // Every pick loads its plays — the same player / game picked again too
+  // (pickN). It used to clear the plays and only reload on a NEW key, so
+  // picking whoever was already up (the remote's second tap) sat on "Loading
+  // plays…" forever until someone else was picked and back (user, 2026-11-27).
+  const [pickN, setPickN] = useState(0);
+  const pickPlayer = (p) => { const np = person(p); if (np.key !== who?.key) setPlays(null); setWho(np); setGame(null); setAt(0); setLabelF("all"); setPickN((n) => n + 1); };
+  const pickGame = (g) => { if (g.id !== game?.id) setPlays(null); setGame(g); setWho(null); setFeat(null); setPickN((n) => n + 1); };
   useEffect(() => {
     let c = false;
-    if (who) playsForPlayer(who.key).then((ps) => { if (!c) setPlays(ps); }).catch((e) => setMsg(e.message));
-    else if (game) playsForGame(game.id).then((ps) => { if (!c) setPlays(ps); }).catch(() => { if (!c) setPlays([]); });
+    // A load that fails leaves an empty list (and says why) — never "Loading…" for good.
+    if (who) playsForPlayer(who.key).then((ps) => { if (!c) setPlays(ps); }).catch((e) => { if (!c) { setPlays((ps) => ps || []); setMsg(`Couldn't load ${who.name}'s plays: ${e.message}`); } });
+    else if (game) playsForGame(game.id).then((ps) => { if (!c) setPlays(ps); }).catch(() => { if (!c) setPlays((ps) => ps || []); });
     return () => { c = true; };
-  }, [who?.key, game?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [who?.key, game?.id, pickN]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setGameBox(null); if (game?.cfbdGameId) loadBox(game.cfbdGameId).then(setGameBox); }, [game?.cfbdGameId]);
 
   // ── A player's plays. ──
@@ -1069,10 +1075,10 @@ export default function ViewerTab({ games, fileFor, gate, ready, filmPool }) {
   useEffect(() => {
     if (!filmGame) { setFileBusy(false); return undefined; }
     const want = filmGame.file || cur?.file;
-    if (want && file?.name === want) { setFileBusy(false); return undefined; }
+    if (want && file?.name === want && file?.offset == null) { setFileBusy(false); return undefined; }
     let c = false;
     setFileBusy(true);
-    fileFor(filmGame).then((f) => { if (!c && f) setFile(f); }).catch(() => {}).finally(() => { if (!c) setFileBusy(false); });
+    fileFor(filmGame, who ? cur : null).then((f) => { if (!c && f) setFile(f); }).catch(() => {}).finally(() => { if (!c) setFileBusy(false); });
     return () => { c = true; };
   }, [filmKey, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 

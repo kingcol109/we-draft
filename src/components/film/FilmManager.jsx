@@ -30,7 +30,7 @@ import Timeline from "./Timeline";
 import ScrubRow, { useFastMotion } from "./Scrub";
 import { answerAsk, forget, learnPhrase, loadAliases, nameScore, norm, parseVoice, teach } from "../../utils/film/voice";
 import useSpeech from "./useSpeech";
-import { gameFile, gameIdOf, pathUnder, pickFilmFile, saveFileHandle, parseGameName, pickRoot, rootAccess, savedRoot, scanGames, seasonOf, lostRoot, storagePersisted } from "../../utils/film/library";
+import { clipFile, gameFile, filmIdFor, resolveIds, pathUnder, pickFilmFile, saveFileHandle, parseGameName, pickRoot, rootAccess, savedRoot, scanGames, seasonOf, lostRoot, storagePersisted } from "../../utils/film/library";
 import { addGames, cutPlay, deletePlay, editTag, updatePlay, filmPeople, importPlay, LABEL_COLORS, LABELS, listGames, person, traitsFor, playsForGame, playsForGames, playsForPlayer, roster, forSide, saveGame, tagPlayer, untagPlayer } from "../../utils/film/data";
 import { legacyCuts, sameCut } from "../../utils/film/legacy";
 import { parsePrproj, prprojText } from "../../utils/studio/prproj";
@@ -1366,13 +1366,13 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
     flushFrame(); // a framing still waiting to save goes on the play it was set on
     setCur(p); setWashing(false); setTool(null);
     const g = games.find((x) => x.id === p.gameId) || { id: p.gameId, file: p.file };
-    if (file?.name !== p.file) setFile(await fileFor(g).catch(() => null));
+    if (file?.name !== p.file || file?.offset != null) setFile(await fileFor(g, p).catch(() => null));
   };
   // The folder just got allowed, and again when its scan finishes: load the open play's film.
   useEffect(() => {
     if (!ready || !cur || file) return;
     const g = games.find((x) => x.id === cur.gameId) || { id: cur.gameId, file: cur.file };
-    fileFor(g).then((f) => f && setFile(f)).catch(() => {});
+    fileFor(g, cur).then((f) => f && setFile(f)).catch(() => {});
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const curTag = tagOf(cur);
   // Shown at once, saved behind it (a mark or label shouldn't wait on the network).
@@ -1893,7 +1893,9 @@ function ImportTab({ games, setGames, wdPeople, gamePaths }) {
       setMsg(`${f.name}: ${withFilm.length} sequence${withFilm.length === 1 ? "" : "s"} with film.`);
     } catch (e) { setMsg(`Couldn't read it: ${e.message}`); }
   };
-  const cuts = useMemo(() => (proj ? legacyCuts(proj.parsed, seqIds) : []), [proj, seqIds]);
+  // Each cut on the game its file really is (the folder in its media path —
+  // the same file name can be in two seasons' folders).
+  const cuts = useMemo(() => (proj ? legacyCuts(proj.parsed, seqIds).map((c) => ({ ...c, gameId: filmIdFor(c.file, String(c.path || "").split(/[\\/]/).slice(-2, -1)[0] || "", games) })) : []), [proj, seqIds, games]);
   const known = new Set(games.map((g) => g.id));
   const run = async () => {
     if (!who || !cuts.length) return;
@@ -2021,7 +2023,7 @@ export default function FilmManager() {
     if (!h) return;
     setMsg("Scanning the film folders…");
     try {
-      const found = await scanGames(h);
+      const found = resolveIds(await scanGames(h), games);
       setHandles(Object.fromEntries(found.map((g) => [g.id, g.handle])));
       const known = new Set(games.map((g) => g.id));
       // New film: its teams from its name, its season from its folder (or name), and its game — matched on the schedule when there's one clear game.
@@ -2046,7 +2048,8 @@ export default function FilmManager() {
   // A game's film, straight from a click on a play / game (the click is the
   // gesture Chrome needs): no folder yet -> open the folder picker; folder
   // reset to "ask" after a reload -> ask again. Never a silent "No film".
-  const fileFor = async (g) => {
+  // play: when the full game isn't on this computer (a condensed season), the play's clip.
+  const fileFor = async (g, play = null) => {
     let h = root;
     let a = access;
     // The saved folder may not be read in yet (a quick first click): check it before ever showing the picker.
@@ -2060,8 +2063,11 @@ export default function FilmManager() {
     }
     if (a !== "granted") { setMsg(a === "prompt" ? "Click anywhere to let Chrome open the film folder." : "Chrome didn't allow the film folder — click Allow film folder."); return null; }
     const f = await gameFile(h, g, handles).catch(() => null);
-    if (!f) setMsg(`Can't find ${g.file || g.id} in ${g.folder || h.name} — Rescan, or check it's in the film folder.`);
-    return f;
+    if (f) return f;
+    const c = play?.clip ? await clipFile(h, play.clip).catch(() => null) : null;
+    if (c) return c;
+    setMsg(play?.clip ? `Can't find this play's clip (${play.clip.path}) or its full game.` : g.clips ? `${g.file || g.id}: the full game isn't here — this season is condensed, only its plays' clips are kept.` : `Can't find ${g.file || g.id} in ${g.folder || h.name} — Rescan, or check it's in the film folder.`);
+    return null;
   };
   // What the film window shows when there's no film: the way to connect it.
   const gate = !root ? { label: "Connect film folder", hint: "Pick C:\\KC Holdings\\KC Entertainment — it's remembered in this browser.", go: choose }
@@ -2086,8 +2092,8 @@ export default function FilmManager() {
     try { fh = await pickFilmFile(); } catch (e) { if (e.name !== "AbortError") setMsg(e.message); return null; }
     try {
       const f = await fh.getFile();
-      const id = gameIdOf(f.name);
       const path = await pathUnder(root, fh);
+      const id = filmIdFor(f.name, path && path.length > 1 ? path[0] : "", games);
       await saveFileHandle(id, fh);
       setHandles((h) => ({ ...h, [id]: fh }));
       const defense = teamKey(x.home) === teamKey(team) ? x.away : x.home;

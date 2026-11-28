@@ -10,7 +10,7 @@
 // (the arrow points down at him).
 //
 // props:
-//   file        a File (the game)
+//   file        a File (the game) — or a play's clip: file.offset = the game time of its 0
 //   range       { in, out } — loop a play; null for the whole game
 //   spots       [{ t, x, y, kind ("circle"|"arrow"), size, color, label }] —
 //               x/y normalized to the frame, size a fraction of its height,
@@ -135,7 +135,7 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
   useEffect(() => {
     const x = videoRef.current;
     if (!x) return undefined;
-    const on = () => { if (scrubNext.current != null) { const to = scrubNext.current; scrubNext.current = null; x.currentTime = to; } };
+    const on = () => { if (scrubNext.current != null) { const to = scrubNext.current; scrubNext.current = null; x.currentTime = (to) - OFF(); } };
     x.addEventListener("seeked", on);
     return () => x.removeEventListener("seeked", on);
   }, []);
@@ -146,7 +146,11 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
   // wheel zooms. It anchors on the first move.
   const keyGrab = useRef(null);
   const live = useRef({});
-  live.current = { range, spots, mode, washKeys, onTime, markTool, onMarkSize, editWash, autoPlay, quickMarks, onEnd, wheelWash, hud };
+  live.current = { range, spots, mode, washKeys, onTime, markTool, onMarkSize, editWash, autoPlay, quickMarks, onEnd, wheelWash, hud, off: file?.offset || 0 };
+  // A play's clip instead of its full game (user, 2026-11-28 — condensed
+  // seasons): file.offset is the game time of the clip's 0, so every time in
+  // and out of here stays in GAME seconds (marks, wash keys, trims unchanged).
+  const OFF = () => live.current.off || 0;
   const ended = useRef(false);
   // Moving a mark: where the hand has it (drawn there, saved on release).
   const markDrag = useRef(null);
@@ -162,7 +166,7 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
   // A new play: to its start.
   useEffect(() => {
     const v = videoRef.current;
-    if (v && range && v.readyState >= 1) { v.currentTime = range.in; if (autoPlay) v.play().catch(() => {}); }
+    if (v && range && v.readyState >= 1) { v.currentTime = (range.in) - OFF(); if (autoPlay) v.play().catch(() => {}); }
   }, [range?.in, range?.out, url]); // eslint-disable-line react-hooks/exhaustive-deps
   // A new play drops the unsaved framing; so does going back to the original.
   // Into the wash keeps it (user, 2026-11-27: a zoom opens the wash editor —
@@ -195,7 +199,7 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
   // What's on screen: the view being set, else the washed view (wash mode), else the whole frame.
   const viewNow = () => {
     const v = videoRef.current;
-    return draftRef.current || (live.current.mode === "wash" ? washAt(live.current.washKeys, v?.currentTime || 0) : FULL);
+    return draftRef.current || (live.current.mode === "wash" ? washAt(live.current.washKeys, (v?.currentTime || 0) + OFF()) : FULL);
   };
 
   // The draw loop.
@@ -207,9 +211,9 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
       const c = canvasRef.current;
       const L = live.current;
       if (v && c) {
-        if (L.range && v.currentTime >= L.range.out - 0.02 && !v.seeking) {
+        if (L.range && (v.currentTime + OFF()) >= L.range.out - 0.02 && !v.seeking) {
           // Play-through: the parent moves on (once); else the play loops.
-          if (L.onEnd) { if (!ended.current) { ended.current = true; L.onEnd(); } } else v.currentTime = L.range.in;
+          if (L.onEnd) { if (!ended.current) { ended.current = true; L.onEnd(); } } else v.currentTime = (L.range.in) - OFF();
         }
         const ctx = c.getContext("2d");
         const vw = v.videoWidth;
@@ -227,7 +231,7 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
           (L.spots || []).forEach((s0, i) => {
             if (s0 == null) return;
             const s = i === 0 && markDrag.current ? { ...s0, x: markDrag.current.x, y: markDrag.current.y } : s0;
-            const showing = L.markTool || markDrag.current || (L.range ? v.currentTime >= L.range.in - 0.05 && v.currentTime <= s.t + 0.05 : Math.abs(v.currentTime - s.t) <= 1);
+            const showing = L.markTool || markDrag.current || (L.range ? (v.currentTime + OFF()) >= L.range.in - 0.05 && (v.currentTime + OFF()) <= s.t + 0.05 : Math.abs((v.currentTime + OFF()) - s.t) <= 1);
             if (!showing) return;
             const px = ((s.x * vw - r.sx) / r.sw) * CW;
             const py = ((s.y * vh - r.sy) / r.sh) * CH;
@@ -254,7 +258,7 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
         const ink = inkRef?.current;
         if (ink && (!vw || v.readyState >= 2) && (ink.strokes?.length || ink.cur)) drawInk(ctx, ink.cur ? [...(ink.strokes || []), ink.cur] : ink.strokes, CW, CH);
         const now = performance.now();
-        if (now - last > 120) { last = now; L.onTime?.(v.currentTime, !v.paused); }
+        if (now - last > 120) { last = now; L.onTime?.((v.currentTime + OFF()), !v.paused); }
       }
       raf = requestAnimationFrame(tick);
     };
@@ -267,7 +271,7 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
     if (!apiRef) return;
     const v = () => videoRef.current;
     apiRef.current = {
-      seek: (t) => { if (v()) v().currentTime = Math.max(0, t); },
+      seek: (t) => { if (v()) v().currentTime = (Math.max(0, t)) - OFF(); },
       // Dragging the scrub bar: only the newest spot is sought — while one
       // seek is still decoding, the next waits (and is replaced), so the
       // film keeps up with the hand instead of chewing through a queue.
@@ -278,15 +282,15 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
         const to = R ? Math.min(R.out - 0.05, Math.max(R.in, t)) : Math.max(0, t);
         if (x.seeking) { scrubNext.current = to; return; }
         scrubNext.current = null;
-        x.currentTime = to;
+        x.currentTime = (to) - OFF();
       },
       play: () => v()?.play().catch(() => {}),
       pause: () => v()?.pause(),
       toggle: () => { const x = v(); if (!x) return; if (x.paused) x.play().catch(() => {}); else x.pause(); },
-      time: () => v()?.currentTime || 0,
-      duration: () => v()?.duration || 0,
+      time: () => (v()?.currentTime || 0) + OFF(),
+      duration: () => (v()?.duration || 0) + OFF(),
       paused: () => v()?.paused ?? true,
-      step: (frames) => { const x = v(); if (!x) return; x.pause(); x.currentTime = Math.max(0, x.currentTime + frames / FPS); },
+      step: (frames) => { const x = v(); if (!x) return; x.pause(); x.currentTime = (Math.max(0, (x.currentTime + OFF()) + frames / FPS)) - OFF(); },
       // Rewind like playing backwards (the video can't play in reverse): seek
       // back, wait for that frame to show, seek again — each step as far as
       // the real time passed × speed. stop() ends it.
@@ -300,18 +304,18 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
           if (!on) return;
           const R = live.current.range;
           const now = performance.now();
-          const to = x.currentTime - ((now - last) / 1000) * speed;
+          const to = (x.currentTime + OFF()) - ((now - last) / 1000) * speed;
           last = now;
           const floor = R ? R.in : 0;
-          if (x.currentTime <= floor + 0.01) { requestAnimationFrame(step); return; }
-          x.currentTime = Math.max(floor, to);
+          if ((x.currentTime + OFF()) <= floor + 0.01) { requestAnimationFrame(step); return; }
+          x.currentTime = (Math.max(floor, to)) - OFF();
         };
         const onSeeked = () => requestAnimationFrame(step);
         x.addEventListener("seeked", onSeeked);
         step();
         return () => { on = false; x.removeEventListener("seeked", onSeeked); };
       },
-      nudge: (s) => { const x = v(); if (!x) return; const R = live.current.range; const to = x.currentTime + s; x.currentTime = R ? Math.min(R.out - 0.05, Math.max(R.in, to)) : Math.max(0, to); },
+      nudge: (s) => { const x = v(); if (!x) return; const R = live.current.range; const to = (x.currentTime + OFF()) + s; x.currentTime = (R ? Math.min(R.out - 0.05, Math.max(R.in, to)) : Math.max(0, to)) - OFF(); },
       setRate: (r) => { const x = v(); if (x) x.playbackRate = r; setRateState(r); },
       // The film's real speed (Chrome puts a newly loaded file back to 1×, so a
       // remembered number could be stale — and a hold would "restore" it).
@@ -355,7 +359,7 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
   const onDown = (e) => {
     if (e.button !== 0) return;
     // With a tool picked (C / A): the click puts it down — and keep holding to slide it into place.
-    if (markTool && onMark) { const p = norm(e); const tm = videoRef.current?.currentTime || 0; videoRef.current?.pause(); onMark(p.x, p.y, tm); startMarkDrag(e, p); markDrag.current.place = { x: p.x, y: p.y, t: tm }; return; }
+    if (markTool && onMark) { const p = norm(e); const tm = (videoRef.current?.currentTime + OFF()) || 0; videoRef.current?.pause(); onMark(p.x, p.y, tm); startMarkDrag(e, p); markDrag.current.place = { x: p.x, y: p.y, t: tm }; return; }
     // Grab the mark and move it — smoothly, wherever the hand goes.
     if (quickMarks && onMarkMove && !(mode === "wash" && editWash) && onMarkAt(e)) { startMarkDrag(e, norm(e)); return; }
     // Hold on the film: drag pans (the wash), scroll zooms — keyed by the parent while held.
@@ -389,13 +393,13 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
     if (!quickMarks || !onQuickMark || markTool || (mode === "wash" && editWash)) return;
     if (e.detail === 2) {
       const p = norm(e);
-      const tm = videoRef.current?.currentTime || 0;
+      const tm = (videoRef.current?.currentTime + OFF()) || 0;
       clearTimeout(clickWait.current);
       clickWait.current = setTimeout(() => onQuickMark("circle", p.x, p.y, tm), 280);
     } else if (e.detail === 3) {
       clearTimeout(clickWait.current);
       const p = norm(e);
-      onQuickMark("arrow", p.x, p.y, videoRef.current?.currentTime || 0);
+      onQuickMark("arrow", p.x, p.y, (videoRef.current?.currentTime + OFF()) || 0);
     }
   };
   const onWheel = (e) => {
@@ -426,7 +430,7 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
               : fitHeight ? { width: `min(100%, calc(${fitHeight} * 16 / 9))`, aspectRatio: "16 / 9" }
                 : { width: "100%", aspectRatio: "16 / 9" }) }} />
       <video ref={videoRef} src={url || undefined} muted playsInline preload="auto" style={{ display: "none" }}
-        onLoadedMetadata={(e) => { e.currentTarget.playbackRate = 1; setRateState(1); if (range) e.currentTarget.currentTime = range.in; if (live.current.autoPlay) e.currentTarget.play().catch(() => {}); }} />
+        onLoadedMetadata={(e) => { e.currentTarget.playbackRate = 1; setRateState(1); if (range) e.currentTarget.currentTime = (range.in) - OFF(); if (live.current.autoPlay) e.currentTarget.play().catch(() => {}); }} />
       {!bare && <button type="button" onClick={toggleFull} title={full || stage ? "Exit full screen (F / Esc)" : "Full screen (F)"}
         style={{ position: "absolute", top: 8, right: 8, border: "none", borderRadius: 6, background: "rgba(0,0,0,0.55)", color: "#fff", fontSize: 16, fontWeight: 900, padding: "4px 9px", cursor: "pointer" }}>{full || stage ? "✕" : "⛶"}</button>}
       {sides && (stage || full || fitHeight) && ["left", "right"].map((edge) => sides[edge] ? (

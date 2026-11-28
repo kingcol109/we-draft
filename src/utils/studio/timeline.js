@@ -13,6 +13,9 @@
 //     a segment longer than its plays loops them.
 //   An asset over a play: a Scouting Card / Player ID at its start, a
 //     Play Result at its end (first time through only).
+//   A play's own edits (pauses, rewinds — utils/studio/playFx.js) set its
+//     length and which frame shows when.
+import { editLen, srcAt } from "./playFx";
 
 // The marks to set, in order: each segment after the intro, the verdict's
 // reveals inside the verdict. segKeys: segsOf(bd) keys; reveals: how many.
@@ -43,6 +46,23 @@ export function defaultMarks(segKeys, duration, times, reveals = 0, revealGap = 
     for (let r = 1; r <= reveals; r += 1) marks[`reveal${r}`] = Math.round((v + revealGap + (span * (r - 1)) / reveals) * 10) / 10;
   }
   return marks;
+}
+
+// Pins → marks (user, 2026-11-28: sections aren't laid out for you, the admin
+// pins each one). A section not pinned yet starts where the next pinned one
+// does (no time of its own); none pinned after it: the end. Reveal pins as
+// they are. The first section is at 0.
+export function fillMarks(segKeys, pins = {}, duration = 0) {
+  const out = { ...pins };
+  let next = duration;
+  for (let i = segKeys.length - 1; i >= 1; i -= 1) {
+    const k = segKeys[i];
+    const v = pins[k] != null ? Math.min(pins[k], next) : next;
+    out[k] = v;
+    next = v;
+  }
+  out[segKeys[0]] = 0;
+  return out;
 }
 
 const segEnd = (segKeys, marks, key, duration) => {
@@ -81,35 +101,48 @@ export function overlayViewAt({ segKeys, marks, duration, entries, animSec }, t)
 }
 
 // A segment's plays laid out: [{ ...item, play, start, end }] in timeline
-// seconds, back to back from the segment's start, looping until its end.
-// assign: { segKey: [{ play (index), in, out, overlay }] }; plays: the bin.
+// seconds, back to back from the segment's start. Every placed play runs in
+// full — the last one can run on into the next section (user, 2026-11-28:
+// film leaks over), and the next section's film starts once it's done.
+// A section with time left over loops its plays (the repeats cut at its end).
+// assign: { segKey: [{ play (index or play id), in, out, overlay }] }; plays: the bin
+// (an array by index, or an object by play id — plays[it.play] either way).
 export function filmLayout({ segKeys, marks, duration, assign, plays, loop = true }) {
   const out = [];
+  let carry = 0; // where the film before ran to
   segKeys.forEach((k) => {
-    const items = (assign?.[k] || []).filter((it) => plays[it.play] && it.out - it.in > 0.05);
+    const items = (assign?.[k] || []).filter((it) => plays[it.play] && editLen(it) > 0.05);
     if (!items.length) return;
-    const start = k === segKeys[0] ? 0 : marks[k] ?? 0;
+    const start0 = k === segKeys[0] ? 0 : marks[k] ?? 0;
     const end = segEnd(segKeys, marks, k, duration);
-    let at = start;
-    let pass = 0;
-    while (at < end - 0.01) {
+    if (end - start0 < 0.01) return; // a section with no time (not pinned)
+    let at = Math.max(start0, carry);
+    // The plays placed, each in full.
+    items.forEach((it, i) => {
+      const len = editLen(it);
+      out.push({ ...it, seg: k, index: i, pass: 0, start: at, end: at + len, src: plays[it.play] });
+      at += len;
+    });
+    // Time left: the plays again, cut at the section's end.
+    for (let pass = 1; loop && at < end - 0.01; pass += 1) {
       for (let i = 0; i < items.length && at < end - 0.01; i += 1) {
         const it = items[i];
-        const len = Math.min(it.out - it.in, end - at);
+        const len = Math.min(editLen(it), end - at);
         out.push({ ...it, seg: k, index: i, pass, start: at, end: at + len, src: plays[it.play] });
         at += len;
       }
-      pass += 1;
-      if (!loop) break;
     }
+    carry = at;
   });
   return out;
 }
 
-// The film at t → { item, srcTime } or null.
+// The film at t → { item, srcTime, mode (fwd | hold | rev), local } or null.
 export function filmAt(layout, t) {
   const item = layout.find((x) => t >= x.start && t < x.end);
-  return item ? { item, srcTime: item.in + (t - item.start) } : null;
+  if (!item) return null;
+  const s = srcAt(item, t - item.start);
+  return { item, srcTime: s.src, mode: s.mode, local: t - item.start };
 }
 
 // Asset timing on a play (first pass only): → { kind, p (0–1) } or null.
@@ -135,7 +168,7 @@ export function chaptersText(segs, marks) {
 // Auto-fill: the first plays to the intro (two), the rest split between
 // strengths and weaknesses by their lengths, in the sequence's order.
 export function autoAssign(segKeys, marks, duration, plays, introCount = 2) {
-  const list = plays.map((p, i) => ({ play: i, in: p.in, out: p.out, overlay: { kind: "none" } }));
+  const list = plays.map((p, i) => ({ play: p.id ?? i, in: p.in, out: p.out, overlay: { kind: "none" } }));
   const assign = {};
   if (!list.length) return assign;
   if (segKeys.includes("intro")) {
@@ -149,4 +182,26 @@ export function autoAssign(segKeys, marks, duration, plays, introCount = 2) {
   if (segKeys.includes("strengths")) assign.strengths = rest.slice(0, nS);
   if (segKeys.includes("weaknesses")) assign.weaknesses = rest.slice(nS);
   return assign;
+}
+
+// The strength / weakness tag on the film (user, 2026-11-28): a play in the
+// Strengths / Weaknesses section shows its tag (item.tagText) bottom left.
+// Plays back to back with the same tag keep it up (one run); a new tag
+// takes the old one out, then comes in. → { text, seg, start, end, in (0–1),
+// out (0–1: 1 = fully up, falls to 0 as the run ends) } or null.
+export const TAG_IN = 0.45;
+export const TAG_OUT = 0.35;
+export function tagAt(layout, t) {
+  const i = layout.findIndex((x) => t >= x.start && t < x.end);
+  if (i < 0 || !layout[i].tagText) return null;
+  const { seg, tagText: text } = layout[i];
+  const joins = (a, b) => a && b && a.seg === seg && b.seg === seg && a.tagText === text && b.tagText === text && Math.abs(a.end - b.start) < 0.02;
+  let a = i;
+  while (joins(layout[a - 1], layout[a])) a -= 1;
+  let b = i;
+  while (joins(layout[b], layout[b + 1])) b += 1;
+  const start = layout[a].start;
+  const end = layout[b].end;
+  const c01 = (v) => Math.max(0, Math.min(1, v));
+  return { text, seg, start, end, in: c01((t - start) / TAG_IN), out: c01((end - t) / TAG_OUT) };
 }

@@ -1,6 +1,6 @@
 import { parsePrproj, TICKS, baseName } from "./prproj";
 import { relativeParts } from "./filmFolder";
-import { assetAt, autoAssign, chaptersText, defaultMarks, filmAt, filmLayout, markOrder, overlayViewAt, segmentAt } from "./timeline";
+import { assetAt, autoAssign, chaptersText, defaultMarks, filmAt, filmLayout, markOrder, overlayViewAt, segmentAt, tagAt } from "./timeline";
 
 // A tiny project shaped like a real one: a sequence with two plays from two
 // games (the second one a nested sequence holding a play and a still).
@@ -129,4 +129,42 @@ describe("studio timeline", () => {
     const segs = segKeys.map((k) => ({ key: k, chapter: k }));
     expect(chaptersText(segs, { ...marks, background: 14.6 }).split("\n").slice(0, 2)).toEqual(["0:00 intro", "0:14 background"]);
   });
+});
+
+describe("tagAt (strength / weakness tag)", () => {
+  const L = [
+    { seg: "strengths", start: 10, end: 14, tagText: "Vision" },
+    { seg: "strengths", start: 14, end: 18, tagText: "Vision" },
+    { seg: "strengths", start: 18, end: 22, tagText: "Burst" },
+    { seg: "strengths", start: 22, end: 26, tagText: "" },
+    { seg: "weaknesses", start: 26, end: 30, tagText: "Burst" },
+  ];
+  test("same tag back to back stays up", () => {
+    const a = tagAt(L, 13.9);
+    const b = tagAt(L, 14.1);
+    expect(a).toMatchObject({ text: "Vision", start: 10, end: 18, in: 1, out: 1 });
+    expect(b).toMatchObject({ text: "Vision", start: 10, end: 18, out: 1 });
+  });
+  test("a new tag transitions: out, then in", () => {
+    expect(tagAt(L, 17.9).out).toBeLessThan(1);
+    expect(tagAt(L, 18.05)).toMatchObject({ text: "Burst", start: 18, end: 22 });
+    expect(tagAt(L, 18.05).in).toBeLessThan(1);
+  });
+  test("no tag, and a new section, break the run", () => {
+    expect(tagAt(L, 23)).toBeNull();
+    expect(tagAt(L, 27)).toMatchObject({ seg: "weaknesses", start: 26 });
+    expect(tagAt(L, 40)).toBeNull();
+  });
+});
+
+test("film leaks over: a section's last play runs into the next, which starts after it", () => {
+  const plays = { a: { id: "a" }, b: { id: "b" }, c: { id: "c" } };
+  const assign = {
+    one: [{ play: "a", in: 0, out: 6 }, { play: "b", in: 0, out: 6 }],
+    two: [{ play: "c", in: 0, out: 5 }],
+  };
+  const layout = filmLayout({ segKeys: ["one", "two"], marks: { one: 0, two: 10 }, duration: 30, assign, plays });
+  expect(layout.filter((x) => x.pass === 0).map((x) => [x.seg, x.start, x.end])).toEqual([["one", 0, 6], ["one", 6, 12], ["two", 12, 17]]);
+  // Section two's time left loops its play, cut at the end.
+  expect(layout[layout.length - 1].end).toBe(30);
 });

@@ -109,6 +109,28 @@ export function parseGameName(file) {
 }
 // A game's id: its file name, slugged (unique — one file, one name, one place).
 export const gameIdOf = (file) => String(file || "").replace(/\.[^.]+$/, "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+// The same file name in two seasons' folders (user, 2026-11-28: 2024's "LSU O
+// VS. FLORIDA D.mp4" beside 2025's — Caleb Banks's 2024 plays opened the 2025
+// game): the copy the library already has keeps the plain id, any other copy
+// is "{id}-{season}" (lsu-o-vs-florida-d-2024). A file outside the film
+// folders (a Downloads copy) has no season and goes on the plain id.
+export function filmIdFor(file, folder, games = []) {
+  const base = gameIdOf(file);
+  const own = games.find((g) => g.id === base);
+  const season = seasonOf(folder);
+  if (!own || !own.folder || !folder || !season || seasonOf(own.folder) === season) return base;
+  return `${base}-${season}`;
+}
+// A scan's files → their ids against the library (and each other: the first
+// copy of a name claims the plain id when the library has none yet).
+export function resolveIds(found, games = []) {
+  const seen = [...games];
+  return found.map((g) => {
+    const id = filmIdFor(g.file, g.folder, seen);
+    if (!seen.some((x) => x.id === id)) seen.push({ id, folder: g.folder });
+    return { ...g, id };
+  });
+}
 
 // ── Scanning ──
 // The film folders right under the root (and the root itself if it is one).
@@ -151,6 +173,24 @@ async function linkedFile(id) {
   return fh.getFile();
 }
 
+// A play's clip (a condensed season — scripts/film-condense/clipSeason.js):
+// clip.path is under the film root ("Film Clips/2024/{gameId}/….mp4"). The
+// File comes back with .offset = the game time of the clip's 0, which the
+// FilmPlayer adds to every time, so the play's game times work unchanged.
+export async function clipFile(root, clip) {
+  if (!root || !clip?.path) return null;
+  const parts = String(clip.path).split("/").filter(Boolean);
+  let dir = root;
+  for (const d of parts.slice(0, -1)) {
+    dir = await dir.getDirectoryHandle(d).catch(() => null); // eslint-disable-line no-await-in-loop
+    if (!dir) return null;
+  }
+  const fh = await dir.getFileHandle(parts[parts.length - 1]).catch(() => null);
+  if (!fh) return null;
+  const f = await fh.getFile();
+  f.offset = Number(clip.start) || 0;
+  return f;
+}
 // A game's File: through the scan's handle, else its folder / file under the root, else a file linked by hand.
 export async function gameFile(root, game, handles = {}) {
   const h = handles[game.id];

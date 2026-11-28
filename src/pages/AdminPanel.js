@@ -61,6 +61,7 @@ import { EARLY_LOOK } from "../utils/earlyLook";
 import AdminCombine from "../components/AdminCombine";
 import AdminSideGraphics from "../components/AdminSideGraphics";
 import AdminDraftBreakdowns from "../components/AdminDraftBreakdowns";
+import AdminClassBreakdowns from "../components/AdminClassBreakdowns";
 import AdminVideoAssets from "../components/AdminVideoAssets";
 import FilmManager from "../components/film/FilmManager";
 import AdminProDayIcons from "../components/AdminProDayIcons";
@@ -8397,14 +8398,21 @@ const VIDEO_GROUPS = [
       { key: "thumbanalytics", label: "Thumb Analytics" },
       { key: "outline", label: "Outline" },
       { key: "sidegraphics", label: "Side Graphics" },
+      // Small clips for those videos, made on request — Player Identification first (user, 2026-11-25).
+      { key: "videoassets", label: "Assets" },
+    ],
+  },
+  {
+    // Whole-video graphics packages (user, 2026-11-27: their own tab, out of Graphics).
+    key: "packages", label: "Packages", tabs: [
       // The player breakdown videos' frames (components/AdminDraftBreakdowns.jsx).
       { key: "breakdowns", label: "Draft Breakdowns" },
       // The same generator for transfer portal breakdowns (user, 2026-11-24).
       { key: "portalbreakdowns", label: "Portal Breakdowns" },
       // After the draft: Pick Grade in the verdict's place (user, 2026-11-24).
       { key: "reactions", label: "Draft Reactions" },
-      // Small clips for those videos, made on request — Player Identification first (user, 2026-11-25).
-      { key: "videoassets", label: "Assets" },
+      // A college team's 2027 recruiting class, one side of the ball per video (user, 2026-11-27).
+      { key: "classbreakdowns", label: "Recruiting Wrap-Up" },
     ],
   },
 ];
@@ -8915,6 +8923,7 @@ function VideosSection({ initialTab }) {
     {videoTab === "breakdowns" && <AdminDraftBreakdowns key="draft" kind="draft" />}
     {videoTab === "portalbreakdowns" && <AdminDraftBreakdowns key="portal" kind="portal" />}
     {videoTab === "reactions" && <AdminDraftBreakdowns key="reaction" kind="reaction" />}
+    {videoTab === "classbreakdowns" && <AdminClassBreakdowns />}
     {videoTab === "videoassets" && <AdminVideoAssets />}
     {videoTab === "thumbanalytics" && <AdminThumbAnalytics />}
     {videoTab === "manage" && (

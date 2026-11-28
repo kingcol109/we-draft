@@ -789,21 +789,23 @@ export default function FilmRemote() {
           ? <button type="button" style={{ ...big(), minHeight: 76, fontSize: 26 }} onClick={() => cmd("next")} disabled={!s.count} title="Next play">⏭</button>
           : <button type="button" style={{ ...big(), minHeight: 76 }} onClick={() => skip(5)}>+5s</button>}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: isPlayer ? "1fr 1fr" : "1fr 1fr 1fr 1fr", gap: 8 }}>
-        {isGame && <HoldBtn title="Hold to rewind" onStart={() => fastStart(-1)} onEnd={fastEnd} style={{ ...big(rate <= -2.9, BLUE), minHeight: 60, padding: 0, fontSize: 20 }}>◀◀</HoldBtn>}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 8 }}>
+        <HoldBtn title="Hold to rewind" onStart={() => fastStart(-1)} onEnd={fastEnd} style={{ ...big(rate <= -2.9, BLUE), minHeight: 60, padding: 0, fontSize: 20 }}>◀◀</HoldBtn>
         <HoldBtn title="Hold: slow motion backward" onStart={() => slowStart(-1)} onEnd={slowEnd} style={{ ...big(Math.abs(rate + 0.5) < 0.01, BLUE), minHeight: 60, padding: 0, fontSize: 17 }}>🐢 ◀</HoldBtn>
         <HoldBtn title="Hold: slow motion" onStart={() => slowStart(1)} onEnd={slowEnd} style={{ ...big(Math.abs(rate - 0.5) < 0.01, BLUE), minHeight: 60, padding: 0, fontSize: 17 }}>🐢 ▶</HoldBtn>
-        {isGame && <HoldBtn title="Hold to fast-forward" onStart={() => fastStart(1)} onEnd={fastEnd} style={{ ...big(rate >= 2.9, BLUE), minHeight: 60, padding: 0, fontSize: 20 }}>▶▶</HoldBtn>}
+        <HoldBtn title="Hold to fast-forward" onStart={() => fastStart(1)} onEnd={fastEnd} style={{ ...big(rate >= 2.9, BLUE), minHeight: 60, padding: 0, fontSize: 20 }}>▶▶</HoldBtn>
       </div>
     </div>
   );
   const tabletTransport = isPlayer ? (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 0.8fr 1.3fr 0.8fr 1fr", gap: 10 }}>
-      <button type="button" style={{ ...big(), whiteSpace: "nowrap", fontSize: 17, padding: "0 8px" }} onClick={() => cmd("prev")} disabled={!s.count}>⏮ Last play</button>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 0.7fr 0.7fr 1.2fr 0.7fr 0.7fr 1fr", gap: 8 }}>
+      <button type="button" style={{ ...big(), whiteSpace: "nowrap", fontSize: 16, padding: "0 6px" }} onClick={() => cmd("prev")} disabled={!s.count}>⏮ Last play</button>
+      <HoldBtn title="Hold to rewind" onStart={() => fastStart(-1)} onEnd={fastEnd} style={{ ...big(rate <= -2.9, BLUE), fontSize: 22 }}>◀◀</HoldBtn>
       <HoldBtn title="Hold: slow motion backward" onStart={() => slowStart(-1)} onEnd={slowEnd} style={big(Math.abs(rate + 0.5) < 0.01, BLUE)}>🐢 ◀</HoldBtn>
-      <button type="button" style={{ ...big(true, GOLD), color: "#00264d", fontSize: 24 }} onClick={toggle}>{playing ? "❚❚ Pause" : "▶ Play"}</button>
+      <button type="button" style={{ ...big(true, GOLD), color: "#00264d", fontSize: 22 }} onClick={toggle}>{playing ? "❚❚ Pause" : "▶ Play"}</button>
       <HoldBtn title="Hold: slow motion" onStart={() => slowStart(1)} onEnd={slowEnd} style={big(Math.abs(rate - 0.5) < 0.01, BLUE)}>🐢 ▶</HoldBtn>
-      <button type="button" style={{ ...big(), whiteSpace: "nowrap", fontSize: 17, padding: "0 8px" }} onClick={() => cmd("next")} disabled={!s.count}>Next play ⏭</button>
+      <HoldBtn title="Hold to fast-forward" onStart={() => fastStart(1)} onEnd={fastEnd} style={{ ...big(rate >= 2.9, BLUE), fontSize: 22 }}>▶▶</HoldBtn>
+      <button type="button" style={{ ...big(), whiteSpace: "nowrap", fontSize: 16, padding: "0 6px" }} onClick={() => cmd("next")} disabled={!s.count}>Next play ⏭</button>
     </div>
   ) : (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1.4fr 1fr 1fr 1fr", gap: 8 }}>

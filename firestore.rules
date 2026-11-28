@@ -766,6 +766,19 @@ service cloud.firestore {
     match /videoConcepts/{id} {
       allow read, write: if isAdmin();
     }
+    // Video package scripts (EDIT studio → Script, utils/studio/script.js)
+    // and the saved videos' card pictures (components/studio/SavedVideos.jsx),
+    // keyed {kind}_{playerId}. Admin-only.
+    match /videoScripts/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /videoSaves/{id} {
+      allow read, write: if isAdmin();
+    }
+    // The EDIT studio's plays per video (utils/studio/studioSave.js) — admin-only.
+    match /videoEdits/{id} {
+      allow read, write: if isAdmin();
+    }
     // Team trivia (admin Branding > Trivia) — rotated into We-Draft Live's
     // break cards and timeouts. Public read; admins write.
     match /teamTrivia/{id} {

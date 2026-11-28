@@ -199,7 +199,7 @@ export default function AdminYouTubeGraphics({ kind }) {
   const input = useMemo(() => (kind === "outline"
     ? { first, last, sub, table, games: Number(games) || 0, number, logo, cta, fillWindow, seed, ...(isFl ? { color: fl.color, accent: fl.accent, title: fl.title, live: fl.live, topLogo: KcsLogo, brandLogo: WdLogo, logoWhite: fl.logoWhite } : {}) }
     : isPt
-      ? { kind: pt.kind, first, last, kicker: pt.kicker, headline: pt.headline, from: schoolOf(pt.fromName), to: schoolOf(pt.toName), photo, adjust, brandLogo: WdLogo, layout: pt.layout }
+      ? { kind: pt.kind, first, last, kicker: pt.kicker, headline: pt.headline, from: schoolOf(pt.fromName), to: schoolOf(pt.toName), photo, adjust, brandLogo: WdLogo, layout: pt.layout, flip: pt.flip === true }
       : isGr
       ? { name: `${first} ${last}`.trim(), headline: g.headline, color: g.color, accent: g.accent, headColor: g.headColor, dotColor: g.dotColor, dots: g.dots, texture: g.texture, mesh: g.mesh, featureName: !!g.featureName, nameColor: g.nameColor, photo, adjust, brandLogo: WdLogo, logoWhite: g.logoWhite, photoBehind: g.photoBehind, layout: g.layout }
       : { name: `${first} ${last}`.trim(), tag, nameSize, tagSize, photo, adjust, logo, showLogo, iceEdge, seed }), [kind, isGr, isPt, isFl, gr, fl, pt, schoolBy, first, last, sub, table, games, number, logo, cta, fillWindow, tag, nameSize, tagSize, photo, adjust, showLogo, iceEdge, seed]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -243,7 +243,7 @@ export default function AdminYouTubeGraphics({ kind }) {
       if (!env || env.tpl !== tpl || tpl === "ice") return;
       const [x, y] = grPoint(e);
       const boxes = isPt ? portalThumbBoxes(input, env) : gameReviewBoxes(input, env);
-      const order = isPt ? ["kicker", "headline", "name", "schools", "logo", "photo"] : ["name", "headline", "logo", "photo"];
+      const order = isPt ? ["kicker", "headline", "name", "schools", "logo", "oldLogo", "photo"] : ["name", "headline", "logo", "photo"];
       const inBox = (b) => b && b[2] > 0 && x >= b[0] - 12 && x <= b[0] + b[2] + 12 && y >= b[1] - 12 && y <= b[1] + b[3] + 12;
       const hit = order.find((k) => inBox(boxes[k]));
       if (!hit) return;

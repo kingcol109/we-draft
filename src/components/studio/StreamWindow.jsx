@@ -17,9 +17,12 @@
 //   background.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { gamesByIds, LABEL_COLORS, LABELS, playsForPlayer } from "../../utils/film/data";
-import { gameFile, rootAccess, savedRoot } from "../../utils/film/library";
+import { clipFile, gameFile, rootAccess, savedRoot } from "../../utils/film/library";
 import { cropOf, drawMark, MARK_SIZES, washAt } from "../film/FilmPlayer";
 import { filmName } from "../../utils/film/schedule";
+
+// The video's time in GAME seconds (a clip plays shifted by its offset).
+const gt = (video) => video.currentTime + (Number(video.dataset.off) || 0);
 
 const W = 1920;
 const H = 1080;
@@ -62,7 +65,7 @@ export default function StreamWindow({ bd, draw, segs, boxes, onClose }) {
     }).catch((e) => setMsg(e.message));
     savedRoot().then(async (h) => { if (h) { setRoot(h); setAccess(await rootAccess(h)); } });
   }, [key]);
-  useEffect(() => () => Object.values(files.current).forEach((u) => URL.revokeObjectURL(u)), []);
+  useEffect(() => () => Object.values(files.current).forEach((u) => URL.revokeObjectURL(u.url)), []);
 
   // The frame for the chosen segment (its finished still — windows cut out).
   useEffect(() => {
@@ -83,13 +86,20 @@ export default function StreamWindow({ bd, draw, segs, boxes, onClose }) {
   const live = useRef({});
   live.current = { list, seg, washed, marks, face, access, root, games, now };
 
+  // → { url, off }: the full game, else (a condensed season) the play's clip —
+  // off = the game time of the clip's 0, so the play's game times still work.
   const urlFor = async (p) => {
     if (files.current[p.gameId]) return files.current[p.gameId];
+    const ck = p.clip?.path ? `clip:${p.clip.path}` : "";
+    if (ck && files.current[ck]) return files.current[ck];
     const g = games[p.gameId];
-    const f = g && live.current.access === "granted" ? await gameFile(live.current.root, g).catch(() => null) : null;
-    if (!f) return "";
-    files.current[p.gameId] = URL.createObjectURL(f);
-    return files.current[p.gameId];
+    const ok = live.current.access === "granted";
+    const f = g && ok ? await gameFile(live.current.root, g).catch(() => null) : null;
+    if (f) { files.current[p.gameId] = { url: URL.createObjectURL(f), off: 0 }; return files.current[p.gameId]; }
+    const c = ck && ok ? await clipFile(live.current.root, p.clip).catch(() => null) : null;
+    if (!c) return null;
+    files.current[ck] = { url: URL.createObjectURL(c), off: c.offset || 0 };
+    return files.current[ck];
   };
 
   // One frame: the film in the film window (washed or not, with its mark), the
@@ -104,11 +114,11 @@ export default function StreamWindow({ bd, draw, segs, boxes, onClose }) {
       const vh = video.videoHeight;
       const tg = tagOf(p);
       const keys = tg.wash?.keys || [];
-      const r = L.washed && keys.length ? cropOf(washAt(keys, video.currentTime), vw, vh) : { sx: 0, sy: 0, sw: vw, sh: vh };
+      const r = L.washed && keys.length ? cropOf(washAt(keys, gt(video)), vw, vh) : { sx: 0, sy: 0, sw: vw, sh: vh };
       // Fill the film window (16:9 both — a straight fit).
       ctx.drawImage(video, r.sx, r.sy, r.sw, r.sh, VID.x, VID.y, VID.w, VID.h);
       const s = tg.spot;
-      if (L.marks && s && Math.abs(video.currentTime - s.t) <= 1) {
+      if (L.marks && s && Math.abs(gt(video) - s.t) <= 1) {
         const kind = s.kind || (tg.legacy?.mark === "arrow" ? "arrow" : "circle");
         const px = VID.x + ((s.x * vw - r.sx) / r.sw) * VID.w;
         const py = VID.y + ((s.y * vh - r.sy) / r.sh) * VID.h;
@@ -154,11 +164,12 @@ export default function StreamWindow({ bd, draw, segs, boxes, onClose }) {
       idx = ((i % L.list.length) + L.list.length) % L.list.length;
       const p = L.list[idx];
       loading = true;
-      const url = await urlFor(p);
+      const src = await urlFor(p);
       if (stop) return;
-      if (!url) { setMsg("The film folder needs permission (or the game file is missing) — use Allow film folder."); loading = false; return; }
-      if (video.src !== url) video.src = url;
-      const go = () => { video.currentTime = rangeOf(p).in; video.play().catch(() => {}); loading = false; };
+      if (!src) { setMsg("The film folder needs permission (or the game file is missing) — use Allow film folder."); loading = false; return; }
+      if (video.src !== src.url) video.src = src.url;
+      video.dataset.off = String(src.off || 0);
+      const go = () => { video.currentTime = Math.max(0, rangeOf(p).in - src.off); video.play().catch(() => {}); loading = false; };
       if (video.readyState >= 1) go(); else video.onloadedmetadata = go;
     };
     load(0);
@@ -167,12 +178,12 @@ export default function StreamWindow({ bd, draw, segs, boxes, onClose }) {
       if (stop) return;
       const L = live.current;
       const p = L.list[idx];
-      if (p && !loading && video.readyState >= 1 && video.currentTime >= rangeOf(p).out - 0.03) load(idx + 1);
+      if (p && !loading && video.readyState >= 1 && gt(video) >= rangeOf(p).out - 0.03) load(idx + 1);
       const pop = popRef.current;
       if (pop?.canvas && !pop.win.closed) compose(pop.canvas.getContext("2d"), video, p);
       if (previewRef.current && !document.hidden) compose(previewRef.current.getContext("2d"), video, p);
       const tnow = performance.now();
-      if (tnow - lastUi > 300) { lastUi = tnow; setNow({ i: idx, t: p ? video.currentTime - rangeOf(p).in : 0 }); }
+      if (tnow - lastUi > 300) { lastUi = tnow; setNow({ i: idx, t: p ? gt(video) - rangeOf(p).in : 0 }); }
       raf(tick);
     };
     raf(tick);

@@ -13,6 +13,7 @@
 // AAC. One encode from the originals, at a high bitrate — the same single
 // generation a Premiere export makes.
 import { filmAt } from "./timeline";
+import { editOf, srcAt } from "./playFx";
 
 export const EXPORT = { fps: 30, videoBitrate: 16_000_000, audioBitrate: 192_000, width: 1920, height: 1080 };
 
@@ -41,24 +42,36 @@ export function drawCover(ctx, src, box) {
 
 /**
  * Renders the video to `writable` (a FileSystemWritableFileStream).
- * opts: { duration, faceFile, files: { path: File }, layout (filmLayout),
+ * opts: { duration, faceFile — or faceClips: [{ file, in, out }] (played back to
+ *   back; duration = their total), files: { path: File }, layout (filmLayout),
  *   boxesAt(t) → { VID, FACE, hold? } (the windows then; hold: no play on,
  *   keep the last film frame up), overlayAt(t) → Promise<CanvasImageSource|null> (the breakdown
- *   frame), assetAt(t) → Promise<CanvasImageSource|null>, onProgress({ i, n,
- *   status }), isCancelled() }
+ *   frame), assetAt(t) → Promise<CanvasImageSource|null>, cropAt(item, srcTime,
+ *   width, height) → { sx, sy, sw, sh } | null (a washed play's view at that
+ *   moment — null: the whole frame), tagAt(ctx, t) (draws the strength /
+ *   weakness tag on top), onProgress({ i, n, status }), isCancelled() }
  */
 export async function exportMp4(writable, opts) {
   const MB = await import("mediabunny");
-  const { duration, faceFile, files, layout, boxesAt, overlayAt, assetAt, onProgress = () => {}, isCancelled = () => false } = opts;
+  const { duration, faceFile, faceClips, files, layout, boxesAt, overlayAt, assetAt, cropAt = () => null, fxAt = null, tagAt = null, onProgress = () => {}, isCancelled = () => false } = opts;
   const { fps, width, height } = EXPORT;
   const n = Math.max(1, Math.round(duration * fps));
   onProgress({ i: 0, n, status: "Opening the files…" });
 
   const open = (file) => new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
-  const face = open(faceFile);
-  const faceVideo = await face.getPrimaryVideoTrack();
-  const faceAudio = await face.getPrimaryAudioTrack();
-  if (!faceVideo) throw new Error("the face cam file has no video track");
+  // The face cam: one recording, or clips back to back (utils/studio/faceCam.js).
+  const clips = (faceClips || [{ file: faceFile, in: 0, out: duration }]).map((c) => ({ ...c }));
+  let at = 0;
+  for (const c of clips) {
+    const input = open(c.file);
+    c.video = await input.getPrimaryVideoTrack(); // eslint-disable-line no-await-in-loop
+    c.audio = await input.getPrimaryAudioTrack(); // eslint-disable-line no-await-in-loop
+    if (!c.video) throw new Error(`the face cam clip ${c.file?.name || ""} has no video track`);
+    c.start = at;
+    at += c.out - c.in;
+    c.end = at;
+  }
+  const withAudio = clips.find((c) => c.audio);
 
   // One reader a game file, opened when first needed.
   const sinks = {};
@@ -81,15 +94,67 @@ export async function exportMp4(writable, opts) {
   const video = new MB.CanvasSource(canvas, { codec: "avc", bitrate: EXPORT.videoBitrate, keyFrameInterval: 2 });
   output.addVideoTrack(video, { frameRate: fps });
   let audio = null;
-  if (faceAudio) {
+  if (withAudio) {
     audio = new MB.AudioBufferSource({ codec: "aac", bitrate: EXPORT.audioBitrate });
     output.addAudioTrack(audio);
   }
   await output.start();
 
-  const times = (from, to) => { const a = []; for (let i = from; i < to; i += 1) a.push(i / fps); return a; };
-  const faceIt = new MB.VideoSampleSink(faceVideo).samplesAtTimestamps(times(0, n));
-  const audioIt = faceAudio ? new MB.AudioBufferSink(faceAudio).buffers(0, duration) : null;
+  // The face cam's frames: each clip's own iterator, from its in point.
+  let faceClip = -1;
+  let faceIt = null;
+  const faceFrame = async (t) => {
+    let k = clips.findIndex((c) => t < c.end);
+    if (k < 0) k = clips.length - 1;
+    if (k !== faceClip) {
+      await faceIt?.return?.();
+      faceClip = k;
+      const c = clips[k];
+      const ts = [];
+      for (let j = Math.ceil(c.start * fps - 1e-6); j / fps < c.end && j < n; j += 1) ts.push(c.in + Math.max(0, j / fps - c.start));
+      if (!ts.length) ts.push(c.in);
+      faceIt = new MB.VideoSampleSink(c.video).samplesAtTimestamps(ts);
+    }
+    return faceIt.next();
+  };
+
+  // Its audio: each clip's in → out, cut to the sample and laid end to end
+  // (a clip with no sound: silence its length).
+  const rate = withAudio ? withAudio.audio.sampleRate || 48000 : 48000;
+  const odd = clips.find((c) => c.audio && c.audio.sampleRate !== rate);
+  if (odd) throw new Error(`the face cam clips' sound doesn't match (${odd.file?.name}: ${odd.audio.sampleRate} Hz, the others ${rate} Hz) — record them all on the same settings`);
+  const chans = withAudio ? withAudio.audio.numberOfChannels || 2 : 2;
+  const slice = (buf, from, to) => {
+    const len = Math.max(0, to - from);
+    const out = new AudioBuffer({ length: Math.max(1, len), numberOfChannels: chans, sampleRate: buf ? buf.sampleRate : rate });
+    if (buf && len) for (let ch = 0; ch < chans; ch += 1) out.copyToChannel(buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1)).subarray(from, to), ch);
+    return len ? out : null;
+  };
+  async function* audioBuffers() {
+    for (const c of clips) {
+      const need = Math.round((c.out - c.in) * rate);
+      let have = 0;
+      if (c.audio) {
+        for await (const wb of new MB.AudioBufferSink(c.audio).buffers(c.in, c.out)) {
+          const buf = wb.buffer;
+          const sr = buf.sampleRate;
+          // The part of this buffer inside the clip.
+          const from = Math.max(0, Math.round((c.in - wb.timestamp) * sr));
+          const to = Math.min(buf.length, from + (need - have));
+          const piece = slice(buf, from, to);
+          if (piece) { have += piece.length; yield { buffer: piece, end: c.start + have / rate }; }
+          if (have >= need) break;
+        }
+      }
+      // Short (or silent): pad to its length, so the next clip stays in sync.
+      while (have < need) {
+        const len = Math.min(rate, need - have);
+        have += len;
+        yield { buffer: new AudioBuffer({ length: len, numberOfChannels: chans, sampleRate: rate }), end: c.start + have / rate };
+      }
+    }
+  }
+  const audioIt = withAudio ? audioBuffers() : null;
   let audioAt = 0;
   let audioDone = !audioIt;
   const pumpAudio = async (until) => {
@@ -97,7 +162,7 @@ export async function exportMp4(writable, opts) {
       const r = await audioIt.next(); // eslint-disable-line no-await-in-loop
       if (r.done) { audioDone = true; break; }
       await audio.add(r.value.buffer); // eslint-disable-line no-await-in-loop
-      audioAt = r.value.timestamp + r.value.duration;
+      audioAt = r.value.end;
     }
   };
 
@@ -117,13 +182,17 @@ export async function exportMp4(writable, opts) {
           // Every output frame inside this play → its source time.
           let j = i;
           const src = [];
-          while (j < n && j / fps < hit.item.end) { src.push(hit.item.in + (j / fps - hit.item.start)); j += 1; }
+          // A clip (condensed season): its File.offset is the game time of its 0.
+          const off = files[hit.item.src.path]?.offset || 0;
+          // (Its edits: pauses hold a frame, rewinds run back — playFx.srcAt.)
+          const ed = editOf(hit.item);
+          while (j < n && j / fps < hit.item.end) { src.push(Math.max(0, srcAt(hit.item, j / fps - hit.item.start, ed).src - off)); j += 1; }
           const sink = await sinkFor(hit.item.src.path); // eslint-disable-line no-await-in-loop
           cur = { item: hit.item, it: sink.samplesAtTimestamps(src) };
         }
       }
       const [fr, pl, ov, as] = await Promise.all([ // eslint-disable-line no-await-in-loop
-        faceIt.next(), cur ? cur.it.next() : null, overlayAt(t), assetAt(t),
+        faceFrame(t), cur ? cur.it.next() : null, overlayAt(t), assetAt(t),
       ]);
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, width, height);
@@ -133,14 +202,20 @@ export async function exportMp4(writable, opts) {
       if (playSample) {
         // Kept (as the last film frame) for a hold — the zoom out of the intro.
         if (!last) { last = document.createElement("canvas"); last.width = width; last.height = height; }
-        drawCover(last.getContext("2d"), playSample, { x: 0, y: 0, w: width, h: height });
+        // Washed: its crop at this moment of the play, filling the frame.
+        const crop = cropAt(cur.item, srcAt(cur.item, t - cur.item.start).src, playSample.displayWidth, playSample.displayHeight);
+        if (crop) playSample.draw(last.getContext("2d"), crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, width, height);
+        else drawCover(last.getContext("2d"), playSample, { x: 0, y: 0, w: width, h: height });
         drawCover(ctx, last, VID);
       } else if (hold && last) drawCover(ctx, last, VID);
+      // A play's circles / drawings, over the film.
+      if (fxAt && cur) await fxAt(ctx, cur.item, t - cur.item.start, VID); // eslint-disable-line no-await-in-loop
       if (faceSample) drawCover(ctx, faceSample, FACE);
       playSample?.close();
       faceSample?.close();
       if (ov) ctx.drawImage(ov, 0, 0, width, height);
       if (as) ctx.drawImage(as, 0, 0, width, height);
+      if (tagAt) tagAt(ctx, t);
       await video.add(t, 1 / fps); // eslint-disable-line no-await-in-loop
       if (i % 15 === 0) onProgress({ i, n, status: `Frame ${i + 1} of ${n}` });
     }
@@ -152,6 +227,6 @@ export async function exportMp4(writable, opts) {
     throw e;
   } finally {
     if (cur) await cur.it.return?.().catch(() => {});
-    await faceIt.return?.().catch(() => {});
+    await faceIt?.return?.().catch(() => {});
   }
 }

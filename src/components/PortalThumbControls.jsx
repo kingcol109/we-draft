@@ -29,6 +29,12 @@ export default function PortalThumbControls({ pt, setPt, schools, selected, setS
         <div style={{ flex: 1 }}><div style={label}>From</div><input list="pt-schools" style={field} value={pt.fromName} onChange={(e) => set({ fromName: e.target.value })} placeholder={schools ? "His old school" : "Loading schools…"} /></div>
         <div style={{ flex: 1 }}><div style={label}>To {pt.kind === "portal" ? "(blank: “?”)" : ""}</div><input list="pt-schools" style={field} value={pt.toName} onChange={(e) => setTo(e.target.value)} placeholder="His new school" /></div>
       </div>
+      {pt.kind === "transfer" && (
+        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 700 }}>
+          <input type="checkbox" checked={pt.flip === true} onChange={(e) => set({ flip: e.target.checked })} />
+          Flip him (mirrors his number)
+        </label>
+      )}
       <div>
         <div style={{ ...label, display: "flex" }}>
           Kicker
@@ -42,7 +48,7 @@ export default function PortalThumbControls({ pt, setPt, schools, selected, setS
       </div>
       <LayoutEditor elements={PT_ELEMENTS} labels={PT_LABELS} layout={pt.layout} setLayout={(fn) => setPt((x) => ({ ...x, layout: fn(x.layout || {}) }))}
         selected={selected} setSelected={setSelected} adjust={adjust} setAdjust={setAdjust} storageKey="ptLayoutDefault" templateName="Transfer Portal" setMsg={setMsg}
-        noSpacing={["schools", "logo"]} lineSpacing={["headline"]} />
+        noSpacing={["schools", "oldLogo", "logo"]} lineSpacing={["headline"]} />
     </>
   );
 }

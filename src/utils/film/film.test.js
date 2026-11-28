@@ -112,3 +112,18 @@ describe("washed plays", () => {
     expect(cropOf({ x: 0, y: 0, z: 2 }, 1280, 720)).toEqual({ sx: 0, sy: 0, sw: 640, sh: 360 });
   });
 });
+
+describe("same file name in two seasons (2026-11-28)", () => {
+  const { filmIdFor, resolveIds } = require("./library");
+  const lib = [{ id: "lsu-o-vs-florida-d", folder: "All22 store" }];
+  it("the library's copy keeps the plain id, another season's copy gets the year", () => {
+    expect(filmIdFor("LSU O VS. FLORIDA D.mp4", "All22 store", lib)).toBe("lsu-o-vs-florida-d");
+    expect(filmIdFor("LSU O VS. FLORIDA D.mp4", "All22 2024", lib)).toBe("lsu-o-vs-florida-d-2024");
+    expect(filmIdFor("LSU O VS. FLORIDA D.mp4", "Downloads", lib)).toBe("lsu-o-vs-florida-d");
+    expect(filmIdFor("NEW O VS. GAME D.mp4", "All22 2024", lib)).toBe("new-o-vs-game-d");
+  });
+  it("a scan: the first copy of a new name claims the plain id", () => {
+    const out = resolveIds([{ file: "A O VS. B D.mp4", folder: "Al22 2026" }, { file: "A O VS. B D.mp4", folder: "All22 store" }, { file: "LSU O VS. FLORIDA D.mp4", folder: "All22 2024" }], lib);
+    expect(out.map((g) => g.id)).toEqual(["a-o-vs-b-d", "a-o-vs-b-d-2025", "lsu-o-vs-florida-d-2024"]);
+  });
+});

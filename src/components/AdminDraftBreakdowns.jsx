@@ -38,7 +38,7 @@
 // Comps come from the draft history (utils/draftSim/draftHistory.json,
 // 2000–2026): a pick's name, year, round, pick and team.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { collection, doc, FieldPath, getDoc, getDocs, limit, query, setDoc, updateDoc, where } from "firebase/firestore";
+import { collection, deleteField, doc, FieldPath, getDoc, getDocs, limit, query, setDoc, updateDoc, where } from "firebase/firestore";
 import { db } from "../firebase";
 import { NFL_TEAM_ABBRS, teamNameFromAbbr } from "./MarginAds";
 import { fetchNflBranding } from "../utils/draftProfileData";
@@ -53,10 +53,13 @@ import KingColdLogo from "../assets/KingColdSports.png";
 import WeDraftLogo from "../assets/Logo2.png";
 // The community card's gold bar: the outlined blue We-Draft.com (user, 2026-11-24).
 import WeDraftOutline from "../assets/LogoOutlineBlue.png";
-import { fetchPortalManual } from "../utils/portalData";
+import { fetchPortalManual, ROSTER_GROUPS } from "../utils/portalData";
+import { classOf, groupOfPos, normName, teamRoom } from "../utils/studio/teamRoom";
+import { GRAD_ICON, NFL_ICON } from "./DepartureIcon";
 import { SILHOUETTE, BAND } from "../utils/proDayIcon";
 import BreakdownStudio from "./studio/BreakdownStudio";
 import StreamWindow from "./studio/StreamWindow";
+import SavedVideos from "./studio/SavedVideos";
 
 // The portal's arrows, white (for the dark thumbnail).
 const PORTAL_LOGO_WHITE = "/logos/transfer-portal-white.svg";
@@ -125,6 +128,9 @@ export const boxesFor = (bd, view) => {
   return { VID, FACE };
 };
 const TRACK = { x: 36, y: 980, w: 1440, h: 64 };
+// New Team Fit breaks out of the film window (user, 2026-11-28): no name
+// header — the card runs from the top down to the tracker, left of the panel.
+const FIT_BOX = { x: 36, y: 36, w: 1440, h: 924 };
 const RIBBON_H = 64;
 
 const SEGMENTS = [
@@ -137,10 +143,17 @@ const SEGMENTS = [
 ];
 // A draft reaction's verdict is its Pick Grade.
 const reactionMode = (bd) => bd?.mode === "reaction";
-export const segsOf = (bd) => (reactionMode(bd) ? SEGMENTS.map((s) => (s.key === "verdict" ? { key: "pickgrade", label: "PICK GRADE", chapter: "Pick Grade" } : s)) : SEGMENTS);
+export const segsOf = (bd) => (reactionMode(bd) ? SEGMENTS.map((s) => (s.key === "verdict" ? { key: "pickgrade", label: "PICK GRADE", chapter: "Pick Grade" } : s))
+  : bd?.mode === "portal" ? SEGMENTS.map((s) => (s.key === "verdict" ? fitSeg(bd) : s)) : SEGMENTS);
+// The portal's verdict in the tracker: the new school's short name + FIT ("FSU FIT"); still in the portal: NEW TEAM FIT.
+const fitSeg = (bd) => {
+  const short = bd?.toSchool ? String(bd.toBrand?.Short || bd.toSchool).trim() : "";
+  return short ? { key: "verdict", label: `${short.toUpperCase()} FIT`, chapter: `${short} Fit` } : { key: "verdict", label: "NEW TEAM FIT", chapter: "New Team Fit" };
+};
 export const DEFAULT_TIMES = { intro: 15, background: 30, strengths: 80, weaknesses: 55, verdict: 45, pickgrade: 40, community: 15 };
-// A portal breakdown's verdict is no grade / comp / fits — it celebrates the move.
-const PORTAL_CHAPTERS = { verdict: "The Verdict" };
+// A portal breakdown's verdict is no grade / comp / fits — it's New Team Fit
+// (user, 2026-11-28): his new school's room at his position, labeled
+// "{Short} Fit" (fitSeg below).
 const VERDICT_ITEMS = [["grade", "Draft grade"], ["comp", "Player comp"], ["fits", "Team fits"]];
 
 // ── Fonts: the stylesheet once, then each face loaded before drawing ──
@@ -406,7 +419,7 @@ const countUp = (value, p) => {
   return `${m[1]}${txt}${m[3]}`;
 };
 // Each animation's length (s); a clip then holds its last frame ANIM_HOLD more.
-export const ANIM_SECONDS = { intro: 3.2, background: 2.6, list: 1.6, swap: 2.2, verdict: 1.8, reveal: 1.5, community: 3, celebrate: 4, pickgrade: 2.4 };
+export const ANIM_SECONDS = { intro: 3.2, background: 2.6, list: 1.6, swap: 2.2, verdict: 1.8, reveal: 1.5, community: 3, teamfit: 3.6, pickgrade: 2.4 };
 // A portal background runs longer: the new school lands on the career path last.
 // A reaction's background opens on the draft moment first.
 // Everyone else's intro is the cold open (its name tag and hook), and their
@@ -462,7 +475,9 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   ]);
   // A portal breakdown's background tile watermark: the new school's.
   const tileLogo = portalOn && bd.toSchool ? toLogoDark || logo : reaction ? pickLogo || logo : logo;
-  const img = { logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
+  // New Team Fit: his new school's room (Transfer Portal team page data).
+  const teamFit = portalOn && view.seg === "verdict" ? await teamFitOf(bd).catch(() => null) : null;
+  const img = { teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
   // Everything loaded — from here the drawing is synchronous, so the theme
   // can't leak into another frame being drawn at the same time.
   // A reaction's thumbnail is in the NFL team's colors.
@@ -471,7 +486,10 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   ctx.clearRect(0, 0, W, H);
   ctx.textBaseline = "alphabetic";
   if (view.seg === "title") {
-    if (portalOn) drawTitlePortal(ctx, bd, img);
+    // Portal: always the Transferred layout (user, 2026-11-28) — still in the
+    // portal, the new school's spot holds the portal mark + TRANSFER PORTAL,
+    // so picking his new school later is all it takes.
+    if (portalOn) drawTitlePortalMove(ctx, bd, img);
     else drawTitle(ctx, bd, reaction ? { ...img, logo: pickLogo || logo } : img);
     return;
   }
@@ -494,14 +512,15 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   backdrop(ctx, 0, 0, W, H);
   // Portal: the header's logo is the new school's — in the intro's clip it
   // swaps over from the old one as the move lands.
-  if (portalOn) {
+  const fitView = portalOn && view.seg === "verdict";
+  if (fitView) { /* New Team Fit: no name header — the card takes the room */ } else if (portalOn) {
     const swapP = view.anim === "intro" ? phase(view.t, 0.5, 0.7) : 1;
     const oldL = fromLogoDark || logo;
     const newL = bd.toSchool ? toLogoDark || logo : oldL;
     drawHeader(ctx, bd, swapP >= 1 ? newL : oldL, swapP > 0 && swapP < 1 ? { logo: newL, p: swapP } : null);
   } else drawHeader(ctx, bd, reaction ? pickLogo || logo : logo);
   // The film window is always cut out; a card fills it in over the footage.
-  frameBox(ctx, VID, GOLD, 6, 12, true);
+  frameBox(ctx, fitView ? FIT_BOX : VID, GOLD, 6, 12, true);
   // A reaction's background clip: the draft moment, then it slides off and
   // the background card fills in (on its own time, bt).
   const moment = reaction && view.seg === "background" && tin != null;
@@ -509,7 +528,7 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   if (view.seg === "background") cardBackground(ctx, bd, img, bt);
   if (moment && tin < 0.62) cardDraftMoment(ctx, bd, img, Math.min(1, tin / 0.46), phase(tin, 0.5, 0.62));
   if (view.seg === "pickgrade") cardPickGrade(ctx, bd, img, tin);
-  if (view.seg === "verdict") { if (portalOn) cardCelebrate(ctx, bd, img, tin); else cardVerdict(ctx, bd, view, img, tin); }
+  if (view.seg === "verdict") { if (portalOn) cardTeamFit(ctx, bd, img, tin); else cardVerdict(ctx, bd, view, img, tin); }
   if (view.seg === "community") cardCommunity(ctx, bd, img, tin);
   drawPanel(ctx, bd, view, img, bt);
   drawTracker(ctx, view.seg, phase(tin, 0, 0.4), segsOf(bd));
@@ -1633,6 +1652,7 @@ const hookLines = (text) => {
 // By default they all fit the left half: he takes up the right.
 export const THUMB_PIECES = {
   name: "Player name", info: "School logo + position", eyebrow: "Name eyebrow", hook: "Hook words", graphic: "Draft Breakdown graphic", draft: "NFL Draft logo",
+  oldLogo: "Old school logo", school: "New school", wd: "We-Draft.com logo",
 };
 const TEXT_W = 860;
 function drawTitle(ctx, bd, { logo, cutout, draft, wd }) {
@@ -1891,70 +1911,197 @@ function panelMove(ctx, bd, { fromLogo, toLogo }, t) {
 // cut off by a diagonal in the new school's accent with the portal's arrows
 // on it; everything else is the new school (the theme): its colors, its
 // logo behind him. TRANSFER PORTAL BREAKDOWN, the name, the move, We-Draft.com.
-function drawTitlePortal(ctx, bd, { cutout, wd, portal, fromLogoDark, fromLogo, toLogoDark }) {
-  backdrop(ctx, 0, 0, W, H, BLUE, DEEP);
-  if (bd.toSchool) contain(ctx, toLogoDark, 940, 40, 940, 940, 0.16);
-  // The old school's corner.
-  const cw = 760;
-  const ch = 520;
+// He's landed (user, 2026-11-27: the Graphics → Thumbnail "Transferred"
+// look — utils/youtube/portalthumb.js — brought here so the two match):
+// HIM on the left, his old school's logo big and faded into the top-left of
+// the ground with a faint wash of its color down his side; a trail of
+// chevrons runs right from it, behind him, into the new school's logo + name
+// heading one column just right of him; his name under it (first name in the
+// accent, LAST NAME white, a slanted bar exactly under it); We-Draft.com
+// bottom right. Everything but his side is the new school (the theme).
+// Pieces (bd.thumbLayout): oldLogo, school, name, wd — dragged on the
+// preview, sized in the editor. He's placed by bd.portalThumbPos (his own
+// key: a draft-style thumbPos put him on the right), flipped by bd.thumbFlip.
+export const PORTAL_THUMB_POS = { x: 560, y: 1500, s: 1.45 }; // helmet near the top, legs off the bottom
+const PT_X0 = 900;
+const PT_RX = W - 72;
+export function drawTitlePortalMove(ctx, bd, { cutout, wd, portal, fromLogoDark, fromLogo, toLogoDark, toLogo }) {
+  const boxes = {};
+  // A piece drawn at its place, then moved and sized about its top-left corner.
+  const piece = (key, box, fn) => {
+    const L = { dx: 0, dy: 0, s: 1, ...(bd.thumbLayout?.[key] || {}) };
+    ctx.save();
+    ctx.translate(box.x + L.dx, box.y + L.dy);
+    ctx.scale(L.s, L.s);
+    ctx.translate(-box.x, -box.y);
+    fn();
+    ctx.restore();
+    boxes[key] = { x: box.x + L.dx, y: box.y + L.dy, w: box.w * L.s, h: box.h * L.s };
+  };
+  const shadowed = (fn, blur = 16, oy = 6) => { ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = blur; ctx.shadowOffsetY = oy; fn(); ctx.restore(); };
+  // The old school's color (the wash down his side).
   const c1 = bd.fromBrand?.Color1;
   const c2 = bd.fromBrand?.Color2;
-  const raw = isHex(c1) && lum(c1) < 0.6 ? c1 : isHex(c2) && lum(c2) < 0.6 ? c2 : "#3a4556";
-  const fc = `#${String(raw).trim().replace("#", "")}`;
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(0, 0); ctx.lineTo(cw, 0); ctx.lineTo(0, ch); ctx.closePath();
-  ctx.clip();
-  const g = ctx.createLinearGradient(0, 0, cw * 0.5, ch * 0.7);
-  g.addColorStop(0, fc);
-  g.addColorStop(1, darken(fc, 0.45));
+  const fc = isHex(c1) ? `#${String(c1).trim().replace("#", "")}` : isHex(c2) ? `#${String(c2).trim().replace("#", "")}` : "#3a4556";
+
+  // The ground: the new school, dark on his side (left).
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, darken(BLUE, 0.65));
+  g.addColorStop(0.6, darken(BLUE, 0.25));
+  g.addColorStop(1, BLUE);
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, cw, ch);
-  stripes(ctx, 0, 0, cw, ch, 0.06);
-  contain(ctx, fromLogoDark || fromLogo, 40, 34, 330, 250);
-  ctx.restore();
-  // The cut: an accent band with a white edge, the portal's arrows on it.
-  const cut = (off, color, lw) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = lw;
+  ctx.fillRect(0, 0, W, H);
+  // Big faint arrowheads across it, all pointing to the new school.
+  ctx.fillStyle = "rgba(255,255,255,0.04)";
+  for (let i = 0; i < 9; i += 1) {
+    const x = i * 250 - 420;
     ctx.beginPath();
-    ctx.moveTo(cw + off, -20);
-    ctx.lineTo(-20, ch + off * (ch / cw) + 14);
-    ctx.stroke();
-  };
-  cut(14, GOLD, 26);
-  cut(34, alpha("#ffffff", 0.85), 6);
-  const mx = cw / 2 + 12;
-  const my = ch / 2 + 8;
-  ctx.beginPath();
-  ctx.arc(mx, my, 66, 0, Math.PI * 2);
-  ctx.fillStyle = NAVY;
-  ctx.fill();
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = GOLD;
-  ctx.stroke();
-  contain(ctx, portal, mx - 42, my - 42, 84, 84);
-  placeCutoutFx(ctx, cutout, { ...DEFAULT_THUMB_POS, ...(bd.thumbPos || {}) }, THUMB_H, thumbFx(bd));
-  // The words, under the corner.
-  const x = 96;
-  ctx.font = disp(46);
-  const badge = "TRANSFER PORTAL BREAKDOWN";
-  const bw = ctx.measureText(badge).width + 48;
-  rr(ctx, x, 560, bw, 64, 32);
-  ctx.fillStyle = GOLD;
-  ctx.fill();
-  ctx.fillStyle = NAVY;
-  fit(ctx, badge, x + bw / 2, 607, bw - 30, 46, 20, "center");
-  ctx.fillStyle = "#ffffff";
-  fit(ctx, String(bd.first || "FIRST").toUpperCase(), x, 752, 860, 140, 60);
-  ctx.fillStyle = GOLD;
-  fit(ctx, String(bd.last || "LAST").toUpperCase(), x - 4, 930, 900, 210, 80);
-  ctx.fillStyle = "#ffffff";
+    ctx.moveTo(x, -60); ctx.lineTo(x + 60, -60); ctx.lineTo(x + 500, 540); ctx.lineTo(x + 60, 1140); ctx.lineTo(x, 1140); ctx.lineTo(x + 440, 540);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const shade = ctx.createLinearGradient(0, 0, W, 0);
+  shade.addColorStop(0, "rgba(0,0,0,0.55)");
+  shade.addColorStop(0.55, "rgba(0,0,0,0.15)");
+  shade.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, W, H);
+  // His side: a faint wash of the old school's color, gone by mid-frame.
+  const wash = ctx.createLinearGradient(0, 0, W, 0);
+  wash.addColorStop(0, alpha(fc, 0.42));
+  wash.addColorStop(0.3, alpha(fc, 0.2));
+  wash.addColorStop(0.52, alpha(fc, 0));
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, W, H);
+
+  // The old school's logo, big and faded into the top-left (behind him).
+  const od = 380;
+  const old = fromLogoDark || fromLogo;
+  if (old) piece("oldLogo", { x: 24, y: 24, w: od, h: od }, () => contain(ctx, old, 24, 24, od, od, 0.22));
+  const OL = { dx: 0, dy: 0, s: 1, ...(bd.thumbLayout?.oldLogo || {}) };
+
+  // The new school heading the column: its logo, its name beside it.
+  const lg = 160;
+  const cy = lg / 2 + 44;
+  const SL = { dx: 0, dy: 0, s: 1, ...(bd.thumbLayout?.school || {}) };
+  const sx = PT_X0 + SL.dx;
+  const scy = 44 + SL.dy + (lg * SL.s) / 2; // where the row's middle ends up
+  // The trail: chevrons pointing right, from the old logo into the new one, brightening as they go.
+  const tx0 = 24 + OL.dx + od * OL.s * 0.8;
+  const tx1 = sx - 24;
+  const th = lg * 0.56;
+  if (tx1 - tx0 > 60) {
+    const cw = th * 0.62;
+    const n = Math.max(1, Math.floor((tx1 - tx0) / cw));
+    shadowed(() => {
+      ctx.strokeStyle = GOLD;
+      ctx.lineWidth = th * 0.13;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (let i = 0; i < n; i += 1) {
+        const x = tx0 + i * cw;
+        ctx.globalAlpha = 0.25 + (i / Math.max(1, n - 1)) * 0.75;
+        ctx.beginPath();
+        ctx.moveTo(x + cw * 0.2, scy - th / 2);
+        ctx.lineTo(x + cw * 0.78, scy);
+        ctx.lineTo(x + cw * 0.2, scy + th / 2);
+        ctx.stroke();
+      }
+    });
+  }
+
+  // Him, big on the left (legs off the bottom), over the trail, under the words.
+  const pos = { ...PORTAL_THUMB_POS, ...(bd.portalThumbPos || {}) };
+  ctx.save();
+  if (bd.thumbFlip) { ctx.translate(pos.x, 0); ctx.scale(-1, 1); ctx.translate(-pos.x, 0); }
+  placeCutoutFx(ctx, cutout, pos, THUMB_H, thumbFx(bd));
+  ctx.restore();
+
+  // The new school's row.
+  // Not landed yet: TRANSFER PORTAL (and the portal mark for the logo), same spot.
+  const name = String(bd.toSchool || "TRANSFER PORTAL").toUpperCase();
   ctx.letterSpacing = "2px";
-  const move = bd.toSchool ? `${bd.fromSchool || "?"} → ${bd.toSchool}` : `${bd.fromSchool || bd.school} · IN THE PORTAL`;
-  fit(ctx, [bd.pos, move].filter(Boolean).join("  ·  ").toUpperCase(), x + 4, 990, 860, 44, 18, "left", (sz) => body(sz, 800));
+  const hx = PT_X0 + lg + 34;
+  const hw = Math.max(200, PT_RX - hx);
+  const fitSize = (t) => { let s = 170; ctx.font = disp(s); while (s > 30 && ctx.measureText(t).width > hw) { s -= 2; ctx.font = disp(s); } return s; };
+  const sizeOf = (ls) => Math.min(...ls.map(fitSize), lg / (0.86 + 0.88 * (ls.length - 1)));
+  let hl = name ? [name] : [];
+  // A long one-line name goes on two lines when that's bigger (FLORIDA / STATE).
+  if (hl.length === 1 && name.includes(" ")) {
+    const w = name.split(" ");
+    let best = null;
+    for (let i = 1; i < w.length; i += 1) {
+      const two = [w.slice(0, i).join(" "), w.slice(i).join(" ")];
+      const z = sizeOf(two);
+      if (!best || z > best.z) best = { two, z };
+    }
+    if (best && best.z > sizeOf(hl) * 1.15) hl = best.two;
+  }
+  const hs = hl.length ? sizeOf(hl) : 0;
+  const step = hs * 0.88;
+  const hh = hl.length ? hs * 0.86 + step * (hl.length - 1) : 0;
+  const htop = cy - hh / 2;
+  ctx.font = disp(hs);
+  const hwid = hl.length ? Math.max(...hl.map((t) => ctx.measureText(t).width)) : 0;
+  piece("school", { x: PT_X0, y: 44, w: hx + hwid - PT_X0, h: Math.max(lg, hh) }, () => {
+    const nl = bd.toSchool ? toLogoDark || toLogo : portal;
+    if (nl) shadowed(() => contain(ctx, nl, PT_X0, cy - lg / 2, lg, lg));
+    shadowed(() => {
+      ctx.fillStyle = "#ffffff";
+      ctx.font = disp(hs);
+      ctx.letterSpacing = "2px";
+      hl.forEach((t, i) => ctx.fillText(t, hx, htop + hs * 0.82 + i * step));
+    });
+  });
   ctx.letterSpacing = "0px";
-  contain(ctx, wd, x, 1012, 420, 52, 1, true);
+
+  // His name, right under it in the same column.
+  const rowEnd = 44 + Math.max(lg, hh);
+  const first = String(bd.first || "FIRST").toUpperCase().trim();
+  const last = String(bd.last || "LAST").toUpperCase().trim();
+  const NW = PT_RX - PT_X0;
+  ctx.letterSpacing = "3px";
+  const fitN = (t, max) => { let s = max; ctx.font = disp(s); while (s > 40 && ctx.measureText(t).width > NW) { s -= 2; ctx.font = disp(s); } return s; };
+  const fs = fitN(first, 170);
+  const ls = fitN(last, 250);
+  ctx.font = disp(fs);
+  const fw = ctx.measureText(first).width;
+  ctx.font = disp(ls);
+  const lw0 = ctx.measureText(last).width;
+  ctx.letterSpacing = "0px";
+  const BAR = 34;
+  const ny = rowEnd + 70;
+  const lTop = ny + fs * 0.9 + 2;
+  const nh = fs * 0.9 + 2 + ls * 0.86 + 22 + BAR;
+  piece("name", { x: PT_X0, y: ny, w: Math.max(fw, lw0), h: nh }, () => {
+    shadowed(() => {
+      ctx.letterSpacing = "3px";
+      ctx.fillStyle = GOLD;
+      ctx.font = disp(fs);
+      ctx.fillText(first, PT_X0, ny + fs * 0.82);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = disp(ls);
+      ctx.fillText(last, PT_X0, lTop + ls * 0.82);
+      ctx.letterSpacing = "0px";
+      // Slanted, exactly under his last name.
+      const yb = lTop + ls * 0.86 + 22;
+      ctx.fillStyle = GOLD;
+      ctx.beginPath();
+      ctx.moveTo(PT_X0 + BAR * 0.6, yb); ctx.lineTo(PT_X0 + lw0, yb); ctx.lineTo(PT_X0 + lw0 - BAR * 0.6, yb + BAR); ctx.lineTo(PT_X0, yb + BAR);
+      ctx.closePath();
+      ctx.fill();
+    });
+  });
+
+  // We-Draft.com, bottom right (clear of his legs).
+  if (wd) {
+    const lw = 440;
+    const lh = (wd.height / wd.width) * lw;
+    const lx = PT_RX - lw;
+    const ly = H - 44 - lh;
+    piece("wd", { x: lx, y: ly, w: lw, h: lh }, () => shadowed(() => ctx.drawImage(wd, lx, ly, lw, lh)));
+  }
+  ctx.canvas.titleBoxes = boxes;
 }
 
 // The career path a portal breakdown shows: the new school (or "?" while
@@ -2015,163 +2162,241 @@ function drawState(ctx, st, cx, cy, size) {
   ctx.restore();
 }
 
-// A portal breakdown's verdict: no grade, comp or fits (user, 2026-11-24) —
-// a card celebrating the move, laid out like the portal thumbnail (user,
-// 2026-11-24): the old school in the top-left corner (its colors, its
-// logo), cut off by the accent stripe with the portal's arrows on it; the
-// rest the new school — its logo behind him, his cutout (the thumbnail's,
-// placed the same way, scaled into the window); WELCOME TO / the school /
-// his name bottom left; confetti. Still in the portal: WHERE WILL HE LAND?
-// and a "?" where the new logo goes.
-// Animated: the card fills in, the corner slides in, the stripe cuts
-// across, the portal disc spins in, the new logo rings in behind him as he
-// rises, the words land, confetti falls.
+// ── New Team Fit (user, 2026-11-28) ──
+// A portal breakdown's last-but-one screen (it replaces the "welcome"
+// celebration): the new school's room at HIS position group only — its
+// 2027 roster (returning, portal additions marked NEW with the school they
+// came from, high school signees), him highlighted, and who left (grad cap:
+// out of eligibility; NFL shield: the draft; → and the school: transferred;
+// the portal mark: still in it). Both lists ordered by year (most
+// experienced first). Data: the Transfer Portal team page's built roster
+// (compSnapshots/_portal_{slug}) with the admin's manual entries laid over
+// it, the same as /portal/{team}/roster.
+export const FIT_GROUPS = ROSTER_GROUPS;
+export const fitGroup = (bd) => bd.fitPos || groupOfPos(bd.pos);
+const classLabel = (it) => classOf(it.e, it.kind === "hs");
+const fitCache = {};
+export function teamFitOf(bd) {
+  const T = bd.toSchool;
+  if (!T) return Promise.resolve(null);
+  const group = fitGroup(bd);
+  const key = `${T}|${group}|${bd.playerId}|${bd.fromSchool}|${bd.first} ${bd.last}`;
+  if (fitCache[key]) return fitCache[key];
+  fitCache[key] = (async () => {
+    // The new school's room (utils/studio/teamRoom.js — the roster pages' data).
+    const [room, fromRoom] = await Promise.all([teamRoom(T), bd.fromSchool ? teamRoom(bd.fromSchool) : null]);
+    if (!room) { delete fitCache[key]; return { group, missing: true }; }
+    const me = normName(`${bd.first} ${bd.last}`);
+    const isMe = (r) => (r.wd && r.wd === bd.playerId) || normName(r.n) === me;
+    const rows = room.rows.map((r) => ({ ...r }));
+    const page = { signees: room.signees };
+    const fromPage = { roster: fromRoom?.rows || [] };
+    const inGroup = rows.filter((r) => r.pos === group);
+    // Him: on the roster as an addition — put there when the build hasn't caught up.
+    let mine = inGroup.find(isMe);
+    if (!mine) {
+      const old = (fromPage?.roster || []).find(isMe);
+      mine = { id: bd.playerId, n: `${bd.first} ${bd.last}`, pos: group, e: old?.e ?? null, f: "a", o: bd.fromSchool || "" };
+      inGroup.push(mine);
+    } else { mine.f = "a"; mine.o = mine.o || bd.fromSchool || ""; }
+    mine.me = true;
+    const yr = (it) => (it.kind === "hs" ? 5 : it.e ?? 4.5);
+    const roster = [
+      ...inGroup.filter((r) => r.f === "r" || r.f === "a").map((r) => ({ n: r.n, e: r.e, kind: r.f === "a" ? "add" : "ret", o: r.o || "", s: r.s || 0, me: !!r.me })),
+      ...(page.signees || []).filter((r) => r.pos === group).map((r) => ({ n: r.n, e: null, kind: "hs", s: r.rs || 0 })),
+    ].sort((a, b) => yr(a) - yr(b) || (b.s || 0) - (a.s || 0) || String(a.n).localeCompare(String(b.n)));
+    const gone = inGroup.filter((r) => ["p", "t", "n", "x"].includes(r.f)).map((r) => ({ n: r.n, e: r.e, f: r.f, o: r.o || "" }))
+      .sort((a, b) => (a.e ?? 4.5) - (b.e ?? 4.5) || String(a.n).localeCompare(String(b.n)));
+    // Logos: where transfers out went (dark versions — dark ground). Additions show the transfer icon.
+    const names = [...new Set(gone.filter((r) => r.f === "t").map((r) => r.o).filter(Boolean))];
+    const brands = bd.brands || {};
+    const imgs = await Promise.all(names.map((n) => loadImage(schoolLogo(brands[n], true)).catch(() => null)));
+    const [grad, nfl] = await Promise.all([loadImage(GRAD_ICON.dark).catch(() => null), loadImage(NFL_ICON).catch(() => null)]);
+    return { group, roster, gone, logos: Object.fromEntries(names.map((n, i) => [n, imgs[i]])), grad, nfl };
+  })();
+  return fitCache[key];
+}
+
+function cardTeamFit(ctx, bd, { toLogoDark, toLogo, portal, teamFit: F }, t) {
+  const { x, y, w, h } = FIT_BOX;
+  const landed = !!bd.toSchool;
+  const group = fitGroup(bd);
+  const label = (ROSTER_GROUPS.find(([k]) => k === group)?.[1] || group).toUpperCase();
+  ctx.save();
+  rr(ctx, x, y, w, h, 12);
+  ctx.clip();
+  animIn(ctx, phase(t, 0, 0.12), 0, 0, () => backdrop(ctx, x, y, w, h, BLUE, DEEP));
+  const nl = toLogoDark || toLogo;
+  if (nl) contain(ctx, nl, x + w - 600, y + h - 560, 640, 640, 0.07 * phase(t, 0.05, 0.3));
+  // The header: the new school's logo, NEW TEAM FIT, the room.
+  const hx = x + 36;
+  const hy = y + 26;
+  animIn(ctx, phase(t, 0.04, 0.22), -40, 0, () => {
+    if (landed && nl) contain(ctx, nl, hx, hy, 104, 104);
+    else if (!landed && portal) contain(ctx, portal, hx + 12, hy + 12, 80, 80);
+    ctx.fillStyle = GOLD;
+    ctx.letterSpacing = "4px";
+    fit(ctx, "NEW TEAM FIT", hx + 128, hy + 34, 500, 28, 14, "left", (sz) => body(sz, 900));
+    ctx.letterSpacing = "1px";
+    ctx.fillStyle = "#ffffff";
+    fit(ctx, landed ? `${String(bd.toSchool).toUpperCase()} ${label}` : `${label} · WHERE WILL HE LAND?`, hx + 128, hy + 98, w - 128 - 36 - 470, 66, 28);
+    ctx.letterSpacing = "0px";
+  });
+  if (!landed || !F || F.missing) {
+    animIn(ctx, phase(t, 0.2, 0.4), 0, 30, () => {
+      ctx.fillStyle = alpha("#ffffff", 0.85);
+      ctx.textAlign = "center";
+      ctx.font = disp(64);
+      ctx.fillText(!landed ? "STILL IN THE PORTAL" : F?.missing ? "ROSTER NOT BUILT YET" : "LOADING THE ROSTER…", x + w / 2, y + h / 2 + 20);
+      ctx.font = body(26, 700);
+      ctx.fillStyle = alpha("#ffffff", 0.6);
+      ctx.fillText(!landed ? "Pick his new school and his new room shows here." : F?.missing ? `Rebuild the Transfer Portal team pages for ${bd.toSchool}.` : "", x + w / 2, y + h / 2 + 70);
+      ctx.textAlign = "left";
+    });
+    ctx.restore();
+    return;
+  }
+  // The counts, top right.
+  const added = F.roster.filter((r) => r.kind !== "ret").length;
+  const counts = [["RETURNING", F.roster.length - added, "#ffffff"], ["ADDED", added, GOLD], ["DEPARTED", F.gone.length, alpha("#ffffff", 0.7)]];
+  counts.forEach(([k, n, c], i) => {
+    const cx = x + w - 36 - (2 - i) * 150 - 75;
+    animIn(ctx, phase(t, 0.1 + i * 0.04, 0.3 + i * 0.04), 0, -20, () => {
+      ctx.textAlign = "center";
+      ctx.fillStyle = c;
+      ctx.font = disp(64);
+      ctx.fillText(String(n), cx, hy + 66);
+      ctx.font = body(17, 900);
+      ctx.letterSpacing = "2px";
+      ctx.fillStyle = alpha("#ffffff", 0.75);
+      ctx.fillText(k, cx, hy + 96);
+      ctx.letterSpacing = "0px";
+      ctx.textAlign = "left";
+    });
+  });
+  // Two lists: the 2027 room (wide), departures.
+  const top = y + 168;
+  const bottom = y + h - 26;
+  const gap = 28;
+  const lw = Math.round((w - 72 - gap) * 0.63);
+  const rx = x + 36 + lw + gap;
+  const rwid = w - 72 - lw - gap;
+  const colHead = (txt, n, cx0, cw) => {
+    ctx.fillStyle = GOLD;
+    ctx.letterSpacing = "3px";
+    fit(ctx, `${txt} · ${n}`, cx0, top - 14, cw, 24, 14, "left", (sz) => body(sz, 900));
+    ctx.letterSpacing = "0px";
+    ctx.fillStyle = alpha(GOLD, 0.5);
+    ctx.fillRect(cx0, top - 4, cw, 3);
+  };
+  animIn(ctx, phase(t, 0.16, 0.3), 0, 0, () => { colHead(`2027 ${label}`, F.roster.length, x + 36, lw); colHead("DEPARTURES", F.gone.length, rx, rwid); });
+  const availH = bottom - (top + 10);
+  // Rows: one column while they fit at 34 px, else two.
+  const layoutOf = (n, width) => {
+    const cols = n * 36 > availH && width > 600 ? 2 : 1;
+    const per = Math.ceil(n / cols) || 1;
+    const rh = Math.max(26, Math.min(64, availH / per));
+    return { cols, per, rh, cw: (width - (cols - 1) * 14) / cols };
+  };
+  const row = (it, bx, by, bw, bh, gone, p) => {
+    const ry = by + 2;
+    const rh2 = bh - 4;
+    animIn(ctx, p, -30, 0, () => {
+      rr(ctx, bx, ry, bw, rh2, 6);
+      ctx.fillStyle = it.me ? GOLD : alpha("#ffffff", gone ? 0.05 : 0.09);
+      ctx.fill();
+      if (it.me) {
+        // His row: a glow that pulses as it lands.
+        ctx.save();
+        ctx.shadowColor = GOLD;
+        ctx.shadowBlur = 26 + 18 * Math.sin(Math.PI * clamp01(((t ?? 1) - 0.7) / 0.3));
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 3;
+        rr(ctx, bx, ry, bw, rh2, 6);
+        ctx.stroke();
+        ctx.restore();
+      }
+      const ink = it.me ? NAVY : gone ? alpha("#ffffff", 0.62) : "#ffffff";
+      const ph = Math.round(rh2 * 0.56);
+      // The class.
+      ctx.font = body(Math.round(rh2 * 0.4), 900);
+      const cls = classLabel(it);
+      const cw = Math.round(rh2 * 1.25);
+      rr(ctx, bx + 6, ry + (rh2 - ph) / 2, cw, ph, ph * 0.25);
+      ctx.fillStyle = it.me ? NAVY : alpha("#ffffff", 0.14);
+      ctx.fill();
+      ctx.fillStyle = it.me ? GOLD : "#ffffff";
+      ctx.textAlign = "center";
+      fit(ctx, cls, bx + 6 + cw / 2, ry + (rh2 - ph) / 2 + ph * 0.74, cw - 8, Math.round(ph * 0.62), 9, "center", (sz) => body(sz, 900));
+      ctx.textAlign = "left";
+      // The right side: where he came from / went.
+      let right = bx + bw - 8;
+      const mark = rh2 - 8;
+      if (gone) {
+        const icon = it.f === "x" ? F.grad : it.f === "n" ? F.nfl : it.f === "t" ? F.logos[it.o] : portal;
+        if (icon) { contain(ctx, icon, right - mark, ry + 4, mark, mark); right -= mark + 8; }
+        if (it.f === "t") {
+          ctx.fillStyle = alpha("#ffffff", 0.55);
+          ctx.font = body(Math.round(rh2 * 0.5), 900);
+          ctx.fillText("→", right - 20, ry + rh2 * 0.68);
+          right -= 30;
+          if (!F.logos[it.o]) { ctx.font = body(Math.round(rh2 * 0.36), 800); const tw = Math.min(160, ctx.measureText(it.o.toUpperCase()).width); fit(ctx, it.o.toUpperCase(), right - tw, ry + rh2 * 0.64, tw, Math.round(rh2 * 0.36), 9, "left", (sz) => body(sz, 800)); right -= tw + 8; }
+        }
+      } else if (it.kind === "add") {
+        // A transfer in (user, 2026-11-28): just the transfer icon — on his gold row, on a dark disc.
+        if (portal) {
+          const d = mark;
+          if (it.me) {
+            ctx.beginPath();
+            ctx.arc(right - d / 2, ry + rh2 / 2, d / 2, 0, Math.PI * 2);
+            ctx.fillStyle = NAVY;
+            ctx.fill();
+            contain(ctx, portal, right - d + d * 0.18, ry + rh2 / 2 - d * 0.32, d * 0.64, d * 0.64);
+          } else contain(ctx, portal, right - d, ry + 4, d, d);
+          right -= d + 8;
+        }
+      } else if (it.kind === "hs") {
+        // A signee: just his recruit stars (user, 2026-11-28 — they say it).
+        if (it.s) {
+          ctx.fillStyle = GOLD;
+          ctx.font = body(Math.round(rh2 * 0.42), 900);
+          const st = "★".repeat(it.s);
+          const sw = ctx.measureText(st).width;
+          ctx.fillText(st, right - sw, ry + rh2 * 0.66);
+          right -= sw + 8;
+        }
+      }
+      // The name.
+      ctx.fillStyle = ink;
+      const nx = bx + 6 + cw + 12;
+      fit(ctx, String(it.n || "").toUpperCase(), nx, ry + rh2 * 0.7, Math.max(40, right - nx - 4), Math.round(rh2 * 0.56), 10, "left", (sz) => body(sz, it.me ? 900 : 800));
+    });
+  };
+  const list = (items, cx0, width, gone, t0) => {
+    if (!items.length) {
+      ctx.fillStyle = alpha("#ffffff", 0.5);
+      ctx.font = body(22, 800);
+      ctx.fillText(gone ? "Nobody left." : "Nobody yet.", cx0, top + 40);
+      return;
+    }
+    const L = layoutOf(items.length, width);
+    items.forEach((it, i) => {
+      const c = Math.floor(i / L.per);
+      const k = i % L.per;
+      const d = Math.min(0.4, i * 0.018);
+      row(it, cx0 + c * (L.cw + 14), top + 10 + k * L.rh, L.cw, L.rh, gone, phase(t, t0 + d, t0 + d + 0.14));
+    });
+  };
+  list(F.roster, x + 36, lw, false, 0.22);
+  list(F.gone, rx, rwid, true, 0.3);
+  ctx.restore();
+}
+
+// Confetti (a reaction's draft moment).
 const CONFETTI = Array.from({ length: 90 }, (_, i) => {
   const r = (k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
   return { x: r(1), y0: -0.15 - r(2) * 0.5, v: 0.75 + r(3) * 0.6, w: 10 + r(4) * 14, h: 6 + r(5) * 8, spin: (r(6) - 0.5) * 9, drift: (r(7) - 0.5) * 0.08, c: Math.floor(r(8) * 3) };
 });
-function cardCelebrate(ctx, bd, { fromLogoDark, fromLogo, toLogoDark, toLogo, portal, cutout }, t) {
-  const { x, y, w, h } = VID;
-  const T = t == null ? 1 : t;
-  const landed = !!bd.toSchool;
-  // The ground: the new school, as on the thumbnail.
-  ctx.save();
-  rr(ctx, x, y, w, h, 12);
-  ctx.clip();
-  animIn(ctx, phase(t, 0, 0.18), 0, 0, () => backdrop(ctx, x, y, w, h, BLUE, DEEP));
-  // The new school's logo behind him, ringing in.
-  const lx = x + w * 0.7;
-  const lyc = y + h * 0.46;
-  const ring = t == null ? 0 : clamp01((t - 0.42) / 0.4);
-  if (ring > 0 && ring < 1) {
-    ctx.save();
-    ctx.globalAlpha *= 1 - ring;
-    ctx.strokeStyle = GOLD;
-    [0, 0.3].forEach((lag) => {
-      const q = clamp01(ring * 1.3 - lag);
-      if (q <= 0) return;
-      ctx.lineWidth = 14 * (1 - q) + 3;
-      ctx.beginPath();
-      ctx.arc(lx, lyc, 200 + 340 * q, 0, Math.PI * 2);
-      ctx.stroke();
-    });
-    ctx.restore();
-  }
-  scaled(ctx, 0.85 + 0.15 * phase(t, 0.38, 0.62), lx, lyc, () => {
-    if (landed) contain(ctx, toLogoDark || toLogo, lx - 340, lyc - 330, 680, 660, 0.2 * phase(t, 0.38, 0.6));
-    else animIn(ctx, phase(t, 0.38, 0.6), 0, 0, () => schoolDisc(ctx, lx, lyc, 300, null, true));
-  });
-  // Him, placed as on the thumbnail, the frame scaled into the window.
-  const k = w / W;
-  const pos = { ...DEFAULT_THUMB_POS, ...(bd.thumbPos || {}) };
-  animIn(ctx, phase(t, 0.45, 0.7), 0, 120, () => placeCutout(ctx, cutout, { x: x + pos.x * k, y: y + pos.y * k, s: pos.s }, THUMB_H * k));
-  // The old school's corner, sliding in from the top left.
-  const cw = 560;
-  const ch = 380;
-  const c1 = bd.fromBrand?.Color1;
-  const c2 = bd.fromBrand?.Color2;
-  const raw = isHex(c1) && lum(c1) < 0.6 ? c1 : isHex(c2) && lum(c2) < 0.6 ? c2 : "#3a4556";
-  const fc = `#${String(raw).trim().replace("#", "")}`;
-  const pc = phase(t, 0.05, 0.3);
-  animIn(ctx, pc, -cw * 0.6, -ch * 0.6, () => {
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(x, y); ctx.lineTo(x + cw, y); ctx.lineTo(x, y + ch); ctx.closePath();
-    ctx.clip();
-    const g = ctx.createLinearGradient(x, y, x + cw * 0.5, y + ch * 0.7);
-    g.addColorStop(0, fc);
-    g.addColorStop(1, darken(fc, 0.45));
-    ctx.fillStyle = g;
-    ctx.fillRect(x, y, cw, ch);
-    stripes(ctx, x, y, cw, ch, 0.06);
-    contain(ctx, fromLogoDark || fromLogo, x + 30, y + 26, 250, 180);
-    ctx.restore();
-  });
-  // The cut: the accent band and its white edge, drawn across.
-  const pl = phase(t, 0.22, 0.4);
-  const cut = (off, color, lw) => {
-    if (pl <= 0) return;
-    const x0 = x + cw + off;
-    const y0 = y - 20;
-    const x1 = x - 20;
-    const y1 = y + ch + off * (ch / cw) + 14;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = lw;
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x0 + (x1 - x0) * pl, y0 + (y1 - y0) * pl);
-    ctx.stroke();
-  };
-  cut(12, GOLD, 22);
-  cut(30, alpha("#ffffff", 0.85), 5);
-  const mx = x + cw / 2 + 10;
-  const my = y + ch / 2 + 6;
-  const spin = (1 - phase(t, 0.32, 0.5)) * Math.PI;
-  scaled(ctx, pop(t, 0.32, 0.5), mx, my, () => {
-    ctx.save();
-    ctx.translate(mx, my);
-    ctx.rotate(-spin);
-    ctx.translate(-mx, -my);
-    ctx.beginPath();
-    ctx.arc(mx, my, 54, 0, Math.PI * 2);
-    ctx.fillStyle = NAVY;
-    ctx.fill();
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = GOLD;
-    ctx.stroke();
-    contain(ctx, portal, mx - 34, my - 34, 68, 68);
-    ctx.restore();
-  });
-  // The words, under the corner.
-  const tx = x + 56;
-  animIn(ctx, phase(t, 0.52, 0.64), -60, 0, () => {
-    const label = landed ? String(bd.celebrateTitle || "WELCOME TO").toUpperCase() : "WHERE WILL HE LAND?";
-    ctx.font = disp(44);
-    const bw = Math.min(ctx.measureText(label).width + 48, 700);
-    rr(ctx, tx, y + 440, bw, 60, 30);
-    ctx.fillStyle = GOLD;
-    ctx.fill();
-    ctx.fillStyle = NAVY;
-    fit(ctx, label, tx + bw / 2, y + 485, bw - 30, 44, 20, "center");
-  });
-  scaled(ctx, pop(t, 0.6, 0.78), tx + 200, y + 600, () => {
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.35)";
-    ctx.shadowBlur = 18;
-    ctx.shadowOffsetY = 6;
-    ctx.fillStyle = "#ffffff";
-    const name = String(landed ? bd.toSchool : "IN THE PORTAL").toUpperCase();
-    const { size, lines } = wrapFit(ctx, name, 700, 150, 60, 2);
-    const lh = size * 0.9;
-    drawLines(ctx, lines, tx - 2, y + 690 - lines.length * lh, size, lh);
-    ctx.restore();
-  });
-  animIn(ctx, phase(t, 0.72, 0.86), 0, 24, () => {
-    ctx.fillStyle = GOLD;
-    ctx.letterSpacing = "2px";
-    fit(ctx, [fullName(bd), bd.pos, landed ? `FROM ${bd.fromSchool || ""}` : "UNCOMMITTED"].filter(Boolean).join("  ·  ").toUpperCase(), tx, y + 750, 720, 38, 16, "left", (sz) => body(sz, 800));
-    ctx.letterSpacing = "0px";
-  });
-  // Confetti in the new school's colors and white, from the logo's landing on.
-  if (landed) {
-    const ct = T < 0.55 ? 0 : (T - 0.55) / 0.45;
-    const colors = [GOLD, "#ffffff", BLUE];
-    CONFETTI.forEach((c) => {
-      const py = y + (c.y0 + c.v * ct * 1.15) * h;
-      if (ct <= 0 || py < y - 30 || py > y + h + 30) return;
-      const px = x + (c.x + c.drift * ct) * w;
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(c.spin * ct);
-      ctx.scale(1, Math.max(0.15, Math.abs(Math.cos(c.spin * ct * 1.7))));
-      ctx.fillStyle = colors[c.c];
-      ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
-      ctx.restore();
-    });
-  }
-  ctx.restore();
-}
-
 // ── Draft reaction ──
 // After he's drafted (user, 2026-11-24): the same show, but the verdict is
 // a Pick Grade, the thumbnail is in the NFL team's colors, and the
@@ -2439,9 +2664,9 @@ export function sequenceOf(bd) {
     mov("pickgrade", 0, "pickgrade", "Pick Grade");
     png("pickgrade", 0, "Pick Grade");
   } else if (portalMode(bd)) {
-    // The portal's verdict: one celebration of the move, no reveals.
-    mov("verdict", 0, "celebrate", "Verdict The Move");
-    png("verdict", 0, "Verdict The Move");
+    // The portal's verdict: New Team Fit — his new room, no reveals.
+    mov("verdict", 0, "teamfit", "New Team Fit");
+    png("verdict", 0, "New Team Fit");
   } else mov("verdict", 0, "verdict", "Verdict");
   const draftMode = !portalMode(bd) && !reactionMode(bd);
   if (draftMode) png("verdict", 0, "Verdict");
@@ -2470,7 +2695,7 @@ function chaptersOf(bd) {
     if (bd.traitChapters && items.length && per >= 10) {
       const word = s.key === "strengths" ? "Strength" : "Weakness";
       items.forEach((it, i) => lines.push(`${clock(at + i * per)} ${word}: ${it.title}`));
-    } else lines.push(`${clock(at)} ${(portalMode(bd) && PORTAL_CHAPTERS[s.key]) || s.chapter}`);
+    } else lines.push(`${clock(at)} ${s.chapter}`);
     at += Number(times[s.key]) || 0;
   });
   return { text: lines.join("\n"), total: at };
@@ -2556,7 +2781,7 @@ const DEFAULTS = {
 };
 // What edits may set outright (the rest: facts, verdict merge; lists by title).
 const EDIT_KEYS = ["mode", "fromSchool", "toSchool", "first", "last", "pos", "school", "cls", "photo", "bgPhoto", "thumbPos", "bgPos", "statsTitle", "stats", "measures", "careerCat", "grade", "comp", "compNote", "fits",
-  "lowerThirds", "traitChapters", "times", "subTitle", "subLine", "cta", "celebrateTitle", "thumbMode", "thumbHook", "thumbLayout", "thumbGlow", "thumbOutline", "nflTeam", "round", "pick", "pickGrade", "pickNote"];
+  "lowerThirds", "traitChapters", "times", "subTitle", "subLine", "cta", "celebrateTitle", "thumbMode", "thumbHook", "thumbLayout", "thumbGlow", "thumbOutline", "portalThumbPos", "thumbFlip", "nflTeam", "round", "pick", "pickGrade", "pickNote", "fitPos"];
 
 // The breakdown: live data, then the edits on top. A trait list is its
 // titles (the edited list, else the live one), each with its note and key
@@ -2694,7 +2919,12 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
   // The thumbnail text piece last grabbed (its size slider is shown first).
   const [thumbPiece, setThumbPiece] = useState(null);
   // The Breakdown Studio open on this player (components/studio/BreakdownStudio.jsx).
+  // false, or the tab it opens on ("facecam" from EDIT, "script" from SCRIPT).
   const [studio, setStudio] = useState(false);
+  // Create (the graphics) or Saved videos (user, 2026-11-28 — like Instagram's Saved posts).
+  const [page, setPage] = useState("create");
+  const [savedVer, setSavedVer] = useState(0);
+  const [thumbIds, setThumbIds] = useState(null);
   // The stream window: this frame with his film in the film window (components/studio/StreamWindow.jsx).
   const [streamWin, setStreamWin] = useState(false);
   const canvasRef = useRef(null);
@@ -2703,19 +2933,22 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
   // The breakdown, with the portal's two schools' branding put on it.
   const bd = useMemo(() => {
     const m = mergeBreakdown(live, edits, kind);
-    return m && { ...m, fromBrand: schools[m.fromSchool] || null, toBrand: schools[m.toSchool] || null };
+    return m && { ...m, fromBrand: schools[m.fromSchool] || null, toBrand: schools[m.toSchool] || null, brands: schools };
   }, [live, edits, schools, kind]);
 
   useEffect(() => {
     ensureFonts().then(() => setFontsOk(true));
     fetchNflBranding().then(setBranding).catch(() => {});
     getDocs(collection(db, "schools")).then((snap) => setSchools(Object.fromEntries(snap.docs.map((d) => d.data()).filter((x) => x.School)
-      .map((x) => [x.School, { Logo1: x.Logo1 || "", LogoDark: x.LogoDark || "", Color1: x.Color1 || "", Color2: x.Color2 || "" }])))).catch(() => {});
+      .map((x) => [x.School, { Logo1: x.Logo1 || "", LogoDark: x.LogoDark || "", Color1: x.Color1 || "", Color2: x.Color2 || "", Short: x.Short || "", CFBDTeamId: x.CFBDTeamId || null }])))).catch(() => {});
     getDoc(BD_DOC).then((s) => setSaved((s.exists() && s.data()[SAVE_KEY]) || {})).catch(() => {});
+    // Which saved videos have their thumbnail as a card picture (cloud or this computer's copy).
+    const localThumbs = () => { const pre = `wd.vthumb.${kind}_`; const ids = []; try { for (let i = 0; i < localStorage.length; i += 1) { const k = localStorage.key(i) || ""; if (k.startsWith(pre)) ids.push(k.slice(pre.length)); } } catch { /* none */ } return ids; };
+    getDocs(query(collection(db, "videoSaves"), where("kind", "==", kind))).then((x) => setThumbIds(new Set([...x.docs.map((d) => d.data().playerId), ...localThumbs()]))).catch(() => setThumbIds(new Set(localThumbs())));
     getDocs(collection(db, "players")).then((snap) => setPlayers(snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .filter((p) => p.First && p.Last).sort((a, b) => a.Last.localeCompare(b.Last) || a.First.localeCompare(b.First))))
       .catch((e) => setMsg(`Couldn't load players: ${e.message}`));
-  }, [SAVE_KEY]);
+  }, [SAVE_KEY, kind]);
 
   // Redraw on every change (off screen, then swapped in, so it never flickers).
   useEffect(() => {
@@ -2838,12 +3071,56 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
     setMsg("Live data refreshed.");
   };
 
+  // The saved video's card picture: its title card (the thumbnail), small (videoSaves/{kind}_{playerId}).
+  const saveThumb = async (b) => {
+    try {
+      const big = document.createElement("canvas");
+      big.width = W;
+      big.height = H;
+      await drawBreakdown(big, b, { seg: "title", step: 0 }, branding);
+      const sm = document.createElement("canvas");
+      sm.width = 384;
+      sm.height = 216;
+      sm.getContext("2d").drawImage(big, 0, 0, 384, 216);
+      const thumb = sm.toDataURL("image/jpeg", 0.72);
+      // Kept on this computer too, so the card has its picture even before the rules are deployed.
+      try { localStorage.setItem(`wd.vthumb.${kind}_${b.playerId}`, thumb); } catch { /* full / private */ }
+      setThumbIds((t) => new Set([...(t || []), b.playerId]));
+      setSavedVer((v) => v + 1);
+      await setDoc(doc(db, "videoSaves", `${kind}_${b.playerId}`), { kind, playerId: b.playerId, first: b.first, last: b.last, thumb, updatedAt: Date.now() });
+      setSavedVer((v) => v + 1);
+    } catch { /* Firestore refused (rules not deployed): the local copy stands */ }
+  };
+  // A saved video with no card picture yet: made once it's open.
+  useEffect(() => {
+    if (!bd || !fontsOk || !thumbIds || thumbIds.has(bd.playerId) || !saved[bd.playerId]) return undefined;
+    const tm = setTimeout(() => saveThumb(bd), 2500);
+    return () => clearTimeout(tm);
+  }, [bd?.playerId, fontsOk, thumbIds, saved]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setStatus = async (id, status) => {
+    setSaved((s) => ({ ...s, [id]: { ...s[id], status } }));
+    try { await updateDoc(BD_DOC, new FieldPath(SAVE_KEY, id, "status"), status); } catch (e) { setMsg(`Couldn't set the status: ${e.message}`); }
+  };
+  const removeSaved = async (id, name) => {
+    if (!window.confirm(`Delete the saved graphics edits for ${name}? (His script and live data stay.)`)) return;
+    try {
+      await updateDoc(BD_DOC, new FieldPath(SAVE_KEY, id), deleteField());
+      setSaved((s) => { const n = { ...s }; delete n[id]; return n; });
+      setSavedVer((v) => v + 1);
+    } catch (e) { setMsg(`Couldn't delete it: ${e.message}`); }
+  };
+  const openSaved = async (p, to) => {
+    if (bd?.playerId !== p.id) await pick(p);
+    setPage("create");
+    setStudio(to === "script" ? "script" : to === "edit" ? "facecam" : false);
+  };
+
   const save = async () => {
     if (!bd) return;
     setBusy("save");
     // A reset field is undefined in edits — Firestore won't take that, so it's left out.
     const kept = Object.fromEntries(Object.entries(edits).filter(([, v]) => v !== undefined));
-    const value = { edits: kept, first: bd.first, last: bd.last, updatedAt: Date.now() };
+    const value = { edits: kept, first: bd.first, last: bd.last, updatedAt: Date.now(), status: saved[bd.playerId]?.status || "draft" };
     try {
       // The player's whole entry replaced (a dropped edit stays dropped).
       await updateDoc(BD_DOC, new FieldPath(SAVE_KEY, bd.playerId), value)
@@ -2851,6 +3128,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
       setSaved((s) => ({ ...s, [bd.playerId]: value }));
       setDirty(false);
       setMsg("Saved.");
+      saveThumb(bd);
     } catch (e) {
       setMsg(`Couldn't save: ${e.message}`);
     }
@@ -3001,6 +3279,9 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
 
   // Dragging the cutout on the preview: the title card's or the background's.
   const dragSeg = bd && (view.seg === "title" || view.seg === "background") ? view.seg : null;
+  // A portal player who's landed: the new transfer thumbnail (drawTitlePortalMove), him placed on his own key.
+  // Portal thumbnails all use the Transferred layout now (landed or not).
+  const portalMove = !!(bd && portalMode(bd));
   const toCanvas = (e) => {
     const r = canvasRef.current.getBoundingClientRect();
     return { x: ((e.clientX - r.left) * W) / r.width, y: ((e.clientY - r.top) * H) / r.height };
@@ -3019,7 +3300,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
       dragRef.current = { piece: key, from, pos: { dx: 0, dy: 0, s: 1, ...(bd.thumbLayout?.[key] || {}) } };
       setThumbPiece(key);
     } else {
-      const [posKey, def] = dragSeg === "title" ? ["thumbPos", DEFAULT_THUMB_POS] : ["bgPos", DEFAULT_BG_POS];
+      const [posKey, def] = dragSeg === "title" ? (portalMove ? ["portalThumbPos", PORTAL_THUMB_POS] : ["thumbPos", DEFAULT_THUMB_POS]) : ["bgPos", DEFAULT_BG_POS];
       dragRef.current = { posKey, from, pos: { ...def, ...(bd[posKey] || {}) } };
     }
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -3050,14 +3331,35 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
     return (
       <>
         {player && <CareerFeed player={player} espnId={espnId} onRows={(rows) => setLive((l) => (l ? { ...l, career: rows } : l))} />}
-        <BreakdownStudio bd={bd} branding={branding} draw={(c, v) => drawBreakdown(c, bd, v, branding)} segs={segsOf(bd)} entries={seq}
-          animSec={(a) => animSeconds(bd, a)} boxes={(view) => boxesFor(bd, view)} times={DEFAULT_TIMES} onClose={() => setStudio(false)} />
+        <BreakdownStudio key={`${bd.playerId}-${studio}`} bd={bd} branding={branding} draw={(c, v) => drawBreakdown(c, bd, v, branding)} segs={segsOf(bd)} entries={seq}
+          animSec={(a) => animSeconds(bd, a)} boxes={(view) => boxesFor(bd, view)} times={DEFAULT_TIMES} statOpts={statOpts} players={players || []} startTab={studio === true ? "facecam" : studio} onClose={() => { setStudio(false); setSavedVer((v) => v + 1); }} />
       </>
+    );
+  }
+
+  const pageTabs = (
+    <div style={{ display: "flex", gap: 4, borderBottom: "2px solid #e3e8ef", gridColumn: "1 / -1" }}>
+      {[["create", "Create"], ["saved", "Saved videos"]].map(([v, t]) => (
+        <button key={v} type="button" onClick={() => setPage(v)} style={{
+          border: "none", background: "none", padding: "8px 16px", marginBottom: -2, cursor: "pointer", fontWeight: 900, fontSize: 13,
+          color: page === v ? UI_BLUE : "#7a8597", borderBottom: `3px solid ${page === v ? UI_BLUE : "transparent"}`,
+        }}>{t}</button>
+      ))}
+    </div>
+  );
+  if (page === "saved") {
+    return (
+      <div style={{ display: "grid", gap: 14 }}>
+        {pageTabs}
+        <SavedVideos kind={kind} saved={saved} players={players} version={savedVer} onOpen={openSaved} onStatus={setStatus} onDelete={removeSaved} />
+        {msg && <div style={{ fontSize: 13, fontWeight: 800 }}>{msg}</div>}
+      </div>
     );
   }
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "420px 1fr", gap: 18, alignItems: "start" }}>
+      {pageTabs}
       <datalist id="bd-traits">{traitWords.map((t) => <option key={t} value={t} />)}</datalist>
       {player && <CareerFeed player={player} espnId={espnId} onRows={(rows) => setLive((l) => (l ? { ...l, career: rows } : l))} />}
       {/* ── Editor ── */}
@@ -3116,20 +3418,28 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                   {[bd.fromSchool, bd.toSchool].some((n) => n && !schools[n]) && <div style={{ gridColumn: "1 / -1", fontSize: 11, fontWeight: 700, color: "#b45309" }}>A school name doesn't match one we have — pick it from the list for its logo.</div>}
                 </div>
               )}
-              <div><div style={lbl}>Verdict headline{isEdited("celebrateTitle") && editedDot}</div><input value={bd.celebrateTitle || ""} onChange={(e) => edit({ celebrateTitle: e.target.value })} style={field} /></div>
+              <div>
+                <div style={lbl}>New Team Fit · position group{isEdited("fitPos") && editedDot}</div>
+                <select value={fitGroup(bd)} onChange={(e) => { edit({ fitPos: e.target.value === fitGroup({ ...bd, fitPos: "" }) ? undefined : e.target.value }); setView({ seg: "verdict", step: 0 }); }} style={field}>
+                  {ROSTER_GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+                <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597", marginTop: 3 }}>His new school's room at this position: the 2027 roster by year (him highlighted, additions marked NEW), and departures. From the Transfer Portal team page — rebuild it there if it's out of date.</div>
+              </div>
             </div>
             )}
 
-            {!portalTab && (
+            {(!portalTab || portalMove) && (
             <div style={section}>
               <div style={head}>Thumbnail{(isEdited("thumbMode") || isEdited("thumbHook")) && editedDot}</div>
+              {!portalTab && (
               <div style={{ display: "flex", gap: 6 }}>
                 {[["name", "Player name"], ["hook", "Hook words"]].map(([k, l]) => (
                   <button key={k} type="button" onClick={() => { edit({ thumbMode: k }); setView({ seg: "title", step: 0 }); }}
                     style={{ ...btn((bd.thumbMode || "name") === k), padding: "5px 12px" }}>{l}</button>
                 ))}
               </div>
-              {bd.thumbMode === "hook" && (
+              )}
+              {!portalTab && bd.thumbMode === "hook" && (
                 <div>
                   <div style={lbl}>2–3 words (one line each; Enter to set your own lines) — his name goes above as the eyebrow</div>
                   <textarea value={bd.thumbHook || ""} rows={3} placeholder={"HE'S HOW OLD?!"} onChange={(e) => { edit({ thumbHook: e.target.value }); if (view.seg !== "title") setView({ seg: "title", step: 0 }); }}
@@ -3143,9 +3453,15 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                     {l}{isEdited(k) && editedDot}
                   </label>
                 ))}
+                {portalMove && (
+                  <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800 }} title="Mirrors his jersey number too">
+                    <input type="checkbox" checked={bd.thumbFlip === true} onChange={(e) => { edit({ thumbFlip: e.target.checked ? true : undefined }); setView({ seg: "title", step: 0 }); }} />
+                    Flip him{isEdited("thumbFlip") && editedDot}
+                  </label>
+                )}
               </div>
-              <div style={lbl}>Text sizes{isEdited("thumbLayout") && editedDot} — drag any of them on the preview to move it</div>
-              {(bd.thumbMode === "hook" ? ["eyebrow", "hook", "info", "draft"] : ["name", "info", "draft"]).map((k) => {
+              <div style={lbl}>Sizes{isEdited("thumbLayout") && editedDot} — drag any of them on the preview to move it</div>
+              {(portalMove ? ["name", "school", "oldLogo", "wd"] : bd.thumbMode === "hook" ? ["eyebrow", "hook", "info", "draft"] : ["name", "info", "draft"]).map((k) => {
                 const L = { dx: 0, dy: 0, s: 1, ...(bd.thumbLayout?.[k] || {}) };
                 const setL = (patch) => { edit((ed) => ({ thumbLayout: { ...(ed.thumbLayout || bd.thumbLayout || {}), [k]: { ...L, ...patch } } })); if (view.seg !== "title") setView({ seg: "title", step: 0 }); };
                 return (
@@ -3163,7 +3479,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
             <div style={section}>
               <div style={head}>Player cutouts</div>
               {!bd.actions?.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#b45309" }}>No action shots for him — add some in Content → Photos. Using his headshot.</div>}
-              {[["photo", "thumbPos", "Thumbnail", "title", DEFAULT_THUMB_POS], ["bgPhoto", "bgPos", "Background", "background", DEFAULT_BG_POS]].map(([key, posKey, title, seg, def]) => {
+              {[["photo", portalMove ? "portalThumbPos" : "thumbPos", "Thumbnail", "title", portalMove ? PORTAL_THUMB_POS : DEFAULT_THUMB_POS], ["bgPhoto", "bgPos", "Background", "background", DEFAULT_BG_POS]].map(([key, posKey, title, seg, def]) => {
                 const current = bd[key] || (key === "bgPhoto" ? bd.photo : "") || bd.headshot;
                 const pos = { ...def, ...(bd[posKey] || {}) };
                 return (
@@ -3379,7 +3695,8 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
               <button type="button" onClick={downloadAll} disabled={!!busy} style={btn(false)}>Download all {seq.length} files</button>
               <button type="button" onClick={() => downloadOne(THUMB)} disabled={!!busy} style={btn(false)}>Download thumbnail</button>
               {!portalMode(bd) && <button type="button" onClick={downloadBadge} disabled={!!busy} style={btn(false)} title="The DRAFT BREAKDOWN badge alone, transparent — for the videos' corner">Download corner badge</button>}
-              <button type="button" onClick={() => setStudio(true)} disabled={!!busy} style={{ ...btn(true), background: UI_GOLD, borderColor: UI_GOLD, color: "#00264d" }} title="Edit the whole video here: face cam, plays from his Premiere project, the frames — export an MP4">🎬 Studio</button>
+              <button type="button" onClick={() => setStudio("script")} disabled={!!busy} style={btn(false)} title="Write the video's script by section — his stats beside it, the length at 150 words a minute">SCRIPT</button>
+              <button type="button" onClick={() => setStudio("facecam")} disabled={!!busy} style={{ ...btn(true), background: UI_GOLD, borderColor: UI_GOLD, color: "#00264d" }} title="Edit the video: drop in your face cam takes and trim them, set when each section starts, add his plays (wash any that aren't), export an MP4">EDIT</button>
               <button type="button" onClick={() => setStreamWin(true)} disabled={!!busy} style={btn(false)} title="A 1920×1080 stream window: this frame with his film (washed) in the film window — pop it out for OBS">📺 Stream window</button>
               <select value={fps} onChange={(e) => setFps(Number(e.target.value))} style={{ ...field, width: "auto" }} title="The clips' frame rate">
                 {[30, 60].map((n) => <option key={n} value={n}>{n} fps</option>)}

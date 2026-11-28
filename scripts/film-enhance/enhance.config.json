@@ -1,0 +1,28 @@
+{
+  "_note": "Local AI enhancement for Film Manager plays — see scripts/film-enhance/enhance.mjs. Paths are this machine's.",
+  "ffmpeg": "C:\\Tools\\video-ai\\ffmpeg\\ffmpeg-master-latest-win64-gpl\\bin\\ffmpeg.exe",
+  "ffprobe": "C:\\Tools\\video-ai\\ffmpeg\\ffmpeg-master-latest-win64-gpl\\bin\\ffprobe.exe",
+  "realesrgan": "C:\\Tools\\video-ai\\realesrgan\\realesrgan-ncnn-vulkan.exe",
+  "rife": "C:\\Tools\\video-ai\\rife\\rife-ncnn-vulkan-20221029-windows\\rife-ncnn-vulkan.exe",
+
+  "filmRoot": "C:\\KC Holdings\\KC Entertainment",
+  "enhancedRoot": "C:\\KC Holdings\\KC Entertainment\\Film Enhanced",
+  "workDir": "C:\\Tools\\video-ai\\work",
+
+  "gpu": "auto",
+  "sourceMatrix": "auto",
+  "upscaleModel": "realesrgan-x4plus",
+  "rifeModel": "latest-v4",
+  "rifeUhd": "auto",
+
+  "hookSeconds": 15,
+  "scale": 4,
+  "maxWidth": 3840,
+  "denoiseStrength": 3,
+  "denoisePatch": 7,
+  "denoiseResearch": 15,
+  "unsharp": "5:5:0.4:5:5:0.0",
+  "crf": 14,
+  "preset": "slow",
+  "minFreeGB": 10
+}
