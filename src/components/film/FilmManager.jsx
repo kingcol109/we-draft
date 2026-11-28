@@ -1363,6 +1363,7 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
     return !gameF || p.gameId === gameF;
   }).sort((a, b) => { const ga = games.find((g) => g.id === a.gameId); const gb = games.find((g) => g.id === b.gameId); return String(gb?.date || gb?.season || "").localeCompare(String(ga?.date || ga?.season || "")) || a.in - b.in; });
   const open = async (p) => {
+    flushFrame(); // a framing still waiting to save goes on the play it was set on
     setCur(p); setWashing(false); setTool(null);
     const g = games.find((x) => x.id === p.gameId) || { id: p.gameId, file: p.file };
     if (file?.name !== p.file) setFile(await fileFor(g).catch(() => null));
@@ -1390,7 +1391,9 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   const [voiceOn, setVoiceOn] = useState(() => { try { return localStorage.getItem("wd.film.voicePlayers") === "on"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("wd.film.voicePlayers", voiceOn ? "on" : "off"); } catch { /* private window */ } }, [voiceOn]);
   const [interim, setInterim] = useState("");
-  const [washHeld, setWashHeld] = useState(false); // C held: keying the wash
+  const [keyFlash, setKeyFlash] = useState(""); // C just keyed the wash: shown on the film a moment
+  const keyFlashTimer = useRef(null);
+  useEffect(() => () => clearTimeout(keyFlashTimer.current), []);
   const [said, setSaid] = useState(null); // { text, who, at } — the last thing put on a clip
   const vLive = useRef({});
   vLive.current = { setTag, cur, curTag, who, traitList: [...traits.position, ...traits.generic], voiceOn };
@@ -1420,8 +1423,8 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   const saidFresh = said && Date.now() - said.at < 3000;
   useEffect(() => { if (!said) return undefined; const id = setTimeout(() => setSaid((x) => (x === said ? { ...x } : x)), 3100); return () => clearTimeout(id); }, [said]);
   // On the film, always: what this play is tagged with — or that it has none.
-  const voiceOverlay = watchAll ? null : washHeld ? (
-    <div style={{ padding: "8px 12px", borderRadius: 10, background: "rgba(8,12,22,0.85)", border: "2px solid #ff3b30", color: "#ff6b5b", fontWeight: 900, fontSize: 14, fontFamily: "Arial, sans-serif" }}>● KEYING THE WASH — move the mouse to pan · scroll to zoom · let go of C to save</div>
+  const voiceOverlay = watchAll ? null : keyFlash ? (
+    <div style={{ padding: "8px 12px", borderRadius: 10, background: "rgba(8,12,22,0.85)", border: `2px solid ${UI_GOLD}`, color: UI_GOLD, fontWeight: 900, fontSize: 14, fontFamily: "Arial, sans-serif" }}>◆ {keyFlash}</div>
   ) : (
     <div style={{ display: "grid", gap: 3, padding: "7px 11px", borderRadius: 10, background: "rgba(8,12,22,0.78)", border: `2px solid ${listening ? "#ff6b5b" : "#334058"}`, fontFamily: "Arial, sans-serif" }}>
       {who && <div style={{ fontSize: 14, fontWeight: 900, color: "#fff" }}>{whoJersey != null ? `#${whoJersey} ` : ""}{who.name}{who.pos ? <span style={{ color: "#9fb0c8" }}> · {who.pos}</span> : null}</div>}
@@ -1444,10 +1447,9 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   useEffect(() => {
     const up = (e) => {
       if (e.key === "ArrowLeft" || e.key === "ArrowRight" || /^[aAdD]$/.test(e.key)) motion.end();
-      if ((e.key === "c" || e.key === "C") && holdRef.current) { api.current?.grab?.(false); washHold(false); }
     };
     window.addEventListener("keyup", up);
-    const lost = () => { motion.end(); if (holdRef.current) { api.current?.grab?.(false); washHold(false); } };
+    const lost = () => { motion.end(); };
     window.addEventListener("blur", lost);
     return () => { window.removeEventListener("keyup", up); window.removeEventListener("blur", lost); };
   });
@@ -1530,52 +1532,10 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   useEffect(() => { const on = () => { if (!document.fullscreenElement) setWatchAll(false); }; document.addEventListener("fullscreenchange", on); return () => document.removeEventListener("fullscreenchange", on); }, []);
   // A player just picked: his first play opens.
   useEffect(() => { if (autoOpen.current && plays && who) { autoOpen.current = false; if (list.length) open(list[0]); } }, [plays]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Setting the wash (user, 2026-11-27: "holding C actually keyframes, both the
-  // zoom and camera location") — no editor needed: HOLD C and the mouse is the
-  // camera — move = pan (no click), scroll = zoom. Paused: one keyframe there.
-  // Playing: keyed as it goes (every ~0.1s it moves, every 0.5s it holds
-  // still). Let go of C and it's saved — in place of the old keys over that
-  // stretch — and the washed version shows. A tap of C keys a framing set up
-  // beforehand (scroll / click-drag only frame it, unsaved).
-  const holdRef = useRef(null);
-  const sameView = (a, b) => Math.abs(a.x - b.x) <= 0.002 && Math.abs(a.y - b.y) <= 0.002 && Math.abs(a.z - b.z) <= 0.01;
-  const washHold = (down) => {
-    const a = api.current;
-    if (down) {
-      if (!a || holdRef.current || !cur) return;
-      const v0 = a.view();
-      // A zoom scrolled in before the click counts: the click keys it.
-      const rec = { keys: [], v0, moved: false, pending: !!a.draft?.() };
-      rec.timer = setInterval(() => {
-        const v = a.view();
-        if (!v) return;
-        if (!rec.moved && (!sameView(v, v0) || rec.pending)) { rec.moved = true; setWashHeld(true); }
-        if (!rec.moved || a.paused()) return;
-        const tm = Math.round(a.time() * 100) / 100;
-        const last = rec.keys[rec.keys.length - 1];
-        if (last && Math.abs(tm - last.t) < 0.08) { if (!sameView(v, last)) Object.assign(last, { x: v.x, y: v.y, z: v.z }); return; }
-        if (!last || !sameView(v, last) || tm - last.t >= 0.5 || tm < last.t) rec.keys.push({ t: tm, x: v.x, y: v.y, z: v.z });
-      }, 100);
-      holdRef.current = rec;
-      return;
-    }
-    const rec = holdRef.current;
-    holdRef.current = null;
-    setWashHeld(false);
-    if (!rec || !a) return;
-    clearInterval(rec.timer);
-    const v = a.view();
-    if (!v || (!rec.moved && !rec.pending && sameView(v, rec.v0))) return; // just a click
-    const tEnd = Math.round(a.time() * 100) / 100;
-    if (!rec.keys.some((k) => Math.abs(k.t - tEnd) < 0.08)) rec.keys.push({ t: tEnd, x: v.x, y: v.y, z: v.z });
-    const lo = Math.min(...rec.keys.map((k) => k.t)) - 0.05;
-    const hi = Math.max(...rec.keys.map((k) => k.t)) + 0.05;
-    const keys = [...(vLive.current.curTag.wash?.keys || []).filter((k) => k.t < lo || k.t > hi), ...rec.keys].sort((x, y) => x.t - y.t);
-    a.setDraft(null);
-    vLive.current.setTag({ wash: { keys } });
-    setView("washed");
-  };
-  useEffect(() => () => clearInterval(holdRef.current?.timer), []);
+  // Setting the wash (user, 2026-11-28: C is pressed, not held — like
+  // Premiere's Add Keyframe): frame it (scroll = zoom, click-drag = pan — those
+  // save themselves), move the playhead, press C = a keyframe right there from
+  // what's on screen. Between keyframes it moves smoothly.
 
   // A keyframe here from what's on screen — saved at once (washes save themselves, user 2026-11-25).
   const addKey = () => {
@@ -1583,11 +1543,22 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
     const v = a?.view();
     if (!v) return;
     const tm = a.time();
+    clearTimeout(editSave.current); pendingFrame.current = null; // this key takes the framing waiting to save
     const keys = (vLive.current.curTag.wash?.keys || []).filter((k) => Math.abs(k.t - tm) > 0.1);
     keys.push({ t: Math.round(tm * 100) / 100, x: v.x, y: v.y, z: v.z });
     keys.sort((x, y) => x.t - y.t);
     a.setDraft(null);
     vLive.current.setTag({ wash: { keys } });
+    return { t: tm, z: v.z };
+  };
+  // C (user, 2026-11-28): a keyframe at the playhead, the washed version shows.
+  const keyHere = () => {
+    const k = addKey();
+    if (!k || !cur) return;
+    setView("washed");
+    setKeyFlash(`KEYFRAME · ${clock(k.t - cur.in)} · ${k.z.toFixed(2)}×`);
+    clearTimeout(keyFlashTimer.current);
+    keyFlashTimer.current = setTimeout(() => setKeyFlash(""), 1200);
   };
   // Reset the wash (user, 2026-11-27): this play's wash for him is removed —
   // and any framing not yet keyed — back to the full-size film. Click twice.
@@ -1611,9 +1582,46 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   // (user, 2026-11-26) Scrolling alone only zooms the view — nothing is saved;
   // a keyframe happens only when you click (hold) while zooming / moving.
   // (user, 2026-11-27) Zooming opens the wash editor by itself — no E needed.
+  // (user, 2026-11-28) Once a framing is set it saves itself: the scroll a
+  // moment after the wheel stops, a click-drag when it's let go — a keyframe
+  // at the moment it was set (no tap of C needed). Holding C keys as before.
+  const saveFrame = (tm) => {
+    const a = api.current;
+    const d = a?.draft?.();
+    if (!d) return;
+    const L = vLive.current;
+    const t0 = Math.round((tm ?? a.time()) * 100) / 100;
+    const keys = (L.curTag.wash?.keys || []).filter((k) => Math.abs(k.t - t0) > 0.1);
+    keys.push({ t: t0, x: d.x, y: d.y, z: d.z });
+    keys.sort((x, y) => x.t - y.t);
+    a.setDraft(null);
+    L.setTag({ wash: { keys } });
+  };
+  const pendingFrame = useRef(null);
+  const flushFrame = () => {
+    clearTimeout(editSave.current);
+    const pf = pendingFrame.current;
+    pendingFrame.current = null;
+    if (pf && pf.id === vLive.current.cur?.id) saveFrame(pf.t);
+  };
   const washEdited = () => {
     if (view !== "washed") setView("washed");
     if (!washing && !watchAll) { setTool(null); setWashing(true); }
+    if (watchAll) return;
+    const a = api.current;
+    if (!pendingFrame.current) pendingFrame.current = { id: vLive.current.cur?.id, t: a?.time() };
+    else pendingFrame.current.t = a?.time();
+    clearTimeout(editSave.current);
+    editSave.current = setTimeout(flushFrame, 600);
+  };
+  // Click-drag let go: the framing is saved right there.
+  const framedByHand = (down) => {
+    if (down || watchAll) return;
+    const a = api.current;
+    if (!a?.draft?.()) return;
+    pendingFrame.current = { id: vLive.current.cur?.id, t: a.time() };
+    if (view !== "washed") setView("washed");
+    flushFrame();
   };
   useEffect(() => () => clearTimeout(editSave.current), []);
 
@@ -1642,7 +1650,7 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
       // Q: voice on / off (user, 2026-11-25) — say a label and traits for this clip.
       else if (k === "q" || k === "Q" || k === "m" || k === "M") { if (!e.repeat) setVoiceOn((x) => !x); }
       // C held = the camera, keyframed (user, 2026-11-27); the circle tool moved to O.
-      else if (k === "c" || k === "C") { if (!e.repeat && !watchAll && !holdRef.current) { e.preventDefault(); setTool(null); setWashing(true); a?.grab?.(true); washHold(true); if (holdRef.current) setWashHeld(true); } }
+      else if (k === "c" || k === "C") { if (!e.repeat && !watchAll) { e.preventDefault(); keyHere(); } }
       else if (k === "o" || k === "O") pickTool("circle"); else if (k === "t" || k === "T") pickTool("arrow");
       // R: the play again from the top (user, 2026-11-26).
       else if (k === "r" || k === "R") { if (curRange) { a?.seek(curRange.in); a?.play(); } }
@@ -1747,7 +1755,7 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
           <FilmPlayer file={file} gate={gate} stageRef={stageRef} fitHeight="calc(100vh - 230px)" overlay={voiceOverlay} center={voiceCenter} autoPlay={watchAll || (!washing && !tool)} range={curRange} apiRef={api} mode={showWash ? "wash" : "original"} editWash={washing} washKeys={washKeys} onTime={(x) => setT(x)}
             spots={curTag.spot ? [{ ...markOf(curTag), color: UI_GOLD }] : []}
             markTool={watchAll ? null : tool} onMark={placeMark} onMarkSize={sizeMark} quickMarks={!watchAll} onQuickMark={quickMark} onMarkMove={moveMark}
-            liveWash={!tool && !watchAll} wheelWash={!watchAll} onWashEdit={washEdited} onEnd={watchAll ? () => go(1) : undefined}
+            liveWash={!tool && !watchAll} wheelWash={!watchAll} onWashEdit={washEdited} onWashHold={framedByHand} onEnd={watchAll ? () => go(1) : undefined}
             fsBar={watchAll ? null : (
               <>
                 <button type="button" style={mini} onClick={() => go(-1)}>← P</button>
@@ -1833,15 +1841,15 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
               </div>
             </div>
             <input key={`${cur.id}-note`} defaultValue={curTag.note || ""} onBlur={(e) => e.target.value !== (curTag.note || "") && setTag({ note: e.target.value })} placeholder="Note (optional)…" style={{ ...field, width: "100%" }} />
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#8494ad" }}>Keys: 1–6 label · 0 clear · Q voice · hold A/D or ←/→ fast motion (double tap: last / next play) · N/P next / last play · W/S or ↑/↓ mark size · O circle · T arrow · R restart · hold C = keyframes (move the mouse = pan, scroll = zoom) · scroll / click-drag = frame it (tap C to key it) · E wash editor · V original / washed · F full screen · , . frame · Space play · Esc</div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#8494ad" }}>Keys: 1–6 label · 0 clear · Q voice · hold A/D or ←/→ fast motion (double tap: last / next play) · N/P next / last play · W/S or ↑/↓ mark size · O circle · T arrow · R restart · scroll = zoom · click-drag = pan (saves itself) · C = keyframe here · E wash editor · V original / washed · F full screen · , . frame · Space play · Esc</div>
           </div>
           {washing && (
             <div style={{ ...box, borderColor: UI_BLUE }}>
               <div style={head}>Wash editor · a zoomed-in version of this play</div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "#9fb0c8" }}>Scroll to zoom, drag to pan — it saves itself (a keyframe where you are). Or hold C: the mouse is the camera (move = pan, scroll = zoom) and while the play runs every camera move is keyframed as it goes; let go of C to save. Between keyframes it moves smoothly. This is a washed VERSION — the play itself stays full size and is never changed. Watch it with Washed; the Studio uses it.</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#9fb0c8" }}>Scroll to zoom, drag to pan — it saves itself (a keyframe where you are). Like Premiere: move the playhead, frame it, press C = a keyframe there. Between keyframes it moves smoothly. This is a washed VERSION — the play itself stays full size and is never changed. Watch it with Washed; the Studio uses it.</div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <button type="button" style={btn(true)} onClick={addKey}>+ Keyframe at {clock(t - cur.in)}</button>
-                <span style={{ fontSize: 12, fontWeight: 900, color: washHeld ? "#ff6b5b" : "#8494ad", alignSelf: "center" }}>{washHeld ? "● Keying…" : "Saves itself"}</span>
+                <button type="button" style={btn(true)} onClick={keyHere}>+ Keyframe (C) at {clock(t - cur.in)}</button>
+                <span style={{ fontSize: 12, fontWeight: 900, color: keyFlash ? UI_GOLD : "#8494ad", alignSelf: "center" }}>{keyFlash ? `◆ ${keyFlash}` : "Saves itself"}</span>
                 <button type="button" style={mini} onClick={() => api.current?.setDraft(null)}>Discard changes</button>
                 {curTag.wash?.keys?.length > 0 && <button type="button" style={{ ...mini, color: "#ff7a6b" }} onClick={() => setTag({ wash: null })}>Clear the wash</button>}
               </div>
