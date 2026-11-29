@@ -26,6 +26,7 @@ import { flOutline, flOutlineImageUrls } from "../utils/youtube/filmlive";
 import PortalThumbControls from "./PortalThumbControls";
 import { portalThumb, portalThumbImageUrls, portalThumbBoxes, portalDefaults } from "../utils/youtube/portalthumb";
 import ThumbLibrary from "./ThumbLibrary";
+import IceStudio from "./studio/IceStudio";
 import WdLogo from "../assets/Logo2.png";
 import KcsLogo from "../assets/KingColdSports.png";
 
@@ -66,9 +67,16 @@ function hasFont(css) {
 
 
 
-export default function AdminYouTubeGraphics({ kind }) {
+// pkg "icecold" (Videos → Packages → Ice Cold Cut-Ups, user 2026-11-29): the
+// Ice Cold outline + thumbnail together (the player kept between them), and
+// EDIT — the cut-up itself, straight film in the outline (studio/IceStudio.jsx).
+export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
+  const [pkgKind, setPkgKind] = useState(kindProp || "outline");
+  const kind = pkg ? pkgKind : kindProp;
+  const [editing, setEditing] = useState(false); // EDIT (pkg): the studio open
+  const [chapters, setChapters] = useState(""); // EDIT's trait groups as YouTube chapters (pkg), into the description
   const templates = TEMPLATES[kind] || [];
-  const [template, setTemplate] = useState(templates[0]?.id || "");
+  const [template, setTemplate] = useState(pkg || templates[0]?.id || "");
   const [players, setPlayers] = useState(null);
   const [search, setSearch] = useState("");
   const [p, setP] = useState(null); // { player, school, photos: { action, headshot }, espn, games }
@@ -189,7 +197,13 @@ export default function AdminYouTubeGraphics({ kind }) {
     first, last, position: p.player.Position, school: p.player.School, mascot: p.school.Mascot, eligible: p.player.Eligible, slug: p.player.Slug,
     season: videoSeason, statLine: statLineOf(table, videoSeason), games: live && live === videoSeason ? Number(games) || 0 : 0,
   }) : null), [kind, isFl, p, first, last, videoSeason, table, live, games]);
-  const ytText = generated ? Object.fromEntries(Object.keys(generated).map((k) => [k, textEdits[k] ?? generated[k]])) : null;
+  // The cut-up's chapters (its trait groups, from EDIT) go in the description, up top.
+  const withChapters = (k, v) => {
+    if (k !== "description" || !pkg || !chapters) return v;
+    const parts = String(v).split("\n\n");
+    return [parts[0], `Chapters:\n${chapters}`, ...parts.slice(1)].join("\n\n");
+  };
+  const ytText = generated ? Object.fromEntries(Object.keys(generated).map((k) => [k, textEdits[k] ?? withChapters(k, generated[k])])) : null;
   const copy = (k) => navigator.clipboard.writeText(ytText[k]).then(() => { setCopied(k); setTimeout(() => setCopied(""), 1500); }).catch(() => setMsg("Couldn't copy — select the text and copy it."));
   const schoolBy = useMemo(() => Object.fromEntries((schools || []).map((x) => [x.School.toLowerCase(), x])), [schools]);
   const schoolOf = (name) => {
@@ -226,6 +240,17 @@ export default function AdminYouTubeGraphics({ kind }) {
     if (isFlo) return [flOutline(input, env)];
     return template === "icecold" ? [kind === "outline" ? iceOutline(input, env) : iceThumb(input, env)] : [];
   }, [env, input, kind, template, tpl, isGr, isPt, isFlo, grSel]);
+  // EDIT: the outline with its window open, from the outline's own settings (whichever view is up).
+  const studioInput = useMemo(() => ({ first, last, sub, table, games: Number(games) || 0, number, logo, cta, fillWindow: false, seed }), [first, last, sub, table, games, number, logo, cta, seed]);
+  const [studioSvg, setStudioSvg] = useState("");
+  const openEdit = async () => {
+    const urls2 = iceOutlineImageUrls(studioInput);
+    const loaded = await Promise.all(urls2.map((u) => loadDataImage(u)));
+    const images = {};
+    urls2.forEach((u, i) => { if (loaded[i]) images[u] = loaded[i]; });
+    setStudioSvg(iceOutline(studioInput, { measure, images }));
+    setEditing(true);
+  };
   const svgUrls = useSvgUrls(svgs);
   const url = svgUrls[isGr || isPt ? 1 : 0];
 
@@ -354,16 +379,29 @@ export default function AdminYouTubeGraphics({ kind }) {
     </label>
   );
 
+  if (pkg && editing && p && studioSvg) {
+    return <IceStudio player={p.player} outlineSvg={studioSvg} fileBase={fileName(`${first}-${last}-ice-cold-cut-up`) || "ice-cold-cut-up"} onClose={() => setEditing(false)} onChapters={setChapters} />;
+  }
+
   return (
     <div style={{ display: "flex", gap: "20px", alignItems: "flex-start", flexWrap: "wrap" }}>
       <div style={{ flex: "0 0 360px", minWidth: "300px", display: "flex", flexDirection: "column", gap: "12px" }}>
         <div style={box}>
-          <div>
+          {pkg && (
+            <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+              {[["outline", "Outline"], ["thumbnail", "Thumbnail"]].map(([k, t]) => (
+                <button key={k} type="button" onClick={() => setPkgKind(k)} style={{ ...btn(kind === k), flex: 1 }}>{t}</button>
+              ))}
+              <button type="button" onClick={openEdit} disabled={!p || busy} title={p ? "Put the cut-up together: his Film Manager plays back to back in the outline, export an MP4" : "Pick a player first"}
+                style={{ ...btn(true), background: "#f6a21d", borderColor: "#f6a21d", color: "#00264d", flex: 1 }}>EDIT</button>
+            </div>
+          )}
+          {!pkg && <div>
             <div style={label}>Template</div>
             <select style={field} value={template} onChange={(e) => setTemplate(e.target.value)}>
               {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
-          </div>
+          </div>}
           <div style={{ position: "relative" }}>
             <div style={label}>Player</div>
             <input style={field} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={players ? "Search prospects…" : "Loading players…"} />

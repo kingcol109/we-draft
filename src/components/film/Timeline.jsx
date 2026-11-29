@@ -10,7 +10,8 @@
 //
 // props: apiRef (FilmPlayer's), plays [{ id, in, out, playerIds }], hotId,
 //   pendingIn (seconds | null), onTrim(play, { in, out }) (on release),
-//   onSelect(play)
+//   onSelect(play), whoOf(play) → ["#32 Kromah", …] (who it's tagged to,
+//   written on its block — user, 2026-11-29)
 import { useEffect, useRef, useState } from "react";
 
 const HEAD = 0.25; // the playhead's place: 25% in
@@ -18,12 +19,12 @@ const SPANS = [[20, "20s"], [60, "1m"], [180, "3m"], [600, "10m"]];
 const EDGE = 7; // px: grabbing a block's edge
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-export default function Timeline({ apiRef, plays = [], hotId = null, pendingIn = null, onTrim, onSelect }) {
+export default function Timeline({ apiRef, plays = [], hotId = null, pendingIn = null, onTrim, onSelect, whoOf = null }) {
   const canvasRef = useRef(null);
   const [span, setSpan] = useState(60);
   const drag = useRef(null); // { play, edge: "in" | "out", value }
   const live = useRef({});
-  live.current = { plays, hotId, pendingIn, span };
+  live.current = { plays, hotId, pendingIn, span, whoOf };
 
   // Where things are: the window's start, and time ↔ x.
   const geom = () => {
@@ -84,7 +85,23 @@ export default function Timeline({ apiRef, plays = [], hotId = null, pendingIn =
           ctx.fillRect(x1 - 3, top, 3, bh);
           ctx.fillStyle = hot ? "#1d1405" : "#ffffff";
           ctx.font = "800 11px Arial";
-          if (x1 - x0 > 40) ctx.fillText(`${(b - a).toFixed(1)}s${p.playerIds?.length ? ` · ${p.playerIds.length}` : ""}`, x0 + 7, top + bh / 2 + 4);
+          // Who it's on (top line, clipped to the block), its length under it.
+          const who = L.whoOf ? L.whoOf(p) : [];
+          if (x1 - x0 > 24) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x0 + 4, top, x1 - x0 - 8, bh);
+            ctx.clip();
+            if (who.length) {
+              ctx.fillText(who.join(" · "), x0 + 7, top + 15);
+              ctx.font = "700 10px Arial";
+              ctx.fillStyle = hot ? "rgba(29,20,5,0.7)" : "rgba(255,255,255,0.75)";
+              ctx.fillText(`${(b - a).toFixed(1)}s`, x0 + 7, top + bh - 7);
+            } else {
+              ctx.fillText(`${(b - a).toFixed(1)}s${p.playerIds?.length ? ` · ${p.playerIds.length}` : " · no one"}`, x0 + 7, top + bh / 2 + 4);
+            }
+            ctx.restore();
+          }
         });
         // A razor cut in progress: its start → the playhead.
         if (L.pendingIn != null) {

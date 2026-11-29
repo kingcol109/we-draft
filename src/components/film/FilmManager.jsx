@@ -958,12 +958,14 @@ function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, open
           const num = jerseyOf(p.key);
           const last = String(p.name || "").split(" ").slice(1).join(" ") || p.name;
           return (
-            <div key={p.key} style={{ display: "grid", justifyItems: "center", gap: 2, padding: "6px 4px", width: "88%", maxWidth: 140, borderRadius: 10, fontFamily: "Arial, sans-serif",
-              background: on ? "rgba(21,128,61,0.35)" : "rgba(255,255,255,0.04)", border: `2px solid ${on ? "#4ade80" : "rgba(255,255,255,0.1)"}` }}>
+            // Click: put the hot play on him (again: take it off) — user, 2026-11-29.
+            <button type="button" key={p.key} disabled={!hot} onClick={() => toggleTag(p, false)} title={hot ? (on ? "Take him off the hot play" : "Put the hot play on him") : "Cut a play (or make one hot) first"}
+              style={{ display: "grid", justifyItems: "center", gap: 2, padding: "6px 4px", width: "88%", maxWidth: 140, borderRadius: 10, fontFamily: "Arial, sans-serif", cursor: hot ? "pointer" : "default", color: "inherit",
+                background: on ? "rgba(21,128,61,0.35)" : "rgba(255,255,255,0.04)", border: `2px solid ${on ? "#4ade80" : "rgba(255,255,255,0.1)"}` }}>
               <div style={{ fontSize: "clamp(22px, 3.2vw, 46px)", fontWeight: 900, lineHeight: 1, color: on ? "#4ade80" : "#fff", fontVariantNumeric: "tabular-nums" }}>{num != null ? num : "–"}</div>
               <div style={{ fontSize: 11, fontWeight: 800, color: "#c7d2e1", textAlign: "center", lineHeight: 1.1, overflowWrap: "anywhere" }}>{last}</div>
               <div style={{ fontSize: 10, fontWeight: 800, color: "#8494ad" }}>{p.pos ? `${p.pos} · ` : ""}⇧{i + 1}</div>
-            </div>
+            </button>
           );
         })}
       </>
@@ -1046,7 +1048,13 @@ function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, open
           <div className="wd-fs-dock" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
           <ScrubRow apiRef={api} min={0} max={dur || Math.max(t, 1)} t={t} motion={motion} ticks={plays.map((p) => ({ id: p.id, in: p.in, out: p.out, hot: p.id === hot?.id }))}
             onClicks={(dir, n) => { if (n >= 2) api.current?.nudge(5 * dir); }} prevTitle="Hold: play backwards fast · double-click: back 5s · triple: 10s" nextTitle="Hold: fast forward · double-click: ahead 5s · triple: 10s" label={`${clock(t)} / ${clock(dur)}`} />
-          <Timeline apiRef={api} plays={plays} hotId={hot?.id} pendingIn={inPt} onTrim={trimPlay} onSelect={(p) => setHot(p)} />
+          <Timeline apiRef={api} plays={plays} hotId={hot?.id} pendingIn={inPt} onTrim={trimPlay} onSelect={(p) => setHot(p)}
+            whoOf={(p) => (p.playerIds || []).map((k) => {
+              const num = jerseyOf(k);
+              const nm = String(p.players?.[k]?.name || focus.find((x) => x.key === k)?.name || "").trim();
+              const last = nm.split(" ").slice(1).join(" ") || nm || "?";
+              return `${num != null ? `#${num} ` : ""}${last}`;
+            })} />
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <button type="button" style={btn(true)} onClick={() => api.current?.toggle()}>▶ / ❚❚</button>
             <span style={{ fontSize: 14, fontWeight: 900, fontVariantNumeric: "tabular-nums", minWidth: 70 }}>{clock(t)}</span>

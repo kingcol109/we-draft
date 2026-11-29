@@ -8413,6 +8413,8 @@ const VIDEO_GROUPS = [
       { key: "reactions", label: "Draft Reactions" },
       // A college team's 2027 recruiting class, one side of the ball per video (user, 2026-11-27).
       { key: "classbreakdowns", label: "Recruiting Wrap-Up" },
+      // Ice Cold Cut-Ups: the outline + thumbnail, and EDIT — straight film, no voiceover (user, 2026-11-29).
+      { key: "icecutups", label: "Ice Cold Cut-Ups" },
     ],
   },
 ];
@@ -8924,6 +8926,7 @@ function VideosSection({ initialTab }) {
     {videoTab === "portalbreakdowns" && <AdminDraftBreakdowns key="portal" kind="portal" />}
     {videoTab === "reactions" && <AdminDraftBreakdowns key="reaction" kind="reaction" />}
     {videoTab === "classbreakdowns" && <AdminClassBreakdowns />}
+    {videoTab === "icecutups" && <AdminYouTubeGraphics key="icecutups" pkg="icecold" kind="outline" />}
     {videoTab === "videoassets" && <AdminVideoAssets />}
     {videoTab === "thumbanalytics" && <AdminThumbAnalytics />}
     {videoTab === "manage" && (

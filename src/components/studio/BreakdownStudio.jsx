@@ -128,7 +128,7 @@ async function wavePeaks(file) {
 
 // A play, shown cleanly (user, 2026-11-28): the opponent's logo and the
 // year, his label (Good / Bad …) and the trait tags on it — not the file name.
-function PlayTag({ p, dark = false, compact = false }) {
+export function PlayTag({ p, dark = false, compact = false }) {
   const logo = dark ? p.oppLogoDark || p.oppLogo : p.oppLogo || p.oppLogoDark;
   const ink = dark ? "#fff" : "#1d2433";
   const traits = compact ? p.traits.slice(0, 2) : p.traits;
@@ -136,6 +136,8 @@ function PlayTag({ p, dark = false, compact = false }) {
     <span style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap" }}>
       {logo ? <img src={logo} alt="" title={p.opp ? `vs ${p.opp}` : ""} style={{ width: compact ? 28 : 34, height: compact ? 28 : 34, objectFit: "contain", flexShrink: 0 }} />
         : <span style={{ fontSize: 10, fontWeight: 900, color: ink, flexShrink: 0 }}>{p.opp ? `vs ${p.opp}` : ""}</span>}
+      {/* Its number in its game (Ice Cold Cut-Ups sets it): vs NMSU 1, 2, 3 … */}
+      {p.gameNo != null && <span title={`Play ${p.gameNo} from this game`} style={{ flexShrink: 0, fontSize: 11, fontWeight: 900, color: dark ? "#1d2433" : "#fff", background: dark ? "#fff" : "#1d2433", borderRadius: 9, minWidth: 18, height: 18, lineHeight: "18px", textAlign: "center", padding: "0 4px", boxSizing: "border-box" }}>{p.gameNo}</span>}
       <span style={{ fontSize: 11, fontWeight: 900, color: ink, flexShrink: 0 }}>{p.year || ""}</span>
       {p.label && <span style={{ flexShrink: 0, fontSize: 9, fontWeight: 900, color: "#fff", background: LABEL_COLORS[p.label] || "#5f6b7a", borderRadius: 3, padding: "1px 5px", textTransform: "uppercase" }}>{p.label}</span>}
       {traits.map((tr) => <span key={tr} style={{ flexShrink: 0, fontSize: 9, fontWeight: 800, color: dark ? "#cfe0f5" : "#3d5a80", background: dark ? "rgba(255,255,255,0.14)" : "#e8eef7", borderRadius: 3, padding: "1px 5px" }}>{tr}</span>)}

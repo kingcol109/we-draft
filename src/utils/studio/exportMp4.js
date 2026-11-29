@@ -50,10 +50,13 @@ export function drawCover(ctx, src, box) {
  *   width, height) → { sx, sy, sw, sh } | null (a washed play's view at that
  *   moment — null: the whole frame), tagAt(ctx, t) (draws the strength /
  *   weakness tag on top), onProgress({ i, n, status }), isCancelled() }
+ * No face cam (Ice Cold Cut-Ups — straight film): faceClips: [] and, for the
+ *   sound, music (a File: cut at the video's end, silence after it if short)
+ *   with fadeOut (seconds, the music fades away at the end).
  */
 export async function exportMp4(writable, opts) {
   const MB = await import("mediabunny");
-  const { duration, faceFile, faceClips, files, layout, boxesAt, overlayAt, assetAt, cropAt = () => null, fxAt = null, tagAt = null, onProgress = () => {}, isCancelled = () => false } = opts;
+  const { duration, faceFile, faceClips, music = null, fadeOut = 0, files, layout, boxesAt, overlayAt, assetAt = async () => null, cropAt = () => null, fxAt = null, tagAt = null, onProgress = () => {}, isCancelled = () => false } = opts;
   const { fps, width, height } = EXPORT;
   const n = Math.max(1, Math.round(duration * fps));
   onProgress({ i: 0, n, status: "Opening the files…" });
@@ -71,7 +74,14 @@ export async function exportMp4(writable, opts) {
     at += c.out - c.in;
     c.end = at;
   }
-  const withAudio = clips.find((c) => c.audio);
+  // The sound: the face cam's — or, with none, the music bed from 0 to the end.
+  let aclips = clips;
+  if (!clips.length && music) {
+    const track = await open(music).getPrimaryAudioTrack();
+    if (!track) throw new Error(`${music.name} has no sound in it`);
+    aclips = [{ file: music, audio: track, in: 0, out: duration, start: 0, end: duration }];
+  }
+  const withAudio = aclips.find((c) => c.audio);
 
   // One reader a game file, opened when first needed.
   const sinks = {};
@@ -104,6 +114,7 @@ export async function exportMp4(writable, opts) {
   let faceClip = -1;
   let faceIt = null;
   const faceFrame = async (t) => {
+    if (!clips.length) return null;
     let k = clips.findIndex((c) => t < c.end);
     if (k < 0) k = clips.length - 1;
     if (k !== faceClip) {
@@ -121,7 +132,7 @@ export async function exportMp4(writable, opts) {
   // Its audio: each clip's in → out, cut to the sample and laid end to end
   // (a clip with no sound: silence its length).
   const rate = withAudio ? withAudio.audio.sampleRate || 48000 : 48000;
-  const odd = clips.find((c) => c.audio && c.audio.sampleRate !== rate);
+  const odd = aclips.find((c) => c.audio && c.audio.sampleRate !== rate);
   if (odd) throw new Error(`the face cam clips' sound doesn't match (${odd.file?.name}: ${odd.audio.sampleRate} Hz, the others ${rate} Hz) — record them all on the same settings`);
   const chans = withAudio ? withAudio.audio.numberOfChannels || 2 : 2;
   const slice = (buf, from, to) => {
@@ -130,8 +141,22 @@ export async function exportMp4(writable, opts) {
     if (buf && len) for (let ch = 0; ch < chans; ch += 1) out.copyToChannel(buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1)).subarray(from, to), ch);
     return len ? out : null;
   };
+  // The last fadeOut seconds of the video: the sound fades to nothing.
+  const fade = (piece, end) => {
+    if (!fadeOut || !piece) return piece;
+    const from = end - piece.length / rate;
+    if (end <= duration - fadeOut) return piece;
+    for (let ch = 0; ch < piece.numberOfChannels; ch += 1) {
+      const d = piece.getChannelData(ch);
+      for (let i = 0; i < d.length; i += 1) {
+        const left = duration - (from + i / rate);
+        if (left < fadeOut) d[i] *= Math.max(0, left / fadeOut);
+      }
+    }
+    return piece;
+  };
   async function* audioBuffers() {
-    for (const c of clips) {
+    for (const c of aclips) {
       const need = Math.round((c.out - c.in) * rate);
       let have = 0;
       if (c.audio) {
@@ -142,7 +167,7 @@ export async function exportMp4(writable, opts) {
           const from = Math.max(0, Math.round((c.in - wb.timestamp) * sr));
           const to = Math.min(buf.length, from + (need - have));
           const piece = slice(buf, from, to);
-          if (piece) { have += piece.length; yield { buffer: piece, end: c.start + have / rate }; }
+          if (piece) { have += piece.length; yield { buffer: fade(piece, c.start + have / rate), end: c.start + have / rate }; }
           if (have >= need) break;
         }
       }
