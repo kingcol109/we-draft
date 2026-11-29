@@ -127,8 +127,13 @@ export function iceOutline(input, env) {
   if (input.sub) body += txt(cx, y, input.sub, fit(env, input.sub, 48, nameW, BOLD, 20), ICE_NAVY, BOLD, { anchor: "middle" });
   y += 26;
 
+  // A panel card in the table's place (the cut-up's left panel turns through
+  // them — IceStudio, user 2026-11-29): it runs down to the script, no logo / number.
+  if (input.panel) {
+    body += `<g filter="url(#iceCard)">${panelCard(input.panel, env, 18, y, PANEL_W - 36, 762 - 22 - y)}</g>`;
+  }
   // The career table: a card.
-  const t = input.table;
+  const t = input.panel ? null : input.table;
   if (t && t.rows?.length) {
     const x = 18;
     const w = PANEL_W - 36;
@@ -182,8 +187,8 @@ export function iceOutline(input, env) {
   const scriptTop = 762;
   const logoTop = y + 26;
   const logoH = Math.max(0, scriptTop - 22 - logoTop);
-  const num = String(input.number ?? "").replace(/^#/, "").trim();
-  if (logoH > 40 && input.logo) {
+  const num = input.panel ? "" : String(input.number ?? "").replace(/^#/, "").trim();
+  if (logoH > 40 && input.logo && !input.panel) {
     // The school's logo, faded behind the number (full strength when there's no number).
     if (num) body += img(env, input.logo, 30, logoTop - 14, PANEL_W - 60, logoH + 28, "xMidYMid meet", ' opacity="0.35"');
     else body += img(env, input.logo, 24, logoTop, PANEL_W - 48, Math.min(240, logoH), "xMidYMid meet", ' filter="url(#iceCard)"');
@@ -212,7 +217,142 @@ export function iceOutline(input, env) {
   }
   return svgDoc(defs, body);
 }
-export const iceOutlineImageUrls = (input) => [...new Set([input.logo, ...(input.table?.rows || []).map((r) => r.logo)].filter(Boolean))];
+export const iceOutlineImageUrls = (input) => [...new Set([input.logo, ...(input.table?.rows || []).map((r) => r.logo), ...(input.panel?.rows || []).map((r) => r.logo)].filter(Boolean))];
+
+// ── The left panel's cards (in the stats table's place) ──
+// panel: { kind: "report", title, grade: { label, short, bg }, ranks: ["#3 RB", "#41 OVERALL"],
+//          strengths: [text], weaknesses: [text] }
+//      | { kind: "career", title, rows: [{ logo, name, span }] } — offensive linemen
+const INK_TXT = "#0d2340";
+const GREEN = "#1e8e4e";
+const RED = "#c0392b";
+function cardShell(env, title, x, y, w, h) {
+  const headH = 50;
+  let s = `<rect x="${x}" y="${r1(y)}" width="${w}" height="${r1(h)}" rx="16" fill="${WHITE}"/>`;
+  s += `<path d="M${x} ${r1(y + headH)}V${r1(y + 16)}Q${x} ${r1(y)} ${x + 16} ${r1(y)}H${x + w - 16}Q${x + w} ${r1(y)} ${x + w} ${r1(y + 16)}V${r1(y + headH)}Z" fill="${ICE_NAVY}"/>`;
+  s += txt(x + w / 2, y + 35, title, fit(env, title, 28, w - 30, BOLD, 14), WHITE, BOLD, { anchor: "middle" });
+  return { s, top: y + headH };
+}
+function panelCard(pc, env, x, y, w, h) {
+  const { s: shell, top } = cardShell(env, String(pc.title || "").toUpperCase(), x, y, w, h);
+  let s = shell;
+  const pad = 18;
+  const iw = w - pad * 2;
+  if (pc.kind === "career") {
+    const rows = (pc.rows || []).slice(-6);
+    const room = y + h - top - 20;
+    const rowH = Math.min(96, room / Math.max(1, rows.length));
+    // Centered in the card.
+    const startY = top + 10 + Math.max(0, (room - rowH * rows.length) / 2);
+    rows.forEach((r, i) => {
+      const ry = startY + i * rowH;
+      const ls = rowH - 16;
+      if (i) s += `<rect x="${x + 14}" y="${r1(ry)}" width="${w - 28}" height="1" fill="${ICE_NAVY}" fill-opacity="0.1"/>`;
+      s += img(env, r.logo, x + pad, ry + 8, ls, ls);
+      const tx = x + pad + ls + 14;
+      const nw = x + w - pad - tx;
+      const name = String(r.name || "").toUpperCase();
+      s += txt(tx, ry + rowH / 2 - 2, name, Math.min(26, fit(env, name, 26, nw, BOLD, 13)), INK_TXT, BOLD);
+      s += txt(tx, ry + rowH / 2 + 22, String(r.span || ""), 19, ICE_NAVY, BOLD, { opacity: 0.75 });
+      // The arrow down to the next stop.
+      if (i < rows.length - 1) s += `<path d="M${r1(x + pad + ls / 2 - 7)} ${r1(ry + rowH - 4)}l7 7l7 -7" fill="none" stroke="${ICE_BLUE}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+    });
+    return s;
+  }
+  // The scouting report — a pitch for the site (user, 2026-11-29: "more
+  // exciting, we're trying to get people onto the website"): the community
+  // grade big, his ranks as tiles, the traits as pills, and a gold call to
+  // grade him on We-Draft.com across the bottom.
+  const ctaH = 76;
+  const bottom = y + h - ctaH;
+  const sparkle = (sx, sy, r, fill = WHITE, op = 0.95) => `<path d="M${r1(sx)} ${r1(sy - r)}Q${r1(sx)} ${r1(sy)} ${r1(sx + r)} ${r1(sy)}Q${r1(sx)} ${r1(sy)} ${r1(sx)} ${r1(sy + r)}Q${r1(sx)} ${r1(sy)} ${r1(sx - r)} ${r1(sy)}Q${r1(sx)} ${r1(sy)} ${r1(sx)} ${r1(sy - r)}Z" fill="${fill}" fill-opacity="${op}"/>`;
+  const pieces = [];
+  if (pc.grade?.label) {
+    pieces.push({
+      h: 74,
+      draw: (cy) => {
+        const g = pc.grade;
+        const label = String(g.label).toUpperCase();
+        let o = txt(x + w / 2, cy + 14, "COMMUNITY GRADE", 15, ICE_NAVY, BOLD, { anchor: "middle", opacity: 0.8 });
+        const py = cy + 24;
+        o += `<rect x="${x + pad}" y="${r1(py)}" width="${iw}" height="50" rx="25" fill="${g.bg || ICE_NAVY}"/>`;
+        // A glossy top half.
+        o += `<rect x="${x + pad + 4}" y="${r1(py + 3)}" width="${iw - 8}" height="21" rx="10.5" fill="${WHITE}" fill-opacity="0.16"/>`;
+        const gs = fit(env, label, 30, iw - 70, BOLD, 16);
+        o += txt(x + w / 2, py + 25 + gs * 0.36, label, gs, WHITE, BOLD, { anchor: "middle", filter: "iceLift" });
+        o += sparkle(x + pad + 22, py + 16, 8) + sparkle(x + pad + iw - 22, py + 34, 7) + sparkle(x + pad + iw - 38, py + 12, 4, WHITE, 0.8);
+        return o;
+      },
+    });
+  }
+  const ranks = (pc.ranks || []).slice(0, 2);
+  if (ranks.length) {
+    pieces.push({
+      h: 66,
+      draw: (cy) => {
+        let o = "";
+        const gap = 10;
+        const tw = (iw - gap * (ranks.length - 1)) / ranks.length;
+        ranks.forEach((rk, i) => {
+          const tx = x + pad + i * (tw + gap);
+          const [num, ...rest] = String(rk).split(" ");
+          const sub = rest.join(" ");
+          o += `<rect x="${r1(tx)}" y="${r1(cy)}" width="${r1(tw)}" height="66" rx="14" fill="#e6f3fe" stroke="${ICE_BLUE}" stroke-width="3"/>`;
+          o += txt(tx + tw / 2, cy + 38, num, fit(env, num, 38, tw - 16, BOLD, 18), ICE_NAVY, BOLD, { anchor: "middle" });
+          o += txt(tx + tw / 2, cy + 57, sub, fit(env, sub, 15, tw - 12, BOLD, 10), ICE_NAVY, BOLD, { anchor: "middle", opacity: 0.75 });
+        });
+        return o;
+      },
+    });
+  }
+  // The traits as pills; fewer if the card runs out of room.
+  const PILL = 33;
+  let strengths = (pc.strengths || []).slice(0, 3);
+  let weaknesses = (pc.weaknesses || []).slice(0, 2);
+  const listH = (n) => (n ? 22 + n * PILL : 0);
+  const fixed = () => pieces.reduce((a, p) => a + p.h, 0) + listH(strengths.length) + listH(weaknesses.length);
+  const room = bottom - top;
+  // Room for every piece plus a gap round each; trim the longer list first.
+  const gaps = () => 8 * (pieces.length + (strengths.length ? 1 : 0) + (weaknesses.length ? 1 : 0) + 1);
+  while (fixed() + gaps() > room && (weaknesses.length > 1 || strengths.length > 1)) {
+    if (strengths.length >= weaknesses.length && strengths.length > 1) strengths = strengths.slice(0, -1); else weaknesses = weaknesses.slice(0, -1);
+  }
+  const pills = (head, items, color, bg, mark) => ({
+    h: listH(items.length),
+    draw: (cy) => {
+      let o = txt(x + pad, cy + 15, head, 16, color, BOLD);
+      items.forEach((it, i) => {
+        const py = cy + 22 + i * PILL;
+        const label = String(it);
+        o += `<rect x="${x + pad}" y="${r1(py)}" width="${iw}" height="${PILL - 6}" rx="${(PILL - 6) / 2}" fill="${bg}"/>`;
+        o += `<circle cx="${x + pad + 15}" cy="${r1(py + (PILL - 6) / 2)}" r="11" fill="${color}"/>`;
+        const cx = x + pad + 15;
+        const cyy = py + (PILL - 6) / 2;
+        o += mark === "check"
+          ? `<path d="M${cx - 5} ${r1(cyy)}l3.5 3.5l6.5 -7" fill="none" stroke="${WHITE}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`
+          : `<path d="M${cx - 4} ${r1(cyy - 4)}l8 8M${cx + 4} ${r1(cyy - 4)}l-8 8" fill="none" stroke="${WHITE}" stroke-width="3" stroke-linecap="round"/>`;
+        o += txt(x + pad + 34, py + (PILL - 6) / 2 + 7, label, Math.min(20, fit(env, label, 20, iw - 46, BOLD, 12)), INK_TXT, BOLD);
+      });
+      return o;
+    },
+  });
+  if (strengths.length) pieces.push(pills("STRENGTHS", strengths, GREEN, "#e3f4ea", "check"));
+  if (weaknesses.length) pieces.push(pills("WEAKNESSES", weaknesses, RED, "#fde8e6", "cross"));
+  // Spread evenly down the card.
+  const used = pieces.reduce((a, p) => a + p.h, 0);
+  const gapY = Math.max(8, Math.min(28, (bottom - top - used) / (pieces.length + 1)));
+  let cy = top + gapY;
+  pieces.forEach((p) => { s += p.draw(cy); cy += p.h + gapY; });
+  // The call to action: navy band, gold words.
+  s += `<path d="M${x} ${r1(bottom)}H${x + w}V${r1(y + h - 16)}Q${x + w} ${r1(y + h)} ${x + w - 16} ${r1(y + h)}H${x + 16}Q${x} ${r1(y + h)} ${x} ${r1(y + h - 16)}Z" fill="${ICE_NAVY}"/>`;
+  s += `<rect x="${x}" y="${r1(bottom)}" width="${w}" height="4" fill="#f6a21d"/>`;
+  const lead = "AGREE? DISAGREE?";
+  const cta = "GRADE HIM ON WE-DRAFT.COM";
+  s += txt(x + w / 2, bottom + 28, lead, 16, WHITE, BOLD, { anchor: "middle", opacity: 0.9 });
+  s += txt(x + w / 2, bottom + 58, cta, fit(env, cta, 28, iw, BOLD, 14), "#f6a21d", BOLD, { anchor: "middle" });
+  s += sparkle(x + 22, bottom + 24, 6) + sparkle(x + w - 24, bottom + 22, 7) + sparkle(x + w - 40, bottom + 40, 3.5, WHITE, 0.7);
+  return s;
+}
 
 // ── The thumbnail ──
 // input: { name (big, a line a word), tag ("2026 FILM", a pill under it),

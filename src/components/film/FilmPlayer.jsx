@@ -376,6 +376,8 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
     if (d.x == null) { Object.assign(d, { x: e.clientX, y: e.clientY, view: viewNow() }); return; }
     const b = canvasRef.current.getBoundingClientRect();
     const z = d.view.z || 1;
+    // At normal zoom the frame can't move: no wash from a drag (a wash starts with a scroll — user, 2026-11-29).
+    if (z <= 1.001) return;
     draftRef.current = { ...d.view, x: clamp(d.view.x - (e.clientX - d.x) / b.width / z, 0, 1), y: clamp(d.view.y - (e.clientY - d.y) / b.height / z, 0, 1) };
   };
   const onUp = () => {

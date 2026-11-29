@@ -34,7 +34,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { assetAt, autoAssign, chaptersText, filmAt, fillMarks, filmLayout, markOrder, overlayViewAt, segmentAt, tagAt, ASSET_SECONDS } from "../../utils/studio/timeline";
 import { drawPlayTag, TAG_SEGS } from "../../utils/studio/playTag";
 import { drawCover, exportMp4, EXPORT } from "../../utils/studio/exportMp4";
-import { editTag, gamesByIds, LABEL_COLORS, playsForPlayer } from "../../utils/film/data";
+import { cleanWash, editTag, gamesByIds, LABEL_COLORS, playsForPlayer } from "../../utils/film/data";
 import { clipFile, gameFile, pickRoot, rootAccess, savedRoot, saveFileHandle, savedFileHandle } from "../../utils/film/library";
 import { exportClips, FaceDeck, faceAt, faceSpans, faceTotal, remapMarks, splitClip } from "../../utils/studio/faceCam";
 import ScriptEditor from "./ScriptEditor";
@@ -826,7 +826,8 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
   const washSeek = (s) => { const fv = filmRef.current; if (fv && washPlay) fseek(fv, clamp(s, washPlay.in, washPlay.out - 0.04)); };
   // Saved straight to the play (the Film Manager's wash): the local copy first, so the preview follows at once.
   const saveWash = async (p, keys) => {
-    const wash = keys.length ? { keys } : null;
+    // Only a zoomed framing is a wash (user, 2026-11-29).
+    const wash = cleanWash(keys.length ? { keys } : null);
     setRaw((rs) => (rs || []).map((r) => (r.id === p.id ? { ...r, players: { ...r.players, [key]: { ...(r.players?.[key] || {}), wash } } } : r)));
     try { await editTag(p.raw, key, { wash }); } catch (e) { setMsg(`Couldn't save the wash: ${e.message}`); }
   };
@@ -919,6 +920,8 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
     const pt = canvasPt(e);
     const b = washBox();
     const z = d.view.z || 1;
+    // At normal zoom there's nothing to pan (a wash starts with a scroll).
+    if (z <= 1.001) return;
     draftRef.current = { x: clamp(d.view.x - (pt.x - d.x) / b.w / z, 0.5 / z, 1 - 0.5 / z), y: clamp(d.view.y - (pt.y - d.y) / b.h / z, 0.5 / z, 1 - 0.5 / z), z };
   };
   const onUp = () => {

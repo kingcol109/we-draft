@@ -26,12 +26,13 @@ import { createPortal } from "react-dom";
 import FilmPlayer, { MARK_SIZES } from "./FilmPlayer";
 import FilmPlayerCard, { BOX_CATS, colsOf, ensureFilmBox, loadBox } from "./FilmPlayerCard";
 import ViewerTab from "./ViewerTab";
+import ProgressTab from "./ProgressTab";
 import Timeline from "./Timeline";
 import ScrubRow, { useFastMotion } from "./Scrub";
 import { answerAsk, forget, learnPhrase, loadAliases, nameScore, norm, parseVoice, teach } from "../../utils/film/voice";
 import useSpeech from "./useSpeech";
 import { clipFile, gameFile, filmIdFor, resolveIds, pathUnder, pickFilmFile, saveFileHandle, parseGameName, pickRoot, rootAccess, savedRoot, scanGames, seasonOf, lostRoot, storagePersisted } from "../../utils/film/library";
-import { addGames, cutPlay, deletePlay, editTag, updatePlay, filmPeople, importPlay, LABEL_COLORS, LABELS, listGames, person, traitsFor, playsForGame, playsForGames, playsForPlayer, roster, forSide, saveGame, tagPlayer, untagPlayer } from "../../utils/film/data";
+import { addGames, cleanWash, cutPlay, deletePlay, editTag, updatePlay, filmPeople, importPlay, LABEL_COLORS, LABELS, listGames, person, traitsFor, playsForGame, playsForGames, playsForPlayer, roster, forSide, saveGame, tagPlayer, untagPlayer } from "../../utils/film/data";
 import { legacyCuts, sameCut } from "../../utils/film/legacy";
 import { parsePrproj, prprojText } from "../../utils/studio/prproj";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
@@ -1300,7 +1301,7 @@ function ReviewStrip({ review, who, setWho, gamePlays }) {
   );
 }
 
-function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setWho, review }) {
+function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setWho, review, preset = null }) {
   const [plays, setPlays] = useState(null);
   const [labelF, setLabelF] = useState("all");
   const [circleF, setCircleF] = useState("any");
@@ -1317,6 +1318,15 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   const [washing, setWashing] = useState(false);
   const [traitF, setTraitF] = useState("");
   const [washF, setWashF] = useState("any");
+  // Opened from Progress → Productivity (user, 2026-11-29): just the plays that need that job.
+  useEffect(() => {
+    if (!preset) return;
+    setLabelF(preset.labelF || "all");
+    setCircleF(preset.circleF || "any");
+    setWashF(preset.washF || "any");
+    setTraitF("");
+    setGameF("");
+  }, [preset?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const [traits, setTraits] = useState({ position: [], generic: [] });
   const [gamePlays, setGamePlays] = useState(null);
   // The mark tool: click places (a circle's middle / an arrow's tip), scroll sizes (user, 2026-11-25).
@@ -1384,8 +1394,10 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const curTag = tagOf(cur);
   // Shown at once, saved behind it (a mark or label shouldn't wait on the network).
-  const setTag = async (patch) => {
+  const setTag = async (patch0) => {
     if (!cur) return;
+    // A wash that never leaves 1× is no wash (user, 2026-11-29).
+    const patch = "wash" in patch0 ? { ...patch0, wash: cleanWash(patch0.wash) } : patch0;
     editTag(cur, who.key, patch).catch((e) => setMsg(e.message));
     const next = { ...cur, players: { ...cur.players, [who.key]: { ...curTag, ...patch } } };
     setCur(next);
@@ -1561,6 +1573,14 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   };
   // C (user, 2026-11-28): a keyframe at the playhead, the washed version shows.
   const keyHere = () => {
+    // A wash starts with a scroll (zoom in); at 1× there's nothing to key.
+    const v0 = api.current?.view();
+    if (v0 && (v0.z || 1) <= 1.001) {
+      setKeyFlash("SCROLL TO ZOOM IN FIRST — A WASH STARTS WITH A ZOOM");
+      clearTimeout(keyFlashTimer.current);
+      keyFlashTimer.current = setTimeout(() => setKeyFlash(""), 1600);
+      return;
+    }
     const k = addKey();
     if (!k || !cur) return;
     setView("washed");
@@ -1971,7 +1991,8 @@ function ImportTab({ games, setGames, wdPeople, gamePaths }) {
 }
 
 export default function FilmManager() {
-  const [tab, setTab] = useState("cut");
+  // Progress first (user, 2026-11-29): how much film every player has, who needs it.
+  const [tab, setTab] = useState("progress");
   const [root, setRoot] = useState(null);
   const [whyNoRoot, setWhyNoRoot] = useState("");
   const [access, setAccess] = useState("none");
@@ -2080,7 +2101,9 @@ export default function FilmManager() {
   // What the film window shows when there's no film: the way to connect it.
   const gate = !root ? { label: "Connect film folder", hint: "Pick C:\\KC Holdings\\KC Entertainment — it's remembered in this browser.", go: choose }
     : access !== "granted" ? { label: "Allow film folder", hint: `${root.name} — click anywhere; in Chrome's prompt pick “Allow on every visit” so it stops asking.`, go: allow } : null;
-  const openPlayer = (p) => { setReview(null); setWho(p); setTab("players"); };
+  // preset: the Players tab's filters to open him with (Progress → Productivity: untagged / uncircled / unwashed).
+  const [preset, setPreset] = useState(null);
+  const openPlayer = (p, filters = null) => { setReview(null); setPreset(filters ? { ...filters, n: Date.now() } : { n: Date.now() }); setWho(p); setTab("players"); };
   // Finishing a game: everyone clipped in it, reviewed one by one in the Players tab.
   const [review, setReview] = useState(null);
   const startReview = (game, plays) => {
@@ -2151,12 +2174,13 @@ export default function FilmManager() {
       </div>
 
       <div style={{ display: "flex", gap: 4, borderBottom: "2px solid #263247" }}>
-        {[["cut", "Cut plays"], ["players", "Players"], ["viewer", "Viewer"], ["import", "Import from Premiere"]].map(([k, l]) => (
+        {[["progress", "Progress"], ["cut", "Cut plays"], ["players", "Players"], ["viewer", "Viewer"], ["import", "Import from Premiere"]].map(([k, l]) => (
           <button key={k} type="button" onClick={() => setTab(k)} style={{ border: "none", background: "none", padding: "8px 16px", marginBottom: -2, cursor: "pointer", fontWeight: 900, fontSize: 13, color: tab === k ? "#6fb1ff" : "#8494ad", borderBottom: `3px solid ${tab === k ? UI_BLUE : "transparent"}` }}>{l}</button>
         ))}
       </div>
+      {tab === "progress" && <ProgressTab openPlayer={openPlayer} />}
       {tab === "cut" && <CutTab games={games} setGames={setGames} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} wdPeople={wdPeople} schools={schools} openPlayer={openPlayer} schedules={schedules} onConnect={connect} onLink={linkFilm} onReview={startReview} />}
-      {tab === "players" && <PlayersTab games={games} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} wdPeople={wdPeople} filmPool={filmPool} who={who} setWho={setWho} review={review} />}
+      {tab === "players" && <PlayersTab games={games} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} wdPeople={wdPeople} filmPool={filmPool} who={who} setWho={setWho} review={review} preset={preset} />}
       {tab === "viewer" && <ViewerTab games={games} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} filmPool={filmPool} />}
       {tab === "import" && <ImportTab games={games} setGames={setGames} wdPeople={wdPeople} gamePaths={new Set(Object.keys(handles))} />}
     </div>

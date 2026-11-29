@@ -85,6 +85,11 @@ export async function playsForGames(ids) {
   }
   return out;
 }
+// Every play (the Progress tab's totals — one read a play).
+export async function allPlays() {
+  const snap = await getDocs(PLAYS);
+  return snap.docs.map(withId);
+}
 export async function playsForPlayer(key) {
   const snap = await getDocs(query(PLAYS, where("playerIds", "array-contains", key)));
   return snap.docs.map(withId).sort((a, b) => String(a.gameId).localeCompare(String(b.gameId)) || a.in - b.in);
@@ -135,7 +140,17 @@ export async function untagPlayer(play, key) {
   await updateDoc(doc(PLAYS, play.id), new FieldPath("players", key), deleteField(), "playerIds", arrayRemove(key), "updatedAt", serverTimestamp());
 }
 // Change a tag's fields (label, spot, note, wash).
+// A wash is only a wash once it's zoomed in (user, 2026-11-29): at 1× the
+// frame can't move, so keyframes that never leave 1× change nothing — the
+// play isn't washed. A wash is started by a scroll (zoom); panning works only
+// once zoomed. → the wash to save: { keys } or null.
+export const WASH_MIN_Z = 1.001;
+export const isRealWash = (keys) => (keys || []).some((k) => (Number(k?.z) || 1) > WASH_MIN_Z);
+export const cleanWash = (wash) => (wash && isRealWash(wash.keys) ? wash : null);
+
 export async function editTag(play, key, patch) {
+  // Never save a wash that changes nothing.
+  if (patch && "wash" in patch) patch = { ...patch, wash: cleanWash(patch.wash) };
   const args = [];
   Object.entries(patch).forEach(([k, v]) => { args.push(new FieldPath("players", key, k), v === undefined ? deleteField() : v); });
   await updateDoc(doc(PLAYS, play.id), ...args, "updatedAt", serverTimestamp());

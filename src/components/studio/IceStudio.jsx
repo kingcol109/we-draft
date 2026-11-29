@@ -24,6 +24,11 @@ import { filmAt } from "../../utils/studio/timeline";
 import { drawCover, exportMp4, EXPORT } from "../../utils/studio/exportMp4";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../firebase";
+import { getSiteSnapshot } from "../../utils/siteSnapshots";
+import { scoutingReport } from "../../utils/instagram/spotlight";
+import { stopSpan } from "../../utils/careerStops";
+import { loadDataImage } from "../SocialMakerKit";
+import { cardAt, drawChip, drawSection, drawSpot, isLineman, reportPanel } from "./iceOverlay";
 import { gamesByIds, playsForPlayer } from "../../utils/film/data";
 import { clipFile, gameFile, pickRoot, rootAccess, savedRoot } from "../../utils/film/library";
 import { cfbdTeam, filmName } from "../../utils/film/schedule";
@@ -46,8 +51,14 @@ const box = { display: "grid", gap: 8, padding: 12, border: "1px solid #e3e8ef",
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } };
 
-/** props: player (a players doc, with id), outlineSvg (the Ice Cold outline, window transparent), fileBase, onClose, onChapters(text) (into the video's description) */
-export default function IceStudio({ player, outlineSvg, fileBase, onClose, onChapters }) {
+// The left panel's cards and how long each is up before it turns.
+const CARD_SECS = { stats: 35, career: 35, report: 35 };
+const CARD_NAMES = { stats: "Stats", career: "Career path", report: "Scouting report" };
+
+/** props: player (a players doc, with id), outlineSvg (the Ice Cold outline, window transparent),
+ *  makeOutline(panel) → Promise<svg> (the outline with a panel card in the stats table's place),
+ *  hasStats (his stats table has rows), fileBase, onClose, onChapters(text) (into the video's description) */
+export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, fileBase, onClose, onChapters }) {
   const key = `wd_${player.id}`;
   const storeKey = `wd.icestudio.${player.id}`;
   const stored = useMemo(() => load(storeKey) || {}, [storeKey]);
@@ -72,6 +83,12 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
   const musicRef = useRef(null);
   const cancelRef = useRef(false);
   const clockRef = useRef({ t: 0, at: 0 }); // the preview's clock (no face cam to follow)
+  // The graphics (user, 2026-11-29): the panel's cards, the game chip, the section label.
+  const lineman = isLineman(player.Position);
+  const [cardOn, setCardOn] = useState({ stats: true, career: true, report: true, ...(stored.cardOn || {}) });
+  const [showChip, setShowChip] = useState(stored.showChip !== false);
+  const [showSection, setShowSection] = useState(stored.showSection !== false);
+  const [info, setInfo] = useState(null); // { report }
 
   // ── His plays ──
   useEffect(() => {
@@ -92,7 +109,7 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
     return {
       id: p.id, gameId: p.gameId, path: files[p.gameId] === null && p.clip?.path ? `clip:${p.clip.path}` : p.gameId,
       name: g ? filmName(g) : p.gameId, date: String(g?.date || g?.season || ""), season: String(g?.season || String(g?.date || "").slice(0, 4) || "?"),
-      in: tg.trim?.in ?? p.in, out: tg.trim?.out ?? p.out, label: tg.label || "", traits: tg.traits || [], raw: p,
+      in: tg.trim?.in ?? p.in, out: tg.trim?.out ?? p.out, label: tg.label || "", traits: tg.traits || [], spot: tg.spot || null, raw: p,
       // The other team: the side of the film that isn't his (as the breakdown studio does it).
       ...(() => {
         const mine = String(cfbdTeam(tg.team || player.School || "")).toLowerCase();
@@ -116,7 +133,7 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
   const parsed = useMemo(() => parseOrder(ruleText), [ruleText]);
   const groups = useMemo(() => groupPlays(inSeason, parsed, manual), [inSeason, parsed, manual]);
   const list = useMemo(() => groups.flatMap((g) => g.plays), [groups]);
-  useEffect(() => { save(storeKey, { rule, manual, off, seasons }); }, [rule, manual, off, seasons]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { save(storeKey, { rule, manual, off, seasons, cardOn, showChip, showSection }); }, [rule, manual, off, seasons, cardOn, showChip, showSection]); // eslint-disable-line react-hooks/exhaustive-deps
   // ↑↓ inside a group.
   const move = (g, i, d) => {
     const ids = g.plays.map((p) => p.id);
@@ -173,7 +190,7 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
       ch.push({ label: g.label, start: at });
       inG.forEach((p) => {
         const len = p.out - p.in;
-        out.push({ seg: g.key, index: out.length, pass: 0, start: at, end: at + len, in: p.in, out: p.out, play: p.id, src: { path: p.path } });
+        out.push({ seg: g.key, index: out.length, pass: 0, start: at, end: at + len, in: p.in, out: p.out, play: p.id, spot: p.spot, src: { path: p.path } });
         at += len;
       });
     });
@@ -206,6 +223,113 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
     return () => { c = true; };
   }, [outlineSvg]);
 
+  // ── The left panel: what the cards say ──
+  useEffect(() => {
+    let c = false;
+    Promise.all([
+      getDocs(collection(db, "players", player.id, "evaluations")).then((x) => x.docs.map((d) => d.data())).catch(() => []),
+      getSiteSnapshot(`class_${player.Eligible}_${player.Position}`).catch(() => null),
+    ]).then(([evaluations, classSnap]) => {
+      if (!c) setInfo({ report: scoutingReport({ player, evaluations, classSnap }) });
+    });
+    return () => { c = true; };
+  }, [player.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The career path (oldest first), for offensive linemen.
+  const career = useMemo(() => {
+    const stops = player.CareerStops?.length ? player.CareerStops : player.School ? [{ School: player.School }] : [];
+    return stops.map((st, i) => ({
+      logo: brands[st.School]?.Logo1 || brands[st.School]?.LogoDark || "",
+      name: `${st.School}${st.Level ? ` (${st.Level})` : ""}`,
+      span: st.From ? stopSpan(st, { current: i === stops.length - 1 && st.School === player.School && !player.Declared }) : "",
+    }));
+  }, [player, brands]);
+  const panels = useMemo(() => ({
+    stats: !lineman && hasStats ? "table" : null,
+    career: lineman && career.length ? { kind: "career", title: "Career Path", rows: career } : null,
+    report: info ? reportPanel(info.report, player) : null,
+  }), [lineman, hasStats, career, info, player]);
+  // The cards that turn, in order.
+  const cards = useMemo(() => ["stats", "career", "report"].filter((k) => panels[k] && cardOn[k]).map((k) => ({ key: k, secs: CARD_SECS[k] })), [panels, cardOn]);
+  // Each card drawn once (the outline with it), as a canvas.
+  const [cardCanvas, setCardCanvas] = useState({});
+  const panelKey = JSON.stringify(panels);
+  useEffect(() => {
+    if (!makeOutline) return undefined;
+    let c = false;
+    const timer = setTimeout(async () => {
+      const out = {};
+      for (const k of Object.keys(panels)) {
+        const pnl = panels[k];
+        if (!pnl) continue; // eslint-disable-line no-continue
+        if (pnl === "table") { out[k] = "table"; continue; } // eslint-disable-line no-continue
+        const svg = await makeOutline(pnl); // eslint-disable-line no-await-in-loop
+        out[k] = await new Promise((res) => { // eslint-disable-line no-await-in-loop
+          const u = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+          const im = new Image();
+          im.onload = () => { const cv = document.createElement("canvas"); cv.width = W; cv.height = H; cv.getContext("2d").drawImage(im, 0, 0, W, H); URL.revokeObjectURL(u); res(cv); };
+          im.onerror = () => { URL.revokeObjectURL(u); res(null); };
+          im.src = u;
+        });
+      }
+      if (!c) setCardCanvas(out);
+    }, 400);
+    return () => { c = true; clearTimeout(timer); };
+  }, [panelKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The outline at t: the card that's up (crossfading into the next).
+  const mixC = useRef(null);
+  const overlayFor = (s, L) => {
+    const canvasOf = (k) => (!k ? L.outline : L.cardCanvas[k] === "table" ? L.outline : L.cardCanvas[k] || L.outline);
+    const { a, b, mix } = cardAt(L.cards, s);
+    const A = canvasOf(a);
+    if (!b || !A) return A;
+    const B = canvasOf(b);
+    if (!B || B === A) return A;
+    const m = mixC.current || (mixC.current = Object.assign(document.createElement("canvas"), { width: W, height: H }));
+    const x = m.getContext("2d");
+    x.clearRect(0, 0, W, H);
+    x.globalAlpha = 1 - mix;
+    x.drawImage(A, 0, 0);
+    x.globalAlpha = mix;
+    x.drawImage(B, 0, 0);
+    x.globalAlpha = 1;
+    return m;
+  };
+  // Logos for the game chip, as images (data URLs — the export can read them).
+  const [logoImgs, setLogoImgs] = useState({});
+  const logoUrls = useMemo(() => [...new Set(plays.map((p) => p.oppLogo).filter(Boolean))].join("|"), [plays]);
+  useEffect(() => {
+    let c = false;
+    (async () => {
+      const out = {};
+      for (const u of logoUrls.split("|").filter(Boolean)) {
+        const d = await loadDataImage(u).catch(() => null); // eslint-disable-line no-await-in-loop
+        if (d?.href) out[u] = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = d.href; }); // eslint-disable-line no-await-in-loop
+      }
+      if (!c) setLogoImgs(out);
+    })();
+    return () => { c = true; };
+  }, [logoUrls]);
+  const byId = useMemo(() => Object.fromEntries(plays.map((p) => [p.id, p])), [plays]);
+  // Over everything: the game chip as a play starts, the section's label.
+  const drawTop = (ctx, s, L) => {
+    const hit = filmAt(L.layout, s);
+    if (L.showChip && hit) {
+      const p = L.byId[hit.item.play];
+      // The play before: a different game freezes the chip into this one.
+      const before = hit.item.index > 0 ? L.byId[L.layout[hit.item.index - 1]?.play] : null;
+      const logoOf = (x) => (x?.oppLogo ? L.logoImgs[x.oppLogo] : null);
+      drawChip(ctx, VID, p, logoOf(p), s - hit.item.start, before, logoOf(before));
+    }
+    if (L.showSection && L.bands?.length) {
+      let i = L.bands.findIndex((x) => s >= x.start && s < x.end);
+      if (i < 0) i = L.bands.length - 1;
+      const b = L.bands[i];
+      // The label before it (a change animates: the old one out, this one in).
+      const prev = i > 0 && L.bands[i - 1].label !== "Other" ? L.bands[i - 1].label : null;
+      if (b && b.label !== "Other") drawSection(ctx, VID, b.label, s - b.start, prev);
+    }
+  };
+
   // ── Music ──
   const openMusic = (file) => {
     if (!file) return;
@@ -230,7 +354,7 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
     setPlaying(true);
   };
   const live = useRef({});
-  live.current = { layout, urls, offs, playing, duration, outline, music };
+  live.current = { layout, urls, offs, playing, duration, outline, music, cards, cardCanvas, byId, logoImgs, showChip, showSection, overlayFor, drawTop };
   useEffect(() => {
     let raf = 0;
     let lastUi = 0;
@@ -266,7 +390,11 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
               if (L.playing && cur.paused) cur.play().catch(() => {});
             }
             if (!L.playing && !cur.paused) cur.pause();
-            if (url && cur.readyState >= 2 && !cur.seeking) drawCover(ctx, cur, VID);
+            if (url && cur.readyState >= 2 && !cur.seeking) {
+              drawCover(ctx, cur, VID);
+              // His Film Manager circle, over this frame.
+              drawSpot(ctx, VID, hit.item.spot, hit.item.in, cur.currentTime + (L.offs[hit.item.src.path] || 0));
+            }
           }
           // The next play, loaded and waiting on its first frame.
           if (spare) {
@@ -285,7 +413,9 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
           if (L.playing && want && mv.paused) mv.play().catch(() => {});
           if ((!L.playing || !want) && !mv.paused) mv.pause();
         }
-        if (L.outline) ctx.drawImage(L.outline, 0, 0);
+        const ov = L.overlayFor(s, L);
+        if (ov) ctx.drawImage(ov, 0, 0);
+        L.drawTop(ctx, s, L);
         const tn = performance.now();
         if (tn - lastUi > 120) { lastUi = tn; setT(s); }
       }
@@ -315,6 +445,7 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
     cancelRef.current = false;
     const started = Date.now();
     setProg({ i: 0, n: 1, status: "Starting…" });
+    const L = live.current;
     try {
       const writable = await handle.createWritable();
       await exportMp4(writable, {
@@ -322,7 +453,10 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
         files: Object.fromEntries(Object.entries(files).filter(([, f]) => f)),
         // hold: a frame that doesn't decode in time at a cut keeps the last one up (never a black flash).
         boxesAt: () => ({ VID, FACE: null, hold: true }),
-        overlayAt: async () => outline,
+        // The outline with the panel's card at that moment; his circle on the film; the chip + section label on top.
+        overlayAt: async (s) => L.overlayFor(s, L),
+        fxAt: async (ctx2, item, local, box2) => drawSpot(ctx2, box2, item.spot, item.in, item.in + local),
+        tagAt: (ctx2, s) => L.drawTop(ctx2, s, L),
         onProgress: (p) => setProg(p),
         isCancelled: () => cancelRef.current,
       });
@@ -338,6 +472,7 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
   // The groups on the timeline: each its own color, from its start to the next one's.
   const bands = chapters.map((c, i) => ({ ...c, end: chapters[i + 1]?.start ?? duration, color: GROUP_COLORS[i % GROUP_COLORS.length] }));
   const curBand = bands.find((b) => t >= b.start && t < b.end) || (t >= duration ? bands[bands.length - 1] : null);
+  live.current.bands = bands;
   // The list's headers: the written sections (each play under the one it starts in;
   // one left out stays with the play before it) — or, with no times, the trait groups.
   const sections = (() => {
@@ -415,6 +550,33 @@ export default function IceStudio({ player, outlineSvg, fileBase, onClose, onCha
         </div>
 
         <div style={{ display: "grid", gap: 10 }}>
+          <div style={box}>
+            <div style={head}>Graphics</div>
+            <div style={{ fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>Left panel turns through{lineman ? " (offensive line: career path, no stats)" : ""}:</div>
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+              {["stats", "career", "report"].map((k) => {
+                const has = !!panels[k];
+                if (k === "stats" && lineman) return null;
+                if (k === "career" && !lineman) return null;
+                const on = has && cardOn[k];
+                return (
+                  <button key={k} type="button" disabled={!has} onClick={() => setCardOn((x) => ({ ...x, [k]: !x[k] }))}
+                    title={has ? `${CARD_SECS[k]} s each turn` : k === "report" ? "No evaluations of him yet" : k === "stats" ? "No stats table for him" : "No career stops"}
+                    style={{ ...mini, ...(on ? { background: UI_BLUE, color: "#fff", borderColor: UI_BLUE } : {}), opacity: has ? 1 : 0.45 }}>
+                    {on ? "✓ " : ""}{CARD_NAMES[k]}
+                  </button>
+                );
+              })}
+            </div>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800, color: "#33415a" }}>
+              <input type="checkbox" checked={showChip} onChange={(e) => setShowChip(e.target.checked)} /> Game chip, top left (vs opponent · year) — stays up, freezes into the next game
+            </label>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800, color: "#33415a" }}>
+              <input type="checkbox" checked={showSection} onChange={(e) => setShowSection(e.target.checked)} /> Section label, bottom right of the film
+            </label>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>His Film Manager circles and arrows show on every play that has one, from the snap until the moment it was set.</div>
+          </div>
+
           <div style={box}>
             <div style={head}>Music (optional)</div>
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>

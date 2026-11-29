@@ -27,6 +27,7 @@ import PortalThumbControls from "./PortalThumbControls";
 import { portalThumb, portalThumbImageUrls, portalThumbBoxes, portalDefaults } from "../utils/youtube/portalthumb";
 import ThumbLibrary from "./ThumbLibrary";
 import IceStudio from "./studio/IceStudio";
+import { filmLeaders } from "../utils/film/filmLeaders";
 import WdLogo from "../assets/Logo2.png";
 import KcsLogo from "../assets/KingColdSports.png";
 
@@ -39,6 +40,10 @@ function grMeasure(text, size, which) {
   return measureCtx.measureText(String(text)).width;
 }
 const CTA = "Evaluate on We-Draft.com";
+// Ice Cold Cut-Ups recommends players with lots of this season's film (user, 2026-11-29).
+const FILM_SEASON = liveSeason() || String(new Date().getFullYear());
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const filmLine = (f) => `${f.plays} play${f.plays === 1 ? "" : "s"} · ${mmss(f.secs)} · ${f.opps} opponent${f.opps === 1 ? "" : "s"}`;
 
 
 // Measuring in this computer's fonts (Magneto is its bold face; Franklin
@@ -78,6 +83,14 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
   const templates = TEMPLATES[kind] || [];
   const [template, setTemplate] = useState(pkg || templates[0]?.id || "");
   const [players, setPlayers] = useState(null);
+  // (Ice Cold Cut-Ups) each player's film this season: { [playerId]: { plays, secs, opps } }.
+  const [film, setFilm] = useState(null);
+  useEffect(() => {
+    if (!pkg) return undefined;
+    let c = false;
+    filmLeaders(FILM_SEASON).then((f) => { if (!c) setFilm(f); }).catch(() => { if (!c) setFilm({}); });
+    return () => { c = true; };
+  }, [pkg]);
   const [search, setSearch] = useState("");
   const [p, setP] = useState(null); // { player, school, photos: { action, headshot }, espn, games }
   const [msg, setMsg] = useState("");
@@ -243,12 +256,17 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
   // EDIT: the outline with its window open, from the outline's own settings (whichever view is up).
   const studioInput = useMemo(() => ({ first, last, sub, table, games: Number(games) || 0, number, logo, cta, fillWindow: false, seed }), [first, last, sub, table, games, number, logo, cta, seed]);
   const [studioSvg, setStudioSvg] = useState("");
+  // The outline with a panel card in the stats table's place (null: the table) — the studio's rotating panel.
+  const imgCache = useRef({});
+  const makeOutline = async (panel = null) => {
+    const inp = { ...studioInput, panel };
+    const urls2 = iceOutlineImageUrls(inp);
+    await Promise.all(urls2.filter((u) => !(u in imgCache.current)).map(async (u) => { imgCache.current[u] = await loadDataImage(u).catch(() => null); }));
+    const images = Object.fromEntries(urls2.filter((u) => imgCache.current[u]).map((u) => [u, imgCache.current[u]]));
+    return iceOutline(inp, { measure, images });
+  };
   const openEdit = async () => {
-    const urls2 = iceOutlineImageUrls(studioInput);
-    const loaded = await Promise.all(urls2.map((u) => loadDataImage(u)));
-    const images = {};
-    urls2.forEach((u, i) => { if (loaded[i]) images[u] = loaded[i]; });
-    setStudioSvg(iceOutline(studioInput, { measure, images }));
+    setStudioSvg(await makeOutline(null));
     setEditing(true);
   };
   const svgUrls = useSvgUrls(svgs);
@@ -370,7 +388,11 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
   };
 
   const q = search.trim().toLowerCase();
-  const hits = q && players ? players.filter((x) => `${x.First} ${x.Last}`.toLowerCase().includes(q)).slice(0, 10) : [];
+  // (Ice Cold Cut-Ups: the ones with the most film first.)
+  const hits = q && players ? players.filter((x) => `${x.First} ${x.Last}`.toLowerCase().includes(q))
+    .sort((a, b) => (pkg && film ? (film[b.id]?.plays || 0) - (film[a.id]?.plays || 0) : 0)).slice(0, 10) : [];
+  // With no player picked: the most film this season.
+  const leaders = pkg && film && players ? players.filter((x) => film[x.id]?.plays).sort((a, b) => film[b.id].plays - film[a.id].plays || film[b.id].secs - film[a.id].secs).slice(0, 25) : [];
   const shots = p ? [...p.photos.action.map((a) => a.url), p.photos.headshot].filter(Boolean) : [];
   const box = { background: "#fff", border: "1px solid #e3e8ef", borderRadius: "10px", padding: "12px", display: "flex", flexDirection: "column", gap: "10px" };
   const check = (v, set, text) => (
@@ -380,7 +402,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
   );
 
   if (pkg && editing && p && studioSvg) {
-    return <IceStudio player={p.player} outlineSvg={studioSvg} fileBase={fileName(`${first}-${last}-ice-cold-cut-up`) || "ice-cold-cut-up"} onClose={() => setEditing(false)} onChapters={setChapters} />;
+    return <IceStudio player={p.player} outlineSvg={studioSvg} makeOutline={makeOutline} hasStats={!!table?.rows?.length} fileBase={fileName(`${first}-${last}-ice-cold-cut-up`) || "ice-cold-cut-up"} onClose={() => setEditing(false)} onChapters={setChapters} />;
   }
 
   return (
@@ -410,6 +432,11 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
                 {hits.map((x) => (
                   <button key={x.id} onClick={() => pick(x)} style={{ display: "block", width: "100%", textAlign: "left", border: "none", background: "none", padding: "6px 10px", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>
                     {x.First} {x.Last} <span style={{ color: "#7a8597" }}>· {x.Position} · {x.School} · {x.Eligible}</span>
+                    {pkg && film && (
+                      <div style={{ fontSize: "11px", fontWeight: 800, color: film[x.id]?.plays ? "#0055a5" : "#9aa5b5" }}>
+                        {film[x.id]?.plays ? `${FILM_SEASON}: ${filmLine(film[x.id])}` : `No ${FILM_SEASON} film`}
+                      </div>
+                    )}
                   </button>
                 ))}
               </div>
@@ -519,10 +546,35 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
           <button style={btn(true)} disabled={!url || busy} onClick={exportPng}>Download PNG (1920×1080)</button>
           {kind === "thumbnail" && <button style={btn(false)} disabled={!url || busy} onClick={exportJpg}>Download YouTube JPG (1280×720)</button>}
         </div>
+        {pkg && !p && (
+          <div style={{ background: "#fff", border: "1px solid #e3e8ef", borderRadius: "10px", padding: "12px", display: "grid", gap: "6px" }}>
+            <div style={{ ...label, marginBottom: 0 }}>Most {FILM_SEASON} film — pick one to start his cut-up</div>
+            {!film && <div style={{ fontSize: "12px", fontWeight: 700, color: "#7a8597" }}>Counting everyone&apos;s {FILM_SEASON} plays in the Film Manager…</div>}
+            {film && !leaders.length && <div style={{ fontSize: "12px", fontWeight: 700, color: "#7a8597" }}>No {FILM_SEASON} plays tagged to We-Draft players yet.</div>}
+            {leaders.map((x, i) => {
+              const f = film[x.id];
+              return (
+                <button key={x.id} type="button" onClick={() => pick(x)} disabled={busy}
+                  style={{ display: "grid", gridTemplateColumns: "28px minmax(0, 1fr) auto auto auto", gap: "10px", alignItems: "center", textAlign: "left", border: "1px solid #e3e8ef", background: "#f8fafc", borderRadius: "8px", padding: "7px 10px", cursor: "pointer" }}>
+                  <span style={{ fontSize: "13px", fontWeight: 900, color: "#9aa5b5" }}>{i + 1}</span>
+                  <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "14px", fontWeight: 800, color: "#1d2433" }}>
+                    {x.First} {x.Last} <span style={{ color: "#7a8597", fontWeight: 700, fontSize: "12px" }}>· {x.Position} · {x.School} · {x.Eligible}</span>
+                  </span>
+                  {[[f.plays, "plays"], [mmss(f.secs), "length"], [f.opps, f.opps === 1 ? "opponent" : "opponents"]].map(([v, l]) => (
+                    <span key={l} style={{ display: "grid", justifyItems: "center", minWidth: "62px" }}>
+                      <span style={{ fontSize: "16px", fontWeight: 900, color: "#0055a5", fontVariantNumeric: "tabular-nums" }}>{v}</span>
+                      <span style={{ fontSize: "10px", fontWeight: 800, color: "#7a8597", textTransform: "uppercase" }}>{l}</span>
+                    </span>
+                  ))}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div
           {...(isGr || isPt ? grHandlers : kind === "thumbnail" ? drag.handlers : {})}
           data-gr-preview={isGr || isPt ? "" : undefined}
-          style={{ ...(isGr || isPt ? grHandlers.style : kind === "thumbnail" ? drag.handlers.style : {}), background: "repeating-conic-gradient(#d9dee6 0% 25%, #fff 0% 50%) 50% / 24px 24px", borderRadius: "10px", border: "1px solid #e3e8ef", overflow: "hidden" }}
+          style={{ ...(isGr || isPt ? grHandlers.style : kind === "thumbnail" ? drag.handlers.style : {}), background: "repeating-conic-gradient(#d9dee6 0% 25%, #fff 0% 50%) 50% / 24px 24px", borderRadius: "10px", border: "1px solid #e3e8ef", overflow: "hidden", ...(pkg && !p ? { display: "none" } : {}) }}
         >
           {url ? <img src={url} alt="Preview" draggable={false} style={{ width: "100%", display: "block", pointerEvents: "none" }} /> : <div style={{ aspectRatio: "16 / 9" }} />}
         </div>
