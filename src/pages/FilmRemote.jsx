@@ -25,7 +25,7 @@
 // takes the same commands as the Viewer (keep the Viewer closed meanwhile),
 // plus REC / pause / stop of its recording.
 // Later (user): YouTube live chat on the iPad, picked comments shown on screen.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { filmPeople, forSide, LABEL_COLORS, LABELS, listGames, roster } from "../utils/film/data";
 import { filmName, weekLabel } from "../utils/film/schedule";
@@ -142,17 +142,19 @@ function useWakeLock() {
 }
 
 // A bar you drag to scrub (a game) — the time follows the finger, the seek goes on release.
-function Scrub({ t, dur, ticks = [], onSeek }) {
+function Scrub({ t, dur, ticks = [], onSeek, onScrub = null }) {
   const ref = useRef(null);
   const [drag, setDrag] = useState(null);
+  const lastScrub = useRef(0);
+  const scrub = (x) => { const now = performance.now(); if (onScrub && now - lastScrub.current > 120) { lastScrub.current = now; onScrub(x); } };
   const at = (e) => { const b = ref.current.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * (dur || 0); };
   const v = drag ?? t;
   const pct = dur ? Math.min(100, (v / dur) * 100) : 0;
   return (
     <div>
       <div ref={ref} style={{ position: "relative", height: 44, touchAction: "none", cursor: "pointer" }}
-        onPointerDown={(e) => { if (!dur) return; ref.current.setPointerCapture?.(e.pointerId); setDrag(at(e)); }}
-        onPointerMove={(e) => { if (drag != null) setDrag(at(e)); }}
+        onPointerDown={(e) => { if (!dur) return; ref.current.setPointerCapture?.(e.pointerId); const x = at(e); setDrag(x); scrub(x); }}
+        onPointerMove={(e) => { if (drag != null) { const x = at(e); setDrag(x); scrub(x); } }}
         onPointerUp={(e) => { if (drag == null) return; const x = at(e); setDrag(null); onSeek(x); }}
         onPointerCancel={() => setDrag(null)}>
         <div style={{ position: "absolute", left: 0, right: 0, top: 18, height: 8, borderRadius: 4, background: "#26324a" }} />
@@ -351,7 +353,7 @@ const r4 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 10000) / 10000;
 // review (Game Review, user 2026-11-30): the whole remote — the film always
 // up to draw on, no ✕; under it the tools + playback + REC, then the plays in
 // the PC's order (tap = jump).
-function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClose, review = false, brands = {} }) {
+function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClose, review = false, brands = {}, scrub = null }) {
   const isPlayer = s.mode === "player";
   const videoRef = useRef(null);
   const inkRef = useRef(null);
@@ -469,7 +471,7 @@ function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClo
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "#000", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: docked ? 14 : 0, overflow: "hidden", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}>
-      <div ref={boxRef} style={{ position: "relative", width: review ? "min(100vw, calc((100dvh - 230px) * 16 / 9))" : docked ? "100vw" : "min(100vw, calc(100dvh * 16 / 9))", aspectRatio: "16 / 9", background: "#0b1426", flexShrink: 0 }}>
+      <div ref={boxRef} style={{ position: "relative", width: review ? "min(100vw, calc((100dvh - 300px) * 16 / 9))" : docked ? "100vw" : "min(100vw, calc(100dvh * 16 / 9))", aspectRatio: "16 / 9", background: "#0b1426", flexShrink: 0 }}>
         <video ref={videoRef} autoPlay playsInline muted style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "fill", opacity: live ? 1 : 0 }} />
         {!live && (
           <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", alignContent: "center", gap: 10, color: "#8494ad", fontWeight: 800, textAlign: "center", padding: 20 }}>
@@ -522,6 +524,7 @@ function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClo
           const list = s.list || [];
           return (
             <div style={{ display: "grid", gap: 8, width: "calc(100vw - 20px)", boxSizing: "border-box" }}>
+              {scrub && <div style={{ ...glass, padding: "0 16px" }}>{scrub}</div>}
               <div style={{ ...glass, ...row, flexWrap: "wrap" }}>
                 {tools}{sep}{playback}{sep}
                 <span style={{ fontSize: 15, fontWeight: 900, color: "#c4cfdf", padding: "0 6px" }}>{s.count ? `${(s.idx || 0) + 1} / ${s.count}` : ""}</span>
@@ -531,12 +534,16 @@ function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClo
                 {list.map((p, i) => {
                   const on = p.id === s.curId;
                   return (
-                    <button key={p.id} type="button" onClick={() => cmd("jump", { id: p.id })} title={p.g}
+                    <Fragment key={p.id}>
+                    {/* A section marker (⚑ n) where a section starts — set on the PC in ✎ Pick & order. */}
+                    {p.m > 0 && <span style={{ flex: "0 0 auto", alignSelf: "stretch", display: "flex", alignItems: "center", gap: 4, padding: "0 10px", borderRadius: 10, background: GOLD, color: "#00264d", fontSize: 16, fontWeight: 900 }}>⚑ {p.m}</span>}
+                    <button type="button" onClick={() => cmd("jump", { id: p.id })} title={p.g}
                       style={{ flex: "0 0 auto", minWidth: 96, height: 52, borderRadius: 12, border: `2px solid ${on ? GOLD : "rgba(255,255,255,0.15)"}`, background: on ? "#2a2410" : "rgba(255,255,255,0.06)", color: "#e8edf5", display: "flex", gap: 6, alignItems: "center", padding: "0 10px", cursor: "pointer" }}>
                       <span style={{ fontSize: 14, fontWeight: 900, color: on ? GOLD : "#8494ad", fontVariantNumeric: "tabular-nums" }}>{i + 1}</span>
                       {p.o ? <TeamLogo name={p.o} brands={brands} size={30} /> : <span style={{ fontSize: 12, fontWeight: 900, color: GOLD }}>HS</span>}
                       <span style={{ fontSize: 16, fontWeight: 900, marginLeft: "auto" }}>{yy(p.y)}</span>
                     </button>
+                    </Fragment>
                   );
                 })}
                 {!list.length && <span style={{ color: "#8494ad", fontWeight: 800, padding: 10 }}>{s.loading ? "Loading plays…" : "No plays — pick them on the PC (✎ Pick & order)."}</span>}
@@ -933,7 +940,8 @@ export default function FilmRemote() {
         <Helmet><title>Game Review Remote · We-Draft.com</title><meta name="robots" content="noindex" /></Helmet>
         <style>{CSS}</style>
         {live ? (
-          <DrawMode s={s} dev={dev} playing={playing} rate={rate} onToggle={toggle} onRate={setRate} cmd={cmd} linkRef={drawLink} onClose={() => {}} review brands={brands} />
+          <DrawMode s={s} dev={dev} playing={playing} rate={rate} onToggle={toggle} onRate={setRate} cmd={cmd} linkRef={drawLink} onClose={() => {}} review brands={brands}
+            scrub={<Scrub t={Math.max(0, tNow - rin)} dur={Math.max(0, rout - rin)} onSeek={(x) => seek(rin + x)} onScrub={(x) => cmd("seek", { t: rin + x })} />} />
         ) : (
           <div style={{ minHeight: "100dvh", display: "grid", placeItems: "center", alignContent: "center", gap: 10, color: "#8494ad", fontWeight: 800, textAlign: "center", padding: 24 }}>
             <div style={{ fontSize: 22, color: "#e8edf5" }}>🎬 Game Review</div>

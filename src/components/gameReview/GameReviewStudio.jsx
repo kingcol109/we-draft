@@ -121,10 +121,22 @@ function CamPreview({ stream }) {
   return <video ref={ref} muted playsInline autoPlay style={{ width: 192, height: 108, objectFit: "cover", borderRadius: 10, background: "#000", border: `2px solid ${GOLD}`, flexShrink: 0 }} />;
 }
 
+// A play's traits (user, 2026-11-30: "make sure traits show with the plays"), as small pills.
+function TraitPills({ traits, max = 3, size = 11 }) {
+  if (!traits?.length) return null;
+  const shown = traits.slice(0, max);
+  return (
+    <span style={{ display: "flex", gap: 4, flexWrap: "wrap", minWidth: 0 }}>
+      {shown.map((t) => <span key={t} style={{ fontSize: size, fontWeight: 800, color: "#cfe0ff", background: "#1d3a66", borderRadius: 999, padding: "1px 7px", whiteSpace: "nowrap" }}>{t}</span>)}
+      {traits.length > max && <span style={{ fontSize: size, fontWeight: 800, color: MUTED }}>+{traits.length - max}</span>}
+    </span>
+  );
+}
+
 // ✎ Pick & order: the review's plays in order (drag, ↑ ↓, ✕), and the rest to
 // add (click). Sections (user, 2026-11-30): numbers only — drag the ⚑ marker
 // onto the play a section starts at; drag a marker to move it, ✕ to drop it.
-function RunPicker({ items, run, setRun, markers, setMarkers, grp, Logo, HsBadge, curId, onJump }) {
+function RunPicker({ items, run, setRun, markers, setMarkers, grp, Logo, HsBadge, curId, onJump, stacked = false }) {
   const inList = runOf(items, run);
   const inIds = new Set(inList.map((x) => x.id));
   const pool = items.filter((x) => !inIds.has(x.id) && (grp === "all" || x.grp === grp));
@@ -143,7 +155,7 @@ function RunPicker({ items, run, setRun, markers, setMarkers, grp, Logo, HsBadge
     else setMarkers([...markers.filter((m) => m !== d.id && m !== x.id), x.id]); // a marker onto this play (moved, or new)
   };
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr)", gap: 12 }}>
+    <div style={{ display: "grid", gridTemplateColumns: stacked ? "minmax(0, 1fr)" : "minmax(0, 1.2fr) minmax(0, 1fr)", gap: 12 }}>
       <div style={{ display: "grid", gap: 6, alignContent: "start" }}>
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           <span style={head}>In the review · in order ({inList.length})</span>
@@ -154,7 +166,7 @@ function RunPicker({ items, run, setRun, markers, setMarkers, grp, Logo, HsBadge
           <button type="button" style={small} onClick={() => setRun(null)} title="Every play, in game order">All, game order</button>
           <button type="button" style={small} onClick={() => setRun([])}>Clear</button>
         </div>
-        <div style={{ display: "grid", gap: 4, maxHeight: 380, overflowY: "auto" }}>
+        <div style={{ display: "grid", gap: 4, maxHeight: stacked ? "calc(62vh - 120px)" : 380, overflowY: "auto" }}>
           {!inList.length && <div style={{ color: MUTED, fontWeight: 800, fontSize: 13 }}>Nothing in yet — click plays on the right to add them in the order you want.</div>}
           {inList.map((x, i) => {
             const mk = markers.indexOf(x.id);
@@ -178,6 +190,7 @@ function RunPicker({ items, run, setRun, markers, setMarkers, grp, Logo, HsBadge
                   {x.kind === "hs" ? <HsBadge size={28} /> : <Logo name={x.opp} size={28} />}
                   <button type="button" onClick={() => onJump(x.id)} style={{ flex: 1, minWidth: 0, textAlign: "left", background: "none", border: "none", color: "#e8edf5", fontWeight: 900, fontSize: 14, cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {tag(x)}{x.label ? <span style={{ color: LABEL_COLORS[x.label] || MUTED, fontSize: 12 }}> · {x.label}</span> : null}
+                    {x.traits?.length > 0 && <span style={{ display: "block", marginTop: 2 }}><TraitPills traits={x.traits} max={4} /></span>}
                   </button>
                   <button type="button" style={small} disabled={i === 0} onClick={() => setRun(moveRun(items, run, x.id, i - 1))}>↑</button>
                   <button type="button" style={small} disabled={i === inList.length - 1} onClick={() => setRun(moveRun(items, run, x.id, i + 1))}>↓</button>
@@ -190,13 +203,14 @@ function RunPicker({ items, run, setRun, markers, setMarkers, grp, Logo, HsBadge
       </div>
       <div style={{ display: "grid", gap: 6, alignContent: "start" }}>
         <span style={head}>Not in ({pool.length}) — click to add to the end</span>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 6, maxHeight: 380, overflowY: "auto" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 6, maxHeight: stacked ? "28vh" : 380, overflowY: "auto" }}>
           {pool.map((x) => (
-            <button key={x.id} type="button" onClick={() => setRun(toggleRun(items, run, x.id))} title={x.name}
-              style={{ ...row, cursor: "pointer", color: "#e8edf5", opacity: 0.85 }}>
+            <button key={x.id} type="button" onClick={() => setRun(toggleRun(items, run, x.id))} title={[x.name, ...(x.traits || [])].join(" · ")}
+              style={{ ...row, cursor: "pointer", color: "#e8edf5", opacity: 0.85, flexWrap: "wrap" }}>
               <span style={{ color: "#4ade80", fontWeight: 900 }}>＋</span>
               {x.kind === "hs" ? <HsBadge size={26} /> : <Logo name={x.opp} size={26} />}
               <span style={{ marginLeft: "auto", fontWeight: 900 }}>{yy(x.year)}</span>
+              {x.traits?.length > 0 && <span style={{ flexBasis: "100%" }}><TraitPills traits={x.traits} max={2} size={10} /></span>}
             </button>
           ))}
         </div>
@@ -268,13 +282,13 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
   const items = useMemo(() => {
     if (!who) return [];
     const hs = hsFor(hsFilms, who.key).slice().reverse().map((e) => ({
-      kind: "hs", id: e.id, e, year: e.year || "", opp: "", label: "", wash: [], mark: null, range: null, fileKey: `h:${e.id}`, grp: "hs", name: e.label || e.file,
+      kind: "hs", id: e.id, e, year: e.year || "", opp: "", label: "", traits: [], wash: [], mark: null, range: null, fileKey: `h:${e.id}`, grp: "hs", name: e.label || e.file,
     }));
     const ps = (plays || []).map((p) => {
       const g = gameById[p.gameId] || { id: p.gameId, file: p.file };
       const tag = p.players?.[who.key] || {};
       return {
-        kind: "play", id: p.id, p, g, year: seasonFor(g), opp: oppOf(g, who.team), label: tag.label || "", wash: tag.wash?.keys || [], mark: markOf(tag),
+        kind: "play", id: p.id, p, g, year: seasonFor(g), opp: oppOf(g, who.team), label: tag.label || "", traits: Array.isArray(tag.traits) ? tag.traits.filter(Boolean) : [], wash: tag.wash?.keys || [], mark: markOf(tag),
         range: { in: tag.trim?.in ?? p.in, out: tag.trim?.out ?? p.out }, fileKey: g.clips ? `c:${p.id}` : `g:${p.gameId}`, grp: p.gameId, name: filmName(g), date: g.date || seasonFor(g),
       };
     }).sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.grp).localeCompare(String(b.grp)) || a.p.in - b.p.in);
@@ -528,7 +542,7 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
     review: true,
     who: who ? { key: who.key, name: who.name || "", pos: who.pos || "", team: who.team || "", wd: who.wd || null, cfbd: who.cfbd || null } : null,
     game: null, cut: null, loading: !!who && plays === null,
-    list: runItems.slice(0, 400).map((x) => ({ id: x.id, g: x.kind === "hs" ? `HS · ${x.name}` : x.name || "", o: x.opp || "", y: x.year || "", l: x.label || "", w: x.wash.length > 0, t: Math.round(x.range?.in || 0) })),
+    list: runItems.slice(0, 400).map((x) => ({ id: x.id, m: markers.includes(x.id) ? markers.indexOf(x.id) + 1 : 0, g: x.kind === "hs" ? `HS · ${x.name}` : x.name || "", o: x.opp || "", y: x.year || "", l: x.label || "", w: x.wash.length > 0, t: Math.round(x.range?.in || 0) })),
     curId: cur?.id || null, idx: Math.max(0, runItems.findIndex((x) => x.id === cur?.id)), count: runItems.length,
     washed, marks, layout: "youtube", labelF: "all", side: "stats", center: "film", cam: true,
     display: "film", dGame: null, dWeek: null, canBg: false, shots: 0, shot: 0, feat: null, featOptions: [], ticks: [],
@@ -601,6 +615,10 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
           onClose={(why) => { setEditorOn(false); if (why === "blocked") setRecMsg("The pop-up was blocked — allow pop-ups for this site, then ✂ Live Editor again."); }} />
       )}
 
+      {/* ✎ Pick & order (user, 2026-11-30): the plays move to a column on the
+          LEFT, beside the film, so picking and ordering is easy to manage. */}
+      <div style={picking ? { display: "grid", gridTemplateColumns: "minmax(360px, 500px) minmax(0, 1fr)", gap: 12, alignItems: "start" } : { display: "grid", gap: 12 }}>
+      <div style={{ display: "grid", gap: 12, minWidth: 0, order: 2 }}>
       {/* The film — nothing else on it. */}
       <FilmPlayer file={file} gate={lib.gate} apiRef={api} inkRef={inkRef} autoPlay hiRes hud={false}
         fitHeight="calc(100vh - 330px)" range={cur?.range || null}
@@ -635,9 +653,10 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
           <span style={{ fontSize: 11, fontWeight: 700, color: MUTED }}>Space · N/P plays · ←/→ 1s · , . frame · R · W · M · F film full screen</span>
         </div>
       </div>
+      </div>
 
       {/* His plays: the number, the opponent's logo, the year */}
-      <div style={card}>
+      <div style={{ ...card, order: picking ? 1 : 3, ...(picking ? { position: "sticky", top: 8 } : null) }}>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <span style={head}>Plays</span>
           <button type="button" style={{ ...chip(picking, "#15803d"), fontSize: 13 }} onClick={() => setPicking((x) => !x)} disabled={!items.length}
@@ -652,28 +671,30 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
           ))}
         </div>
         {picking && who && plays !== null ? (
-          <RunPicker items={items} run={runIds} setRun={setRun} markers={markers} setMarkers={setMarkers} grp={grp} Logo={Logo} HsBadge={HsBadge} curId={cur?.id}
+          <RunPicker stacked items={items} run={runIds} setRun={setRun} markers={markers} setMarkers={setMarkers} grp={grp} Logo={Logo} HsBadge={HsBadge} curId={cur?.id}
             onJump={(id) => { const i = shown.findIndex((x) => x.id === id); if (i >= 0) setAt(i); }} />
         ) : !who ? <div style={{ color: MUTED, fontWeight: 800 }}>Pick a player.</div>
           : plays === null ? <div style={{ color: MUTED, fontWeight: 800 }}>Loading his plays…</div>
             : !shown.length ? <div style={{ color: MUTED, fontWeight: 800 }}>{items.length ? "No plays in the review here — ✎ Pick & order to add some." : "No film for him yet — cut his plays in the Film Manager, or tie HS film to him (Film Manager → HS Film)."}</div>
               : (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))", gap: 8, maxHeight: 260, overflowY: "auto" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, maxHeight: 300, overflowY: "auto" }}>
                   {shown.map((x, i) => {
                     const on = i === idx;
                     return (
-                      <button key={x.id} type="button" onClick={() => setAt(i)} title={x.kind === "hs" ? x.name : `${x.name}${x.label ? ` · ${x.label}` : ""}`}
-                        style={{ position: "relative", minHeight: 60, borderRadius: 12, border: `2px solid ${on ? GOLD : LINE}`, background: on ? "#2a2410" : "#0f1726", color: "#e8edf5", padding: "6px 10px", cursor: "pointer", display: "flex", gap: 8, alignItems: "center", minWidth: 0 }}>
+                      <button key={x.id} type="button" onClick={() => setAt(i)} title={x.kind === "hs" ? x.name : [x.name, x.label, ...(x.traits || [])].filter(Boolean).join(" · ")}
+                        style={{ position: "relative", minHeight: 60, borderRadius: 12, border: `2px solid ${on ? GOLD : LINE}`, background: on ? "#2a2410" : "#0f1726", color: "#e8edf5", padding: "6px 10px", cursor: "pointer", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", alignContent: "center", minWidth: 0 }}>
                         <span style={{ fontSize: 14, fontWeight: 900, color: MUTED, width: 22, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{i + 1}</span>
                         {x.kind === "hs" ? <HsBadge size={38} /> : <Logo name={x.opp} size={38} />}
                         <span style={{ fontSize: 20, fontWeight: 900, color: on ? GOLD : "#e8edf5", marginLeft: "auto" }}>{yy(x.year)}</span>
                         {x.label && <span style={{ position: "absolute", top: 5, right: 6, width: 8, height: 8, borderRadius: 4, background: LABEL_COLORS[x.label] || "#56637a" }} />}
                         {x.wash.length > 0 && <span style={{ position: "absolute", bottom: 3, right: 6, fontSize: 9, fontWeight: 900, color: "#6fb1ff" }}>W</span>}
+                        {x.traits?.length > 0 && <span style={{ flexBasis: "100%", textAlign: "left" }}><TraitPills traits={x.traits} max={2} size={10} /></span>}
                       </button>
                     );
                   })}
                 </div>
               )}
+      </div>
       </div>
 
       {/* Record: the film + the face (+ the mic on both) */}
