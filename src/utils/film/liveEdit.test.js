@@ -59,3 +59,21 @@ test("sections: numbered markers, by play order", () => {
   expect(orderMarkers(["a", "b", "c", "d"], ["c", "a", "zz"])).toEqual(["a", "c"]);
   expect(sectionMap(["x", "a", "b", "c", "d"], ["a", "c"])).toEqual({ x: 0, a: 1, b: 1, c: 2, d: 2 });
 });
+
+test("drops add into a section, never swap", () => {
+  const { dropInRun } = require("./liveEdit");
+  const ids = ["a", "b", "c", "d", "e"]; // sections: 1 = a b, 2 = c d e
+  const mk = ["a", "c"];
+  // b onto d: before d, still in section 2's span; sections unchanged.
+  expect(dropInRun(ids, mk, "b", "d")).toEqual({ ids: ["a", "c", "b", "d", "e"], markers: ["a", "c"] });
+  // e onto c (section 2's first): e becomes section 2's first.
+  expect(dropInRun(ids, mk, "e", "c")).toEqual({ ids: ["a", "b", "e", "c", "d"], markers: ["a", "e"] });
+  // e onto section 2's bar: the end of section 1.
+  expect(dropInRun(ids, mk, "e", "c", false)).toEqual({ ids: ["a", "b", "e", "c", "d"], markers: ["a", "c"] });
+  // c (section 2's first) onto b: section 2 now starts at d; c joins section 1.
+  expect(dropInRun(ids, mk, "c", "b")).toEqual({ ids: ["a", "c", "b", "d", "e"], markers: ["a", "d"] });
+  // A play from outside the run, onto e.
+  expect(dropInRun(ids, mk, "z", "e")).toEqual({ ids: ["a", "b", "c", "d", "z", "e"], markers: ["a", "c"] });
+  // Downward moves land before the target too.
+  expect(dropInRun(ids, mk, "a", "e").ids).toEqual(["b", "c", "d", "a", "e"]);
+});

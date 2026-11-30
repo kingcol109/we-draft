@@ -188,3 +188,30 @@ export function sectionMap(ids, markers) {
 }
 /** Markers kept in the order their plays come in the run (so they number 1, 2, … top down). */
 export const orderMarkers = (runIds, markers) => [...new Set(markers)].filter((m) => runIds.includes(m)).sort((a, b) => runIds.indexOf(a) - runIds.indexOf(b));
+
+/** Drop a play in the run (user, 2026-11-30: "dragging into another section
+ *  should never swap it — it should just add it there"). ids: the run's ids in
+ *  order; markers: section starts. dragId: the play moved (or added from
+ *  outside the run); targetId: the row it was dropped on (null = the end).
+ *  asStart: dropped on that play (true — it goes in that play's section, and
+ *  on a section's first play it becomes the section's new first), or on the
+ *  section's ⚑ bar (false — the end of the section before).
+ *  The sections stay where they are: a moved section-first play hands its
+ *  marker to the next play of its section. → { ids, markers }. */
+export function dropInRun(ids, markers, dragId, targetId, asStart = true) {
+  if (dragId === targetId) return { ids, markers };
+  let mk = [...(markers || [])];
+  // Out of its old spot: a section's first play leaves the marker to the next one in that section.
+  const from = ids.indexOf(dragId);
+  if (from >= 0 && mk.includes(dragId)) {
+    const next = ids[from + 1];
+    mk = next && !mk.includes(next) && next !== targetId ? mk.map((m) => (m === dragId ? next : m)) : mk.filter((m) => m !== dragId);
+  }
+  const rest = ids.filter((x) => x !== dragId);
+  const k = targetId == null ? rest.length : rest.indexOf(targetId);
+  const at = k < 0 ? rest.length : k;
+  const out = [...rest.slice(0, at), dragId, ...rest.slice(at)];
+  // Onto a section's first play: it's that section's new first.
+  if (asStart && targetId != null && mk.includes(targetId)) mk = mk.map((m) => (m === targetId ? dragId : m));
+  return { ids: out, markers: mk };
+}

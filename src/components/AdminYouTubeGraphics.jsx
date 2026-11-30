@@ -393,7 +393,8 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
     const thumb = (await grPreviewRef.current?.thumb?.()) || prev.thumb || "";
     const data = { kind: "gamereview", playerId: id, first, last, status: prev.status || "draft", design: { palette: grPalette, games: grGames, stats: grStats }, thumb, updatedAt: Date.now() };
     try {
-      await setDoc(doc(db, "videoSaves", `gamereview_${id}`), JSON.parse(JSON.stringify(data)));
+      // merge: the studio's plan (design.run / sections) stays.
+      await setDoc(doc(db, "videoSaves", `gamereview_${id}`), JSON.parse(JSON.stringify(data)), { merge: true });
       setGrSaved((m) => ({ ...m, [id]: data }));
       setGrSavedVer((v) => v + 1);
       if (!quiet) setMsg("Draft saved.");

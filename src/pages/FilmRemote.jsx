@@ -145,17 +145,21 @@ function useWakeLock() {
 function Scrub({ t, dur, ticks = [], onSeek, onScrub = null }) {
   const ref = useRef(null);
   const [drag, setDrag] = useState(null);
+  // Let go: the knob stays where it was dropped until the PC's report gets
+  // there (or 1.5 s) — no jumping back to a stale time.
+  const [held, setHeld] = useState(null); // { x, ms }
+  useEffect(() => { if (held && (Math.abs(t - held.x) < 0.4 || performance.now() - held.ms > 1500)) setHeld(null); }, [t, held]);
   const lastScrub = useRef(0);
   const scrub = (x) => { const now = performance.now(); if (onScrub && now - lastScrub.current > 120) { lastScrub.current = now; onScrub(x); } };
   const at = (e) => { const b = ref.current.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * (dur || 0); };
-  const v = drag ?? t;
+  const v = drag ?? held?.x ?? t;
   const pct = dur ? Math.min(100, (v / dur) * 100) : 0;
   return (
     <div>
       <div ref={ref} style={{ position: "relative", height: 44, touchAction: "none", cursor: "pointer" }}
         onPointerDown={(e) => { if (!dur) return; ref.current.setPointerCapture?.(e.pointerId); const x = at(e); setDrag(x); scrub(x); }}
         onPointerMove={(e) => { if (drag != null) { const x = at(e); setDrag(x); scrub(x); } }}
-        onPointerUp={(e) => { if (drag == null) return; const x = at(e); setDrag(null); onSeek(x); }}
+        onPointerUp={(e) => { if (drag == null) return; const x = at(e); setDrag(null); setHeld({ x, ms: performance.now() }); onSeek(x); }}
         onPointerCancel={() => setDrag(null)}>
         <div style={{ position: "absolute", left: 0, right: 0, top: 18, height: 8, borderRadius: 4, background: "#26324a" }} />
         {dur > 0 && ticks.map(({ a, b }, i) => <div key={i} style={{ position: "absolute", top: 15, height: 14, left: `${(a / dur) * 100}%`, width: `max(3px, ${((b - a) / dur) * 100}%)`, borderRadius: 2, background: "#4b6a96" }} />)}
@@ -166,6 +170,37 @@ function Scrub({ t, dur, ticks = [], onSeek, onScrub = null }) {
         <span style={{ color: drag != null ? GOLD : "#e8edf5" }}>{clock(v)}</span><span>{clock(dur)}</span>
       </div>
     </div>
+  );
+}
+
+// Game Review's transport (user, 2026-11-30): TAP = one frame that way, HOLD
+// = the motion (slow or fast) until it's let go.
+function TapHold({ onTap, onHoldStart, onHoldEnd, style, title, children }) {
+  const st = useRef({ timer: null, held: false, down: false });
+  const down = (e) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const s0 = st.current;
+    if (s0.down) return;
+    s0.down = true;
+    s0.held = false;
+    clearTimeout(s0.timer);
+    s0.timer = setTimeout(() => { s0.held = true; onHoldStart(); }, 220);
+  };
+  const up = (cancel = false) => {
+    const s0 = st.current;
+    if (!s0.down) return;
+    s0.down = false;
+    clearTimeout(s0.timer);
+    if (s0.held) onHoldEnd();
+    else if (!cancel) onTap();
+    s0.held = false;
+  };
+  return (
+    <button type="button" title={title} style={{ ...style, touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
+      onPointerDown={down} onPointerUp={() => up(false)} onPointerCancel={() => up(true)} onLostPointerCapture={() => up(true)} onContextMenu={(e) => e.preventDefault()}>
+      {children}
+    </button>
   );
 }
 
@@ -353,7 +388,7 @@ const r4 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 10000) / 10000;
 // review (Game Review, user 2026-11-30): the whole remote — the film always
 // up to draw on, no ✕; under it the tools + playback + REC, then the plays in
 // the PC's order (tap = jump).
-function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClose, review = false, brands = {}, scrub = null }) {
+function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClose, review = false, brands = {}, scrub = null, motion = null }) {
   const isPlayer = s.mode === "player";
   const videoRef = useRef(null);
   const inkRef = useRef(null);
@@ -507,7 +542,16 @@ function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClo
             <button type="button" style={{ ...btn(), fontSize: 15, opacity: strokes.length ? 1 : 0.4 }} onClick={() => setAll([])} title="Clear">Clear</button>
           </>
         );
-        const playback = (
+        // Game Review: ◀◀ 🐢◀ ▶ 🐢▶ ▶▶ — tap = a frame, hold = slow (inner) / fast (outer).
+        const playback = review && motion ? (
+          <>
+            <TapHold style={{ ...btn(rate <= -2.9), minWidth: sz + 8 }} title="Tap: back a frame · Hold: fast backward" onTap={() => motion.step(-1)} onHoldStart={() => motion.fastStart(-1)} onHoldEnd={motion.fastEnd}>◀◀</TapHold>
+            <TapHold style={{ ...btn(Math.abs(rate + 0.5) < 0.01), minWidth: sz + 8, fontSize: 16 }} title="Tap: back a frame · Hold: slow motion backward" onTap={() => motion.step(-1)} onHoldStart={() => motion.slowStart(-1)} onHoldEnd={motion.slowEnd}>🐢◀</TapHold>
+            <button type="button" style={{ ...btn(true), minWidth: sz + 22 }} onClick={onToggle} title="Play / pause">{playing ? "❚❚" : "▶"}</button>
+            <TapHold style={{ ...btn(Math.abs(rate - 0.5) < 0.01), minWidth: sz + 8, fontSize: 16 }} title="Tap: ahead a frame · Hold: slow motion" onTap={() => motion.step(1)} onHoldStart={() => motion.slowStart(1)} onHoldEnd={motion.slowEnd}>🐢▶</TapHold>
+            <TapHold style={{ ...btn(rate >= 2.9), minWidth: sz + 8 }} title="Tap: ahead a frame · Hold: fast forward" onTap={() => motion.step(1)} onHoldStart={() => motion.fastStart(1)} onHoldEnd={motion.fastEnd}>▶▶</TapHold>
+          </>
+        ) : (
           <>
             {isPlayer ? <button type="button" style={btn()} onClick={() => cmd("prev")} title="Last play">⏮</button>
               : <button type="button" style={{ ...btn(), fontSize: 15 }} onClick={() => cmd("skip", { s: -5 })} title="Back 5 s">-5s</button>}
@@ -527,7 +571,9 @@ function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClo
               {scrub && <div style={{ ...glass, padding: "0 16px" }}>{scrub}</div>}
               <div style={{ ...glass, ...row, flexWrap: "wrap" }}>
                 {tools}{sep}{playback}{sep}
-                <span style={{ fontSize: 15, fontWeight: 900, color: "#c4cfdf", padding: "0 6px" }}>{s.count ? `${(s.idx || 0) + 1} / ${s.count}` : ""}</span>
+                <button type="button" style={btn()} onClick={() => cmd("prev")} title="Last play">⏮</button>
+                <span style={{ fontSize: 15, fontWeight: 900, color: "#c4cfdf", padding: "0 4px" }}>{s.count ? `${(s.idx || 0) + 1} / ${s.count}` : ""}</span>
+                <button type="button" style={btn()} onClick={() => cmd("next")} title="Next play">⏭</button>
                 <RecBar s={s} cmd={cmd} compact />
               </div>
               <div style={{ display: "flex", gap: 6, overflowX: "auto", WebkitOverflowScrolling: "touch", paddingBottom: 2 }}>
@@ -694,8 +740,11 @@ export default function FilmRemote() {
   const setRate = (r) => { setOpt((o) => ({ ...o, rate: r, playing: true, t: tNow, ms: performance.now() })); cmd("rate", { r }); };
   // Slow motion (user, 2026-11-27): HOLD 🐢 ▶ / ◀ = ½× forward / backward;
   // let go and the film pauses (at normal speed for the next ▶).
-  const slowStart = (dir) => { setOpt({ playing: true, rate: dir * 0.5, t: tNow, ms: performance.now() }); cmd("slow", { dir }); };
-  const slowEnd = () => { setOpt({ playing: false, rate: 1, t: tNow, ms: performance.now() }); cmd("slowEnd"); };
+  const slowWas = useRef(null);
+  const slowStart = (dir) => { slowWas.current = { playing, rate: rate > 0 ? rate : 1 }; setOpt({ playing: true, rate: dir * 0.5, t: tNow, ms: performance.now() }); cmd("slow", { dir }); };
+  const slowEnd = () => { const w = slowWas.current || { playing: false, rate: 1 }; setOpt({ playing: w.playing, rate: w.rate, t: tNow, ms: performance.now() }); cmd("slowEnd"); };
+  // A frame (Game Review's tap): paused there.
+  const stepFrame = (d) => { setOpt({ playing: false, rate: 1, t: Math.max(0, tNow + d / 30), ms: performance.now() }); cmd("step", { d }); };
   // Hold the double arrows = fast motion (3x, backwards too), as the Film Manager's arrows; let go and it's back.
   const fastWas = useRef(null);
   const fastStart = (dir) => { fastWas.current = { playing, rate }; setOpt({ playing: true, rate: dir * 3, t: tNow, ms: performance.now() }); cmd("fast", { dir }); };
@@ -941,6 +990,7 @@ export default function FilmRemote() {
         <style>{CSS}</style>
         {live ? (
           <DrawMode s={s} dev={dev} playing={playing} rate={rate} onToggle={toggle} onRate={setRate} cmd={cmd} linkRef={drawLink} onClose={() => {}} review brands={brands}
+            motion={{ step: stepFrame, slowStart, slowEnd, fastStart, fastEnd }}
             scrub={<Scrub t={Math.max(0, tNow - rin)} dur={Math.max(0, rout - rin)} onSeek={(x) => seek(rin + x)} onScrub={(x) => cmd("seek", { t: rin + x })} />} />
         ) : (
           <div style={{ minHeight: "100dvh", display: "grid", placeItems: "center", alignContent: "center", gap: 10, color: "#8494ad", fontWeight: 800, textAlign: "center", padding: 24 }}>

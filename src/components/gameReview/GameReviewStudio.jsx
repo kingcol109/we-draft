@@ -49,8 +49,9 @@ import { hsFor, loadHs } from "../../utils/film/hsFilm";
 import useFilmRoot from "../../utils/film/useFilmRoot";
 import { hostDraw, putPlay, putState, watchCmds } from "../../utils/film/remote";
 import { listDevices, openCamera, recordSupport, startTake, stopStream } from "../../utils/film/recorder";
-import { moveRun, orderMarkers, readSections, runOf, sectionMap, SECTIONS_KEY, toggleRun } from "../../utils/film/liveEdit";
+import { dropInRun, moveRun, orderMarkers, readSections, runOf, sectionMap, SECTIONS_KEY, toggleRun } from "../../utils/film/liveEdit";
 import { deleteTake } from "../../utils/film/liveDrop";
+import { loadPlan, PLAN_AT_KEY, savePlan } from "../../utils/film/reviewPlan";
 import useLiveDrop from "./useLiveDrop";
 import LiveEditor from "./LiveEditor";
 import { useSchools } from "../DraftArchiveList";
@@ -146,13 +147,20 @@ function RunPicker({ items, run, setRun, markers, setMarkers, grp, Logo, HsBadge
   const tag = (x) => (x.kind === "hs" ? `HS ${yy(x.year)}` : `${x.opp || x.name} ${yy(x.year)}`);
   const row = { display: "flex", gap: 8, alignItems: "center", padding: "4px 8px", borderRadius: 9, background: "#0f1726", border: `1px solid ${LINE}`, minHeight: 44 };
   const small = { ...chip(false), padding: "2px 8px" };
-  const dropOn = (x, i) => {
+  // A drop (user, 2026-11-30: into another section = added there, never a swap):
+  // on a play → right before it, in its section (on a section's first play,
+  // the new first); on a ⚑ bar → the end of the section before; below the
+  // list → the end. Sections stay put (dropInRun).
+  const dropOn = (x, asStart = true) => {
     const d = drag.current;
     drag.current = null;
     setOver(null);
     if (!d) return;
-    if (d.kind === "play") setRun(moveRun(items, run, d.id, i));
-    else setMarkers([...markers.filter((m) => m !== d.id && m !== x.id), x.id]); // a marker onto this play (moved, or new)
+    if (d.kind === "play") {
+      const r = dropInRun(inList.map((y) => y.id), markers, d.id, x ? x.id : null, asStart);
+      setRun(r.ids);
+      setMarkers(r.markers, r.ids);
+    } else if (x) setMarkers([...markers.filter((m) => m !== d.id && m !== x.id), x.id]); // a marker onto this play (moved, or new)
   };
   return (
     <div style={{ display: "grid", gridTemplateColumns: stacked ? "minmax(0, 1fr)" : "minmax(0, 1.2fr) minmax(0, 1fr)", gap: 12 }}>
@@ -172,18 +180,20 @@ function RunPicker({ items, run, setRun, markers, setMarkers, grp, Logo, HsBadge
             const mk = markers.indexOf(x.id);
             return (
               <div key={x.id} style={{ display: "grid", gap: 3 }}
-                onDragOver={(e) => { e.preventDefault(); setOver(i); }} onDrop={(e) => { e.preventDefault(); dropOn(x, i); }}>
+                onDragOver={(e) => { e.preventDefault(); setOver({ i, bar: false }); }} onDrop={(e) => { e.preventDefault(); dropOn(x, true); }}>
                 {mk >= 0 && (
                   <div draggable onDragStart={(e) => { e.stopPropagation(); drag.current = { kind: "marker", id: x.id }; }} onDragEnd={() => { drag.current = null; setOver(null); }}
-                    title="Drag to move where this section starts"
-                    style={{ display: "flex", gap: 8, alignItems: "center", background: GOLD, color: "#00264d", borderRadius: 7, padding: "3px 10px", fontWeight: 900, fontSize: 14, cursor: "grab", marginTop: i ? 6 : 0 }}>
+                    onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver({ i, bar: true }); }}
+                    onDrop={(e) => { e.preventDefault(); e.stopPropagation(); if (drag.current?.kind === "play") dropOn(x, false); else dropOn(x, true); }}
+                    title="Drag to move where this section starts · drop a play here = the end of the section above"
+                    style={{ display: "flex", gap: 8, alignItems: "center", background: GOLD, color: "#00264d", borderRadius: 7, padding: "3px 10px", fontWeight: 900, fontSize: 14, cursor: "grab", marginTop: i ? 6 : 0, boxShadow: over?.i === i && over.bar ? "0 -4px 0 #6fb1ff" : "none" }}>
                     ⚑ {secs[x.id]}
                     <span style={{ flex: 1 }} />
                     <button type="button" onClick={() => setMarkers(markers.filter((m) => m !== x.id))} style={{ border: "none", background: "none", color: "#00264d", fontWeight: 900, cursor: "pointer" }} title="Remove this marker">✕</button>
                   </div>
                 )}
                 <div draggable onDragStart={() => { drag.current = { kind: "play", id: x.id }; }} onDragEnd={() => { drag.current = null; setOver(null); }}
-                  style={{ ...row, cursor: "grab", borderColor: x.id === curId ? GOLD : over === i ? "#6fb1ff" : LINE, borderTopWidth: over === i ? 3 : 1 }}>
+                  style={{ ...row, cursor: "grab", borderColor: x.id === curId ? GOLD : over?.i === i && !over.bar ? "#6fb1ff" : LINE, borderTopWidth: over?.i === i && !over.bar ? 3 : 1 }}>
                   <span style={{ color: MUTED }}>⋮⋮</span>
                   <span style={{ width: 24, fontWeight: 900, color: GOLD, fontVariantNumeric: "tabular-nums" }}>{i + 1}</span>
                   {secs[x.id] > 0 && <span title={`Section ${secs[x.id]}`} style={{ minWidth: 20, textAlign: "center", fontSize: 11, fontWeight: 900, color: "#00264d", background: "#f6c66b", borderRadius: 5, padding: "1px 4px" }}>{secs[x.id]}</span>}
@@ -199,13 +209,21 @@ function RunPicker({ items, run, setRun, markers, setMarkers, grp, Logo, HsBadge
               </div>
             );
           })}
+          {/* Below the last play: the end of the last section. */}
+          {inList.length > 0 && (
+            <div onDragOver={(e) => { e.preventDefault(); setOver({ i: "end" }); }} onDrop={(e) => { e.preventDefault(); dropOn(null); }}
+              style={{ minHeight: 34, borderRadius: 9, border: `2px dashed ${over?.i === "end" ? "#6fb1ff" : LINE}`, color: MUTED, fontSize: 12, fontWeight: 800, display: "grid", placeItems: "center" }}>
+              Drop here = the end
+            </div>
+          )}
         </div>
       </div>
       <div style={{ display: "grid", gap: 6, alignContent: "start" }}>
-        <span style={head}>Not in ({pool.length}) — click to add to the end</span>
+        <span style={head}>Not in ({pool.length}) — click to add to the end, or drag into a section</span>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 6, maxHeight: stacked ? "28vh" : 380, overflowY: "auto" }}>
           {pool.map((x) => (
             <button key={x.id} type="button" onClick={() => setRun(toggleRun(items, run, x.id))} title={[x.name, ...(x.traits || [])].join(" · ")}
+              draggable onDragStart={() => { drag.current = { kind: "play", id: x.id }; }} onDragEnd={() => { drag.current = null; setOver(null); }}
               style={{ ...row, cursor: "pointer", color: "#e8edf5", opacity: 0.85, flexWrap: "wrap" }}>
               <span style={{ color: "#4ade80", fontWeight: 900 }}>＋</span>
               {x.kind === "hs" ? <HsBadge size={26} /> : <Logo name={x.opp} size={26} />}
@@ -301,16 +319,48 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
     return out;
   }, [items]);
   // The run (user, 2026-11-30): which plays the review shows, in what order — per player.
+  // The run and the section markers live on his draft (utils/film/reviewPlan.js
+  // — videoSaves/gamereview_{id}), this browser's copy too; the newer wins.
   const [runIds, setRunState] = useState(null);
-  useEffect(() => { if (!who) return; try { setRunState(JSON.parse(localStorage.getItem(RUN_KEY(who.key)) || "null")); } catch { setRunState(null); } }, [who?.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const setRun = (r) => { setRunState(r); try { if (who) localStorage.setItem(RUN_KEY(who.key), JSON.stringify(r)); } catch { /* private window */ } };
+  const plan = useRef({ run: null, sections: [] });
+  const planT = useRef(null);
+  const planSoon = (patch) => {
+    plan.current = { ...plan.current, ...patch };
+    try { if (who) localStorage.setItem(PLAN_AT_KEY(who.key), String(Date.now())); } catch { /* private window */ }
+    clearTimeout(planT.current);
+    const w = who;
+    planT.current = setTimeout(() => { savePlan(w, plan.current).catch(() => {}); }, 800);
+  };
+  useEffect(() => () => clearTimeout(planT.current), []);
+  useEffect(() => {
+    if (!who) return undefined;
+    let localRun = null;
+    let localAt = 0;
+    try { localRun = JSON.parse(localStorage.getItem(RUN_KEY(who.key)) || "null"); localAt = Number(localStorage.getItem(PLAN_AT_KEY(who.key))) || 0; } catch { /* private window */ }
+    setRunState(localRun);
+    plan.current = { run: localRun, sections: readSections(who.key) };
+    let c = false;
+    loadPlan(who.wd).then((cl) => {
+      if (c || !cl || cl.at <= localAt) return;
+      setRunState(cl.run);
+      setMarkersRaw(cl.sections);
+      plan.current = { run: cl.run, sections: cl.sections };
+      try {
+        localStorage.setItem(RUN_KEY(who.key), JSON.stringify(cl.run));
+        localStorage.setItem(SECTIONS_KEY(who.key), JSON.stringify(cl.sections));
+        localStorage.setItem(PLAN_AT_KEY(who.key), String(cl.at));
+      } catch { /* private window */ }
+    });
+    return () => { c = true; };
+  }, [who?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setRun = (r) => { setRunState(r); try { if (who) localStorage.setItem(RUN_KEY(who.key), JSON.stringify(r)); } catch { /* private window */ } planSoon({ run: r }); };
   const [picking, setPicking] = useState(false);
   const runItems = useMemo(() => runOf(items, runIds), [items, runIds]);
   // Section markers (numbers only): the plays sections start at, in order.
   const [markersRaw, setMarkersRaw] = useState([]);
   useEffect(() => { if (who) setMarkersRaw(readSections(who.key)); }, [who?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const markers = useMemo(() => orderMarkers(runItems.map((x) => x.id), markersRaw), [runItems, markersRaw]);
-  const setMarkers = (m) => { const o = orderMarkers(runItems.map((x) => x.id), m); setMarkersRaw(o); try { if (who) localStorage.setItem(SECTIONS_KEY(who.key), JSON.stringify(o)); } catch { /* private window */ } };
+  const setMarkers = (m, ids = null) => { const o = orderMarkers(ids || runItems.map((x) => x.id), m); setMarkersRaw(o); try { if (who) localStorage.setItem(SECTIONS_KEY(who.key), JSON.stringify(o)); } catch { /* private window */ } planSoon({ sections: o }); };
   const secOf = useMemo(() => sectionMap(runItems.map((x) => x.id), markers), [runItems, markers]);
   const shown = grp === "all" ? runItems : runItems.filter((x) => x.grp === grp);
   const idx = shown.length ? Math.min(at, shown.length - 1) : 0;
@@ -498,6 +548,7 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
       }
       case "restart": restart(); break;
       case "skip": a?.nudge(Number(x.s) || 0); break;
+      case "step": a?.pause(); a?.step(Number(x.d) < 0 ? -1 : 1); break;
       case "seek": a?.seek(Math.max(0, Number(x.t) || 0)); break;
       case "rate": setRate(Number(x.r) || 1); break;
       case "washed": setWashed(!!x.on); break;
