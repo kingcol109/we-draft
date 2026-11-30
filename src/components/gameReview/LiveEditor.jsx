@@ -16,6 +16,11 @@
 //            records; the new take replaces this clip where it sits).
 //   Side     the clips as a list (↑ ↓, the order), and the takes (delete one).
 //
+// Round 2 (user, 2026-11-30): Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) undo / redo
+// every change; a trim end is a solid bracket, and while it's dragged a cut
+// line shows exactly where (with the time) and snaps to the playhead; back
+// to back clips cut with no flash (useEditPlayback's two pairs).
+//
 // Keys (in this window): Space play / pause · ← / → 1 s (Shift: a frame) ·
 // ↑ / ↓ last / next clip · I · O · S · Delete.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -67,12 +72,32 @@ function Editor({ drop, who, recording, onRerecord, win }) {
   const tl = useMemo(() => timed(clips), [clips]);
   const total = editLength(clips);
   const takeLen = useMemo(() => Object.fromEntries((drop.takes || []).map((t) => [t.stem, t.dur])), [drop.takes]);
-  const setClips = (fn) => drop.setEdit((e) => ({ ...e, clips: fn(e.clips || []) }));
+  const undoStack = useRef([]);
+  const redoStack = useRef([]);
+  const [, bumpHist] = useState(0);
+  const setClips = (fn) => drop.setEdit((e) => {
+    const before = e.clips || [];
+    const after = fn(before);
+    if (after !== before) { undoStack.current = [...undoStack.current.slice(-99), before]; redoStack.current = []; bumpHist((x) => x + 1); }
+    return { ...e, clips: after };
+  });
+  const undo = () => {
+    const prev = undoStack.current.pop();
+    if (!prev) return;
+    drop.setEdit((e) => { redoStack.current = [...redoStack.current, e.clips || []]; return { ...e, clips: prev }; });
+    bumpHist((x) => x + 1);
+  };
+  const redo = () => {
+    const next = redoStack.current.pop();
+    if (!next) return;
+    drop.setEdit((e) => { undoStack.current = [...undoStack.current, e.clips || []]; return { ...e, clips: next }; });
+    bumpHist((x) => x + 1);
+  };
   const [sel, setSel] = useState(null);
   const selClip = tl.find((c) => c.id === sel) || null;
 
   // ── Playback: both takes in two videos, kept together ──
-  const { filmV, faceV, T, tRef, playing, seekTo, pause, toggle } = useEditPlayback({ clips, file: drop.file, win });
+  const { filmV, filmRefs, faceRefs, active, T, tRef, playing, seekTo, pause, toggle } = useEditPlayback({ clips, file: drop.file, win });
 
   const hitNow = clipAt(clips, T);
   const curClip = hitNow?.clip || null;
@@ -93,6 +118,9 @@ function Editor({ drop, who, recording, onRerecord, win }) {
   keyRef.current = (e) => {
     if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
     const k = e.key;
+    if ((e.ctrlKey || e.metaKey) && (k === "z" || k === "Z")) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && (k === "y" || k === "Y")) { e.preventDefault(); redo(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (k === " ") { e.preventDefault(); toggle(); } else if (k === "ArrowRight") { e.preventDefault(); seekTo(tRef.current + (e.shiftKey ? FRAME : 1)); } else if (k === "ArrowLeft") { e.preventDefault(); seekTo(tRef.current - (e.shiftKey ? FRAME : 1)); } else if (k === "ArrowDown") { e.preventDefault(); goClip(1); } else if (k === "ArrowUp") { e.preventDefault(); goClip(-1); } else if (k === "i" || k === "I") setIn(); else if (k === "o" || k === "O") setOut(); else if (k === "s" || k === "S") doSplit(); else if (k === "Delete" || k === "Backspace") doRemove();
   };
   useEffect(() => { const on = (e) => keyRef.current?.(e); win.addEventListener("keydown", on); return () => win.removeEventListener("keydown", on); }, [win]);
@@ -111,7 +139,7 @@ function Editor({ drop, who, recording, onRerecord, win }) {
     e.stopPropagation();
     e.currentTarget.setPointerCapture?.(e.pointerId);
     setSel(c.id);
-    drag.current = { id: c.id, part, x: e.clientX, moved: false, in: c.in, out: c.out, take: c.take };
+    drag.current = { id: c.id, part, x: e.clientX, moved: false, in: c.in, out: c.out, take: c.take, start: c.start };
   };
   const onBlockMove = (e) => {
     const d = drag.current;
@@ -121,8 +149,13 @@ function Editor({ drop, who, recording, onRerecord, win }) {
     d.moved = true;
     if (d.part === "in" || d.part === "out") {
       const c0 = { id: d.id, in: d.in, out: d.out };
-      const [t1] = trim([c0], d.id, { [d.part]: d[d.part] + dx / pps }, takeLen[d.take]);
-      setTdrag({ id: d.id, in: t1.in, out: t1.out });
+      let v = d[d.part] + dx / pps;
+      // Magnetic: within 12 px of the playhead, the end lands on it.
+      const edgeAt = d.start + (v - d.in); // where the end sits on the timeline
+      const snap = Math.abs(edgeAt - tRef.current) * pps < 12;
+      if (snap) v = d.in + (tRef.current - d.start);
+      const [t1] = trim([c0], d.id, { [d.part]: v }, takeLen[d.take]);
+      setTdrag({ id: d.id, part: d.part, in: t1.in, out: t1.out, snap, at: d.start + ((d.part === "in" ? t1.in : t1.out) - d.in) });
       // The film shows the frame at the end being dragged.
       const f = filmV.current;
       if (f && f.paused) f.currentTime = d.part === "in" ? t1.in : Math.max(t1.in, t1.out - 0.04);
@@ -204,11 +237,15 @@ function Editor({ drop, who, recording, onRerecord, win }) {
       <div style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr 300px", gap: 10, minHeight: 0 }}>
         <div style={{ display: "grid", gap: 4 }}>
           <span style={head}>Film {curClip ? `· #${tl.indexOf(curClip) + 1} ${tagOf(curClip)}` : ""}</span>
-          <video ref={filmV} playsInline style={vid} onClick={toggle} />
+          <div style={{ position: "relative" }}>
+            {[0, 1].map((k) => <video key={k} ref={filmRefs[k]} playsInline onClick={toggle} style={{ ...vid, ...(k ? { position: "absolute", inset: 0 } : null), opacity: active === k ? 1 : 0 }} />)}
+          </div>
         </div>
         <div style={{ display: "grid", gap: 4, alignContent: "start" }}>
           <span style={head}>Face cam {curClip && !curClip.face ? "· none on this take" : ""}</span>
-          <video ref={faceV} playsInline style={vid} onClick={toggle} />
+          <div style={{ position: "relative" }}>
+            {[0, 1].map((k) => <video key={k} ref={faceRefs[k]} playsInline onClick={toggle} style={{ ...vid, ...(k ? { position: "absolute", inset: 0 } : null), opacity: active === k ? 1 : 0 }} />)}
+          </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
             <button type="button" style={btn()} onClick={() => goClip(-1)} title="↑">⏮</button>
             <button type="button" style={btn()} onClick={() => seekTo(tRef.current - 1)} title="←">-1s</button>
@@ -315,16 +352,30 @@ function Editor({ drop, who, recording, onRerecord, win }) {
                 </div>
                 <Wave pk={peaks[c.take]} from={c.in} to={c.out} w={Math.max(4, (c.end - c.start) * pps - 2)} h={104} color={colorOf(c)} />
                 {/* trim handles */}
-                {["in", "out"].map((part) => (
-                  <div key={part} title={part === "in" ? "Drag: trim the start" : "Drag: trim the end"}
-                    onPointerDown={(e) => onBlockDown(e, c, part)} onPointerMove={onBlockMove} onPointerUp={(e) => onBlockUp(e, c)}
-                    style={{ position: "absolute", top: 0, bottom: 0, [part === "in" ? "left" : "right"]: 0, width: 12, cursor: part === "in" ? "w-resize" : "e-resize", background: on ? "rgba(246,162,29,0.7)" : "rgba(255,255,255,0.16)", borderRadius: part === "in" ? "8px 0 0 8px" : "0 8px 8px 0" }} />
-                ))}
+                {["in", "out"].map((part) => {
+                  const lit = on || td?.part === part;
+                  return (
+                    <div key={part} title={part === "in" ? "Drag: trim the start (snaps to the playhead)" : "Drag: trim the end (snaps to the playhead)"}
+                      onPointerDown={(e) => onBlockDown(e, c, part)} onPointerMove={onBlockMove} onPointerUp={(e) => onBlockUp(e, c)}
+                      style={{ position: "absolute", top: 0, bottom: 0, [part === "in" ? "left" : "right"]: 0, width: 14, cursor: "ew-resize", display: "grid", placeItems: "center",
+                        background: lit ? GOLD : "#e8edf5", borderRadius: part === "in" ? "8px 0 0 8px" : "0 8px 8px 0", boxShadow: part === "in" ? "inset -2px 0 0 rgba(0,0,0,0.35)" : "inset 2px 0 0 rgba(0,0,0,0.35)" }}>
+                      <span style={{ fontSize: 13, fontWeight: 900, color: "#0b1220", lineHeight: 1 }}>{part === "in" ? "[" : "]"}</span>
+                    </div>
+                  );
+                })}
               </div>
             );
           })}
           {/* where a moved clip will land */}
           {ghost && <div style={{ position: "absolute", left: Math.max(0, ghost.at * pps) - 2, top: 22, width: 4, height: 142, background: GOLD, borderRadius: 2, pointerEvents: "none" }} />}
+          {/* The cut, while an end is dragged: a bright line where it lands, and the time. */}
+          {tdrag && (
+            <div style={{ position: "absolute", left: tdrag.at * pps - 1, top: 0, bottom: 0, width: 3, background: tdrag.snap ? "#ff3b30" : "#4ade80", boxShadow: "0 0 10px rgba(74,222,128,0.8)", pointerEvents: "none", zIndex: 3 }}>
+              <span style={{ position: "absolute", top: 2, left: 6, whiteSpace: "nowrap", fontSize: 12, fontWeight: 900, color: "#0b1220", background: tdrag.snap ? "#ff3b30" : "#4ade80", borderRadius: 6, padding: "1px 6px" }}>
+                {tdrag.part === "in" ? "IN" : "OUT"} {clock(tdrag.part === "in" ? tdrag.in : tdrag.out)}{tdrag.snap ? " · ON PLAYHEAD" : ""}
+              </span>
+            </div>
+          )}
           {/* playhead */}
           <div style={{ position: "absolute", left: T * pps, top: 0, bottom: 0, width: 2, background: "#ff3b30", pointerEvents: "none" }} />
         </div>

@@ -163,8 +163,8 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 320px", gap: 14, alignItems: "start" }}>
         <div style={{ display: "grid", gap: 8 }}>
           <canvas ref={cvRef} width={W} height={H} onClick={pb.toggle} style={{ width: "100%", aspectRatio: "16 / 9", borderRadius: 10, background: "#000", cursor: "pointer", display: "block" }} />
-          <video ref={pb.filmV} playsInline style={{ display: "none" }} />
-          <video ref={pb.faceV} playsInline style={{ display: "none" }} />
+          {[0, 1].map((k) => <video key={`f${k}`} ref={pb.filmRefs[k]} playsInline style={{ display: "none" }} />)}
+          {[0, 1].map((k) => <video key={`c${k}`} ref={pb.faceRefs[k]} playsInline style={{ display: "none" }} />)}
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <button type="button" style={btn(true, GOLD)} onClick={pb.toggle} disabled={!clips.length}>{pb.playing ? "❚❚ Pause" : "▶ Play"}</button>
             <span style={{ fontWeight: 900, fontVariantNumeric: "tabular-nums", width: 130 }}>{clock(pb.T)} / {clock(pb.total)}</span>
