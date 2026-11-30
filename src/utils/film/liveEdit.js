@@ -1,0 +1,190 @@
+// src/utils/film/liveEdit.js
+//
+// Game Review's edit list (user, 2026-11-30): what the recorded takes turn
+// into. Pure data, no files, so it can be tested (liveDrop.js does the files).
+//
+//   take   one REC → stop: "{stem}.mp4" (the film + mic), "{stem} facecam.mp4"
+//          (the face + mic), "{stem}.json" (its log: t = ms into the take,
+//          pauses already taken out; a "play" event each time a play came up).
+//   clip   a piece of a take: { id, take (stem), film, face, in, out (seconds
+//          into the take), playId, n, name, opp, year, kind }. A take is cut
+//          into one clip per play, at the log's "play" events.
+//   edit   { v: 1, player, clips: [clip] } — the order they play in. The Live
+//          Editor reorders, trims, splits and removes clips; a re-recorded
+//          play's new take REPLACES that clip where it sits.
+//
+// The graphics package's EDIT (gameReview/GameReviewEdit.jsx) plays the clips
+// back to back: clip.start / clip.end = its place on the video (timed()).
+
+export const MIN_CLIP = 0.3; // seconds — anything shorter is a stray tap, dropped
+
+// Take stems are unique in a player's folder (take 1, take 2, …), so stem + index is.
+export const clipId = (stem, i) => `${stem}#${i}`;
+
+const r3 = (x) => Math.round(x * 1000) / 1000;
+
+/** A take's length in seconds (its log's stop, else the last event). */
+export function takeLength(log) {
+  const ev = log?.events || [];
+  const stop = ev.find((e) => e.type === "stop");
+  return r3(((stop ? stop.t : ev.reduce((m, e) => Math.max(m, e.t || 0), 0)) || 0) / 1000);
+}
+
+/** A take → its clips, one per play that came up (in the order they came up).
+ *  Time before the first play goes with the first play. */
+export function clipsFromTake(take) {
+  const log = take.log || {};
+  const len = take.dur ?? takeLength(log);
+  const playsById = Object.fromEntries((log.plays || []).map((p) => [p.id, p]));
+  const marks = (log.events || []).filter((e) => e.type === "play").map((e) => ({ t: (e.t || 0) / 1000, p: { ...(playsById[e.id] || {}), ...e } }));
+  // A re-record of one play: the whole take is that play.
+  if (log.only) {
+    const p = marks.find((m) => m.p.id === log.only)?.p || playsById[log.only] || { id: log.only };
+    return len >= MIN_CLIP ? [mk(take, 0, 0, len, p)] : [];
+  }
+  if (!marks.length) return len >= MIN_CLIP ? [mk(take, 0, 0, len, {})] : [];
+  const out = [];
+  marks.forEach((m, i) => {
+    const a = i === 0 ? 0 : m.t;
+    const b = i + 1 < marks.length ? marks[i + 1].t : len;
+    if (b - a >= MIN_CLIP) out.push(mk(take, out.length, a, b, m.p));
+    else if (out.length && i + 1 === marks.length) out[out.length - 1].out = r3(b); // a last stub joins the one before
+  });
+  // The same play twice in a row (logged again after a pause): one clip.
+  return out.reduce((acc, c) => {
+    const prev = acc[acc.length - 1];
+    if (prev && prev.playId && prev.playId === c.playId && Math.abs(prev.out - c.in) < 0.001) prev.out = c.out;
+    else acc.push(c);
+    return acc;
+  }, []);
+}
+function mk(take, i, a, b, p) {
+  return {
+    id: clipId(take.stem, i), take: take.stem, film: take.film, face: take.face || null,
+    in: r3(a), out: r3(b), playId: p.id || null, n: p.n || null, name: p.name || "", opp: p.opp || "", year: p.year || "", kind: p.kind || "",
+  };
+}
+
+/** A new take into the edit: a re-record replaces its clip where it sits; anything else goes on the end. */
+export function addTake(edit, take) {
+  const clips = clipsFromTake(take);
+  const cur = edit?.clips || [];
+  const rep = take.log?.replace;
+  const i = rep ? cur.findIndex((c) => c.id === rep) : -1;
+  const next = i >= 0 ? [...cur.slice(0, i), ...clips, ...cur.slice(i + 1)] : [...cur, ...clips];
+  return { ...(edit || { v: 1 }), clips: next };
+}
+
+/** Takes on disk that the edit has never seen (by stem) — the ones to add. */
+export const unseenTakes = (edit, takes) => {
+  const seen = new Set([...(edit?.clips || []).map((c) => c.take), ...(edit?.seen || [])]);
+  return takes.filter((t) => !seen.has(t.stem));
+};
+
+/** Clips with their place on the video: start / end (seconds). */
+export function timed(clips) {
+  let t = 0;
+  return (clips || []).map((c) => { const len = Math.max(0, c.out - c.in); const x = { ...c, start: r3(t), end: r3(t + len) }; t += len; return x; });
+}
+export const editLength = (clips) => r3((clips || []).reduce((s, c) => s + Math.max(0, c.out - c.in), 0));
+/** The clip at video time t (and where in it). */
+export function clipAt(clips, t) {
+  const tl = timed(clips);
+  const i = tl.findIndex((c) => t < c.end);
+  const k = i < 0 ? tl.length - 1 : i;
+  if (k < 0) return null;
+  const c = tl[k];
+  return { i: k, clip: c, local: Math.max(0, Math.min(c.end - c.start, t - c.start)) };
+}
+
+// ── Edits ──
+/** Trim: a new in / out, kept inside the take (0 → its length) and at least MIN_CLIP long. */
+export function trim(clips, id, { in: a, out: b }, takeLen = Infinity) {
+  return clips.map((c) => {
+    if (c.id !== id) return c;
+    let i = a ?? c.in;
+    let o = b ?? c.out;
+    i = Math.max(0, Math.min(i, takeLen));
+    o = Math.max(0, Math.min(o, takeLen));
+    if (a != null) i = Math.min(i, o - MIN_CLIP);
+    if (b != null) o = Math.max(o, i + MIN_CLIP);
+    return { ...c, in: r3(Math.max(0, i)), out: r3(o) };
+  });
+}
+/** Split a clip at `at` seconds into the take: two clips. */
+export function split(clips, id, at) {
+  const i = clips.findIndex((c) => c.id === id);
+  if (i < 0) return clips;
+  const c = clips[i];
+  if (at - c.in < MIN_CLIP || c.out - at < MIN_CLIP) return clips;
+  return [...clips.slice(0, i), { ...c, out: r3(at) }, { ...c, id: `${c.id}~${Math.round(at * 1000)}`, in: r3(at) }, ...clips.slice(i + 1)];
+}
+export const remove = (clips, id) => clips.filter((c) => c.id !== id);
+/** Move clip `id` to position `to` (its index in the list after the move). */
+export function move(clips, id, to) {
+  const i = clips.findIndex((c) => c.id === id);
+  if (i < 0) return clips;
+  const rest = clips.filter((c) => c.id !== id);
+  const k = Math.max(0, Math.min(rest.length, to));
+  return [...rest.slice(0, k), clips[i], ...rest.slice(k)];
+}
+
+/** YouTube chapters: one a play (its opponent and year), "0:00" first. */
+export function chapters(clips, secOf = null) {
+  const clock = (s) => { const t = Math.floor(s); const h = Math.floor(t / 3600); const m = Math.floor((t % 3600) / 60); const x = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+  const out = [];
+  // Sections set: one chapter a section ("Section 2"), before the first = "Intro".
+  if (secOf && Object.values(secOf).some((v) => v > 0)) {
+    timed(clips).forEach((c) => {
+      const label = secOf[c.playId] ? `Section ${secOf[c.playId]}` : "Intro";
+      if (!out.length || out[out.length - 1].label !== label) out.push({ t: c.start, label });
+    });
+    if (out.length) out[0].t = 0;
+    return out.map((x) => `${clock(x.t)} ${x.label}`).join("\n");
+  }
+  timed(clips).forEach((c, i) => {
+    const what = c.kind === "hs" ? `High school${c.year ? ` ${c.year}` : ""}` : `${c.opp ? `vs ${c.opp}` : c.name || "Play"}${c.year ? ` '${String(c.year).slice(-2)}` : ""}`;
+    const label = `Play ${i + 1} · ${what}`;
+    if (!out.length || out[out.length - 1].label.replace(/^Play \d+ · /, "") !== what) out.push({ t: c.start, label });
+  });
+  if (out.length) out[0].t = 0;
+  return out.map((x) => `${clock(x.t)} ${x.label}`).join("\n");
+}
+
+// ── The run: which plays the review shows, in what order (the studio's list) ──
+/** items (the studio's, each with .id) + saved run (ids in order, or null = all as they are) → the run's items. */
+export function runOf(items, run) {
+  if (!Array.isArray(run)) return items;
+  const by = new Map(items.map((x) => [x.id, x]));
+  return run.map((id) => by.get(id)).filter(Boolean);
+}
+export const inRun = (run, id) => !Array.isArray(run) || run.includes(id);
+/** Turn a play on (to the end of the run) / off. */
+export function toggleRun(items, run, id) {
+  const cur = Array.isArray(run) ? run : items.map((x) => x.id);
+  return cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+}
+/** Move a play in the run to index `to`. */
+export function moveRun(items, run, id, to) {
+  const cur = Array.isArray(run) ? run : items.map((x) => x.id);
+  const rest = cur.filter((x) => x !== id);
+  if (rest.length === cur.length) return cur;
+  const k = Math.max(0, Math.min(rest.length, to));
+  return [...rest.slice(0, k), id, ...rest.slice(k)];
+}
+
+// ── Sections (user, 2026-11-30): numbers only — a marker dropped on the play
+// a section starts at. markers = those plays' ids, in section order (1, 2, …).
+export const SECTIONS_KEY = (k) => `wd.gameReview.sections.${k}`;
+export function readSections(key) {
+  try { const v = JSON.parse(localStorage.getItem(SECTIONS_KEY(key)) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+/** ids in play order → { id: section number } (0 before the first marker). */
+export function sectionMap(ids, markers) {
+  const out = {};
+  let cur = 0;
+  ids.forEach((id) => { const k = (markers || []).indexOf(id); if (k >= 0) cur = k + 1; out[id] = cur; });
+  return out;
+}
+/** Markers kept in the order their plays come in the run (so they number 1, 2, … top down). */
+export const orderMarkers = (runIds, markers) => [...new Set(markers)].filter((m) => runIds.includes(m)).sort((a, b) => runIds.indexOf(a) - runIds.indexOf(b));

@@ -53,10 +53,12 @@ export function drawCover(ctx, src, box) {
  * No face cam (Ice Cold Cut-Ups — straight film): faceClips: [] and, for the
  *   sound, music (a File: cut at the video's end, silence after it if short)
  *   with fadeOut (seconds, the music fades away at the end).
+ * faceOver: the face cam is drawn over the frame (Game Review's Film Breakdown
+ *   Live frame paints the camera's spot), and a FACE box of w 0 hides it.
  */
 export async function exportMp4(writable, opts) {
   const MB = await import("mediabunny");
-  const { duration, faceFile, faceClips, music = null, fadeOut = 0, files, layout, boxesAt, overlayAt, assetAt = async () => null, cropAt = () => null, fxAt = null, tagAt = null, onProgress = () => {}, isCancelled = () => false } = opts;
+  const { duration, faceFile, faceClips, music = null, fadeOut = 0, files, layout, boxesAt, overlayAt, assetAt = async () => null, cropAt = () => null, fxAt = null, tagAt = null, faceOver = false, onProgress = () => {}, isCancelled = () => false } = opts;
   const { fps, width, height } = EXPORT;
   const n = Math.max(1, Math.round(duration * fps));
   onProgress({ i: 0, n, status: "Opening the files…" });
@@ -235,10 +237,12 @@ export async function exportMp4(writable, opts) {
       } else if (hold && last) drawCover(ctx, last, VID);
       // A play's circles / drawings, over the film.
       if (fxAt && cur) await fxAt(ctx, cur.item, t - cur.item.start, VID); // eslint-disable-line no-await-in-loop
-      if (faceSample) drawCover(ctx, faceSample, FACE);
+      if (faceSample && !faceOver) drawCover(ctx, faceSample, FACE);
+      if (ov) ctx.drawImage(ov, 0, 0, width, height);
+      // (Game Review: the face cam sits in a spot the frame paints over — on top.)
+      if (faceSample && faceOver && FACE.w > 0) drawCover(ctx, faceSample, FACE);
       playSample?.close();
       faceSample?.close();
-      if (ov) ctx.drawImage(ov, 0, 0, width, height);
       if (as) ctx.drawImage(as, 0, 0, width, height);
       if (tagAt) tagAt(ctx, t);
       await video.add(t, 1 / fps); // eslint-disable-line no-await-in-loop

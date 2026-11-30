@@ -11,7 +11,7 @@
 // his name, position and size, his school's logo, his career table from ESPN
 // (the season in progress starred, with its games from his ESPN game log)
 // and his photos (playerPhotos) for the thumbnail's cutout.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { db } from "../firebase";
 import { field, label, btn, linkBtn, fileName, loadDataImage, loadFeatureImage, svgToBlob, downloadSvg, useSvgUrls, useDragAdjust, PhotoAdjust, NO_ADJUST, loadFont, measure as bebasMeasure } from "./SocialMakerKit";
@@ -27,6 +27,9 @@ import PortalThumbControls from "./PortalThumbControls";
 import { portalThumb, portalThumbImageUrls, portalThumbBoxes, portalDefaults } from "../utils/youtube/portalthumb";
 import ThumbLibrary from "./ThumbLibrary";
 import IceStudio from "./studio/IceStudio";
+import GameReviewStudio from "./gameReview/GameReviewStudio";
+import GameReviewEdit from "./gameReview/GameReviewEdit";
+import { drawFrame, ensureFrameFonts, frameImages } from "../utils/youtube/gameReviewFrame";
 import { filmLeaders } from "../utils/film/filmLeaders";
 import WdLogo from "../assets/Logo2.png";
 import KcsLogo from "../assets/KingColdSports.png";
@@ -72,16 +75,52 @@ function hasFont(css) {
 
 
 
+// The Game Review frame on a canvas (a sample play in the panel, sections 1–4 on the tracker).
+const GrFramePreview = forwardRef(function GrFramePreview({ input }, ref) {
+  const cv = useRef(null);
+  useEffect(() => {
+    let c = false;
+    Promise.all([ensureFrameFonts(), frameImages([input.logo, input.wdLogo])]).then(([, im]) => {
+      if (c || !cv.current) return;
+      drawFrame(cv.current, input, { play: { n: 1, total: 12, opp: "Opponent", year: "2026" }, section: { i: 1, n: 4 } }, im);
+    });
+    return () => { c = true; };
+  }, [input]);
+  useImperativeHandle(ref, () => ({
+    download: (base) => cv.current?.toBlob((b) => {
+      if (!b) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(b);
+      a.download = `${base}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }, "image/png"),
+  }));
+  return <canvas ref={cv} width={1920} height={1080} style={{ width: "100%", display: "block", borderRadius: "10px", background: "repeating-conic-gradient(#d9dee6 0% 25%, #fff 0% 50%) 50% / 24px 24px" }} />;
+});
+
 // pkg "icecold" (Videos → Packages → Ice Cold Cut-Ups, user 2026-11-29): the
 // Ice Cold outline + thumbnail together (the player kept between them), and
 // EDIT — the cut-up itself, straight film in the outline (studio/IceStudio.jsx).
+// pkg "gamereview" (Videos → Packages → Game Review, user 2026-11-30): the
+// same package — Outline (the Game Review frame, utils/youtube/gameReviewFrame.js:
+// the Draft Breakdown look, his school's colors by default)
+// + Thumbnail (the Game Review template) — with RECORD (gameReview/
+// GameReviewStudio.jsx: the film live + face cam + mic, takes into Live Drop)
+// and EDIT (gameReview/GameReviewEdit.jsx: the Live Drop takes in the frame → MP4).
 export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
+  const isReview = pkg === "gamereview";
   const [pkgKind, setPkgKind] = useState(kindProp || "outline");
   const kind = pkg ? pkgKind : kindProp;
-  const [editing, setEditing] = useState(false); // EDIT (pkg): the studio open
+  const [editing, setEditing] = useState(false); // EDIT (pkg): the studio open — Game Review: "record" | "edit"
   const [chapters, setChapters] = useState(""); // EDIT's trait groups as YouTube chapters (pkg), into the description
   const templates = TEMPLATES[kind] || [];
-  const [template, setTemplate] = useState(pkg || templates[0]?.id || "");
+  const [templatePicked, setTemplate] = useState(pkg || templates[0]?.id || "");
+  // Game Review's package: its outline is the Film Breakdown Live frame, its thumbnail Game Review.
+  const template = isReview ? (kind === "outline" ? "grframe" : "gamereview") : templatePicked;
+  // The Game Review frame's colors: his school's (default) or the site's.
+  const [grPalette, setGrPalette] = useState(() => { try { return localStorage.getItem("wd.grFrame.palette") || "school"; } catch { return "school"; } });
+  useEffect(() => { try { localStorage.setItem("wd.grFrame.palette", grPalette); } catch { /* private window */ } }, [grPalette]);
   const [players, setPlayers] = useState(null);
   // (Ice Cold Cut-Ups) each player's film this season: { [playerId]: { plays, secs, opps } }.
   const [film, setFilm] = useState(null);
@@ -132,7 +171,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
   const isFlo = kind === "outline" && isFl;
   const [gr, setGr] = useState(() => ({ ...GR_DEFAULTS, color: "#0055a5", accent: "#f6a21d", headColor: "#ffffff", dotColor: "", layout: defaultLayout() }));
   // Film Breakdown Live: the site's colors unless palette is "school".
-  const [fl, setFl] = useState(() => ({ ...FL_DEFAULTS, ...SITE_COLORS, headColor: "#ffffff", dotColor: "", layout: defaultLayout("flLayoutDefault"), title: "Film Breakdown", live: true }));
+  const [fl, setFl] = useState(() => ({ ...FL_DEFAULTS, ...SITE_COLORS, headColor: "#ffffff", dotColor: "", layout: defaultLayout("flLayoutDefault"), title: isReview ? "Game Review" : "Film Breakdown", live: !isReview }));
   // The one being edited.
   const g = isFl ? fl : gr;
   const setG = isFl ? setFl : setGr;
@@ -206,10 +245,10 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
   const table = useMemo(() => (p?.espn && cat ? outlineTable(p.espn, cat, p.player.Position, { avg, live }) : null), [p, cat, avg, live]);
   // The video's season: the one in progress, else his latest.
   const videoSeason = live || table?.rows?.[table.rows.length - 1]?.year || "";
-  const generated = useMemo(() => (kind === "outline" && p ? (isFl ? filmLiveText : cutupText)({
+  const generated = useMemo(() => (kind === "outline" && p ? (isFl || isReview ? filmLiveText : cutupText)({
     first, last, position: p.player.Position, school: p.player.School, mascot: p.school.Mascot, eligible: p.player.Eligible, slug: p.player.Slug,
     season: videoSeason, statLine: statLineOf(table, videoSeason), games: live && live === videoSeason ? Number(games) || 0 : 0,
-  }) : null), [kind, isFl, p, first, last, videoSeason, table, live, games]);
+  }) : null), [kind, isFl, isReview, p, first, last, videoSeason, table, live, games]);
   // The cut-up's chapters (its trait groups, from EDIT) go in the description, up top.
   const withChapters = (k, v) => {
     if (k !== "description" || !pkg || !chapters) return v;
@@ -266,9 +305,16 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
     return iceOutline(inp, { measure, images });
   };
   const openEdit = async () => {
+    if (isReview) { setEditing("edit"); return; }
     setStudioSvg(await makeOutline(null));
     setEditing(true);
   };
+  // The Game Review frame's input (his name, line, school colors, logos).
+  const grFrame = useMemo(() => (p ? {
+    first, last, pos: p.player.Position || "", school: p.player.School || "", cls: String(p.player.Eligible || ""),
+    colors: { Color1: p.school?.Color1, Color2: p.school?.Color2 }, palette: grPalette, logo: p.school?.LogoDark || logo || p.school?.Logo1 || "", wdLogo: WdLogo,
+  } : null), [p, first, last, grPalette, logo]);
+  const grPreviewRef = useRef(null);
   const svgUrls = useSvgUrls(svgs);
   const url = svgUrls[isGr || isPt ? 1 : 0];
 
@@ -401,6 +447,12 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
     </label>
   );
 
+  if (isReview && editing === "record") {
+    return <GameReviewStudio key={p?.player.id || "none"} player={p?.player || null} onClose={() => setEditing(false)} />;
+  }
+  if (isReview && editing === "edit" && p && grFrame) {
+    return <GameReviewEdit player={p.player} frame={grFrame} fileBase={fileName(`${first}-${last}-game-review`) || "game-review"} onClose={() => setEditing(false)} onChapters={setChapters} />;
+  }
   if (pkg && editing && p && studioSvg) {
     return <IceStudio player={p.player} outlineSvg={studioSvg} makeOutline={makeOutline} hasStats={!!table?.rows?.length} fileBase={fileName(`${first}-${last}-ice-cold-cut-up`) || "ice-cold-cut-up"} onClose={() => setEditing(false)} onChapters={setChapters} />;
   }
@@ -414,7 +466,12 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
               {[["outline", "Outline"], ["thumbnail", "Thumbnail"]].map(([k, t]) => (
                 <button key={k} type="button" onClick={() => setPkgKind(k)} style={{ ...btn(kind === k), flex: 1 }}>{t}</button>
               ))}
-              <button type="button" onClick={openEdit} disabled={!p || busy} title={p ? "Put the cut-up together: his Film Manager plays back to back in the outline, export an MP4" : "Pick a player first"}
+              {isReview && (
+                <button type="button" onClick={() => setEditing("record")} disabled={busy} title="Record the review: his film live, your face cam + mic — the takes land in Live Drop"
+                  style={{ ...btn(true), background: "#c0262d", borderColor: "#c0262d", color: "#fff", flex: 1 }}>● RECORD</button>
+              )}
+              <button type="button" onClick={openEdit} disabled={!p || busy}
+                title={!p ? "Pick a player first" : isReview ? "His Live Drop takes in the frame — trim in the Live Editor, export an MP4" : "Put the cut-up together: his Film Manager plays back to back in the outline, export an MP4"}
                 style={{ ...btn(true), background: "#f6a21d", borderColor: "#f6a21d", color: "#00264d", flex: 1 }}>EDIT</button>
             </div>
           )}
@@ -447,7 +504,18 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
             <div style={{ flex: 1 }}><div style={label}>Last</div><input style={field} value={last} onChange={(e) => setLast(e.target.value)} /></div>
           </div>
 
-          {kind === "outline" && (
+          {isReview && kind === "outline" && (
+            <div>
+              <div style={label}>Colors</div>
+              <div style={{ display: "flex", gap: "6px" }}>
+                {[["school", "His school's"], ["site", "We-Draft blue & gold"]].map(([k, t]) => (
+                  <button key={k} type="button" onClick={() => setGrPalette(k)} style={{ ...btn(grPalette === k), flex: 1 }}>{t}</button>
+                ))}
+              </div>
+              <div style={{ fontSize: "11px", fontWeight: 700, color: "#7a8597", marginTop: "6px" }}>The Draft Breakdown look. The panel shows the play on screen; the tracker numbers the sections you mark in RECORD → ✎ Pick &amp; order.</div>
+            </div>
+          )}
+          {kind === "outline" && !isReview && (
             <>
               <div><div style={label}>Under his name</div><input style={field} value={sub} onChange={(e) => setSub(e.target.value)} placeholder={'WR | 6\'1" 195'} /></div>
               {p?.groups?.length > 1 && (
@@ -543,12 +611,14 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
 
       <div style={{ flex: "1 1 560px", minWidth: "320px", display: "flex", flexDirection: "column", gap: "10px" }}>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          <button style={btn(true)} disabled={!url || busy} onClick={exportPng}>Download PNG (1920×1080)</button>
+          {isReview && kind === "outline"
+            ? <button style={btn(true)} disabled={!grFrame} onClick={() => grPreviewRef.current?.download(fileName(`${first}-${last}-game-review-frame`) || "game-review-frame")}>Download PNG (1920×1080)</button>
+            : <button style={btn(true)} disabled={!url || busy} onClick={exportPng}>Download PNG (1920×1080)</button>}
           {kind === "thumbnail" && <button style={btn(false)} disabled={!url || busy} onClick={exportJpg}>Download YouTube JPG (1280×720)</button>}
         </div>
         {pkg && !p && (
           <div style={{ background: "#fff", border: "1px solid #e3e8ef", borderRadius: "10px", padding: "12px", display: "grid", gap: "6px" }}>
-            <div style={{ ...label, marginBottom: 0 }}>Most {FILM_SEASON} film — pick one to start his cut-up</div>
+            <div style={{ ...label, marginBottom: 0 }}>Most {FILM_SEASON} film — pick one to start his {isReview ? "game review" : "cut-up"}</div>
             {!film && <div style={{ fontSize: "12px", fontWeight: 700, color: "#7a8597" }}>Counting everyone&apos;s {FILM_SEASON} plays in the Film Manager…</div>}
             {film && !leaders.length && <div style={{ fontSize: "12px", fontWeight: 700, color: "#7a8597" }}>No {FILM_SEASON} plays tagged to We-Draft players yet.</div>}
             {leaders.map((x, i) => {
@@ -571,10 +641,11 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
             })}
           </div>
         )}
+        {isReview && kind === "outline" && grFrame && <GrFramePreview ref={grPreviewRef} input={grFrame} />}
         <div
           {...(isGr || isPt ? grHandlers : kind === "thumbnail" ? drag.handlers : {})}
           data-gr-preview={isGr || isPt ? "" : undefined}
-          style={{ ...(isGr || isPt ? grHandlers.style : kind === "thumbnail" ? drag.handlers.style : {}), background: "repeating-conic-gradient(#d9dee6 0% 25%, #fff 0% 50%) 50% / 24px 24px", borderRadius: "10px", border: "1px solid #e3e8ef", overflow: "hidden", ...(pkg && !p ? { display: "none" } : {}) }}
+          style={{ ...(isGr || isPt ? grHandlers.style : kind === "thumbnail" ? drag.handlers.style : {}), background: "repeating-conic-gradient(#d9dee6 0% 25%, #fff 0% 50%) 50% / 24px 24px", borderRadius: "10px", border: "1px solid #e3e8ef", overflow: "hidden", ...((pkg && !p) || (isReview && kind === "outline") ? { display: "none" } : {}) }}
         >
           {url ? <img src={url} alt="Preview" draggable={false} style={{ width: "100%", display: "block", pointerEvents: "none" }} /> : <div style={{ aspectRatio: "16 / 9" }} />}
         </div>

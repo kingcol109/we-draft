@@ -41,6 +41,7 @@
 //               the film each frame (normalized to the frame); nothing saved
 //   hud         false: no "WASHED · 2.00×" stamp on the film (the Viewer)
 //   bare        no ⛶ button on the film (the Viewer's YouTube frame, user 2026-11-27)
+//   hiRes       draw at 1920×1080, not 1280×720 (Game Review records this canvas)
 //   apiRef      → { seek, play, pause, toggle, time, duration, paused, step, nudge, setRate, rate, view, setDraft, draft, grab, fullscreen, canvas }
 //               grab(true / false): a held key is the camera — mouse moves pan, the wheel zooms
 // In wash mode, dragging pans and the wheel zooms a draft view; the parent
@@ -54,6 +55,10 @@ const FPS = 30;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const FULL = { x: 0.5, y: 0.5, z: 1 };
 export const MARK_SIZES = { circle: 0.06, arrow: 0.08 };
+// Big bodies get a bigger default circle (user, 2026-11-30): PJ Williams vs
+// Notre Dame's circles (~0.10) are the size for OL, DL, EDGE and LB.
+const BIG_CIRCLE = /^(OL|OT|OG|IOL|C|G|T|DL|DT|DE|NT|IDL|EDGE|LB|ILB|OLB|MLB)$/i;
+export const markSizeFor = (kind, pos) => (kind === "circle" && BIG_CIRCLE.test(String(pos || "").trim()) ? 0.1 : MARK_SIZES[kind]);
 
 // The washed view at t: the keyframes interpolated (before the first / after
 // the last: held). No keys: the whole frame.
@@ -121,7 +126,7 @@ export function drawMark(ctx, kind, px, py, s, color) {
   ctx.restore();
 }
 
-export default function FilmPlayer({ file, range = null, spots = [], mode = "original", washKeys = [], editWash = true, markTool = null, onMark, onMarkSize, onTime, fsBar = null, overlay = null, center = null, sides = null, fitHeight = null, gate = null, stageRef = null, autoPlay = false, quickMarks = false, onQuickMark, onMarkMove, liveWash = false, wheelWash = false, onWashHold, onWashEdit, onEnd, apiRef, inkRef = null, bare = false, hud = true, style }) {
+export default function FilmPlayer({ file, range = null, spots = [], mode = "original", washKeys = [], editWash = true, markTool = null, onMark, onMarkSize, onTime, fsBar = null, overlay = null, center = null, sides = null, fitHeight = null, gate = null, stageRef = null, autoPlay = false, quickMarks = false, onQuickMark, onMarkMove, liveWash = false, wheelWash = false, onWashHold, onWashEdit, onEnd, apiRef, inkRef = null, bare = false, hud = true, hiRes = false, style }) {
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
   const videoRef = useRef(null);
@@ -216,6 +221,8 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
           if (L.onEnd) { if (!ended.current) { ended.current = true; L.onEnd(); } } else v.currentTime = (L.range.in) - OFF();
         }
         const ctx = c.getContext("2d");
+        const CW = c.width;
+        const CH = c.height;
         const vw = v.videoWidth;
         const vh = v.videoHeight;
         if (!vw) { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, CW, CH); }
@@ -347,8 +354,8 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
     const c = canvasRef.current;
     if (!m || !c) return false;
     const b = c.getBoundingClientRect();
-    const cx = ((e.clientX - b.left) / b.width) * CW;
-    const cy = ((e.clientY - b.top) / b.height) * CH;
+    const cx = ((e.clientX - b.left) / b.width) * c.width;
+    const cy = ((e.clientY - b.top) / b.height) * c.height;
     const dy = m.kind === "arrow" ? Math.min(0, cy - m.py) : 0; // an arrow's shaft runs up from its tip
     return Math.hypot(cx - m.px, (cy - m.py) - dy) <= Math.max(18, m.size * 1.15) && cy <= m.py + m.size * 0.6;
   };
@@ -425,7 +432,7 @@ export default function FilmPlayer({ file, range = null, spots = [], mode = "ori
 
   return (
     <div ref={wrapRef} className="wd-fs-video" style={{ position: "relative", ...(fitHeight && !stage && !full ? { display: "flex", justifyContent: "center", background: "#000", borderRadius: 10, containerType: "inline-size" } : {}), ...(stage ? { width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "#000", containerType: "size" } : {}), ...(full ? { background: "#000", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", width: "100vw", height: "100vh" } : {}), ...style }}>
-      <canvas ref={canvasRef} width={CW} height={CH} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel} onClick={onClick}
+      <canvas ref={canvasRef} width={hiRes ? 1920 : CW} height={hiRes ? 1080 : CH} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel} onClick={onClick}
         style={{ display: "block", borderRadius: full || stage ? 0 : 10, background: "#0b1426", cursor: markTool ? "crosshair" : (mode === "wash" && editWash) || liveWash ? "grab" : "default", touchAction: "none",
           ...(full ? { width: `min(100vw, calc((100vh - ${fsBar ? 64 : 0}px) * 16 / 9))`, aspectRatio: "16 / 9" }
             : stage ? { width: "min(100cqw, calc(100cqh * 16 / 9))", aspectRatio: "16 / 9" }

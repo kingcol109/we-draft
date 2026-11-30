@@ -1,0 +1,172 @@
+// src/utils/film/recorder.js
+//
+// The Game Review recorder (user, 2026-11-30: "I record in OBS — is there
+// any way we can set up an interface to do it here?"). The Film Manager
+// Viewer's YouTube frame is the video; this records it in the browser, with
+// no OBS:
+//
+//   the frame   Chrome's tab capture, cut down to the frame element
+//               (Element Capture — RestrictionTarget, Chrome 132+: just
+//               that element, nothing that floats over it; else Region
+//               Capture — CropTarget: that rectangle of the tab). No cursor.
+//               Its size is the frame's size on screen, so full screen
+//               (F / ⛶) on a 1080p monitor = a 1920×1080 recording.
+//   the voice   the mic (getUserMedia), into the recording.
+//   the face    the webcam — shown live in the frame's face cam window (so
+//               it's in the frame's recording), and also recorded on its own
+//               with the mic (the "face cam" file), to move or re-size later.
+//
+// Files go straight into a folder the admin picks once a session (File System
+// Access, written as they record — an hour-long take never sits in memory):
+//   "{name} take {n}.mp4"           the frame + mic
+//   "{name} take {n} facecam.mp4"   the webcam + mic
+//   "{name} take {n}.json"          the log: what happened when (t = ms
+//                                   into the take, pauses taken out) — each
+//                                   review play's start, for chapters
+// MP4 where Chrome can (Chrome 126+ records H.264 / AAC MP4, which Premiere
+// opens); else WebM.
+//
+// Chrome asks once to share the tab ("Arm"): after that, REC / pause / stop
+// can come from the iPad (no click needed on the PC).
+
+const VIDEO_BPS = 16_000_000;
+const CAM_BPS = 8_000_000;
+const AUDIO_BPS = 192_000;
+const SLICE_MS = 1000;
+const TYPES = [
+  ["video/mp4;codecs=avc1.640028,mp4a.40.2", "mp4"],
+  ["video/mp4;codecs=avc1.4d0028,mp4a.40.2", "mp4"],
+  ["video/mp4;codecs=avc1,mp4a.40.2", "mp4"],
+  ["video/mp4", "mp4"],
+  ["video/webm;codecs=vp9,opus", "webm"],
+  ["video/webm;codecs=vp8,opus", "webm"],
+  ["video/webm", "webm"],
+];
+
+/** What this browser can do. */
+export function recordSupport() {
+  const MR = typeof window !== "undefined" ? window.MediaRecorder : null;
+  const type = MR ? TYPES.find(([t]) => MR.isTypeSupported(t)) || null : null;
+  return {
+    screen: !!navigator.mediaDevices?.getDisplayMedia,
+    element: typeof window !== "undefined" && "RestrictionTarget" in window,
+    crop: typeof window !== "undefined" && "CropTarget" in window,
+    folder: typeof window !== "undefined" && !!window.showDirectoryPicker,
+    type: type?.[0] || "", ext: type?.[1] || "", mp4: type?.[1] === "mp4",
+    ok: !!(MR && type && navigator.mediaDevices?.getDisplayMedia && window.showDirectoryPicker),
+  };
+}
+
+/** Cameras and mics (labels show once the camera's been allowed). */
+export async function listDevices() {
+  const all = await navigator.mediaDevices.enumerateDevices();
+  return { cams: all.filter((d) => d.kind === "videoinput"), mics: all.filter((d) => d.kind === "audioinput") };
+}
+
+/** The webcam + mic, one stream. A voice, not a call: no echo cancelling (it
+ *  dulls the voice), noise suppression on. */
+export function openCamera({ camId = "", micId = "" } = {}) {
+  return navigator.mediaDevices.getUserMedia({
+    video: { ...(camId ? { deviceId: { exact: camId } } : {}), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+    audio: { ...(micId ? { deviceId: { exact: micId } } : {}), echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+  });
+}
+export const stopStream = (s) => s?.getTracks().forEach((t) => t.stop());
+
+/** Share this tab, cut down to `el` → the video track (ends if the share is stopped). */
+export async function captureElement(el, { fps = 30 } = {}) {
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: { displaySurface: "browser", frameRate: { ideal: fps, max: 60 }, cursor: "never" },
+    audio: false,
+    preferCurrentTab: true, selfBrowserSurface: "include", surfaceSwitching: "exclude", monitorTypeSurfaces: "exclude",
+  });
+  const [track] = stream.getVideoTracks();
+  try {
+    if ("RestrictionTarget" in window && track.restrictTo) await track.restrictTo(await window.RestrictionTarget.fromElement(el));
+    else if ("CropTarget" in window && track.cropTo) await track.cropTo(await window.CropTarget.fromElement(el));
+  } catch (e) {
+    console.error("Recorder: couldn't cut the capture to the frame", e);
+  }
+  return track;
+}
+
+/** Pick the folder the takes go in (asks once a session). */
+export const pickFolder = () => window.showDirectoryPicker({ id: "wd-review-takes", mode: "readwrite", startIn: "videos" });
+
+// A file name Windows takes.
+const safeName = (s) => String(s || "Game Review").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+// The next free take number in the folder for this name.
+async function nextTake(dir, base) {
+  let n = 1;
+  // eslint-disable-next-line no-restricted-syntax
+  for await (const name of dir.keys()) {
+    const m = name.startsWith(`${base} take `) && name.slice(base.length + 6).match(/^(\d+)/);
+    if (m) n = Math.max(n, Number(m[1]) + 1);
+  }
+  return n;
+}
+
+// One MediaRecorder writing to one file as it goes.
+async function fileRecorder(dir, fileName, stream, type, bps) {
+  const fh = await dir.getFileHandle(fileName, { create: true });
+  const out = await fh.createWritable();
+  let chain = Promise.resolve();
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: bps, audioBitsPerSecond: AUDIO_BPS });
+  rec.ondataavailable = (e) => { if (e.data?.size) chain = chain.then(() => out.write(e.data)); };
+  const stopped = new Promise((res) => { rec.onstop = res; });
+  return {
+    rec,
+    start: () => rec.start(SLICE_MS),
+    pause: () => { if (rec.state === "recording") rec.pause(); },
+    resume: () => { if (rec.state === "paused") rec.resume(); },
+    async stop() {
+      if (rec.state !== "inactive") rec.stop();
+      await stopped;
+      await chain;
+      await out.close();
+      return fileName;
+    },
+  };
+}
+
+/** A take: the frame (+ mic) and, with iso, the face cam (+ mic) — started
+ *  together. log(type, data) notes a moment (t = ms into the take, pauses
+ *  out). stop() → { files: [names] }. */
+export async function startTake({ dir, name, frameTrack, camStream, iso = true, meta = {} }) {
+  const sup = recordSupport();
+  if (!sup.type) throw new Error("This browser can't record video — use Chrome.");
+  const base = safeName(name);
+  const n = await nextTake(dir, base);
+  const stem = `${base} take ${n}`;
+  const mic = camStream?.getAudioTracks()[0] || null;
+  const cam = camStream?.getVideoTracks()[0] || null;
+  const parts = [];
+  parts.push(await fileRecorder(dir, `${stem}.${sup.ext}`, new MediaStream([frameTrack, ...(mic ? [mic] : [])]), sup.type, VIDEO_BPS));
+  if (iso && cam) parts.push(await fileRecorder(dir, `${stem} facecam.${sup.ext}`, new MediaStream([cam, ...(mic ? [mic] : [])]), sup.type, CAM_BPS));
+  const events = [];
+  let began = 0;
+  let pausedAt = null;
+  let pausedMs = 0;
+  const elapsed = () => (began ? (pausedAt ?? Date.now()) - began - pausedMs : 0);
+  const take = {
+    n, stem, type: sup.type,
+    get paused() { return pausedAt != null; },
+    elapsed,
+    log(type, data = {}) { events.push({ t: elapsed(), type, ...data }); },
+    pause() { if (pausedAt != null) return; parts.forEach((p) => p.pause()); pausedAt = Date.now(); take.log("pause"); },
+    resume() { if (pausedAt == null) return; pausedMs += Date.now() - pausedAt; pausedAt = null; parts.forEach((p) => p.resume()); take.log("resume"); },
+    async stop() {
+      if (pausedAt != null) take.resume();
+      take.log("stop");
+      const files = await Promise.all(parts.map((p) => p.stop()));
+      const json = await dir.getFileHandle(`${stem}.json`, { create: true }).then((h) => h.createWritable());
+      await json.write(JSON.stringify({ v: 1, take: n, name: base, startedAt: began, type: sup.type, ...meta, events }, null, 1));
+      await json.close();
+      return { files: [...files, `${stem}.json`] };
+    },
+  };
+  parts.forEach((p) => p.start());
+  began = Date.now();
+  take.log("start");
+  return take;
+}

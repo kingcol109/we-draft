@@ -8415,6 +8415,8 @@ const VIDEO_GROUPS = [
       { key: "classbreakdowns", label: "Recruiting Wrap-Up" },
       // Ice Cold Cut-Ups: the outline + thumbnail, and EDIT — straight film, no voiceover (user, 2026-11-29).
       { key: "icecutups", label: "Ice Cold Cut-Ups" },
+      // Game Review: the package (outline + thumbnail) + RECORD (his film live, face cam + voice → Live Drop) + EDIT (user, 2026-11-30).
+      { key: "gamereview", label: "Game Review" },
     ],
   },
 ];
@@ -8927,6 +8929,7 @@ function VideosSection({ initialTab }) {
     {videoTab === "reactions" && <AdminDraftBreakdowns key="reaction" kind="reaction" />}
     {videoTab === "classbreakdowns" && <AdminClassBreakdowns />}
     {videoTab === "icecutups" && <AdminYouTubeGraphics key="icecutups" pkg="icecold" kind="outline" />}
+    {videoTab === "gamereview" && <AdminYouTubeGraphics key="gamereview" pkg="gamereview" kind="outline" />}
     {videoTab === "videoassets" && <AdminVideoAssets />}
     {videoTab === "thumbanalytics" && <AdminThumbAnalytics />}
     {videoTab === "manage" && (

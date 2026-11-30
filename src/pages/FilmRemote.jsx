@@ -21,6 +21,9 @@
 // the games list here, tap one to blow it up on the PC (its live box score, its
 // preview, its final box), ◂ All games to go back; Past steps week by week.
 // Hiding the film list puts the remote full screen (user, 2026-11-27).
+// 🎬 Record (RecBar): drives Videos → Packages → Game Review too — that screen
+// takes the same commands as the Viewer (keep the Viewer closed meanwhile),
+// plus REC / pause / stop of its recording.
 // Later (user): YouTube live chat on the iPad, picked comments shown on screen.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Helmet } from "react-helmet-async";
@@ -294,6 +297,50 @@ function CutPanel({ s, t, cmd }) {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+// Record (user, 2026-11-30): the PC's Game Review recording (Videos →
+// Packages → Game Review) — REC / pause / stop once Live Drop is allowed on the PC. The clock runs here off the PC's last report.
+function RecBar({ s, cmd, compact = false }) {
+  const r = s.rec || {};
+  const [, tick] = useState(0);
+  useEffect(() => { if (!r.on || r.paused) return undefined; const id = setInterval(() => tick((x) => x + 1), 500); return () => clearInterval(id); }, [r.on, r.paused]);
+  if (!r.can) return null;
+  const ms = r.on && !r.paused ? Date.now() - (r.t0 || Date.now()) : r.el || 0;
+  const t = clock(ms / 1000);
+  const red = "#c0262d";
+  if (compact) {
+    return !r.armed ? null : r.on ? (
+      <button type="button" onClick={() => cmd("rec", { v: "stop" })} style={{ minHeight: 40, borderRadius: 10, border: "none", background: red, color: "#fff", fontSize: 14, fontWeight: 900, padding: "0 12px", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>■ {t}</button>
+    ) : (
+      <button type="button" onClick={() => cmd("rec", { v: "start" })} style={{ minHeight: 40, borderRadius: 10, border: `2px solid ${red}`, background: "transparent", color: "#ff8a80", fontSize: 14, fontWeight: 900, padding: "0 12px", flexShrink: 0 }}>● REC</button>
+    );
+  }
+  return (
+    <div style={{ ...card, gridTemplateColumns: "minmax(0, 1fr)", borderColor: r.on ? red : LINE }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <span style={head}>🎬 Record</span>
+        {!r.armed ? <span style={{ fontSize: 14, fontWeight: 800, color: MUTED }}>Set it up on the PC (Game Review): Camera + mic → Allow Live Drop. Then REC from here.</span> : (
+          <>
+            {r.on && (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 22, fontWeight: 900, color: r.paused ? "#f6c66b" : "#ff6b5b", fontVariantNumeric: "tabular-nums" }}>
+                <span style={{ width: 14, height: 14, borderRadius: 7, background: r.paused ? "#f6c66b" : "#ff3b30" }} />{r.paused ? "PAUSED" : "REC"} {t}
+              </span>
+            )}
+            {!r.on && r.n > 0 && <span style={{ fontSize: 14, fontWeight: 800, color: "#4ade80" }}>Take {r.n} saved</span>}
+            {!r.cam && <span style={{ fontSize: 13, fontWeight: 800, color: "#f6c66b" }}>No camera / mic on the PC</span>}
+            <span style={{ flex: 1 }} />
+            {r.on ? (
+              <>
+                <button type="button" style={big()} onClick={() => cmd("rec", { v: r.paused ? "resume" : "pause" })}>{r.paused ? "▶ Resume" : "❚❚ Pause"}</button>
+                <button type="button" style={big(true, red)} onClick={() => cmd("rec", { v: "stop" })}>■ Stop</button>
+              </>
+            ) : <button type="button" style={{ ...big(true, red), minWidth: 160 }} onClick={() => cmd("rec", { v: "start" })}>● REC</button>}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -867,6 +914,7 @@ export default function FilmRemote() {
           <div style={{ display: "flex", gap: 2, flex: 1, minWidth: 0, overflowX: "auto", justifyContent: "center" }}>
             {tabs.map(([k, l]) => <button key={k} type="button" style={tabBtn(at === k)} onClick={() => setTab(k)}>{l}</button>)}
           </div>
+          <RecBar s={s} cmd={cmd} compact />
           <button type="button" disabled={!s.mode} onClick={() => setDrawUp(true)} title="Pop into the film and draw on it"
             style={{ minHeight: 40, borderRadius: 10, border: "none", background: GOLD, color: "#00264d", fontSize: 15, fontWeight: 900, padding: "0 14px", cursor: "pointer", flexShrink: 0, opacity: s.mode ? 1 : 0.4 }}>✏️ Draw</button>
         </div>
@@ -944,6 +992,7 @@ export default function FilmRemote() {
           ) : (
             <>
               <DisplayPanel s={s} cmd={cmd} dev={dev} />
+              <RecBar s={s} cmd={cmd} />
               <div style={card}>
                 {nowHead}
                 {progress}

@@ -13,6 +13,9 @@
 //              to find plays later), add a note, or WASH it: zoom in on him
 //              with keyframes. The original stays; the washed version is
 //              what the Breakdown Studio will use. Untagged plays can wait.
+//   HS Film    high school tape in the library's "HS Film" folder, tied to
+//              its players (HsFilmTab.jsx — user, 2026-11-30); it shows in
+//              their Game Review (Videos → Packages → Game Review).
 //   Import     a legacy Premiere project (one per player): each cut becomes
 //              a play tagged to him; a circle / circle2 / arrow over a cut
 //              becomes its spot (utils/film/legacy.js).
@@ -23,9 +26,10 @@
 // Dark themed (user, 2026-11-25).
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import FilmPlayer, { MARK_SIZES } from "./FilmPlayer";
+import FilmPlayer, { MARK_SIZES, markSizeFor } from "./FilmPlayer";
 import FilmPlayerCard, { BOX_CATS, colsOf, ensureFilmBox, loadBox } from "./FilmPlayerCard";
 import ViewerTab from "./ViewerTab";
+import HsFilmTab from "./HsFilmTab";
 import ProgressTab from "./ProgressTab";
 import Timeline from "./Timeline";
 import ScrubRow, { useFastMotion } from "./Scrub";
@@ -1491,13 +1495,13 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   const markOf = (tg) => (tg.spot ? { ...tg.spot, kind: tg.spot.kind || (tg.legacy?.mark === "arrow" ? "arrow" : "circle") } : null);
   const placeMark = (x, y, tm) => {
     const old = markOf(curTag);
-    const size = old && old.kind === tool ? old.size || MARK_SIZES[tool] : MARK_SIZES[tool];
+    const size = old && old.kind === tool ? old.size || markSizeFor(tool, who?.pos) : markSizeFor(tool, who?.pos);
     setTag({ spot: { t: Math.round(tm * 100) / 100, x, y, kind: tool, size } });
   };
   // Marks without picking a tool (user, 2026-11-25): double-click = circle, triple = arrow, at that moment.
   const quickMark = (kind, x, y, tm) => {
     const old = markOf(curTag);
-    const size = old && old.kind === kind ? old.size || MARK_SIZES[kind] : MARK_SIZES[kind];
+    const size = old && old.kind === kind ? old.size || markSizeFor(kind, who?.pos) : markSizeFor(kind, who?.pos);
     setTag({ spot: { t: Math.round(tm * 100) / 100, x, y, kind, size } });
   };
   // Dragged somewhere new: same moment, same size.
@@ -1556,6 +1560,10 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   // Premiere's Add Keyframe): frame it (scroll = zoom, click-drag = pan — those
   // save themselves), move the playhead, press C = a keyframe right there from
   // what's on screen. Between keyframes it moves smoothly.
+  // (user, 2026-11-30) Only C makes keyframes. Until C is pressed on a play,
+  // zooming / moving sets ONE framing for the whole play (wash.keys = one key,
+  // which holds start to end). Once C has been pressed (wash.keyed), zooming /
+  // moving is just a look until C keys it — it never adds or moves a keyframe.
 
   // A keyframe here from what's on screen — saved at once (washes save themselves, user 2026-11-25).
   const addKey = () => {
@@ -1564,18 +1572,20 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
     if (!v) return;
     const tm = a.time();
     clearTimeout(editSave.current); pendingFrame.current = null; // this key takes the framing waiting to save
-    const keys = (vLive.current.curTag.wash?.keys || []).filter((k) => Math.abs(k.t - tm) > 0.1);
+    // The first C: the whole-play framing gives way to keyframes.
+    const prev = vLive.current.curTag.wash;
+    const keys = (prev?.keyed ? prev.keys || [] : []).filter((k) => Math.abs(k.t - tm) > 0.1);
     keys.push({ t: Math.round(tm * 100) / 100, x: v.x, y: v.y, z: v.z });
     keys.sort((x, y) => x.t - y.t);
     a.setDraft(null);
-    vLive.current.setTag({ wash: { keys } });
+    vLive.current.setTag({ wash: { keys, keyed: true } });
     return { t: tm, z: v.z };
   };
   // C (user, 2026-11-28): a keyframe at the playhead, the washed version shows.
   const keyHere = () => {
     // A wash starts with a scroll (zoom in); at 1× there's nothing to key.
     const v0 = api.current?.view();
-    if (v0 && (v0.z || 1) <= 1.001) {
+    if (v0 && (v0.z || 1) <= 1.001 && !curTag.wash?.keyed) {
       setKeyFlash("SCROLL TO ZOOM IN FIRST — A WASH STARTS WITH A ZOOM");
       clearTimeout(keyFlashTimer.current);
       keyFlashTimer.current = setTimeout(() => setKeyFlash(""), 1600);
@@ -1618,12 +1628,17 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
     const d = a?.draft?.();
     if (!d) return;
     const L = vLive.current;
+    // Keyframed (C pressed): only C saves — the framing stays a look until then.
+    if (L.curTag.wash?.keyed) {
+      setKeyFlash("NOT SAVED · PRESS C FOR A KEYFRAME HERE");
+      clearTimeout(keyFlashTimer.current);
+      keyFlashTimer.current = setTimeout(() => setKeyFlash(""), 1600);
+      return;
+    }
+    // No keyframes: this framing is the whole play's.
     const t0 = Math.round((tm ?? a.time()) * 100) / 100;
-    const keys = (L.curTag.wash?.keys || []).filter((k) => Math.abs(k.t - t0) > 0.1);
-    keys.push({ t: t0, x: d.x, y: d.y, z: d.z });
-    keys.sort((x, y) => x.t - y.t);
     a.setDraft(null);
-    L.setTag({ wash: { keys } });
+    L.setTag({ wash: { keys: [{ t: t0, x: d.x, y: d.y, z: d.z }] } });
   };
   const pendingFrame = useRef(null);
   const flushFrame = () => {
@@ -1869,15 +1884,15 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
               </div>
             </div>
             <input key={`${cur.id}-note`} defaultValue={curTag.note || ""} onBlur={(e) => e.target.value !== (curTag.note || "") && setTag({ note: e.target.value })} placeholder="Note (optional)…" style={{ ...field, width: "100%" }} />
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#8494ad" }}>Keys: 1–6 label · 0 clear · Q voice · hold A/D or ←/→ fast motion (double tap: last / next play) · N/P next / last play · W/S or ↑/↓ mark size · O circle · T arrow · R restart · scroll = zoom · click-drag = pan (saves itself) · C = keyframe here · E wash editor · V original / washed · F full screen · , . frame · Space play · Esc</div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#8494ad" }}>Keys: 1–6 label · 0 clear · Q voice · hold A/D or ←/→ fast motion (double tap: last / next play) · N/P next / last play · W/S or ↑/↓ mark size · O circle · T arrow · R restart · scroll = zoom · click-drag = pan (whole play until C is used) · C = keyframe here · E wash editor · V original / washed · F full screen · , . frame · Space play · Esc</div>
           </div>
           {washing && (
             <div style={{ ...box, borderColor: UI_BLUE }}>
               <div style={head}>Wash editor · a zoomed-in version of this play</div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "#9fb0c8" }}>Scroll to zoom, drag to pan — it saves itself (a keyframe where you are). Like Premiere: move the playhead, frame it, press C = a keyframe there. Between keyframes it moves smoothly. This is a washed VERSION — the play itself stays full size and is never changed. Watch it with Washed; the Studio uses it.</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#9fb0c8" }}>{curTag.wash?.keyed ? "Keyframed: zoom / pan to frame it, then press C to key it here — nothing saves until C. Between keyframes it moves smoothly." : "Scroll to zoom, drag to pan — that framing is the whole play (it saves itself). Want it to move? Press C to keyframe — after the first C only C saves."} This is a washed VERSION — the play itself stays full size and is never changed. Watch it with Washed; the Studio uses it.</div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button type="button" style={btn(true)} onClick={keyHere}>+ Keyframe (C) at {clock(t - cur.in)}</button>
-                <span style={{ fontSize: 12, fontWeight: 900, color: keyFlash ? UI_GOLD : "#8494ad", alignSelf: "center" }}>{keyFlash ? `◆ ${keyFlash}` : "Saves itself"}</span>
+                <span style={{ fontSize: 12, fontWeight: 900, color: keyFlash ? UI_GOLD : "#8494ad", alignSelf: "center" }}>{keyFlash ? `◆ ${keyFlash}` : curTag.wash?.keyed ? "Only C saves" : "Whole play · saves itself"}</span>
                 <button type="button" style={mini} onClick={() => api.current?.setDraft(null)}>Discard changes</button>
                 {curTag.wash?.keys?.length > 0 && <button type="button" style={{ ...mini, color: "#ff7a6b" }} onClick={() => setTag({ wash: null })}>Clear the wash</button>}
               </div>
@@ -1885,7 +1900,7 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
                 {(curTag.wash?.keys || []).map((k, i) => (
                   <span key={i} style={{ ...chip(false), display: "inline-flex", gap: 6 }}>
                     <button type="button" style={{ border: "none", background: "none", cursor: "pointer", fontWeight: 800 }} onClick={() => api.current?.seek(k.t)}>{clock(k.t - cur.in)} · {k.z.toFixed(2)}×</button>
-                    <button type="button" style={{ border: "none", background: "none", cursor: "pointer", color: "#ff7a6b" }} onClick={() => setTag({ wash: { keys: curTag.wash.keys.filter((_, j) => j !== i) } })}>✕</button>
+                    <button type="button" style={{ border: "none", background: "none", cursor: "pointer", color: "#ff7a6b" }} onClick={() => setTag({ wash: { ...curTag.wash, keys: curTag.wash.keys.filter((_, j) => j !== i) } })}>✕</button>
                   </span>
                 ))}
               </div>
@@ -2174,7 +2189,7 @@ export default function FilmManager() {
       </div>
 
       <div style={{ display: "flex", gap: 4, borderBottom: "2px solid #263247" }}>
-        {[["progress", "Progress"], ["cut", "Cut plays"], ["players", "Players"], ["viewer", "Viewer"], ["import", "Import from Premiere"]].map(([k, l]) => (
+        {[["progress", "Progress"], ["cut", "Cut plays"], ["players", "Players"], ["viewer", "Viewer"], ["hs", "HS Film"], ["import", "Import from Premiere"]].map(([k, l]) => (
           <button key={k} type="button" onClick={() => setTab(k)} style={{ border: "none", background: "none", padding: "8px 16px", marginBottom: -2, cursor: "pointer", fontWeight: 900, fontSize: 13, color: tab === k ? "#6fb1ff" : "#8494ad", borderBottom: `3px solid ${tab === k ? UI_BLUE : "transparent"}` }}>{l}</button>
         ))}
       </div>
@@ -2182,6 +2197,7 @@ export default function FilmManager() {
       {tab === "cut" && <CutTab games={games} setGames={setGames} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} wdPeople={wdPeople} schools={schools} openPlayer={openPlayer} schedules={schedules} onConnect={connect} onLink={linkFilm} onReview={startReview} />}
       {tab === "players" && <PlayersTab games={games} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} wdPeople={wdPeople} filmPool={filmPool} who={who} setWho={setWho} review={review} preset={preset} />}
       {tab === "viewer" && <ViewerTab games={games} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} filmPool={filmPool} />}
+      {tab === "hs" && <HsFilmTab root={root} access={access} onAllow={allow} wdPeople={wdPeople} filmPool={filmPool} />}
       {tab === "import" && <ImportTab games={games} setGames={setGames} wdPeople={wdPeople} gamePaths={new Set(Object.keys(handles))} />}
     </div>
   );
