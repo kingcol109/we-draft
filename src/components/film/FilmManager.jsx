@@ -1560,10 +1560,12 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   // Premiere's Add Keyframe): frame it (scroll = zoom, click-drag = pan — those
   // save themselves), move the playhead, press C = a keyframe right there from
   // what's on screen. Between keyframes it moves smoothly.
-  // (user, 2026-11-30) Only C makes keyframes. Until C is pressed on a play,
-  // zooming / moving sets ONE framing for the whole play (wash.keys = one key,
-  // which holds start to end). Once C has been pressed (wash.keyed), zooming /
-  // moving is just a look until C keys it — it never adds or moves a keyframe.
+  // (user, 2026-11-30) Premiere's way. Before C: zooming / moving sets ONE
+  // framing for the whole play (wash.keys = one key, held start to end). C
+  // turns keyframing on with a keyframe at the playhead (wash.keyed). From
+  // then on, zoom / pan anywhere on the timeline makes a keyframe right there
+  // by itself (or changes the one the playhead is on) — and the view moves
+  // smoothly from one keyframe to the next.
 
   // A keyframe here from what's on screen — saved at once (washes save themselves, user 2026-11-25).
   const addKey = () => {
@@ -1628,16 +1630,21 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
     const d = a?.draft?.();
     if (!d) return;
     const L = vLive.current;
-    // Keyframed (C pressed): only C saves — the framing stays a look until then.
-    if (L.curTag.wash?.keyed) {
-      setKeyFlash("NOT SAVED · PRESS C FOR A KEYFRAME HERE");
-      clearTimeout(keyFlashTimer.current);
-      keyFlashTimer.current = setTimeout(() => setKeyFlash(""), 1600);
-      return;
-    }
-    // No keyframes: this framing is the whole play's.
     const t0 = Math.round((tm ?? a.time()) * 100) / 100;
     a.setDraft(null);
+    // Keyframing on (C pressed): a keyframe here — or the one the playhead is on, changed.
+    if (L.curTag.wash?.keyed) {
+      const had = (L.curTag.wash.keys || []).some((k) => Math.abs(k.t - t0) <= 0.1);
+      const keys = (L.curTag.wash.keys || []).filter((k) => Math.abs(k.t - t0) > 0.1);
+      keys.push({ t: t0, x: d.x, y: d.y, z: d.z });
+      keys.sort((x, y) => x.t - y.t);
+      L.setTag({ wash: { ...L.curTag.wash, keys, keyed: true } });
+      setKeyFlash(`${had ? "KEYFRAME CHANGED" : "KEYFRAME"} · ${clock(t0 - (L.cur?.in || 0))} · ${d.z.toFixed(2)}×`);
+      clearTimeout(keyFlashTimer.current);
+      keyFlashTimer.current = setTimeout(() => setKeyFlash(""), 1200);
+      return;
+    }
+    // Keyframing off: this framing is the whole play's.
     L.setTag({ wash: { keys: [{ t: t0, x: d.x, y: d.y, z: d.z }] } });
   };
   const pendingFrame = useRef(null);
@@ -1884,15 +1891,15 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
               </div>
             </div>
             <input key={`${cur.id}-note`} defaultValue={curTag.note || ""} onBlur={(e) => e.target.value !== (curTag.note || "") && setTag({ note: e.target.value })} placeholder="Note (optional)…" style={{ ...field, width: "100%" }} />
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#8494ad" }}>Keys: 1–6 label · 0 clear · Q voice · hold A/D or ←/→ fast motion (double tap: last / next play) · N/P next / last play · W/S or ↑/↓ mark size · O circle · T arrow · R restart · scroll = zoom · click-drag = pan (whole play until C is used) · C = keyframe here · E wash editor · V original / washed · F full screen · , . frame · Space play · Esc</div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#8494ad" }}>Keys: 1–6 label · 0 clear · Q voice · hold A/D or ←/→ fast motion (double tap: last / next play) · N/P next / last play · W/S or ↑/↓ mark size · O circle · T arrow · R restart · scroll = zoom · click-drag = pan · C = start keyframing (then every zoom / pan keys itself) · E wash editor · V original / washed · F full screen · , . frame · Space play · Esc</div>
           </div>
           {washing && (
             <div style={{ ...box, borderColor: UI_BLUE }}>
               <div style={head}>Wash editor · a zoomed-in version of this play</div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "#9fb0c8" }}>{curTag.wash?.keyed ? "Keyframed: zoom / pan to frame it, then press C to key it here — nothing saves until C. Between keyframes it moves smoothly." : "Scroll to zoom, drag to pan — that framing is the whole play (it saves itself). Want it to move? Press C to keyframe — after the first C only C saves."} This is a washed VERSION — the play itself stays full size and is never changed. Watch it with Washed; the Studio uses it.</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#9fb0c8" }}>{curTag.wash?.keyed ? "Keyframing on: move the playhead, zoom / pan — a keyframe lands there by itself (on a keyframe, it changes that one). The view moves smoothly between them." : "Scroll to zoom, drag to pan — that framing holds the whole play. Want it to move? Press C to start keyframing here, then move in the timeline and reframe."} This is a washed VERSION — the play itself stays full size and is never changed. Watch it with Washed; the Studio uses it.</div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button type="button" style={btn(true)} onClick={keyHere}>+ Keyframe (C) at {clock(t - cur.in)}</button>
-                <span style={{ fontSize: 12, fontWeight: 900, color: keyFlash ? UI_GOLD : "#8494ad", alignSelf: "center" }}>{keyFlash ? `◆ ${keyFlash}` : curTag.wash?.keyed ? "Only C saves" : "Whole play · saves itself"}</span>
+                <span style={{ fontSize: 12, fontWeight: 900, color: keyFlash ? UI_GOLD : "#8494ad", alignSelf: "center" }}>{keyFlash ? `◆ ${keyFlash}` : curTag.wash?.keyed ? "Keyframing on" : "Whole play · saves itself"}</span>
                 <button type="button" style={mini} onClick={() => api.current?.setDraft(null)}>Discard changes</button>
                 {curTag.wash?.keys?.length > 0 && <button type="button" style={{ ...mini, color: "#ff7a6b" }} onClick={() => setTag({ wash: null })}>Clear the wash</button>}
               </div>
