@@ -348,7 +348,10 @@ function RecBar({ s, cmd, compact = false }) {
 // ✏️ Draw — the pop-in film + drawing layer.
 const TOOLS = [["pen", "✏️"], ["arrow", "↗"], ["circle", "◯"]];
 const r4 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 10000) / 10000;
-function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClose }) {
+// review (Game Review, user 2026-11-30): the whole remote — the film always
+// up to draw on, no ✕; under it the tools + playback + REC, then the plays in
+// the PC's order (tap = jump).
+function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClose, review = false, brands = {} }) {
   const isPlayer = s.mode === "player";
   const videoRef = useRef(null);
   const inkRef = useRef(null);
@@ -454,7 +457,7 @@ function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClo
   // sideways — the film fills the screen and the bar floats over it,
   // see-through, fading while you draw. A sideways phone: smaller buttons, one
   // color dot that cycles, so the bar fits in one row.
-  const docked = dev.portrait;
+  const docked = review || dev.portrait;
   const tight = dev.phone && !dev.portrait;
   const oneDot = dev.phone; // a phone: one color dot that cycles
   const sz = tight ? 40 : dev.phone ? 42 : 46;
@@ -466,7 +469,7 @@ function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClo
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "#000", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: docked ? 14 : 0, overflow: "hidden", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}>
-      <div ref={boxRef} style={{ position: "relative", width: docked ? "100vw" : "min(100vw, calc(100dvh * 16 / 9))", aspectRatio: "16 / 9", background: "#0b1426", flexShrink: 0 }}>
+      <div ref={boxRef} style={{ position: "relative", width: review ? "min(100vw, calc((100dvh - 230px) * 16 / 9))" : docked ? "100vw" : "min(100vw, calc(100dvh * 16 / 9))", aspectRatio: "16 / 9", background: "#0b1426", flexShrink: 0 }}>
         <video ref={videoRef} autoPlay playsInline muted style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "fill", opacity: live ? 1 : 0 }} />
         {!live && (
           <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", alignContent: "center", gap: 10, color: "#8494ad", fontWeight: 800, textAlign: "center", padding: 20 }}>
@@ -487,8 +490,8 @@ function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClo
       {(() => {
         const tools = (
           <>
-            <button type="button" style={{ ...btn(), background: "rgba(255,90,90,0.3)" }} onClick={onClose} title="Pop out (clears the drawing)">✕</button>
-            {sep}
+            {!review && <button type="button" style={{ ...btn(), background: "rgba(255,90,90,0.3)" }} onClick={onClose} title="Pop out (clears the drawing)">✕</button>}
+            {!review && sep}
             {TOOLS.map(([k, ic]) => <button key={k} type="button" style={btn(tool === k)} onClick={() => setTool(k)} title={k}>{ic}</button>)}
             {oneDot ? (
               <button type="button" onClick={() => setColor((c) => INK_COLORS[(INK_COLORS.indexOf(c) + 1) % INK_COLORS.length])} title="Color (tap for the next)"
@@ -515,6 +518,32 @@ function DrawMode({ s, dev, playing, rate, onToggle, onRate, cmd, linkRef, onClo
         );
         const glass = { background: "rgba(11,18,32,0.55)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 16, padding: 6 };
         const row = { display: "flex", alignItems: "center", justifyContent: "center", gap: tight ? 4 : dev.phone ? 5 : 6 };
+        if (review) {
+          const list = s.list || [];
+          return (
+            <div style={{ display: "grid", gap: 8, width: "calc(100vw - 20px)", boxSizing: "border-box" }}>
+              <div style={{ ...glass, ...row, flexWrap: "wrap" }}>
+                {tools}{sep}{playback}{sep}
+                <span style={{ fontSize: 15, fontWeight: 900, color: "#c4cfdf", padding: "0 6px" }}>{s.count ? `${(s.idx || 0) + 1} / ${s.count}` : ""}</span>
+                <RecBar s={s} cmd={cmd} compact />
+              </div>
+              <div style={{ display: "flex", gap: 6, overflowX: "auto", WebkitOverflowScrolling: "touch", paddingBottom: 2 }}>
+                {list.map((p, i) => {
+                  const on = p.id === s.curId;
+                  return (
+                    <button key={p.id} type="button" onClick={() => cmd("jump", { id: p.id })} title={p.g}
+                      style={{ flex: "0 0 auto", minWidth: 96, height: 52, borderRadius: 12, border: `2px solid ${on ? GOLD : "rgba(255,255,255,0.15)"}`, background: on ? "#2a2410" : "rgba(255,255,255,0.06)", color: "#e8edf5", display: "flex", gap: 6, alignItems: "center", padding: "0 10px", cursor: "pointer" }}>
+                      <span style={{ fontSize: 14, fontWeight: 900, color: on ? GOLD : "#8494ad", fontVariantNumeric: "tabular-nums" }}>{i + 1}</span>
+                      {p.o ? <TeamLogo name={p.o} brands={brands} size={30} /> : <span style={{ fontSize: 12, fontWeight: 900, color: GOLD }}>HS</span>}
+                      <span style={{ fontSize: 16, fontWeight: 900, marginLeft: "auto" }}>{yy(p.y)}</span>
+                    </button>
+                  );
+                })}
+                {!list.length && <span style={{ color: "#8494ad", fontWeight: 800, padding: 10 }}>{s.loading ? "Loading plays…" : "No plays — pick them on the PC (✎ Pick & order)."}</span>}
+              </div>
+            </div>
+          );
+        }
         return docked ? (
           <div style={{ ...glass, display: "grid", gap: 8, maxWidth: "calc(100vw - 20px)", boxSizing: "border-box" }}>
             <div style={row}>{tools}</div>
@@ -894,6 +923,26 @@ export default function FilmRemote() {
     </span>
   );
   const drawMode = drawUp && s.mode && <DrawMode s={s} dev={dev} playing={playing} rate={rate} onToggle={toggle} onRate={setRate} cmd={cmd} linkRef={drawLink} onClose={() => setDrawUp(false)} />;
+
+  // ── Game Review (user, 2026-11-30): the whole remote is the review — the
+  // film on this screen to draw on, the playback, REC, the plays in the
+  // order set on the PC. No other players, no face cam / side / center. ──
+  if (s.review) {
+    return (
+      <div className="fr" data-device={dev.kind}>
+        <Helmet><title>Game Review Remote · We-Draft.com</title><meta name="robots" content="noindex" /></Helmet>
+        <style>{CSS}</style>
+        {live ? (
+          <DrawMode s={s} dev={dev} playing={playing} rate={rate} onToggle={toggle} onRate={setRate} cmd={cmd} linkRef={drawLink} onClose={() => {}} review brands={brands} />
+        ) : (
+          <div style={{ minHeight: "100dvh", display: "grid", placeItems: "center", alignContent: "center", gap: 10, color: "#8494ad", fontWeight: 800, textAlign: "center", padding: 24 }}>
+            <div style={{ fontSize: 22, color: "#e8edf5" }}>🎬 Game Review</div>
+            <div style={{ fontSize: 16 }}>Open Admin → Videos → Packages → Game Review → ● RECORD on the PC.</div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   // ── A phone, held sideways (user, 2026-11-27: "it will only be used
   // landscape"): a controller — a slim bar (tabs + ✏️ Draw) and one tab at a

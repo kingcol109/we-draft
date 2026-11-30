@@ -3,23 +3,25 @@
 // The Game Review frame (user, 2026-11-30: "match the vibe of the new draft
 // videos … default should be school colors"). The Draft Breakdown frame's
 // look (AdminDraftBreakdowns.jsx) — Bebas Neue + Barlow Condensed, a striped
-// gradient ground, accent-edged windows, a panel under the face cam, a pill
-// tracker along the bottom, the We-Draft logo bottom right — in his school's
-// colors by default (palette "site" = the site's blue and gold).
+// gradient ground, accent-edged windows, a panel under the face cam, a bar
+// along the bottom, the We-Draft logo bottom right — in his school's colors
+// by default (palette "site" = the site's blue and gold).
 //
 //   film window  1440×810 at (36, 150)  — 1080p footage at 75%
 //   face cam      384×216 at (1500, 36) — 1080p webcam at 20%
 //   header       his school's logo, his name, POS · SCHOOL · CLASS, a GAME REVIEW pill
-//   panel        THE TAPE: the play on screen — the opponent's logo, VS NAME,
-//                the year, PLAY n OF N — and the section it's in
-//   tracker      the sections, by number (the play order's markers); none
-//                set → one pill, GAME REVIEW · N PLAYS
+//   panel        THE GAMES: a card a game picked (up to 3 — default his last 2):
+//                the opponent's logo on a white disc, @ / VS NAME, the date, a W / L
+//                score pill, his line as tiles (six, three across; yards lit)
+//   bottom bar   the play on screen: its opponent, the year, PLAY n OF N.
+//                No section numbers in the graphic (user, 2026-11-30).
 //
 // Both windows are cut out (transparent): the film and face cam go under it.
 // drawFrame(canvas, input, state, images) is synchronous once the images are
 // loaded (frameImages); the fonts via ensureFrameFonts().
-//   input  { first, last, pos, school, cls, colors: { Color1, Color2 }, palette, logo }
-//   state  { play: { n, total, opp, year, kind, logo } | null, section: { i, n } | null }
+//   input  { first, last, pos, school, cls, colors: { Color1, Color2 }, palette, logo, wdLogo,
+//            season, games: [{ opp, at, date, result, score, logo, logoLight, stats: [{ label, value, hi }] }] }
+//   state  { play: { n, total, opp, year, kind, logo } | null }
 import { loadDataImage } from "../../components/SocialMakerKit";
 
 export const GR_VID = { x: 36, y: 150, w: 1440, h: 810 };
@@ -179,7 +181,11 @@ export function drawFrame(canvas, input, state = {}, images = {}) {
   // The film window.
   frameBox(ctx, GR_VID, GOLD, 6, 12);
 
-  // The panel: THE TAPE — the play on screen.
+  // The panel: THE GAMES — one card a game picked (user, 2026-11-30: "show
+  // rushing yards, make the side graphic look a lot better"): a header strip
+  // (the opponent's logo on a white disc, @ / VS NAME, the date, a W / L
+  // score pill), then his line as tiles — six, three across; the big ones
+  // (yards) lit in the accent.
   const { x, y, w, h } = PANEL;
   rr(ctx, x - 5, y - 5, w + 10, h + 10, 20);
   ctx.fillStyle = GOLD;
@@ -187,78 +193,144 @@ export function drawFrame(canvas, input, state = {}, images = {}) {
   rr(ctx, x, y, w, h, 15);
   ctx.save();
   ctx.clip();
-  ctx.fillStyle = DEEP;
+  const pg = ctx.createLinearGradient(x, y, x, y + h);
+  pg.addColorStop(0, NAVY);
+  pg.addColorStop(1, DEEP);
+  ctx.fillStyle = pg;
   ctx.fillRect(x, y, w, h);
-  stripes(ctx, x, y, w, h, 0.05);
+  stripes(ctx, x, y, w, h, 0.04);
+  const games = (input.games || []).slice(0, 3);
+  // The ribbon: THE GAMES + the season.
+  const RH = 76;
   ctx.fillStyle = GOLD;
-  ctx.fillRect(x, y, w, 84);
+  ctx.fillRect(x, y, w, RH);
   ctx.fillStyle = ink;
-  fit(ctx, "THE TAPE", x + w / 2, y + 62, w - 40, 60, 20, "center");
-  const play = state.play;
+  const title = games.length === 1 ? "THE GAME" : "THE GAMES";
+  const tsz = fit(ctx, title, x + 24, y + RH / 2 + 20, w - 150, 56, 24);
+  if (input.season) {
+    ctx.font = disp(tsz);
+    ctx.globalAlpha = 0.55;
+    fit(ctx, String(input.season), x + w - 24, y + RH / 2 + 20, 110, 44, 20, "right");
+    ctx.globalAlpha = 1;
+  }
   const cx = x + w / 2;
-  if (play) {
-    const opp = play.kind === "hs" ? "HIGH SCHOOL" : String(play.opp || "").toUpperCase();
-    const ol = images[play.logo];
-    if (ol) contain(ctx, ol, x + 72, y + 120, w - 144, 200);
-    else {
-      ctx.beginPath();
-      ctx.arc(cx, y + 220, 96, 0, Math.PI * 2);
-      ctx.fillStyle = alpha("#ffffff", 0.08);
-      ctx.fill();
-      ctx.fillStyle = GOLD;
-      fit(ctx, play.kind === "hs" ? "HS" : opp.slice(0, 4) || "?", cx, y + 250, 170, 90, 30, "center");
-    }
-    ctx.fillStyle = alpha("#ffffff", 0.7);
-    ctx.letterSpacing = "3px";
-    fit(ctx, play.kind === "hs" ? "FILM FROM" : "VS", cx, y + 372, w - 60, 30, 14, "center", (s) => body(s));
-    ctx.letterSpacing = "0px";
-    ctx.fillStyle = "#ffffff";
-    fit(ctx, opp || "—", cx, y + 440, w - 48, 70, 26, "center");
-    if (play.year) {
-      ctx.font = disp(44);
-      const yw = ctx.measureText(String(play.year)).width + 44;
-      rr(ctx, cx - yw / 2, y + 462, yw, 56, 28);
-      ctx.strokeStyle = GOLD;
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.fillStyle = GOLD;
-      fit(ctx, String(play.year), cx, y + 505, yw - 20, 44, 20, "center");
-    }
-    ctx.fillStyle = alpha("#ffffff", 0.12);
-    ctx.fillRect(x + 30, y + 552, w - 60, 2);
-    ctx.fillStyle = "#ffffff";
-    fit(ctx, `PLAY ${play.n}${play.total ? ` OF ${play.total}` : ""}`, cx, y + 616, w - 60, 56, 24, "center");
-    if (state.section?.i) {
-      ctx.fillStyle = GOLD;
-      ctx.letterSpacing = "2px";
-      fit(ctx, `SECTION ${state.section.i}`, cx, y + 658, w - 60, 28, 14, "center", (s) => body(s));
-      ctx.letterSpacing = "0px";
-    }
-  } else {
+  if (!games.length) {
     ctx.fillStyle = alpha("#ffffff", 0.5);
-    fit(ctx, "THE PLAY SHOWS HERE", cx, y + 330, w - 60, 40, 16, "center");
+    fit(ctx, "PICK HIS GAMES", cx, y + 330, w - 60, 40, 16, "center");
+  } else {
+    const pad = 14;
+    const gap = 12;
+    const top = y + RH + pad;
+    const ch = (h - RH - pad * 2 - gap * (games.length - 1)) / games.length;
+    games.forEach((gm, gi) => {
+      const gx = x + pad;
+      const gw = w - pad * 2;
+      const gy = top + gi * (ch + gap);
+      // The card.
+      rr(ctx, gx, gy, gw, ch, 14);
+      ctx.fillStyle = alpha("#ffffff", 0.07);
+      ctx.fill();
+      ctx.strokeStyle = alpha("#ffffff", 0.14);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Its header: logo disc, name + date, result.
+      const hh = games.length === 3 ? 58 : 70;
+      const d = hh - 14;
+      const dx = gx + 10 + d / 2;
+      const dy = gy + hh / 2;
+      ctx.beginPath();
+      ctx.arc(dx, dy, d / 2, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      const ol = images[gm.logoLight || gm.logo];
+      if (ol) contain(ctx, ol, dx - d * 0.36, dy - d * 0.36, d * 0.72, d * 0.72);
+      else { ctx.fillStyle = NAVY; fit(ctx, String(gm.opp || "?").slice(0, 3).toUpperCase(), dx, dy + d * 0.16, d - 8, d * 0.42, 10, "center"); }
+      const res = [gm.result, gm.score].filter(Boolean).join(" ");
+      ctx.font = disp(28);
+      const rw = res ? ctx.measureText(res).width + 26 : 0;
+      if (res) {
+        rr(ctx, gx + gw - 10 - rw, dy - 18, rw, 36, 18);
+        ctx.fillStyle = gm.result === "W" ? "#1e9e57" : gm.result === "L" ? "#c0392b" : alpha("#ffffff", 0.2);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        fit(ctx, res, gx + gw - 10 - rw / 2, dy + 10, rw - 12, 28, 14, "center");
+      }
+      const nx = dx + d / 2 + 12;
+      const nw = gx + gw - 10 - rw - 10 - nx;
+      ctx.fillStyle = "#ffffff";
+      fit(ctx, `${gm.at === "@" ? "@" : "VS"} ${String(gm.opp || "").toUpperCase()}`, nx, dy + (gm.date ? 4 : 12), nw, games.length === 3 ? 30 : 36, 16);
+      if (gm.date) {
+        ctx.fillStyle = alpha("#ffffff", 0.6);
+        ctx.letterSpacing = "1px";
+        fit(ctx, String(gm.date).toUpperCase(), nx, dy + 26, nw, 18, 10, "left", (s) => body(s, 700));
+        ctx.letterSpacing = "0px";
+      }
+      // His line: tiles, three across.
+      const stats = (gm.stats || []).slice(0, 6);
+      if (!stats.length) {
+        ctx.fillStyle = alpha("#ffffff", 0.45);
+        fit(ctx, "NO STATS", gx + gw / 2, gy + hh + (ch - hh) / 2 + 10, gw - 20, 26, 12, "center");
+        return;
+      }
+      const cols = stats.length <= 4 ? 2 : 3;
+      const rows = Math.ceil(stats.length / cols);
+      const tg = 8;
+      const ax = gx + 10;
+      const aw = gw - 20;
+      const ay = gy + hh;
+      const ah = ch - hh - 10;
+      const tw = (aw - tg * (cols - 1)) / cols;
+      const th2 = (ah - tg * (rows - 1)) / rows;
+      stats.forEach((st, si) => {
+        const tx = ax + (si % cols) * (tw + tg);
+        const ty = ay + Math.floor(si / cols) * (th2 + tg);
+        rr(ctx, tx, ty, tw, th2, 10);
+        ctx.fillStyle = st.hi ? alpha(GOLD, 0.95) : alpha("#000000", 0.28);
+        ctx.fill();
+        const vsz = Math.max(22, Math.min(54, Math.round(th2 * 0.52)));
+        ctx.fillStyle = st.hi ? ink : "#ffffff";
+        fit(ctx, String(st.value), tx + tw / 2, ty + th2 * 0.56, tw - 12, vsz, 16, "center");
+        ctx.fillStyle = st.hi ? ink : GOLD;
+        ctx.globalAlpha = st.hi ? 0.85 : 1;
+        ctx.letterSpacing = "1px";
+        fit(ctx, String(st.label).toUpperCase(), tx + tw / 2, ty + th2 * 0.56 + Math.max(15, th2 * 0.28), tw - 10, Math.max(12, Math.min(18, Math.round(th2 * 0.19))), 9, "center", (s) => body(s));
+        ctx.letterSpacing = "0px";
+        ctx.globalAlpha = 1;
+      });
+    });
   }
   ctx.restore();
 
-  // The tracker: the sections, by number.
-  const n = state.section?.n || 0;
-  const cur = state.section?.i || 0;
-  if (n > 0) {
-    const gap = 10;
-    const pw = (TRACK.w - gap * (n - 1)) / n;
-    for (let i = 1; i <= n; i += 1) {
-      const px = TRACK.x + (i - 1) * (pw + gap);
-      rr(ctx, px, TRACK.y, pw, TRACK.h, TRACK.h / 2);
-      if (i === cur) { ctx.fillStyle = GOLD; ctx.fill(); ctx.fillStyle = ink; } else if (i < cur) { ctx.fillStyle = alpha("#ffffff", 0.14); ctx.fill(); ctx.fillStyle = "#ffffff"; } else { ctx.strokeStyle = alpha("#ffffff", 0.3); ctx.lineWidth = 3; ctx.stroke(); ctx.fillStyle = alpha("#ffffff", 0.55); }
-      fit(ctx, String(i), px + pw / 2, TRACK.y + TRACK.h / 2 + 13, pw - 20, 40, 16, "center");
-    }
+  // The bar along the bottom: the play on screen (no sections in the graphic — user, 2026-11-30).
+  const play = state.play;
+  rr(ctx, TRACK.x, TRACK.y, TRACK.w, TRACK.h, TRACK.h / 2);
+  ctx.fillStyle = alpha("#000000", 0.22);
+  ctx.fill();
+  ctx.strokeStyle = alpha("#ffffff", 0.3);
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  if (play) {
+    const pl = images[play.logo];
+    let tx = TRACK.x + 28;
+    if (pl) { contain(ctx, pl, tx, TRACK.y + 8, 48, 48); tx += 62; }
+    const opp = play.kind === "hs" ? "HIGH SCHOOL FILM" : `VS ${String(play.opp || "").toUpperCase()}`;
+    ctx.fillStyle = "#ffffff";
+    const sz = fit(ctx, opp, tx, TRACK.y + TRACK.h / 2 + 13, TRACK.w * 0.55, 40, 18);
+    ctx.font = disp(sz);
+    const ow = Math.min(ctx.measureText(opp).width, TRACK.w * 0.55);
+    if (play.year) { ctx.fillStyle = GOLD; fit(ctx, String(play.year), tx + ow + 16, TRACK.y + TRACK.h / 2 + 13, 120, sz, 18); }
+    // PLAY n OF N, on the accent at the right end.
+    const pt = `PLAY ${play.n}${play.total ? ` OF ${play.total}` : ""}`;
+    ctx.font = disp(38);
+    const pw = ctx.measureText(pt).width + 56;
+    rr(ctx, TRACK.x + TRACK.w - pw, TRACK.y, pw, TRACK.h, TRACK.h / 2);
+    ctx.fillStyle = GOLD;
+    ctx.fill();
+    ctx.fillStyle = ink;
+    fit(ctx, pt, TRACK.x + TRACK.w - pw / 2, TRACK.y + TRACK.h / 2 + 13, pw - 24, 38, 16, "center");
   } else {
-    rr(ctx, TRACK.x, TRACK.y, TRACK.w, TRACK.h, TRACK.h / 2);
-    ctx.strokeStyle = alpha("#ffffff", 0.3);
-    ctx.lineWidth = 3;
-    ctx.stroke();
     ctx.fillStyle = alpha("#ffffff", 0.75);
-    fit(ctx, `GAME REVIEW${play?.total ? `  ·  ${play.total} PLAYS` : ""}`, TRACK.x + TRACK.w / 2, TRACK.y + TRACK.h / 2 + 12, TRACK.w - 60, 34, 16, "center");
+    fit(ctx, "GAME REVIEW", TRACK.x + TRACK.w / 2, TRACK.y + TRACK.h / 2 + 12, TRACK.w - 60, 34, 16, "center");
   }
   contain(ctx, images[input.wdLogo], PANEL.x, TRACK.y, PANEL.w, TRACK.h);
 
@@ -266,17 +338,13 @@ export function drawFrame(canvas, input, state = {}, images = {}) {
   frameBox(ctx, GR_FACE, GOLD, 5, 14);
 }
 
-/** The frame's state at a clip: its play (n of the plays in the edit, a split play counted once) and section. */
-export function frameStateOf(clips, i, secOf = {}, logoOf = () => "") {
+/** The frame's state at a clip: its play (n of the plays in the edit, a split play counted once). */
+export function frameStateOf(clips, i, logoOf = () => "") {
   const c = clips[i];
-  if (!c) return { play: null, section: null };
+  if (!c) return { play: null };
   const order = [];
   clips.forEach((x) => { const k = x.playId || x.id; if (order[order.length - 1] !== k) order.push(k); });
   let n = 0;
   for (let j = 0, last = null; j <= i; j += 1) { const k = clips[j].playId || clips[j].id; if (k !== last) { n += 1; last = k; } }
-  const secs = Math.max(0, ...Object.values(secOf));
-  return {
-    play: { n, total: order.length, opp: c.opp, year: c.year, kind: c.kind, logo: logoOf(c.opp) },
-    section: secs ? { i: secOf[c.playId] || 0, n: secs } : null,
-  };
+  return { play: { n, total: order.length, opp: c.opp, year: c.year, kind: c.kind, logo: logoOf(c.opp) } };
 }

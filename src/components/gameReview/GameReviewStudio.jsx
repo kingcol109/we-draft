@@ -476,7 +476,12 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
       case "pause": a?.pause(); break;
       case "next": go(1); break;
       case "prev": go(-1); break;
-      case "jump": { const i = shown.findIndex((p) => p.id === x.id); if (i >= 0) setAt(i); break; }
+      case "jump": {
+        const i = shown.findIndex((p) => p.id === x.id);
+        if (i >= 0) setAt(i);
+        else { const j = runItems.findIndex((p) => p.id === x.id); if (j >= 0) { setGrp("all"); setAt(j); } }
+        break;
+      }
       case "restart": restart(); break;
       case "skip": a?.nudge(Number(x.s) || 0); break;
       case "seek": a?.seek(Math.max(0, Number(x.t) || 0)); break;
@@ -494,6 +499,8 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
   };
   const [remoteSt, setRemoteSt] = useState({ ok: false, error: "", last: null });
   useEffect(() => watchCmds((c) => run.current?.(c), setRemoteSt), []);
+  // Leaving: the remote goes back to its usual screen.
+  useEffect(() => () => { Promise.resolve(putState({ mode: null, review: false })).catch(() => {}); }, []);
   // ✏️ Draw: the film streams to the iPad and its strokes come back onto the film (and into the recording).
   const drawStop = useRef(null);
   const [drawSt, setDrawSt] = useState("");
@@ -517,10 +524,12 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
   // What's up, for the remote (its player view).
   const stateKey = JSON.stringify({
     mode: who ? "player" : null,
+    // The remote's Game Review screen (user, 2026-11-30): the film to draw on, the plays in this order — nothing else.
+    review: true,
     who: who ? { key: who.key, name: who.name || "", pos: who.pos || "", team: who.team || "", wd: who.wd || null, cfbd: who.cfbd || null } : null,
     game: null, cut: null, loading: !!who && plays === null,
-    list: shown.slice(0, 400).map((x) => ({ id: x.id, g: x.kind === "hs" ? `HS · ${x.name}` : x.name || "", o: x.opp || "", y: x.year || "", l: x.label || "", w: x.wash.length > 0, t: Math.round(x.range?.in || 0) })),
-    curId: cur?.id || null, idx, count: shown.length,
+    list: runItems.slice(0, 400).map((x) => ({ id: x.id, g: x.kind === "hs" ? `HS · ${x.name}` : x.name || "", o: x.opp || "", y: x.year || "", l: x.label || "", w: x.wash.length > 0, t: Math.round(x.range?.in || 0) })),
+    curId: cur?.id || null, idx: Math.max(0, runItems.findIndex((x) => x.id === cur?.id)), count: runItems.length,
     washed, marks, layout: "youtube", labelF: "all", side: "stats", center: "film", cam: true,
     display: "film", dGame: null, dWeek: null, canBg: false, shots: 0, shot: 0, feat: null, featOptions: [], ticks: [],
     rec: { can: sup.ok, armed: !!folder || !!drop.dir, on: !!rec?.on, paused: !!rec?.paused, t0: rec?.t0 || 0, el: rec?.el || 0, n: rec?.n || 0, cam: !!camStream },

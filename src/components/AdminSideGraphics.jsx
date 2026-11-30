@@ -171,6 +171,7 @@ export function espnGamelog(league, athleteId, season) {
         games.set(String(ge.eventId), {
           id: String(ge.eventId), date: e.gameDate || "", week: e.week, post: /post/i.test(st.displayName || ""),
           at: e.atVs === "@" ? "@" : "vs", opp: e.opponent?.abbreviation || e.opponent?.displayName || "",
+          oppName: e.opponent?.displayName || "", oppLogo: e.opponent?.logo || "",
           result: e.gameResult || "", score: e.score || "", stats,
         });
       })));

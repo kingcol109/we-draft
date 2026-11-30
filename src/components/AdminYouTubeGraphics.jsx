@@ -12,7 +12,7 @@
 // (the season in progress starred, with its games from his ESPN game log)
 // and his photos (playerPhotos) for the thumbnail's cutout.
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { collection, doc, getDoc, getDocs } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, where } from "firebase/firestore";
 import { db } from "../firebase";
 import { field, label, btn, linkBtn, fileName, loadDataImage, loadFeatureImage, svgToBlob, downloadSvg, useSvgUrls, useDragAdjust, PhotoAdjust, NO_ADJUST, loadFont, measure as bebasMeasure } from "./SocialMakerKit";
 import { liveSeason, outlineTable, loadCutupPlayer } from "../utils/youtube/cutupPlayer";
@@ -30,6 +30,9 @@ import IceStudio from "./studio/IceStudio";
 import GameReviewStudio from "./gameReview/GameReviewStudio";
 import GameReviewEdit from "./gameReview/GameReviewEdit";
 import { drawFrame, ensureFrameFonts, frameImages } from "../utils/youtube/gameReviewFrame";
+import { espnGamelog, statOptions } from "./AdminSideGraphics";
+import SavedVideos from "./studio/SavedVideos";
+import { CMP_ATT, GR_STAT_DEFAULTS, cmpAttOf, gameLine, grPosGroup } from "../utils/youtube/gameReviewStats";
 import { filmLeaders } from "../utils/film/filmLeaders";
 import WdLogo from "../assets/Logo2.png";
 import KcsLogo from "../assets/KingColdSports.png";
@@ -80,13 +83,23 @@ const GrFramePreview = forwardRef(function GrFramePreview({ input }, ref) {
   const cv = useRef(null);
   useEffect(() => {
     let c = false;
-    Promise.all([ensureFrameFonts(), frameImages([input.logo, input.wdLogo])]).then(([, im]) => {
+    Promise.all([ensureFrameFonts(), frameImages([input.logo, input.wdLogo, ...(input.games || []).map((g) => g.logo)])]).then(([, im]) => {
       if (c || !cv.current) return;
-      drawFrame(cv.current, input, { play: { n: 1, total: 12, opp: "Opponent", year: "2026" }, section: { i: 1, n: 4 } }, im);
+      drawFrame(cv.current, input, { play: { n: 1, total: 12, opp: (input.games || [])[0]?.opp || "Opponent", year: "2026", logo: (input.games || [])[0]?.logo } }, im);
     });
     return () => { c = true; };
   }, [input]);
   useImperativeHandle(ref, () => ({
+    // A small JPEG of the frame for the saved card.
+    thumb: () => {
+      const c = cv.current;
+      if (!c) return "";
+      const t = document.createElement("canvas");
+      t.width = 384;
+      t.height = 216;
+      t.getContext("2d").drawImage(c, 0, 0, 384, 216);
+      try { return t.toDataURL("image/jpeg", 0.75); } catch { return ""; }
+    },
     download: (base) => cv.current?.toBlob((b) => {
       if (!b) return;
       const a = document.createElement("a");
@@ -184,6 +197,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
   const [schools, setSchools] = useState(null);
   const [bebasCss, setBebasCss] = useState("");
   useEffect(() => {
+    if (isReview && !schools) getDocs(collection(db, "schools")).then((snap) => setSchools(snap.docs.map((d) => d.data()).filter((x) => x.School).sort((a, b) => a.School.localeCompare(b.School)))).catch(() => setSchools([]));
     if (!isPt) return;
     if (!bebasCss) loadFont().then(setBebasCss).catch(() => {});
     if (!schools) getDocs(collection(db, "schools")).then((snap) => setSchools(snap.docs.map((d) => d.data()).filter((x) => x.School).sort((a, b) => a.School.localeCompare(b.School)))).catch(() => setSchools([]));
@@ -234,6 +248,8 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
         setPt((x) => ({ ...x, kind: ptKind, fromName: pl.PortalOriginalSchool || (resolved ? pl.PriorSchool : pl.School) || "", toName, ...portalDefaults(ptKind, toName), wordsTouched: false }));
       }
       if (!restore) setSavedId(null);
+      setGrGames(null);
+      setGrStats(null);
       setMsg(c.problem || (!c.photos.action.length && kind === "thumbnail" ? "He has no action shots in Photos, so this is his headshot. Add one in Content → Photos, or paste or upload a cutout below." : ""));
     } catch (e) {
       setMsg(`Couldn't load him: ${e.message}`);
@@ -305,15 +321,93 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
     return iceOutline(inp, { measure, images });
   };
   const openEdit = async () => {
-    if (isReview) { setEditing("edit"); return; }
+    if (isReview) { if (p) grSaveDraft(true); setEditing("edit"); return; }
     setStudioSvg(await makeOutline(null));
     setEditing(true);
   };
-  // The Game Review frame's input (his name, line, school colors, logos).
+  // ── Game Review: his games (ESPN game log) — the panel shows his line in
+  // each one picked (default: his last 2 — user, 2026-11-30). ──
+  const [grLog, setGrLog] = useState(null); // [game] | null (loading) — this season's, oldest first
+  const [grGames, setGrGames] = useState(null); // picked ESPN event ids, or null = his last 2
+  const [grStats, setGrStats] = useState(null); // picked stat keys (in order), or null = his position's six
+  const grSeason = p ? (p.season || p.espn?.years?.[p.espn.years.length - 1] || FILM_SEASON) : "";
+  useEffect(() => {
+    if (!isReview || !p?.ath?.id) { setGrLog(p ? [] : null); return undefined; }
+    let c = false;
+    setGrLog(null);
+    espnGamelog("college-football", p.ath.id, grSeason).then((g) => { if (!c) setGrLog(g || []); }).catch(() => { if (!c) setGrLog([]); });
+    return () => { c = true; };
+  }, [isReview, p, grSeason]);
+  const pickedGames = useMemo(() => {
+    const log = grLog || [];
+    const ids = grGames || log.slice(-2).map((g) => g.id);
+    return log.filter((g) => ids.includes(g.id));
+  }, [grLog, grGames]);
+  // An ESPN opponent ("West Virginia Mountaineers") → our school (its name and dark logo).
+  const schoolFor = (name) => {
+    const n = String(name || "").toLowerCase();
+    return (schools || []).filter((x) => n === x.School.toLowerCase() || n.startsWith(`${x.School.toLowerCase()} `)).sort((a, b) => b.School.length - a.School.length)[0] || null;
+  };
+  // The Game Review frame's input (his name, line, school colors, logos, his games).
   const grFrame = useMemo(() => (p ? {
     first, last, pos: p.player.Position || "", school: p.player.School || "", cls: String(p.player.Eligible || ""),
     colors: { Color1: p.school?.Color1, Color2: p.school?.Color2 }, palette: grPalette, logo: p.school?.LogoDark || logo || p.school?.Logo1 || "", wdLogo: WdLogo,
-  } : null), [p, first, last, grPalette, logo]);
+    season: grSeason,
+    games: pickedGames.map((g) => {
+      const sc = schoolFor(g.oppName);
+      return {
+        opp: sc?.School || g.oppName || g.opp, at: g.at, result: g.result, score: g.score,
+        date: g.date ? new Date(g.date).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "",
+        // On the card's white disc: the light-ground logo.
+        logo: sc?.Logo1 || g.oppLogo || sc?.LogoDark || "", logoLight: sc?.Logo1 || g.oppLogo || "",
+        stats: gameLine(g, statOptions(p.espn, grSeason, null, g), p.player.Position, grStats),
+      };
+    }),
+  } : null), [p, first, last, grPalette, logo, pickedGames, schools, grSeason, grStats]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Every stat he has in the games picked (the chips), Comp/Att first for a passer.
+  const grStatOptions = useMemo(() => {
+    if (!p) return [];
+    const m = new Map();
+    pickedGames.forEach((g) => {
+      if (cmpAttOf(g)) m.set(CMP_ATT, { key: CMP_ATT, label: "Comp/Att" });
+      statOptions(p.espn, grSeason, null, g).forEach((o) => { if (!m.has(o.key)) m.set(o.key, { key: o.key, label: o.label }); });
+    });
+    return [...m.values()];
+  }, [p, pickedGames, grSeason]);
+  const grStatKeys = grStats || (pickedGames[0] && p ? gameLine(pickedGames[0], statOptions(p.espn, grSeason, null, pickedGames[0]), p.player.Position).map((x) => x.key) : GR_STAT_DEFAULTS[grPosGroup(p?.player.Position)] || []);
+
+  // ── Game Review drafts (user, 2026-11-30: save video drafts like the other
+  // packages): videoSaves/gamereview_{playerId} — { kind, playerId, first,
+  // last, status, design: { palette, games }, thumb (the frame, small), updatedAt }. ──
+  const [grSaved, setGrSaved] = useState({});
+  const [grSavedVer, setGrSavedVer] = useState(0);
+  useEffect(() => {
+    if (!isReview) return;
+    getDocs(query(collection(db, "videoSaves"), where("kind", "==", "gamereview")))
+      .then((x) => setGrSaved(Object.fromEntries(x.docs.map((d) => [d.data().playerId, d.data()])))).catch(() => setGrSaved({}));
+  }, [isReview, grSavedVer]);
+  const grSaveDraft = async (quiet = false) => {
+    if (!p) return;
+    const id = p.player.id;
+    const prev = grSaved[id] || {};
+    const thumb = (await grPreviewRef.current?.thumb?.()) || prev.thumb || "";
+    const data = { kind: "gamereview", playerId: id, first, last, status: prev.status || "draft", design: { palette: grPalette, games: grGames, stats: grStats }, thumb, updatedAt: Date.now() };
+    try {
+      await setDoc(doc(db, "videoSaves", `gamereview_${id}`), JSON.parse(JSON.stringify(data)));
+      setGrSaved((m) => ({ ...m, [id]: data }));
+      setGrSavedVer((v) => v + 1);
+      if (!quiet) setMsg("Draft saved.");
+    } catch (e) { setMsg(`Couldn't save the draft: ${e.message}`); }
+  };
+  const grOpenSaved = async (pl, to) => {
+    const d = grSaved[pl.id]?.design || {};
+    await pick(pl);
+    setGrGames(Array.isArray(d.games) ? d.games : null);
+    setGrStats(Array.isArray(d.stats) ? d.stats : null);
+    if (d.palette) setGrPalette(d.palette);
+    if (to === "record") setEditing("record");
+    else if (to === "edit") setEditing("edit");
+  };
   const grPreviewRef = useRef(null);
   const svgUrls = useSvgUrls(svgs);
   const url = svgUrls[isGr || isPt ? 1 : 0];
@@ -467,7 +561,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
                 <button key={k} type="button" onClick={() => setPkgKind(k)} style={{ ...btn(kind === k), flex: 1 }}>{t}</button>
               ))}
               {isReview && (
-                <button type="button" onClick={() => setEditing("record")} disabled={busy} title="Record the review: his film live, your face cam + mic — the takes land in Live Drop"
+                <button type="button" onClick={() => { if (p) grSaveDraft(true); setEditing("record"); }} disabled={busy} title="Record the review: his film live, your face cam + mic — the takes land in Live Drop"
                   style={{ ...btn(true), background: "#c0262d", borderColor: "#c0262d", color: "#fff", flex: 1 }}>● RECORD</button>
               )}
               <button type="button" onClick={openEdit} disabled={!p || busy}
@@ -504,16 +598,73 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
             <div style={{ flex: 1 }}><div style={label}>Last</div><input style={field} value={last} onChange={(e) => setLast(e.target.value)} /></div>
           </div>
 
+          {isReview && p && (
+            <button type="button" onClick={() => grSaveDraft(false)} style={{ ...btn(true), alignSelf: "stretch" }}>💾 Save draft</button>
+          )}
           {isReview && kind === "outline" && (
-            <div>
-              <div style={label}>Colors</div>
-              <div style={{ display: "flex", gap: "6px" }}>
-                {[["school", "His school's"], ["site", "We-Draft blue & gold"]].map(([k, t]) => (
-                  <button key={k} type="button" onClick={() => setGrPalette(k)} style={{ ...btn(grPalette === k), flex: 1 }}>{t}</button>
-                ))}
+            <>
+              <div>
+                <div style={label}>Colors</div>
+                <div style={{ display: "flex", gap: "6px" }}>
+                  {[["school", "His school's"], ["site", "We-Draft blue & gold"]].map(([k, t]) => (
+                    <button key={k} type="button" onClick={() => setGrPalette(k)} style={{ ...btn(grPalette === k), flex: 1 }}>{t}</button>
+                  ))}
+                </div>
               </div>
-              <div style={{ fontSize: "11px", fontWeight: 700, color: "#7a8597", marginTop: "6px" }}>The Draft Breakdown look. The panel shows the play on screen; the tracker numbers the sections you mark in RECORD → ✎ Pick &amp; order.</div>
-            </div>
+              {p && (
+                <div>
+                  <div style={{ ...label, display: "flex", alignItems: "center" }}>
+                    His games · {grSeason}
+                    <span style={{ marginLeft: "auto", color: "#7a8597" }}>{pickedGames.length}/3 on the graphic</span>
+                  </div>
+                  {grLog === null && <div style={{ fontSize: "12px", fontWeight: 700, color: "#7a8597" }}>Loading his game log…</div>}
+                  {grLog && !grLog.length && <div style={{ fontSize: "12px", fontWeight: 700, color: "#b9770e" }}>No {grSeason} games in his ESPN game log.</div>}
+                  <div style={{ display: "grid", gap: "4px" }}>
+                    {(grLog || []).slice().reverse().map((g) => {
+                      const on = pickedGames.some((x) => x.id === g.id);
+                      const sc = schoolFor(g.oppName);
+                      const full = !on && pickedGames.length >= 3;
+                      return (
+                        <label key={g.id} style={{ display: "flex", gap: "8px", alignItems: "center", padding: "5px 8px", borderRadius: "8px", border: `1px solid ${on ? "#0055a5" : "#e3e8ef"}`, background: on ? "#eef5ff" : "#fff", cursor: full ? "default" : "pointer", opacity: full ? 0.5 : 1 }}>
+                          <input type="checkbox" checked={on} disabled={full} onChange={() => {
+                            const cur = pickedGames.map((x) => x.id);
+                            setGrGames(on ? cur.filter((x) => x !== g.id) : (grLog || []).map((x) => x.id).filter((x) => x === g.id || cur.includes(x)));
+                          }} />
+                          {(sc?.Logo1 || g.oppLogo) && <img src={sc?.Logo1 || g.oppLogo} alt="" style={{ width: "22px", height: "22px", objectFit: "contain" }} />}
+                          <span style={{ fontSize: "13px", fontWeight: 800, color: "#1d2433", flex: 1 }}>{g.at === "@" ? "@" : "vs"} {sc?.School || g.oppName || g.opp}</span>
+                          <span style={{ fontSize: "12px", fontWeight: 900, color: g.result === "W" ? "#15803d" : g.result === "L" ? "#a52a1e" : "#7a8597" }}>{[g.result, g.score].filter(Boolean).join(" ")}</span>
+                          <span style={{ fontSize: "11px", fontWeight: 700, color: "#9aa5b5" }}>{g.date ? new Date(g.date).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {grGames && <button type="button" style={{ ...linkBtn, marginTop: "4px" }} onClick={() => setGrGames(null)}>Back to his last 2</button>}
+                </div>
+              )}
+              {p && grStatOptions.length > 0 && (
+                <div>
+                  <div style={{ ...label, display: "flex", alignItems: "center" }}>
+                    His line · each game
+                    <span style={{ marginLeft: "auto", color: "#7a8597" }}>{grStatKeys.length}/6</span>
+                  </div>
+                  <div style={{ display: "flex", gap: "5px", flexWrap: "wrap" }}>
+                    {grStatOptions.map((o) => {
+                      const k = grStatKeys.indexOf(o.key);
+                      const on = k >= 0;
+                      const full = !on && grStatKeys.length >= 6;
+                      return (
+                        <button key={o.key} type="button" disabled={full}
+                          onClick={() => setGrStats(on ? grStatKeys.filter((x) => x !== o.key) : [...grStatKeys, o.key])}
+                          style={{ border: `1px solid ${on ? "#0055a5" : "#d5dce6"}`, background: on ? "#0055a5" : "#fff", color: on ? "#fff" : "#33415a", borderRadius: "999px", padding: "3px 10px", fontSize: "12px", fontWeight: 800, cursor: full ? "default" : "pointer", opacity: full ? 0.45 : 1 }}>
+                          {on ? `${k + 1} · ` : ""}{o.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {grStats && <button type="button" style={{ ...linkBtn, marginTop: "4px" }} onClick={() => setGrStats(null)}>Back to his position&apos;s six</button>}
+                </div>
+              )}
+            </>
           )}
           {kind === "outline" && !isReview && (
             <>
@@ -605,7 +756,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
               )}
             </>
           )}
-          {tpl === "ice" && <button style={{ ...linkBtn, alignSelf: "flex-start" }} onClick={() => setSeed((s) => s + 1)}>❄ Shake the snow</button>}
+          {tpl === "ice" && !isReview && <button style={{ ...linkBtn, alignSelf: "flex-start" }} onClick={() => setSeed((s) => s + 1)}>❄ Shake the snow</button>}
         </div>
       </div>
 
@@ -616,6 +767,13 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
             : <button style={btn(true)} disabled={!url || busy} onClick={exportPng}>Download PNG (1920×1080)</button>}
           {kind === "thumbnail" && <button style={btn(false)} disabled={!url || busy} onClick={exportJpg}>Download YouTube JPG (1280×720)</button>}
         </div>
+        {isReview && (
+          <SavedVideos kind="gamereview" saved={grSaved} players={players || []} version={grSavedVer}
+            actions={[["graphics", "Open"], ["record", "Record"], ["edit", "Edit"]]}
+            onOpen={(pl, to) => grOpenSaved(pl, to)}
+            onStatus={async (id, status) => { await setDoc(doc(db, "videoSaves", `gamereview_${id}`), { status, updatedAt: Date.now() }, { merge: true }).catch(() => {}); setGrSavedVer((v) => v + 1); }}
+            onDelete={async (id, name) => { if (!window.confirm(`Delete the ${name} Game Review draft? (Its Live Drop takes stay.)`)) return; await deleteDoc(doc(db, "videoSaves", `gamereview_${id}`)).catch(() => {}); setGrSavedVer((v) => v + 1); }} />
+        )}
         {pkg && !p && (
           <div style={{ background: "#fff", border: "1px solid #e3e8ef", borderRadius: "10px", padding: "12px", display: "grid", gap: "6px" }}>
             <div style={{ ...label, marginBottom: 0 }}>Most {FILM_SEASON} film — pick one to start his {isReview ? "game review" : "cut-up"}</div>
@@ -649,7 +807,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
         >
           {url ? <img src={url} alt="Preview" draggable={false} style={{ width: "100%", display: "block", pointerEvents: "none" }} /> : <div style={{ aspectRatio: "16 / 9" }} />}
         </div>
-        {tpl === "ice" && (!fonts.script || !fonts.bold) && (
+        {tpl === "ice" && !isReview && (!fonts.script || !fonts.bold) && (
           <div style={{ fontSize: "12px", fontWeight: 800, color: "#c0392b" }}>
             {[!fonts.script && "Magneto", !fonts.bold && "Franklin Gothic Demi"].filter(Boolean).join(" and ")} isn&apos;t on this computer, so a stand-in font is used. Both ship with Microsoft Office.
           </div>

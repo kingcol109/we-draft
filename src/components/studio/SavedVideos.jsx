@@ -36,7 +36,9 @@ const takesOf = (id, kind) => { try { return JSON.parse(localStorage.getItem(`wd
  * props: kind (draft | portal | reaction), saved (the tab's saved entries: id → { first, last, updatedAt, status }),
  * players (to open), version (reload), onOpen(player, to: "graphics" | "script" | "edit"), onStatus(id, status), onDelete(id)
  */
-export default function SavedVideos({ kind, saved, players, version = 0, onOpen, onStatus, onDelete }) {
+// actions: the card's links ([to, label]) — Game Review's are Open / Record / Edit (no script).
+const ACTIONS = [["graphics", "Open"], ["script", "Script"], ["edit", "Edit"]];
+export default function SavedVideos({ kind, saved, players, version = 0, onOpen, onStatus, onDelete, actions = ACTIONS }) {
   const [thumbs, setThumbs] = useState(null);
   const [scripts, setScripts] = useState(null);
   const [edits, setEdits] = useState(null);
@@ -102,9 +104,7 @@ export default function SavedVideos({ kind, saved, players, version = 0, onOpen,
           </select>
         ) : <div style={{ fontSize: 11, fontWeight: 900, color: VIDEO_STATUS[v.status]?.[1], marginTop: 3 }} title="Save the graphics to set a status">{VIDEO_STATUS[v.status]?.[0]}</div>}
         <div style={{ display: "flex", gap: 10, marginTop: 4 }}>
-          <button type="button" style={link} disabled={!v.p} onClick={() => onOpen(v.p, "graphics")}>Open</button>
-          <button type="button" style={link} disabled={!v.p} onClick={() => onOpen(v.p, "script")}>Script</button>
-          <button type="button" style={link} disabled={!v.p} onClick={() => onOpen(v.p, "edit")}>Edit</button>
+          {actions.map(([to, l]) => <button key={to} type="button" style={link} disabled={!v.p} onClick={() => onOpen(v.p, to)}>{l}</button>)}
           {v.hasGraphics && <button type="button" style={{ ...link, marginLeft: "auto", color: "#a52a1e" }} onClick={() => onDelete(v.id, `${v.first} ${v.last}`)}>Delete</button>}
         </div>
       </div>

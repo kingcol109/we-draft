@@ -54,14 +54,14 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
   const logoKey = clips.map((c) => logoOf(c.opp)).join("|");
   useEffect(() => {
     let c = false;
-    Promise.all([ensureFrameFonts(), frameImages([frame.logo, frame.wdLogo, ...clips.map((x) => logoOf(x.opp))])]).then(([, im]) => { if (!c) setImgs(im); });
+    Promise.all([ensureFrameFonts(), frameImages([frame.logo, frame.wdLogo, ...(frame.games || []).map((g) => g.logo), ...clips.map((x) => logoOf(x.opp))])]).then(([, im]) => { if (!c) setImgs(im); });
     return () => { c = true; };
-  }, [frame.logo, frame.wdLogo, logoKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [frame, logoKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const frames = useRef(new Map());
-  useEffect(() => { frames.current = new Map(); }, [imgs, frame, secOf, clips]);
+  useEffect(() => { frames.current = new Map(); }, [imgs, frame, clips]);
   const frameAt = (i) => {
     if (!imgs) return null;
-    const st = frameStateOf(clips, i, secOf, logoOf);
+    const st = frameStateOf(clips, i, logoOf);
     const k = JSON.stringify(st);
     let cv = frames.current.get(k);
     if (!cv) {

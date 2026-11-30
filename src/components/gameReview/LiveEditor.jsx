@@ -102,6 +102,10 @@ function Editor({ drop, who, recording, onRerecord, win }) {
   const trackRef = useRef(null);
   const drag = useRef(null);
   const [ghost, setGhost] = useState(null); // { id, to } while moving a clip
+  // Trimming (user, 2026-11-30: "dragging one end should trim it that way"):
+  // while an end is dragged, only that end moves on screen — the other end and
+  // every other clip stay put — and the trim lands when it's let go.
+  const [tdrag, setTdrag] = useState(null); // { id, in, out } — the clip's new in / out while dragging
   const xToT = (x) => { const r = trackRef.current.getBoundingClientRect(); return (x - r.left + trackRef.current.scrollLeft) / pps; };
   const onBlockDown = (e, c, part) => {
     e.stopPropagation();
@@ -115,9 +119,14 @@ function Editor({ drop, who, recording, onRerecord, win }) {
     const dx = e.clientX - d.x;
     if (!d.moved && Math.abs(dx) < 5) return;
     d.moved = true;
-    if (d.part === "in") setClips((cs) => trim(cs, d.id, { in: d.in + dx / pps }, takeLen[d.take]));
-    else if (d.part === "out") setClips((cs) => trim(cs, d.id, { out: d.out + dx / pps }, takeLen[d.take]));
-    else {
+    if (d.part === "in" || d.part === "out") {
+      const c0 = { id: d.id, in: d.in, out: d.out };
+      const [t1] = trim([c0], d.id, { [d.part]: d[d.part] + dx / pps }, takeLen[d.take]);
+      setTdrag({ id: d.id, in: t1.in, out: t1.out });
+      // The film shows the frame at the end being dragged.
+      const f = filmV.current;
+      if (f && f.paused) f.currentTime = d.part === "in" ? t1.in : Math.max(t1.in, t1.out - 0.04);
+    } else {
       // Where it would land: before the first clip whose middle is right of the pointer.
       const t = xToT(e.clientX);
       const others = timed(clips.filter((x) => x.id !== d.id));
@@ -133,7 +142,12 @@ function Editor({ drop, who, recording, onRerecord, win }) {
     if (!d.moved) { seekTo(c.start + Math.max(0, Math.min(c.end - c.start - 0.01, xToT(e.clientX) - c.start))); return; }
     if (d.part === "body" && ghost) setClips((cs) => move(cs, d.id, ghost.to));
     setGhost(null);
-    if (d.part === "in") seekTo(c.start);
+    if ((d.part === "in" || d.part === "out") && tdrag?.id === d.id) {
+      const nv = tdrag;
+      setTdrag(null);
+      setClips((cs) => cs.map((x) => (x.id === nv.id ? { ...x, in: nv.in, out: nv.out } : x)));
+      if (d.part === "in") seekTo((tl.find((x) => x.id === d.id) || c).start, false);
+    }
   };
   // Ctrl + wheel: zoom.
   useEffect(() => {
@@ -286,12 +300,15 @@ function Editor({ drop, who, recording, onRerecord, win }) {
             {ticks.map((s) => <span key={s} data-ruler="1" style={{ position: "absolute", left: s * pps, top: 3, fontSize: 10, fontWeight: 800, color: MUTED, borderLeft: `1px solid ${LINE}`, paddingLeft: 3 }}>{clock(s).replace(/\.\d$/, "")}</span>)}
           </div>
           {/* clips + their sound */}
-          {tl.map((c, i) => {
-            const on = c.id === target?.id;
-            const moving = ghost?.id === c.id;
+          {tl.map((c0, i) => {
+            const on = c0.id === target?.id;
+            const moving = ghost?.id === c0.id;
+            // Mid-trim: the dragged end moves, the other stays where it was.
+            const td = tdrag?.id === c0.id ? tdrag : null;
+            const c = td ? { ...c0, in: td.in, out: td.out, start: c0.start + (td.in - c0.in), end: c0.start + (td.out - c0.in) } : c0;
             return (
               <div key={c.id}
-                onPointerDown={(e) => onBlockDown(e, c, "body")} onPointerMove={onBlockMove} onPointerUp={(e) => onBlockUp(e, c)} onPointerCancel={() => { drag.current = null; setGhost(null); }}
+                onPointerDown={(e) => onBlockDown(e, c, "body")} onPointerMove={onBlockMove} onPointerUp={(e) => onBlockUp(e, c)} onPointerCancel={() => { drag.current = null; setGhost(null); setTdrag(null); }}
                 style={{ position: "absolute", left: c.start * pps, top: 26, width: Math.max(4, (c.end - c.start) * pps - 2), height: 134, borderRadius: 8, overflow: "hidden", cursor: "grab", opacity: moving ? 0.5 : 1, outline: on ? `2px solid ${GOLD}` : "none", background: "#111a2b", touchAction: "none", userSelect: "none" }}>
                 <div style={{ height: 30, background: colorOf(c), display: "flex", alignItems: "center", gap: 6, padding: "0 8px", fontSize: 12, fontWeight: 900, whiteSpace: "nowrap", overflow: "hidden" }}>
                   <span>{i + 1}</span><span style={{ opacity: 0.9 }}>{tagOf(c)}</span>
@@ -301,7 +318,7 @@ function Editor({ drop, who, recording, onRerecord, win }) {
                 {["in", "out"].map((part) => (
                   <div key={part} title={part === "in" ? "Drag: trim the start" : "Drag: trim the end"}
                     onPointerDown={(e) => onBlockDown(e, c, part)} onPointerMove={onBlockMove} onPointerUp={(e) => onBlockUp(e, c)}
-                    style={{ position: "absolute", top: 0, bottom: 0, [part === "in" ? "left" : "right"]: 0, width: 9, cursor: "ew-resize", background: on ? "rgba(246,162,29,0.55)" : "rgba(255,255,255,0.10)" }} />
+                    style={{ position: "absolute", top: 0, bottom: 0, [part === "in" ? "left" : "right"]: 0, width: 12, cursor: part === "in" ? "w-resize" : "e-resize", background: on ? "rgba(246,162,29,0.7)" : "rgba(255,255,255,0.16)", borderRadius: part === "in" ? "8px 0 0 8px" : "0 8px 8px 0" }} />
                 ))}
               </div>
             );
