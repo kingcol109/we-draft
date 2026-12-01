@@ -1,0 +1,39 @@
+import { addPartTake, partClip, sectionStarts } from "./scriptTakes";
+
+const T = (n, part, dur = 10, extra = {}) => ({ stem: `D Portal Breakdown take ${n}`, n, film: `D Portal Breakdown take ${n}.mp4`, dur, log: { part, partLabel: `Label ${part}`, events: [], ...extra } });
+const ORDER = ["intro", "background", "strengths", "strengths:Touch", "weaknesses"];
+const parts = (e) => e.clips.map((c) => c.part);
+
+test("partClip: one clip for the take, named for its part", () => {
+  const c = partClip(T(1, "background", 12.5));
+  expect(c).toMatchObject({ take: "D Portal Breakdown take 1", part: "background", playId: "background", name: "Label background", in: 0, out: 12.5, face: null, marks: [] });
+  expect(partClip(T(2, "x", 0.1))).toBeNull();
+});
+
+test("addPartTake: script order, whatever order they're recorded in", () => {
+  let e = { v: 1, clips: [] };
+  e = addPartTake(e, T(1, "strengths:Touch"), ORDER);
+  e = addPartTake(e, T(2, "intro"), ORDER);
+  e = addPartTake(e, T(3, "weaknesses"), ORDER);
+  e = addPartTake(e, T(4, "background"), ORDER);
+  expect(parts(e)).toEqual(["intro", "background", "strengths:Touch", "weaknesses"]);
+});
+
+test("addPartTake: a new take of a part replaces it where it sits; a re-record replaces its clip", () => {
+  let e = { v: 1, clips: [] };
+  ["intro", "background", "weaknesses"].forEach((p, i) => { e = addPartTake(e, T(i + 1, p), ORDER); });
+  e = addPartTake(e, T(9, "background", 7), ORDER);
+  expect(parts(e)).toEqual(["intro", "background", "weaknesses"]);
+  expect(e.clips[1]).toMatchObject({ take: "D Portal Breakdown take 9", out: 7 });
+  const id = e.clips[2].id;
+  e = addPartTake(e, T(10, "weaknesses", 5, { replace: id }), ORDER);
+  expect(e.clips[2]).toMatchObject({ take: "D Portal Breakdown take 10", part: "weaknesses" });
+  expect(e.clips).toHaveLength(3);
+});
+
+test("sectionStarts: where each section's first clip starts", () => {
+  let e = { v: 1, clips: [] };
+  ["intro", "background", "strengths", "strengths:Touch"].forEach((p, i) => { e = addPartTake(e, T(i + 1, p, 10), ORDER); });
+  const seg = { intro: "intro", background: "background", strengths: "strengths", "strengths:Touch": "strengths" };
+  expect(sectionStarts(e.clips, seg)).toEqual({ intro: 0, background: 10, strengths: 20 });
+});

@@ -9,8 +9,9 @@
 //   Pass pro
 //
 // A play goes in the first line any of its traits is on; plays matching no
-// line go last ("Other"). Inside a group: Great → Good → Okay → Neutral (and
-// unlabeled) → Bad → Very bad, then by date. Each group is a YouTube chapter.
+// line go last ("Other"). Only Great / Good / Okay plays go by trait; Bad and
+// Very bad always go to Other, Neutral isn't shown (see groupPlays). Inside a
+// group: Great → Good → Okay, then by date. Each group is a YouTube chapter.
 import { LABELS } from "../film/data";
 
 const norm = (x) => String(x || "").trim().toLowerCase();
@@ -21,16 +22,26 @@ export const OTHER = "Other";
 // the chapters as written. Lines without one are trait groups only.
 const TIME = /^\s*(?:(\d{1,2}):)?(\d{1,3}):(\d{2})\s+/;
 
-// The text → [{ label ("Vision & Patience"), traits: [normalized], at (seconds | null) }].
+// A group can have its own name (user, 2026-12-01): "Big Plays = Vision +
+// Patience". A name with nothing after the = is a bucket only plays moved by
+// hand go in ("Highlights =").
+function splitLine(raw) {
+  const m = raw.match(TIME);
+  const at = m ? (Number(m[1]) || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
+  let line = m ? raw.slice(m[0].length) : raw;
+  const eq = line.indexOf("=");
+  const name = eq >= 0 ? line.slice(0, eq).trim() : "";
+  if (eq >= 0) line = line.slice(eq + 1);
+  const traits = line.split(/[+,&/]/).map((x) => x.trim()).filter(Boolean);
+  return { m, at, name, traits };
+}
+
+// The text → [{ label ("Vision & Patience" | its name), traits: [normalized], at (seconds | null), name }].
 export function parseOrder(text) {
   return String(text || "").split(/\r?\n/).map((raw) => {
-    const m = raw.match(TIME);
-    const at = m ? (Number(m[1]) || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
-    const line = m ? raw.slice(m[0].length) : raw;
-    const traits = line.split(/[+,&/]/).map(norm).filter(Boolean);
-    if (!traits.length) return null;
-    const label = line.split(/[+,&/]/).map((x) => x.trim()).filter(Boolean).join(" & ");
-    return { label, traits, at };
+    const { at, name, traits } = splitLine(raw);
+    if (!traits.length && !name) return null;
+    return { label: name || traits.join(" & "), traits: traits.map(norm), at, name };
   }).filter(Boolean);
 }
 
@@ -60,17 +71,39 @@ const levelRank = (label) => {
   return LABELS.indexOf("Neutral") + 0.5; // no level: with the neutral ones
 };
 
-// Plays → [{ key, label, plays }] in the video's order. manual: { groupKey: [ids] }
-// — the admin's nudges inside a group (ids there go first, in that order).
-export function groupPlays(plays, groups, manual = {}) {
-  const out = groups.map((g, i) => ({ key: `g${i}:${g.traits.join("+")}`, label: g.label, plays: [] }));
+// The levels (user, 2026-12-01): Great → Good → Okay make the video, in their
+// trait groups; Neutral (and no level) isn't shown; every Bad / Very bad play
+// goes to the end, in "Other" — whatever its traits. A good play in no group
+// isn't shown either, so by default Other is ONLY the bad plays (a play moved
+// there by hand still goes).
+const HIDE = new Set(["Neutral", ""]);
+const BAD = new Set(["Bad", "Very bad"]);
+export const HIDDEN = "Not shown";
+// Keyed by its traits (a rename keeps its moved plays); a bucket by its name.
+export const groupKey = (g) => (g.traits.length ? `t:${g.traits.join("+")}` : `n:${norm(g.name || g.label)}`);
+
+// Plays → [{ key, label, plays, hidden? }] in the video's order (the hidden
+// group last, not in the video). manual: { groupKey: [ids] } — the admin's
+// order inside a group (ids there go first, in that order). assign:
+// { playId: groupKey | "other" | "hidden" } — plays the admin moved by hand
+// (a key no longer in the order falls back to the rules).
+export function groupPlays(plays, groups, manual = {}, assign = {}) {
+  const out = groups.map((g) => ({ key: groupKey(g), label: g.label, plays: [] }));
   const other = { key: "other", label: OTHER, plays: [] };
+  const hidden = { key: "hidden", label: HIDDEN, plays: [], hidden: true };
+  const byKey = Object.fromEntries([...out, other, hidden].map((g) => [g.key, g]));
   plays.forEach((p) => {
+    const moved = byKey[assign[p.id]];
+    if (moved) { moved.plays.push(p); return; }
+    const lv = p.label || "";
+    if (HIDE.has(lv)) { hidden.plays.push(p); return; }
+    if (BAD.has(lv)) { other.plays.push(p); return; }
     const ts = (p.traits || []).map(norm);
     const i = groups.findIndex((g) => g.traits.some((t) => ts.includes(t)));
-    (i >= 0 ? out[i] : other).plays.push(p);
+    // In no group: not shown (user, 2026-12-01: Other is only the bad plays by default).
+    (i >= 0 ? out[i] : hidden).plays.push(p);
   });
-  const all = [...out, other].filter((g) => g.plays.length);
+  const all = [...out, other, hidden].filter((g) => g.plays.length);
   all.forEach((g) => {
     const pos = Object.fromEntries((manual[g.key] || []).map((id, i) => [id, i]));
     g.plays.sort((a, b) => (pos[a.id] ?? 1e6) - (pos[b.id] ?? 1e6)
@@ -79,6 +112,17 @@ export function groupPlays(plays, groups, manual = {}) {
   });
   return all;
 }
+
+// The order box as lines to edit by hand (combine, split, move traits, rename):
+// [{ time: "1:39 " | "", name: "" | "Big Plays", traits: ["Vision", "Patience"] }] and back.
+export function orderLines(text) {
+  return String(text || "").split(/\r?\n/).map((raw) => {
+    const { m, name, traits } = splitLine(raw);
+    return { time: m ? `${m[0].trim()} ` : "", name, traits };
+  }).filter((l) => l.traits.length || l.name);
+}
+export const writeLines = (lines) => lines.filter((l) => l.traits.length || l.name)
+  .map((l) => `${l.time || ""}${l.name ? `${l.name} = ` : ""}${l.traits.join(" + ")}`.trimEnd()).join("\n");
 
 // YouTube chapters: [{ label, start }] → "0:00 Vision & Patience\n…".
 export function chaptersText(list) {

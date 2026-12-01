@@ -54,7 +54,8 @@ const FRAME = 1 / 30;
 const ZMIN = 0.2; // px a second — a long review in view
 const ZMAX = 200; // frames
 
-/** Opens the window. props: drop (useLiveDrop), who, recording (bool), onRerecord(clip), onClose. */
+/** Opens the window. props: drop (useLiveDrop), who, recording (bool), onRerecord(clip), onClose,
+ *  faceOnly (the EDIT studio's script takes — one camera file a take, no film; user, 2026-12-01). */
 export default function LiveEditor(props) {
   const [win, setWin] = useState(null);
   useEffect(() => {
@@ -75,7 +76,7 @@ export default function LiveEditor(props) {
   return createPortal(<Editor {...props} win={win.w} />, win.root);
 }
 
-function Editor({ drop, who, recording, onRerecord, win }) {
+function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
   const clips = useMemo(() => drop.edit?.clips || [], [drop.edit]);
   const tl = useMemo(() => timed(clips), [clips]);
   const total = editLength(clips);
@@ -387,14 +388,14 @@ function Editor({ drop, who, recording, onRerecord, win }) {
       {/* The two cameras */}
       <div style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr 300px", gap: 10, minHeight: 0 }}>
         <div style={{ display: "grid", gap: 4 }}>
-          <span style={head}>Film {curClip ? `· #${tl.indexOf(curClip) + 1} ${tagOf(curClip)}` : ""}</span>
+          <span style={head}>{faceOnly ? "Camera" : "Film"} {curClip ? `· #${tl.indexOf(curClip) + 1} ${tagOf(curClip)}` : ""}</span>
           <div style={{ position: "relative" }}>
             {[0, 1].map((k) => <video key={k} ref={filmRefs[k]} playsInline onClick={toggle} style={{ ...vid, ...pairStyle(k) }} />)}
           </div>
         </div>
         <div style={{ display: "grid", gap: 4, alignContent: "start" }}>
-          <span style={head}>Face cam {curClip && !curClip.face ? "· none on this take" : ""}</span>
-          <div style={{ position: "relative" }}>
+          {!faceOnly && <span style={head}>Face cam {curClip && !curClip.face ? "· none on this take" : ""}</span>}
+          <div style={{ position: "relative", ...(faceOnly ? { display: "none" } : {}) }}>
             {[0, 1].map((k) => <video key={k} ref={faceRefs[k]} playsInline onClick={toggle} style={{ ...vid, ...pairStyle(k) }} />)}
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>

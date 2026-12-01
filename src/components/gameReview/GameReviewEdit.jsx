@@ -15,7 +15,9 @@
 // are the same edit, saved to the same file.
 import { useEffect, useMemo, useRef, useState } from "react";
 import useFilmRoot from "../../utils/film/useFilmRoot";
-import { GR_FACE, GR_VID, INTRO_DEFAULT, OPEN_S, ZOOM_S, drawFrame, drawIntro, ensureFrameFonts, frameImages, frameStateAt, HYPE_PIECES, PANEL, hypeBoxes, hypeFace, introFaceBox, introVidBox, loadCardPhoto } from "../../utils/youtube/gameReviewFrame";
+import { FeatureStar, IconButton, IconPicker } from "../video/ChapterIcon";
+import { defaultFeatured } from "../../utils/video/progressBar";
+import { GR_FACE, GR_VID, INTRO_DEFAULT, OPEN_S, ZOOM_S, drawFrame, drawIntro, drawScrubber, ensureFrameFonts, frameImages, frameStateAt, HYPE_PIECES, PANEL, hypeBoxes, hypeFace, introFaceBox, introVidBox, loadCardPhoto } from "../../utils/youtube/gameReviewFrame";
 import { loadDataImage, loadFeatureImage } from "../SocialMakerKit";
 import { savedReviewThumb, thumbLayers } from "../../utils/youtube/thumbOpen";
 import { hsFileOf, hsFor, loadHs } from "../../utils/film/hsFilm";
@@ -367,7 +369,20 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
     return cv;
   };
   const swapCv = useRef(null);
+  // The YouTube-style progress bar (user, 2026-12-01), drawn live over the frame (the frame itself
+  // is cached a state at a time; the bar moves every moment).
+  const scrubCv = useRef(null);
   frameAt.base = (t, extra = null) => {
+    const b = frameAt.base0(t, extra);
+    if (!b || !scrubRef.current) return b;
+    if (!scrubCv.current) scrubCv.current = Object.assign(document.createElement("canvas"), { width: W, height: H });
+    const c = scrubCv.current.getContext("2d");
+    c.clearRect(0, 0, W, H);
+    c.drawImage(b, 0, 0);
+    drawScrubber(c, frame, { t, total: totalRef.current, chapters: chRef.current, icons: iconRef.current, featured: featRef.current });
+    return scrubCv.current;
+  };
+  frameAt.base0 = (t, extra = null) => {
     if (!imgs) return null;
     const ch = chapterAt(chRef.current, t);
     const sd = sideAt(sideRef.current, t);
@@ -375,7 +390,7 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
     const wplug = ch && (winRef.current[ch.id] || (/wrap/i.test(ch.label) ? "youtube" : "film")) === "youtube";
     const since = ch ? t - ch.t : 0;
     const win = wplug ? { p: Math.round(clamp01(since / 0.7) * 30) / 30, tt: since < 2.2 ? Math.round(since * 30) / 30 : 2.2 + (Math.round(((since - 2.2) % 1.6) * 15) / 15) } : null;
-    const st = { ...(ch ? { chapter: { label: ch.label, n: ch.n, total: ch.total }, panel: sd.panel, window: win } : frameStateAt(clips, t, logoOf)), ...(extra || {}) };
+    const st = { ...(ch ? { chapter: { label: ch.label, n: ch.n, total: ch.total }, panel: sd.panel, window: win } : frameStateAt(clips, t, logoOf)), ...(scrubRef.current ? { scrub: true } : {}), ...(extra || {}) };
     const cv = frameOf(st);
     if (!ch || !sd.prev || sd.p >= 1) return cv;
     // The side panel's swap (user, 2026-12-01: "side elements transitions should be animated" → "instead
@@ -491,6 +506,30 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
     : { ...e, hidden: [...new Set([...(e.hidden || []), c.id])] }));
   const chRef = useRef(chList);
   chRef.current = chList;
+  // The progress bar (on by default) and each chapter's icon on it (user, 2026-12-01).
+  const [scrubOn, setScrubOn] = useState(() => { try { return localStorage.getItem("wd.grEdit.scrub") !== "0"; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem("wd.grEdit.scrub", scrubOn ? "1" : "0"); } catch { /* private window */ } }, [scrubOn]);
+  const iconKey = `wd.grEdit.chapterIcons.${player.id}`;
+  const [chIcons, setChIcons] = useState(() => { try { return JSON.parse(localStorage.getItem(iconKey) || "{}"); } catch { return {}; } });
+  useEffect(() => { try { localStorage.setItem(iconKey, JSON.stringify(chIcons)); } catch { /* private window */ } }, [chIcons]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [iconFor, setIconFor] = useState(null); // the chapter whose icon picker is open
+  // Default icons by name: an intro, a wrap-up; else the chapter's number.
+  const iconOf = (c) => chIcons[c.id] ?? (c.id === "intro" ? "vec:play" : /wrap/i.test(c.label) ? "vec:flag" : "");
+  // The featured chapter — the one this video sells (★ in the list; the last one by default).
+  const featKey = `wd.grEdit.featured.${player.id}`;
+  const [featuredPick, setFeaturedPick] = useState(() => { try { return localStorage.getItem(featKey) || null; } catch { return null; } });
+  useEffect(() => { try { if (featuredPick) localStorage.setItem(featKey, featuredPick); } catch { /* private window */ } }, [featuredPick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const featured = chList.some((c) => c.id === featuredPick) ? featuredPick : defaultFeatured(chList);
+  const featRef = useRef(featured);
+  featRef.current = featured;
+  const iconMap = useMemo(() => Object.fromEntries(chList.map((c) => [c.id, iconOf(c)]).filter(([, v]) => v)), [chList, chIcons]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scrubRef = useRef(scrubOn);
+  scrubRef.current = scrubOn;
+  const iconRef = useRef(iconMap);
+  iconRef.current = iconMap;
+  const totalRef = useRef(0);
+  totalRef.current = pb.total;
+  useEffect(() => { frames.current = new Map(); }, [scrubOn]);
   // The side panel: its own timeline, not the chapters' (user, 2026-12-01: "the side editor should
   // not be tied to chapters") — switches [{ id, t, panel: "games" | "wedraft" | "youtube" }], the
   // first at 0 (The games, the default).
@@ -715,9 +754,17 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
             <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>The frame (his school&apos;s colors) + his film + your face cam, your mic as the sound — one encode at 16 Mbps.</div>
           </div>
           <div style={card}>
-            <span style={label}>Chapter names</span>
-            {chList.map((c) => (
-              <div key={c.id} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ ...label, flex: 1 }}>Chapter names</span>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 800, color: "#33415a" }} title="A YouTube-style bar along the bottom: the progress, the section on, an icon for each section">
+                <input type="checkbox" checked={scrubOn} onChange={(e) => setScrubOn(e.target.checked)} /> Progress bar
+              </label>
+            </div>
+            {chList.map((c, ci) => (
+              <div key={c.id} style={{ display: "grid", gap: 4 }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <FeatureStar on={featured === c.id} onClick={() => setFeaturedPick(c.id)} />
+                <IconButton spec={iconOf(c)} fallback={String(ci + 1)} open={iconFor === c.id} onClick={() => setIconFor((x) => (x === c.id ? null : c.id))} />
                 <button type="button" onClick={() => pb.seekTo(c.t)} style={{ border: "none", background: "none", color: BLUE, fontWeight: 900, cursor: "pointer", fontSize: 12, fontVariantNumeric: "tabular-nums", width: 44, textAlign: "left", padding: 0 }} title="Go there">{clock(c.t).replace(/\.\d$/, "")}</button>
                 <input value={c.label} onChange={(e) => { const v = e.target.value; setChNames((n) => ({ ...n, [c.id]: v })); }} style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 800, padding: "4px 6px", border: "1px solid #d5dce6", borderRadius: 6 }} />
                 {chNames[c.id] != null && !c.added && <button type="button" onClick={() => setChNames((n) => { const x = { ...n }; delete x[c.id]; return x; })} style={{ border: "none", background: "none", color: "#7a8597", cursor: "pointer", fontWeight: 900 }} title="Back to the default name">↺</button>}
@@ -728,6 +775,11 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
                 </select>
                 <button type="button" onClick={() => removeChapter(c)} style={{ border: "none", background: "none", color: "#c0392b", cursor: "pointer", fontWeight: 900 }} title="Take this chapter out (the one before it runs on)">✕</button>
               </div>
+              {iconFor === c.id && (
+                <IconPicker value={chIcons[c.id]} emoji onClose={() => setIconFor(null)}
+                  onPick={(v) => setChIcons((m) => { const x = { ...m }; if (v == null) delete x[c.id]; else x[c.id] = v; return x; })} />
+              )}
+              </div>
             ))}
             {!chList.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#7a8597" }}>No takes yet.</div>}
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -736,7 +788,7 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
                 <button type="button" style={{ border: "none", background: "none", color: "#7a8597", cursor: "pointer", fontWeight: 900, fontSize: 12 }} onClick={() => setChEdits({ hidden: [], added: [] })}>Undo all adds / removals</button>
               )}
             </div>
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Shown in the frame&apos;s bottom bar while it&apos;s on, and the YouTube chapters below. The menu: the film, or the YouTube plug in the film window (a chapter named Wrap-up gets the plug).</div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Shown on the frame&apos;s progress bar (its icon marks where it starts) and in the YouTube chapters below. The menu: the film, or the YouTube plug in the film window (a chapter named Wrap-up gets the plug).</div>
           </div>
           <div style={card}>
             <span style={label}>Side panel</span>

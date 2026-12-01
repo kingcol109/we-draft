@@ -58,6 +58,7 @@ import { classOf, groupOfPos, normName, teamRoom } from "../utils/studio/teamRoo
 import { GRAD_ICON, NFL_ICON } from "./DepartureIcon";
 import { SILHOUETTE, BAND } from "../utils/proDayIcon";
 import BreakdownStudio from "./studio/BreakdownStudio";
+import { defaultFeatured, drawProgressBar, iconImageUrls } from "../utils/video/progressBar";
 import StreamWindow from "./studio/StreamWindow";
 import SavedVideos from "./studio/SavedVideos";
 
@@ -448,6 +449,42 @@ const playerUrl = (bd) => (bd.slug ? `we-draft.com/player/${bd.slug}` : "we-draf
 // revealed (0 = the empty card). anim: the clip being drawn — "intro",
 // "background", "list", "verdict", "community" (the segment coming in) or
 // "reveal" (the verdict's step-th item flipping open) — at t.
+// The EDIT studio's progress bar (user, 2026-12-01): the video's colors (as the frame's) and the
+// logos it can use as icons — a portal's new (and old) school, a reaction's NFL team, else his school.
+export function barLook(bd, branding) {
+  const portalOn = portalMode(bd);
+  const reaction = reactionMode(bd);
+  const th = portalOn && bd.toSchool ? teamTheme(bd.toBrand) : reaction ? nflTheme(branding?.[bd.nflTeam]) : SITE;
+  const nfl = reaction && bd.nflTeam ? branding?.[bd.nflTeam] : null;
+  const logos = [
+    portalOn && bd.toSchool ? { url: schoolLogo(bd.toBrand), label: `${bd.toSchool} (new school)`, key: "new" } : null,
+    portalOn && bd.fromSchool ? { url: schoolLogo(bd.fromBrand), label: `${bd.fromSchool} (old school)`, key: "old" } : null,
+    nfl ? { url: nfl.Logo1 || nfl.LogoDark, label: teamNameFromAbbr(bd.nflTeam) || bd.nflTeam, key: "nfl" } : null,
+    !portalOn && bd.logo ? { url: bd.logo, label: bd.school || "His school", key: "school" } : null,
+  ].filter((x) => x && x.url);
+  const by = Object.fromEntries(logos.map((l) => [l.key, l.url]));
+  // Each section's icon by default: drawn ones (no emoji); the new school / NFL team on the verdict.
+  const defaults = {
+    intro: "vec:play", background: "vec:person", strengths: "vec:up", weaknesses: "vec:down", community: "vec:people",
+    verdict: by.new ? `img:${by.new}` : "vec:star", pickgrade: by.nfl ? `img:${by.nfl}` : "vec:star",
+  };
+  return { accent: th.GOLD, dark: th.NAVY, logos, defaults };
+}
+// The bar on the package's own frames (user, 2026-12-01: "why isn't the new one playing here" —
+// the graphics, not just EDIT): sections laid out by their times (the script's estimate), the
+// icons + featured section as set in EDIT (wd.studio2.{id}.{mode}), else the defaults.
+export function barSetup(bd, branding) {
+  const look = barLook(bd, branding);
+  let st = {};
+  try { st = JSON.parse(localStorage.getItem(`wd.studio2.${bd.playerId}.${bd.mode || "draft"}`) || "null") || {}; } catch { st = {}; }
+  const times = { ...DEFAULT_TIMES, ...(bd.times || {}) };
+  let at = 0;
+  const chapters = segsOf(bd).map((s) => { const c = { t: at, id: s.key, label: s.label }; at += Math.max(1, times[s.key] || 30); return c; });
+  const icons = Object.fromEntries(chapters.map((c) => [c.id, st.barIcons?.[c.id] ?? look.defaults[c.id] ?? ""]).filter(([, v]) => v));
+  const featured = chapters.some((c) => c.id === st.featured) ? st.featured : defaultFeatured(chapters, ["verdict", "pickgrade"]);
+  return { on: st.barOn ?? true, chapters, icons, featured, total: at, times, accent: look.accent, dark: look.dark };
+}
+
 export async function drawBreakdown(canvas, bd, view, branding) {
   await ensureFonts();
   const ctx = canvas.getContext("2d");
@@ -456,6 +493,9 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   const table = bd.careerTables?.[bd.careerCat] || null;
   const portalOn = portalMode(bd);
   const reaction = reactionMode(bd);
+  // The progress bar's setup and its logo icons.
+  const bar = barSetup(bd, branding);
+  const barImgs = Object.fromEntries(await Promise.all(iconImageUrls(bar.icons).map(async (u) => [u, await loadImage(u).catch(() => null)])));
   const [logo, headshot, cutout, draft, wd, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, wdOutline, states, pickLogo] = await Promise.all([
     loadImage(bd.logo), loadImage(bd.headshot),
     view.seg === "title" || (portalOn && view.seg === "verdict") ? loadImage(bd.photo || bd.headshot) : view.seg === "background" ? loadImage(bd.bgPhoto || bd.photo || bd.headshot) : null,
@@ -531,8 +571,21 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   if (view.seg === "verdict") { if (portalOn) cardTeamFit(ctx, bd, img, tin); else cardVerdict(ctx, bd, view, img, tin); }
   if (view.seg === "community") cardCommunity(ctx, bd, img, tin);
   drawPanel(ctx, bd, view, img, bt);
-  drawTracker(ctx, view.seg, phase(tin, 0, 0.4), segsOf(bd));
-  contain(ctx, wd, PANEL.x, TRACK.y, PANEL.w, TRACK.h);
+  // The bottom: the progress bar (its own here; the EDIT studio draws it live — view.scrub — over a
+  // clear bottom), else the old tracker + logo (the bar turned off in EDIT).
+  if (!view.scrub) {
+    if (bar.on) {
+      const ch = bar.chapters.find((c) => c.id === view.seg);
+      const start = ch?.t ?? 0;
+      const len = bar.times[view.seg] || 30;
+      // A clip plays the section coming in; a still sits a little into it (each step a little further).
+      const at = tin != null ? start + tin * animSeconds(bd, view.anim) : start + Math.min(len - 0.5, 1.2 + (view.step || 0) * (len / 6));
+      drawProgressBar(ctx, { accent: bar.accent, dark: bar.dark, t: at, total: bar.total, chapters: bar.chapters, icons: bar.icons, featured: bar.featured, images: barImgs });
+    } else {
+      drawTracker(ctx, view.seg, phase(tin, 0, 0.4), segsOf(bd));
+      contain(ctx, wd, PANEL.x, TRACK.y, PANEL.w, TRACK.h);
+    }
+  }
   ctx.restore();
   frameBox(ctx, faceBox, GOLD, zo ? 4 + zo.z : 5, 14, true);
 }
@@ -3331,7 +3384,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
     return (
       <>
         {player && <CareerFeed player={player} espnId={espnId} onRows={(rows) => setLive((l) => (l ? { ...l, career: rows } : l))} />}
-        <BreakdownStudio key={`${bd.playerId}-${studio}`} bd={bd} branding={branding} draw={(c, v) => drawBreakdown(c, bd, v, branding)} segs={segsOf(bd)} entries={seq}
+        <BreakdownStudio key={`${bd.playerId}-${studio}`} bd={bd} branding={branding} barLook={barLook(bd, branding)} draw={(c, v) => drawBreakdown(c, bd, v, branding)} segs={segsOf(bd)} entries={seq}
           animSec={(a) => animSeconds(bd, a)} boxes={(view) => boxesFor(bd, view)} times={DEFAULT_TIMES} statOpts={statOpts} players={players || []} startTab={studio === true ? "facecam" : studio} onClose={() => { setStudio(false); setSavedVer((v) => v + 1); }} />
       </>
     );

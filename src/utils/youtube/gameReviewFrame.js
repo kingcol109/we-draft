@@ -24,6 +24,7 @@
 //   state  { play: { n, total, opp, year, kind, logo } | null }
 import { loadDataImage } from "../../components/SocialMakerKit";
 import { playAt } from "../film/liveEdit";
+import { drawProgressBar } from "../video/progressBar";
 
 export const GR_VID = { x: 36, y: 150, w: 1440, h: 810 };
 export const GR_FACE = { x: 1500, y: 36, w: 384, h: 216 };
@@ -572,6 +573,9 @@ export function drawFrame(canvas, input, state = {}, images = {}) {
   if (state.panel === "wedraft" || state.panel === "youtube") panelPlug(ctx, state.panel, input, images, th, ink);
   ctx.restore();
 
+  // The YouTube-style progress bar takes the whole bottom (state.scrub — drawScrubber, drawn live
+  // over this frame each moment): no chapter bar, no We-Draft logo here then.
+  if (state.scrub) { frameBox(ctx, GR_FACE, GOLD, 5, 14); return; }
   // The bar along the bottom: the play on screen (no sections in the graphic — user, 2026-11-30).
   const play = state.play;
   rr(ctx, TRACK.x, TRACK.y, TRACK.w, TRACK.h, TRACK.h / 2);
@@ -624,6 +628,14 @@ export function drawFrame(canvas, input, state = {}, images = {}) {
 
   // The face cam window last (its edge over everything).
   frameBox(ctx, GR_FACE, GOLD, 5, 14);
+}
+
+// ── The progress bar (user, 2026-12-01) — the shared one (utils/video/progressBar.js) in his
+// theme. Drawn over this frame every moment (state.scrub leaves the bottom clear for it).
+//   opts { t, total, chapters: [{ t, id, label }], icons, featured, images }
+export function drawScrubber(ctx, input, opts = {}) {
+  const th = frameTheme(input.colors, input.palette);
+  drawProgressBar(ctx, { accent: th.GOLD, dark: th.NAVY, ...opts });
 }
 
 /** The frame's state at video time t: the play on screen (from the clips'

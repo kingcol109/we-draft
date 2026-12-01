@@ -38,9 +38,15 @@ import { cleanWash, editTag, gamesByIds, LABEL_COLORS, playsForPlayer } from "..
 import { clipFile, gameFile, pickRoot, rootAccess, savedRoot, saveFileHandle, savedFileHandle } from "../../utils/film/library";
 import { exportClips, FaceDeck, faceAt, faceSpans, faceTotal, remapMarks, splitClip } from "../../utils/studio/faceCam";
 import ScriptEditor from "./ScriptEditor";
-import { loadScript, scriptTotals } from "../../utils/studio/script";
+import { loadScript, scriptParts, scriptTotals } from "../../utils/studio/script";
+import FaceRecorder from "./FaceRecorder";
+import useScriptDrop from "./useScriptDrop";
+import LiveEditor from "../gameReview/LiveEditor";
+import { sectionStarts } from "../../utils/studio/scriptTakes";
 import { draftToReaction, loadCloudEdits, loadEdits, saveCloudEdits } from "../../utils/studio/studioSave";
 import ReferencePopout from "./ReferencePopout";
+import { defaultFeatured, drawProgressBar } from "../../utils/video/progressBar";
+import { FeatureStar, IconButton, IconPicker, useIconImages } from "../video/ChapterIcon";
 import { CIRCLE_STYLES, drawMarks, editLen, editOf, FX_DEFAULTS, marksAt, srcAt } from "../../utils/studio/playFx";
 import { cfbdTeam, filmName } from "../../utils/film/schedule";
 import { cropOf, drawMark, washAt } from "../film/FilmPlayer";
@@ -193,7 +199,7 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
  * (the windows for a view — the intro's and the zoom out of it are their own;
  * hold: keep the last film frame up), times (DEFAULT_TIMES)
  */
-export default function BreakdownStudio({ bd, branding = null, draw, segs, entries, animSec, boxes, times, onClose, startTab = "facecam", gradeText = "", statOpts = [], players = [] }) {
+export default function BreakdownStudio({ bd, branding = null, barLook = null, draw, segs, entries, animSec, boxes, times, onClose, startTab = "facecam", gradeText = "", statOpts = [], players = [] }) {
   const [tab, setTab] = useState(startTab); // script | facecam | plays
   // The reference pop-out window (Player / Team), open or not.
   const [refOpen, setRefOpen] = useState(false);
@@ -241,6 +247,11 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
   // Plays set aside per section (user, 2026-11-28): kicked out of the video, kept to bring back.
   const [aside, setAside] = useState(stored?.aside || {});
   const [loop, setLoop] = useState(stored?.loop ?? true);
+  // The progress bar (user, 2026-12-01): on / off, each section’s icon, the featured section.
+  const [barOn, setBarOn] = useState(stored?.barOn ?? true);
+  const [barIcons, setBarIcons] = useState(stored?.barIcons || {});
+  const [featuredPick, setFeaturedPick] = useState(stored?.featured || null);
+  const [iconFor, setIconFor] = useState(null);
   const [cloud, setCloud] = useState(""); // "" | cloud | local — where the plays last saved
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -287,18 +298,18 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
     if (v) saveCloudEdits(bd, v).then(setCloud);
   };
   useEffect(() => {
-    const json = JSON.stringify({ pins, assign, aside, loop, clips });
+    const json = JSON.stringify({ pins, assign, aside, loop, clips, barOn, barIcons, featuredPick });
     if (json === lastJson.current) return;
     lastJson.current = json;
     const came = fromCloud.current;
     fromCloud.current = false;
     if (!came) stamp.current = Date.now();
-    save(storeKey(bd), { pins, assign, aside, loop, clips, updatedAt: stamp.current });
+    save(storeKey(bd), { pins, assign, aside, loop, clips, barOn, barIcons, featured: featuredPick, updatedAt: stamp.current });
     if (came) return;
     cloudNext.current = { pins, assign, aside, loop, hasFace: clips.length > 0, updatedAt: stamp.current };
     clearTimeout(cloudTimer.current);
     cloudTimer.current = setTimeout(pushCloud, 1500);
-  }, [pins, assign, aside, loop, clips]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pins, assign, aside, loop, clips, barOn, barIcons, featuredPick]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => pushCloud(), []); // eslint-disable-line react-hooks/exhaustive-deps
   // On open: the cloud's plays when they're newer than this browser's (another computer, or weeks ago).
   useEffect(() => {
@@ -631,6 +642,72 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
     return l;
   });
   const removeClip = (id) => { if (selClip === id) setSelClip(null); setClips((cs) => cs.filter((c) => c.id !== id)); };
+
+  // ── Record page + Live Editor (user, 2026-12-01) ──
+  // Record (its own tab): the script on screen, one part at a time, and the
+  // camera (FaceRecorder). Takes go into Live Drop\{Player}\{folder} and into
+  // the Live Editor pop-out (Game Review's) in SCRIPT ORDER (useScriptDrop).
+  // The face cam here FOLLOWS the Live Editor: its clips are the recorded
+  // takes (clip.live), and each section is pinned where its first part starts.
+  const scriptPartsList = useMemo(() => segs.flatMap((seg) => scriptParts(seg, bd).map((p) => ({ id: p.id, seg: seg.key, segLabel: seg.label, label: p.label }))), [segs, bd]);
+  const partOrder = useMemo(() => scriptPartsList.map((p) => p.id), [scriptPartsList]);
+  const partSeg = useMemo(() => Object.fromEntries(scriptPartsList.map((p) => [p.id, p.seg])), [scriptPartsList]);
+  const who = useMemo(() => ({ key: `wd_${bd.playerId}`, name: `${bd.first || ""} ${bd.last || ""}`.trim() || "Player" }), [bd.playerId, bd.first, bd.last]);
+  const scriptDrop = useScriptDrop({ root, access, who, mode: bd.mode, order: partOrder });
+  const [recSeen, setRecSeen] = useState(startTab === "record"); // the Record page stays mounted once opened (camera warm, a take keeps going)
+  const [recOn, setRecOn] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [redoReq, setRedoReq] = useState(null);
+  const rerecord = (clip) => { setRedoReq({ part: clip.part ?? clip.playId, clipId: clip.id, at: Date.now() }); setRecSeen(true); setTab("record"); window.focus(); };
+  const clipsRef = useRef(clips);
+  clipsRef.current = clips;
+  const faceFilesRef = useRef(faceFiles);
+  faceFilesRef.current = faceFiles;
+  const liveSig = useRef("");
+  useEffect(() => {
+    const live = scriptDrop.edit?.clips;
+    if (!live || !scriptDrop.dir) return undefined;
+    let c = false;
+    (async () => {
+      const add = {};
+      for (const lc of live) {
+        const fid = `live:${lc.take}`;
+        if (faceFilesRef.current[fid]?.url || add[fid]) continue; // eslint-disable-line no-continue
+        const file = await scriptDrop.file(lc.film); // eslint-disable-line no-await-in-loop
+        if (!file) continue; // eslint-disable-line no-continue
+        const m = await metaOf(file); // eslint-disable-line no-await-in-loop
+        if (!m) continue; // eslint-disable-line no-continue
+        const handle = await scriptDrop.dir.getFileHandle(lc.film).catch(() => null); // eslint-disable-line no-await-in-loop
+        if (handle) saveFileHandle(`facecam:${fid}`, handle);
+        add[fid] = { file, url: m.url, dur: m.dur, handle };
+      }
+      if (c) return;
+      if (Object.keys(add).length) setFaceFiles((f) => ({ ...f, ...add }));
+      const known = { ...faceFilesRef.current, ...add };
+      const mapped = live.map((lc) => ({
+        id: lc.id, fileId: `live:${lc.take}`, name: lc.name || lc.take, in: lc.in, out: lc.out,
+        dur: known[`live:${lc.take}`]?.dur || lc.out, part: lc.part ?? lc.playId, take: lc.take, live: true,
+      }));
+      const sig = JSON.stringify(mapped.map((x) => [x.id, x.in, x.out]));
+      if (sig === liveSig.current && clipsRef.current.some((x) => x.live)) return;
+      liveSig.current = sig;
+      const old = clipsRef.current;
+      const first = old.findIndex((x) => x.live);
+      const rest = old.filter((x) => !x.live);
+      const at = first < 0 ? rest.length : old.slice(0, first).filter((x) => !x.live).length;
+      const next = [...rest.slice(0, at), ...mapped, ...rest.slice(at)];
+      setClips(next);
+      // Sections follow the script: each starts where its first recorded part does.
+      const offset = faceSpans(next).find((s) => s.live)?.start || 0;
+      const starts = sectionStarts(mapped, partSeg);
+      setPins((pm) => {
+        const out = { ...pm };
+        order.forEach((o) => { if (!o.reveal && starts[o.seg] != null && o.seg !== segKeys[0]) out[o.id] = Math.round((offset + starts[o.seg]) * 10) / 10; });
+        return out;
+      });
+    })();
+    return () => { c = true; };
+  }, [scriptDrop.edit, scriptDrop.dir, scriptDrop.saving.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // A section starts at the top of this take.
   const startSectionAt = (id, clipId) => {
     const sp = spans.find((x) => x.id === clipId);
@@ -775,6 +852,7 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
     const onKey = (e) => {
       if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
       if (tab === "script") return;
+      if (tab === "record") return; // the Record page has its own keys
       if (tab === "plays" && !washing && selPlay && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); remove(selPlay.seg, selPlay.index); setSelPlay(null); return; }
       if (tab === "facecam" && !washing && clips.length) {
         const k = e.key.toLowerCase();
@@ -1039,8 +1117,12 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
   // The breakdown frame: stills cached per view, clips drawn as they go.
   const cache = useRef({});
   useEffect(() => { cache.current = {}; }, [bd]);
-  const overlayCanvas = async (view, into) => {
-    const k = view.anim ? null : `${view.seg}|${view.step}`;
+  // The progress bar on: the frame leaves the bottom clear (no tracker / logo) — view.scrub.
+  const barRef = useRef(barOn);
+  barRef.current = barOn;
+  const overlayCanvas = async (view0, into) => {
+    const view = barRef.current ? { ...view0, scrub: true } : view0;
+    const k = view.anim ? null : `${view.seg}|${view.step}|${view.scrub ? 1 : 0}`;
     if (k && cache.current[k]) return cache.current[k];
     const c = into || document.createElement("canvas");
     c.width = W;
@@ -1072,7 +1154,26 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
 
   // ── The preview loop ──
   const live = useRef({});
-  live.current = { drawPids, fxItem, fxPlay, fxEdit, tab, segs, spans, face, marks, layout, urls, offs, playing, spotFor, av, duration, viewAt, overlayCanvas, drawAsset, boxes, washing, washPlay, drawFilm };
+  // ── The progress bar (user, 2026-12-01: utils/video/progressBar.js) ──
+  // Its chapters: the pinned sections (Intro from 0), named as the tracker names them.
+  const barChapters = useMemo(() => (marks && duration ? segs.filter((s, i) => i === 0 || pins[s.key] != null).map((s, i) => ({ t: i === 0 ? 0 : marks[s.key] ?? 0, id: s.key, label: s.label })) : []), [segs, pins, marks, duration]);
+  // Each section's icon by default (the same as the package's own frames — barLook.defaults).
+  const defIcon = (k) => barLook?.defaults?.[k] || "";
+  const barIconMap = Object.fromEntries(segs.map((s) => [s.key, barIcons[s.key] ?? defIcon(s.key)]).filter(([, v]) => v));
+  const barImgs = useIconImages(barIconMap);
+  const featured = barChapters.some((c) => c.id === featuredPick) ? featuredPick : defaultFeatured(barChapters, ["verdict", "pickgrade"]);
+  // Only on the frames with the film window in its place (not the title / the cold open / a zoom).
+  const barShows = (view) => {
+    if (!view || view.seg === "title") return false;
+    const b = boxes(view).VID;
+    return Math.abs(b.x - 36) < 2 && Math.abs(b.w - 1440) < 2;
+  };
+  const drawBar = (ctx, view, s) => {
+    if (!barShows(view) || !barLook) return;
+    drawProgressBar(ctx, { accent: barLook.accent, dark: barLook.dark, t: s, total: duration, chapters: barChapters, icons: barIconMap, featured, images: barImgs });
+  };
+  useEffect(() => { cache.current = {}; }, [barOn]);
+  live.current = { drawPids, fxItem, fxPlay, fxEdit, tab, segs, spans, face, marks, layout, urls, offs, playing, spotFor, av, duration, viewAt, overlayCanvas, drawAsset, boxes, washing, washPlay, drawFilm, barOn: barOn && !!barLook, drawBar };
   useEffect(() => {
     let raf = 0;
     let stop = false;
@@ -1081,6 +1182,7 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
     let ovKey = "";
     let asBusy = false;
     let asImg = null;
+    const pipC = Object.assign(document.createElement("canvas"), { width: W, height: H }); // the Face cam tab's small graphic, with the bar
     const asCanvas = document.createElement("canvas");
     asCanvas.width = W;
     asCanvas.height = H;
@@ -1256,7 +1358,14 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
             ctx.fillStyle = "#0b1426";
             ctx.fillRect(P.x, P.y, P.w, P.h);
             ctx.restore();
-            if (ovImg) ctx.drawImage(ovImg, P.x, P.y, P.w, P.h);
+            // (The progress bar plays here too — user, 2026-12-01: it wasn't showing in the Face cam tab.)
+            if (ovImg && L.barOn) {
+              const pc = pipC.getContext("2d");
+              pc.clearRect(0, 0, W, H);
+              pc.drawImage(ovImg, 0, 0);
+              L.drawBar(pc, view, deck.currentTime);
+              ctx.drawImage(pipC, P.x, P.y, P.w, P.h);
+            } else if (ovImg) ctx.drawImage(ovImg, P.x, P.y, P.w, P.h);
             const F = L.boxes(view).FACE;
             const fsrc = v && v.readyState >= 2 ? v.video : null;
             if (fsrc && !edgeRef.current) drawCover(ctx, fsrc, { x: P.x + F.x * k2, y: P.y + F.y * k2, w: F.w * k2, h: F.h * k2 });
@@ -1279,6 +1388,7 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
               ctx.fillText(edgeRef.current.side === "in" ? "TRIMMING THE START" : "TRIMMING THE END", 44, H - 48);
             }
           } else if (ovImg) ctx.drawImage(ovImg, 0, 0);
+          if (!big && L.barOn) L.drawBar(ctx, view, deck.currentTime);
           // A graphic on the play.
           if (a && !asBusy && !big) {
             asBusy = true;
@@ -1571,6 +1681,7 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
     const started = Date.now();
     setProg({ i: 0, n: 1, status: "Starting…" });
     const ovC = document.createElement("canvas");
+    const barC = Object.assign(document.createElement("canvas"), { width: W, height: H });
     const pidC = document.createElement("canvas");
     pidC.width = W;
     pidC.height = H;
@@ -1582,7 +1693,17 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
       await exportMp4(writable, {
         duration, faceClips: exportClips(clips, faceFiles), files, layout,
         boxesAt: (s) => boxes(viewAt(s)),
-        overlayAt: (s) => overlayCanvas(viewAt(s), ovC),
+        // The frame, then the progress bar over it (every moment).
+        overlayAt: async (s) => {
+          const view = viewAt(s);
+          const o = await overlayCanvas(view, ovC);
+          if (!barOn || !barShows(view)) return o;
+          const bc = barC.getContext("2d");
+          bc.clearRect(0, 0, W, H);
+          bc.drawImage(o, 0, 0);
+          drawBar(bc, view, s);
+          return barC;
+        },
         assetAt: async (s) => { const a = assetAt(layout, s); return a && (await drawAsset(asC, a)) ? asC : null; },
         // The strength / weakness tag, on top.
         tagAt: (ctx2, s) => { const tg = tagAt(layout, s); if (tg) drawPlayTag(ctx2, boxes({ seg: tg.seg, step: 0 }).VID, tg); },
@@ -1611,14 +1732,14 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
   const playLine = (p) => `${p.name.replace(/^\d{4} · /, "")}`;
   const segLabel = (k) => segs.find((s) => s.key === k)?.label || k;
 
-  const TABS = [["script", "Script"], ["facecam", "Face cam"], ["plays", "Plays & export"]];
+  const TABS = [["script", "Script"], ["record", "● Record"], ["facecam", "Face cam"], ["plays", "Plays & export"]];
   return (
     <div style={{ display: "grid", gap: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <div style={{ fontSize: 18, fontWeight: 900, color: "#1d2433" }}>Edit · {bd.first} {bd.last}</div>
         <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: 10, background: "#eef2f7" }}>
           {TABS.map(([k, l]) => (
-            <button key={k} type="button" onClick={() => { if (k === "script") { faceRef.current?.pause(); setPlaying(false); } setTab(k); }}
+            <button key={k} type="button" onClick={() => { if (k === "script" || k === "record") { faceRef.current?.pause(); setPlaying(false); } if (k === "record") setRecSeen(true); setTab(k); }}
               style={{ border: "none", borderRadius: 8, padding: "6px 14px", fontWeight: 900, fontSize: 13, cursor: "pointer", background: tab === k ? UI_BLUE : "transparent", color: tab === k ? "#fff" : "#1d2433" }}>{l}</button>
           ))}
         </div>
@@ -1630,7 +1751,19 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
 
       {tab === "script" && <ScriptEditor onPopout={() => setRefOpen(true)} popoutOpen={refOpen} bd={bd} segs={segs} times={{ ...times, ...(bd.times || {}) }} recorded={clips.length ? recorded : null} gradeText={gradeText} />}
 
-      <div style={{ display: tab === "script" ? "none" : "grid", gap: 12 }}>
+      {/* Record: its own page (kept mounted once opened — the camera stays warm, a take keeps going). */}
+      {recSeen && (
+        <div style={{ display: tab === "record" ? "block" : "none" }}>
+          <FaceRecorder bd={bd} drop={scriptDrop} access={access} onAllowFolder={allowFolder} parts={scriptPartsList} text={scriptTxt || {}}
+            active={tab === "record"} redoReq={redoReq} onRecording={setRecOn} liveOpen={liveOpen} onOpenEditor={() => setLiveOpen(true)} />
+        </div>
+      )}
+      {liveOpen && (
+        <LiveEditor faceOnly drop={scriptDrop} who={who} recording={recOn} onRerecord={rerecord}
+          onClose={(why) => { setLiveOpen(false); if (why === "blocked") setMsg("The pop-up was blocked — allow pop-ups for this site, then ✂ Live Editor again."); }} />
+      )}
+
+      <div style={{ display: tab === "script" || tab === "record" ? "none" : "grid", gap: 12 }}>
       {tab === "plays" && (
         <div style={box}>
           <div style={head}>Film · his plays from the Film Manager</div>
@@ -2051,6 +2184,7 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
             onDragOver={(e) => { e.preventDefault(); setDropOver(true); }} onDragLeave={() => setDropOver(false)} onDrop={onDrop}>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <div style={{ ...head, flex: 1 }}>1 · Face cam takes · {clock(duration)}</div>
+              <button type="button" style={{ ...mini, background: "#0e7490", borderColor: "#0e7490", color: "#fff" }} onClick={() => setLiveOpen(true)} title="The Live Editor pop-out — the takes recorded on the Record page (trim, split, order)">✂ Live Editor</button>
               <button type="button" style={{ ...mini, background: UI_BLUE, borderColor: UI_BLUE, color: "#fff" }} onClick={pickTakes}>+ Add takes</button>
               <input id="wd-facecam-input" type="file" multiple accept="video/mp4,video/*" style={{ display: "none" }}
                 onChange={(e) => { addTakes([...(e.target.files || [])].map((file) => ({ file, handle: null }))); e.target.value = ""; }} />
@@ -2125,6 +2259,38 @@ export default function BreakdownStudio({ bd, branding = null, draw, segs, entri
                 <button type="button" style={{ ...mini, justifySelf: "start" }} onClick={() => navigator.clipboard?.writeText(chaptersText(segs.filter((x, i) => i === 0 || pins[x.key] != null), marks)).then(() => setMsg("YouTube chapters copied."))}>Copy YouTube chapters</button>
               </>
             )}
+          </div>
+          )}
+          {tab === "facecam" && barLook && (
+          <div style={box}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ ...head, flex: 1 }}>3 · Progress bar</div>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 800, color: "#33415a" }} title="A game-style progress bar along the bottom (in place of the tracker and the logo)">
+                <input type="checkbox" checked={barOn} onChange={(e) => setBarOn(e.target.checked)} /> On
+              </label>
+            </div>
+            {barOn && segs.map((s, i) => {
+              const inBar = barChapters.some((c) => c.id === s.key);
+              const extras = [
+                ...(barLook.logos || []).map((l) => ({ spec: `img:${l.url}`, label: l.label })),
+              ];
+              return (
+                <div key={s.key} style={{ display: "grid", gap: 4 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, opacity: inBar ? 1 : 0.5 }}>
+                    <FeatureStar on={featured === s.key} onClick={() => setFeaturedPick(s.key)} />
+                    <IconButton spec={barIconMap[s.key] || ""} fallback={String(i + 1)} open={iconFor === s.key} onClick={() => setIconFor((x) => (x === s.key ? null : s.key))} />
+                    <span style={{ flex: 1, fontSize: 12, fontWeight: 900, color: "#1d2433", textTransform: "uppercase" }}>{s.label}</span>
+                    {!inBar && <span style={{ fontSize: 10, fontWeight: 800, color: "#9aa5b5" }}>not pinned</span>}
+                    {featured === s.key && <span style={{ fontSize: 10, fontWeight: 900, color: "#b7791f" }}>FEATURED</span>}
+                  </div>
+                  {iconFor === s.key && (
+                    <IconPicker value={barIcons[s.key]} extras={extras} onClose={() => setIconFor(null)}
+                      onPick={(v) => setBarIcons((m) => { const x = { ...m }; if (v == null) delete x[s.key]; else x[s.key] = v; return x; })} />
+                  )}
+                </div>
+              );
+            })}
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>★ = the featured section — the one this video sells: its stretch of the bar shimmers ahead of time, its badge wears a crown, and reaching it bursts. {bd.mode === "portal" ? "The new school's logo is in the icons." : bd.mode === "reaction" ? "The NFL team's logo is in the icons." : "Strength / weakness icons are drawn (no emoji)."}</div>
           </div>
           )}
           {tab === "plays" && (<>

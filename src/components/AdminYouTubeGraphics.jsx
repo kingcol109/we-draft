@@ -38,6 +38,9 @@ import WdLogo from "../assets/Logo2.png";
 import { savedReviewThumb } from "../utils/youtube/thumbOpen";
 import KcsLogo from "../assets/KingColdSports.png";
 
+// The Ice Cold thumbnail name's place + spacing (iceThumb nameLay): px moved, line ×, letter px, gap ×.
+const NAME_LAY = { x: 0, y: 0, line: 1, letter: 0, gap: 1 };
+
 const TEMPLATES = { thumbnail: [{ id: "icecold", name: "Ice Cold" }, { id: "gamereview", name: "Game Review" }, { id: "portal", name: "Transfer Portal" }, { id: "filmlive", name: "Film Breakdown Live" }], outline: [{ id: "icecold", name: "Ice Cold" }, { id: "filmlive", name: "Film Breakdown Live" }] };
 const hex6 = (v) => (/^#?[0-9a-f]{6}$/i.test(String(v || "").trim()) ? `#${String(v).trim().replace("#", "").toLowerCase()}` : "");
 // Game Review measures in its own fonts (localFonts.js), not cached: they load after the first draw.
@@ -170,6 +173,8 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
   const [tag, setTag] = useState(`${liveSeason() || new Date().getFullYear()} Film`);
   const [nameSize, setNameSize] = useState(1);
   const [tagSize, setTagSize] = useState(1);
+  const [nameLay, setNameLay] = useState(NAME_LAY); // the name's place + spacing (Ice Cold thumbnail)
+  const [tagStyle, setTagStyle] = useState("film"); // film = the frozen film-strip tag; pill = the old one
   const [photo, setPhoto] = useState("");
   const [cutout, setCutout] = useState(true);
   const [iceEdge, setIceEdge] = useState(true);
@@ -286,7 +291,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
       ? { kind: pt.kind, first, last, kicker: pt.kicker, headline: pt.headline, from: schoolOf(pt.fromName), to: schoolOf(pt.toName), photo, adjust, brandLogo: WdLogo, layout: pt.layout, flip: pt.flip === true }
       : isGr
       ? { name: `${first} ${last}`.trim(), headline: g.headline, color: g.color, accent: g.accent, headColor: g.headColor, dotColor: g.dotColor, dots: g.dots, texture: g.texture, mesh: g.mesh, featureName: !!g.featureName, nameColor: g.nameColor, photo, adjust, brandLogo: WdLogo, logoWhite: g.logoWhite, photoBehind: g.photoBehind, layout: g.layout, badge: g.badge }
-      : { name: `${first} ${last}`.trim(), tag, nameSize, tagSize, photo, adjust, logo, showLogo, iceEdge, seed }), [kind, isGr, isPt, isFl, gr, fl, pt, schoolBy, first, last, sub, table, games, number, logo, cta, fillWindow, tag, nameSize, tagSize, photo, adjust, showLogo, iceEdge, seed]); // eslint-disable-line react-hooks/exhaustive-deps
+      : { name: `${first} ${last}`.trim(), tag, nameSize, tagSize, nameLay, tagStyle, photo, adjust, logo, showLogo, iceEdge, seed }), [kind, isGr, isPt, isFl, gr, fl, pt, schoolBy, first, last, sub, table, games, number, logo, cta, fillWindow, tag, nameSize, tagSize, nameLay, tagStyle, photo, adjust, showLogo, iceEdge, seed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The images: the photo cut out (or as it is), the rest as they are.
   const urls = useMemo(() => (kind === "outline" ? (isFl ? flOutlineImageUrls(input) : iceOutlineImageUrls(input)) : isGr ? gameReviewImageUrls(input) : isPt ? portalThumbImageUrls(input) : iceThumbImageUrls(input)), [kind, isGr, isPt, isFl, input]);
@@ -496,7 +501,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
       ? { first, last, photo: photo.startsWith("data:") ? "" : photo, cutout, adjust, [isFl ? "fl" : "gr"]: g }
       : isPt
         ? { first, last, photo: photo.startsWith("data:") ? "" : photo, cutout, adjust, pt }
-        : { first, last, photo: photo.startsWith("data:") ? "" : photo, cutout, adjust, tag, nameSize, tagSize, iceEdge, showLogo, seed },
+        : { first, last, photo: photo.startsWith("data:") ? "" : photo, cutout, adjust, tag, nameSize, tagSize, nameLay, tagStyle, iceEdge, showLogo, seed },
     meta: {
       ...thumbMeta({ template, headline: isGr ? g.headline : isPt ? `${pt.kicker}\n${pt.headline}` : tag, name: `${first} ${last}`, photoKind, colors: isGr ? { color: g.color, accent: g.accent } : {}, photoBehind: isGr && g.photoBehind }),
       ...(isPt ? { portalKind: pt.kind, fromSchool: pt.fromName || "", toSchool: pt.toName || "" } : {}),
@@ -523,6 +528,8 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
         if (d.tag != null) setTag(d.tag);
         setNameSize(d.nameSize || 1);
         setTagSize(d.tagSize || 1);
+        setNameLay({ ...NAME_LAY, ...(d.nameLay || {}) });
+        setTagStyle(d.tagStyle || "film");
         setIceEdge(d.iceEdge !== false);
         setShowLogo(!!d.showLogo);
         if (d.seed) setSeed(d.seed);
@@ -750,12 +757,38 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
           {kind === "thumbnail" && (
             <>
               {!isGr && !isPt && <div><div style={label}>Tag under his name</div><input style={field} value={tag} onChange={(e) => setTag(e.target.value)} placeholder="2026 Film" /></div>}
+              {!isGr && !isPt && (
+                <div>
+                  <div style={label}>Tag look</div>
+                  <div style={{ display: "flex", gap: "6px" }}>
+                    {[["film", "🎞 Frozen film strip"], ["pill", "Plain pill"]].map(([k, t]) => (
+                      <button key={k} style={{ ...btn(tagStyle === k), flex: 1 }} onClick={() => setTagStyle(k)}>{t}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {!isGr && !isPt && [["Name size", nameSize, setNameSize], ["Tag size", tagSize, setTagSize]].map(([t, v, set]) => (
                 <div key={t}>
                   <div style={{ ...label, display: "flex" }}>{t}<span style={{ marginLeft: "auto" }}>{Math.round(v * 100)}%</span>{v !== 1 && <button style={{ ...linkBtn, fontSize: "10px" }} onClick={() => set(1)}>RESET</button>}</div>
                   <input type="range" min={0.4} max={2} step={0.05} value={v} onChange={(e) => set(Number(e.target.value))} style={{ width: "100%" }} />
                 </div>
               ))}
+              {/* The name's place and spacing (user, 2026-12-01); the tag moves with it. */}
+              {!isGr && !isPt && (
+                <div>
+                  <div style={{ ...label, display: "flex" }}>Name position + spacing{JSON.stringify(nameLay) !== JSON.stringify(NAME_LAY) && <button style={{ ...linkBtn, fontSize: "10px", marginLeft: "auto" }} onClick={() => setNameLay(NAME_LAY)}>RESET</button>}</div>
+                  {[["x", "Left / right", -60, 600, 2, (v) => `${v > 0 ? "+" : ""}${v}px`],
+                    ["y", "Up / down", -60, 500, 2, (v) => `${v > 0 ? "+" : ""}${v}px`],
+                    ["line", "Line spacing", 0.6, 1.6, 0.02, (v) => `${Math.round(v * 100)}%`],
+                    ["letter", "Letter spacing", -10, 40, 1, (v) => `${v}px`],
+                    ["gap", "Space above the tag", 0, 4, 0.05, (v) => `${Math.round(v * 100)}%`]].map(([k, t, min, max, step, show]) => (
+                    <div key={k} style={{ marginTop: "4px" }}>
+                      <div style={{ display: "flex", fontSize: "11px", fontWeight: 800, color: "#5b6b84" }}>{t}<span style={{ marginLeft: "auto" }}>{show(nameLay[k])}</span></div>
+                      <input type="range" min={min} max={max} step={step} value={nameLay[k]} onChange={(e) => { const v = Number(e.target.value); setNameLay((x) => ({ ...x, [k]: v })); }} style={{ width: "100%" }} />
+                    </div>
+                  ))}
+                </div>
+              )}
               <div>
                 <div style={label}>Photo</div>
                 {shots.length > 0 && (

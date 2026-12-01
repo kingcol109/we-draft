@@ -1,0 +1,339 @@
+// src/components/studio/FaceRecorder.jsx
+//
+// The EDIT studio's Record page (user, 2026-12-01: "record here and manage
+// takes the way we already do for the game reviews … the record option
+// should have its own page … the main screen deals with the script and
+// camera, while the pop-out is the live editor").
+//
+//   This page   the script's parts down the left; the teleprompter (that
+//               part's words big, its margin note, what's next) with the
+//               camera in its corner; the Record bar (camera / mic, Live
+//               Drop, REC / Pause / Stop, ↻ Redo take).
+//   A take      the webcam + mic as one MP4 (the Game Review recorder —
+//               the camera is the "frame", no screen share) into Live
+//               Drop\{Player}\{Portal Breakdown | …}\ with its log
+//               { part, partLabel }. On Stop it's in the Live Editor at once
+//               (useScriptDrop), in SCRIPT ORDER, in place of that part's take.
+//   Live Editor Game Review's pop-out (gameReview/LiveEditor.jsx), opened by
+//               the studio: trims, splits, order, undo; ↻ Re-record there
+//               brings you back here on that part, and the new take takes
+//               that clip's place.
+//
+// The teleprompter scrolls on its own while recording, at the read speed
+// (150 wpm by default — the Script tab's estimate).
+import { useEffect, useMemo, useRef, useState } from "react";
+import { listDevices, openCamera, recordSupport, startTake, stopStream } from "../../utils/film/recorder";
+import { deleteTake } from "../../utils/film/liveDrop";
+import { noteId, WPM, wordCount } from "../../utils/studio/script";
+
+const UI_BLUE = "#0055a5";
+const RED = "#d92d20";
+const GOLD = "#f6a21d";
+const PREF_KEY = "wd.facerec.prefs";
+const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || "{}"); } catch { return {}; } };
+const longClock = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const btn = (on, color = UI_BLUE) => ({ border: `1px solid ${on ? color : "#cfd7e3"}`, background: on ? color : "#fff", color: on ? "#fff" : "#1d2433", borderRadius: 8, padding: "7px 13px", fontWeight: 800, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" });
+const mini = { border: "1px solid #cfd7e3", background: "#fff", color: "#1d2433", borderRadius: 6, padding: "2px 7px", fontWeight: 800, fontSize: 11, cursor: "pointer" };
+const sel = { border: "1px solid #cfd7e3", borderRadius: 6, padding: "4px 6px", fontSize: 12, fontWeight: 700, maxWidth: 200 };
+const partName = (p) => (p ? `${p.segLabel}${p.label ? ` · ${p.label}` : ""}` : "");
+
+function CamPreview({ stream }) {
+  const ref = useRef(null);
+  useEffect(() => { const v = ref.current; if (v) { v.srcObject = stream; v.play?.().catch(() => {}); } }, [stream]);
+  return <video ref={ref} muted playsInline autoPlay style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scaleX(-1)" }} />;
+}
+
+/** props: bd, drop (useScriptDrop), access (the film folder's), onAllowFolder,
+ *  parts [{ id, seg, segLabel, label }], text (part id → words), active (this page is showing),
+ *  redoReq ({ part, clipId, at } from the Live Editor's ↻ Re-record), onRecording(bool),
+ *  liveOpen, onOpenEditor. */
+export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, text, active, redoReq, onRecording, liveOpen, onOpenEditor }) {
+  const who = useMemo(() => ({ key: `wd_${bd.playerId}`, name: `${bd.first || ""} ${bd.last || ""}`.trim() || "Player" }), [bd.playerId, bd.first, bd.last]);
+  const sup = useMemo(() => recordSupport(), []);
+  const prefs = useMemo(readPrefs, []);
+  const usedByPart = useMemo(() => { const o = {}; (drop.edit?.clips || []).forEach((c) => { const p = c.part ?? c.playId; if (p && !o[p]) o[p] = c.take; }); return o; }, [drop.edit]);
+  const [partId, setPartId] = useState(() => parts.find((p) => wordCount(text?.[p.id]))?.id || parts[0]?.id || "");
+  const pi = Math.max(0, parts.findIndex((p) => p.id === partId));
+  const part = parts[pi];
+  const [autoNext, setAutoNext] = useState(prefs.autoNext !== false);
+  const [wpm, setWpm] = useState(prefs.wpm || WPM);
+  const [font, setFont] = useState(prefs.font || 44);
+  const [scroll, setScroll] = useState(prefs.scroll !== false);
+  const [redo, setRedo] = useState(null); // { clipId, part } — the next take replaces that Live Editor clip
+
+  // ── Camera + mic (on while this page is open) ──
+  const [cam, setCam] = useState(null);
+  const camRef = useRef(null);
+  camRef.current = cam;
+  const [devs, setDevs] = useState({ cams: [], mics: [] });
+  const [camId, setCamId] = useState(prefs.camId || "");
+  const [micId, setMicId] = useState(prefs.micId || "");
+  const [msg, setMsg] = useState("");
+  useEffect(() => { try { localStorage.setItem(PREF_KEY, JSON.stringify({ camId, micId, autoNext, wpm, font, scroll })); } catch { /* private window */ } }, [camId, micId, autoNext, wpm, font, scroll]);
+  const startCam = async (cid = camId, mid = micId) => {
+    try {
+      const st = await openCamera({ camId: cid, micId: mid });
+      stopStream(camRef.current);
+      setCam(st);
+      setDevs(await listDevices());
+      setMsg("");
+    } catch (e) { setMsg(`Couldn't open the camera / mic: ${e.message}`); }
+  };
+  useEffect(() => { if (sup.ok) startCam(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const folderOk = drop.dir && drop.write;
+  const allowDrop = async () => {
+    if (access !== "granted") { await onAllowFolder?.(); return null; }
+    const d = await drop.open(true);
+    if (!d || !drop.write) setMsg(d ? "" : "Chrome didn't allow writing to Live Drop — click Allow Live Drop and pick “Allow on every visit”.");
+    return d;
+  };
+  const takesOf = (id) => (drop.takes || []).filter((t) => t.log?.part === id);
+
+  // ── Recording ──
+  const takeRef = useRef(null);
+  const [rec, setRec] = useState(null); // { n, on, paused, t0, el, saving, stem, part }
+  const [, tick] = useState(0);
+  useEffect(() => { if (!rec?.on || rec.paused) return undefined; const id = setInterval(() => tick((x) => x + 1), 250); return () => clearInterval(id); }, [rec?.on, rec?.paused]);
+  useEffect(() => { onRecording?.(!!rec?.on); }, [rec?.on]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recMs = rec ? (rec.on && !rec.paused ? Date.now() - rec.t0 : rec.el) : 0;
+  async function recStart(forPart = part, replace = redo?.part === (forPart && forPart.id) ? redo.clipId : null) {
+    if (takeRef.current || !forPart) return;
+    if (!cam) { setMsg("Turn the camera + mic on first."); return; }
+    const d = folderOk ? drop.dir : await allowDrop();
+    if (!d) return;
+    try {
+      const [camTrack] = cam.getVideoTracks();
+      const take = await startTake({
+        dir: d, name: `${who.name} ${drop.folder}`, frameTrack: camTrack, camStream: cam, iso: false,
+        meta: { player: who, mode: bd.mode || "draft", part: forPart.id, partLabel: partName(forPart), ...(replace ? { replace } : {}) },
+      });
+      takeRef.current = take;
+      take.part = forPart;
+      setRec({ n: take.n, on: true, paused: false, t0: Date.now(), el: 0, part: forPart.id });
+      setRedo(null);
+      setMsg("");
+      if (promptRef.current) promptRef.current.scrollTop = 0;
+    } catch (e) { setMsg(`Couldn't start recording: ${e.message}`); }
+  }
+  const recPause = () => { const t = takeRef.current; if (!t || t.paused) return; t.pause(); setRec((r) => ({ ...r, paused: true, el: t.elapsed() })); };
+  const recResume = () => { const t = takeRef.current; if (!t || !t.paused) return; t.resume(); setRec((r) => ({ ...r, paused: false, t0: Date.now() - t.elapsed() })); };
+  async function recStop() {
+    const t = takeRef.current;
+    if (!t) return;
+    takeRef.current = null;
+    setRec((r) => ({ ...r, on: false, paused: false, el: t.elapsed(), saving: true }));
+    const done = t.stop();
+    drop.addPending(t.final); // in the Live Editor now; the file finishes behind it
+    const forPart = t.part;
+    if (autoNext) {
+      const j = parts.findIndex((p) => p.id === forPart.id);
+      const next = parts.slice(j + 1).find((p) => wordCount(text?.[p.id])) || parts[j + 1];
+      if (next) setPartId(next.id);
+    }
+    try {
+      await done;
+      setRec((r) => ({ ...r, saving: false, stem: t.stem }));
+      drop.saved(t.final);
+    } catch (e) {
+      setMsg(`Couldn't finish the take: ${e.message}`);
+      setRec((r) => ({ ...r, saving: false }));
+      drop.saved(t.final, false);
+    }
+  }
+  // ↻ Redo: the last take is thrown away; its part is recorded again in its place.
+  async function redoTake() {
+    if (!rec?.stem || takeRef.current || !drop.dir) return;
+    if (!window.confirm(`Throw away take ${rec.n} and record it again?`)) return;
+    const t = (drop.takes || []).find((x) => x.stem === rec.stem);
+    if (t) await drop.removeTake(t).catch(() => deleteTake(drop.dir, t));
+    const p = parts.find((x) => x.id === rec.part) || part;
+    setPartId(p.id);
+    setRec(null);
+    recStart(p, null);
+  }
+  // From the Live Editor: ↻ Re-record a clip → this part, armed to replace it.
+  useEffect(() => {
+    if (!redoReq?.part) return;
+    setPartId(redoReq.part);
+    setRedo({ part: redoReq.part, clipId: redoReq.clipId });
+    setMsg("");
+  }, [redoReq?.at]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Leaving the studio: the take finishes and saves; the camera lets go.
+  useEffect(() => () => { takeRef.current?.stop().catch(() => {}); stopStream(camRef.current); }, []);
+
+  // ── The teleprompter ──
+  const promptRef = useRef(null);
+  const words = wordCount(text?.[part?.id]);
+  useEffect(() => {
+    if (!rec?.on || rec.paused || !scroll || !words) return undefined;
+    let raf = 0;
+    let last = performance.now();
+    const secs = (words / wpm) * 60;
+    const step = (now) => {
+      const el = promptRef.current;
+      if (el) {
+        const room = el.scrollHeight - el.clientHeight;
+        if (room > 0 && Date.now() - (rec.t0 || 0) > 1500) el.scrollTop += (room / Math.max(4, secs - 3)) * ((now - last) / 1000);
+      }
+      last = now;
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [rec?.on, rec?.paused, scroll, words, wpm, part?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (promptRef.current && !rec?.on) promptRef.current.scrollTop = 0; }, [part?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keys (only while this page shows): Enter REC / Stop · Page Up / Down part (a clicker works).
+  useEffect(() => {
+    if (!active) return undefined;
+    const onKey = (e) => {
+      if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+      if (e.key === "PageDown" && !takeRef.current) { e.preventDefault(); setPartId(parts[Math.min(parts.length - 1, pi + 1)]?.id); }
+      if (e.key === "PageUp" && !takeRef.current) { e.preventDefault(); setPartId(parts[Math.max(0, pi - 1)]?.id); }
+      if (e.key === "Enter") { e.preventDefault(); if (takeRef.current) recStop(); else if (!rec?.saving) recStart(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const body = String(text?.[part?.id] || "").trim();
+  const note = String(text?.[noteId(part?.id)] || "").trim();
+  const recording = !!rec?.on;
+  const nextPart = parts[pi + 1];
+  const partTakes = part ? takesOf(part.id) : [];
+  let lastSeg = null;
+
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      {/* The Record bar. */}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "10px 12px", borderRadius: 12, border: `2px solid ${recording ? (rec.paused ? "#f6c66b" : RED) : "#e3e8ef"}`, background: "#fff" }}>
+        {!sup.ok ? <span style={{ fontSize: 12, fontWeight: 800, color: RED }}>This browser can&apos;t record — use Chrome on the PC.</span> : (
+          <>
+            {cam
+              ? <button type="button" style={btn(true, "#15803d")} onClick={() => { stopStream(cam); setCam(null); }} disabled={recording}>📷 Camera + mic on</button>
+              : <button type="button" style={btn(false)} onClick={() => startCam()}>📷 Camera + mic</button>}
+            {cam && devs.cams.length > 1 && (
+              <select value={camId} onChange={(e) => { setCamId(e.target.value); startCam(e.target.value, micId); }} disabled={recording} style={sel}>
+                <option value="">Default camera</option>
+                {devs.cams.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label || "Camera"}</option>)}
+              </select>
+            )}
+            {cam && devs.mics.length > 1 && (
+              <select value={micId} onChange={(e) => { setMicId(e.target.value); startCam(camId, e.target.value); }} disabled={recording} style={sel}>
+                <option value="">Default mic</option>
+                {devs.mics.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label || "Mic"}</option>)}
+              </select>
+            )}
+            {folderOk
+              ? <span title={`C:\\KC Holdings\\KC Entertainment\\Live Drop\\${who.name}\\${drop.folder}`} style={{ ...btn(true, "#15803d"), cursor: "default" }}>📁 Live Drop \ {who.name} \ {drop.folder}</span>
+              : <button type="button" style={btn(false, GOLD)} onClick={allowDrop} disabled={recording}
+                title="The takes save straight into C:\KC Holdings\KC Entertainment\Live Drop — Chrome asks once to let the site write there">📁 {access === "granted" ? "Allow Live Drop" : "Open the film folder"}</button>}
+            <button type="button" style={btn(liveOpen, "#0e7490")} onClick={onOpenEditor} title="The Live Editor pop-out — your takes land there as you record">✂ Live Editor{liveOpen ? " (open)" : ""}</button>
+          </>
+        )}
+        <span style={{ flex: 1 }} />
+        {recording && (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 20, fontWeight: 900, color: rec.paused ? "#b7791f" : RED, fontVariantNumeric: "tabular-nums" }}>
+            <span style={{ width: 12, height: 12, borderRadius: 6, background: rec.paused ? "#f6c66b" : "#ff3b30" }} />{rec.paused ? "PAUSED" : "REC"} {longClock(recMs)}
+          </span>
+        )}
+        {redo && !recording && (
+          <span style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 13, fontWeight: 900, color: "#b7791f" }}>
+            ↻ Re-record {partName(parts.find((p) => p.id === redo.part))}
+            <button type="button" style={mini} onClick={() => setRedo(null)}>✕</button>
+          </span>
+        )}
+        {!recording && rec?.stem && !rec.saving && !redo && (
+          <button type="button" style={btn(false)} onClick={redoTake} title={`Throw take ${rec.n} away and record its part again`}>↻ Redo take {rec.n}</button>
+        )}
+        {!recording
+          ? <button type="button" style={{ ...btn(true, RED), minWidth: 130, fontSize: 16 }} onClick={() => recStart()} disabled={!sup.ok || rec?.saving || !part} title="Record this part (Enter)">● REC{redo ? " redo" : ""}</button>
+          : <>
+            <button type="button" style={btn(false)} onClick={rec.paused ? recResume : recPause}>{rec.paused ? "▶ Resume" : "❚❚ Pause"}</button>
+            <button type="button" style={{ ...btn(true, RED), fontSize: 16, minWidth: 110 }} onClick={recStop} title="Stop (Enter)">■ Stop</button>
+          </>}
+      </div>
+      {(msg || rec) && (
+        <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
+          {rec?.saving ? `Saving take ${rec.n} — it's already in the Live Editor.` : rec?.stem ? `Take ${rec.n} saved to Live Drop — it's in the Live Editor, in its spot in the script.` : ""}
+          {msg && <span style={{ color: RED }}> {msg}</span>}
+        </div>
+      )}
+
+      <div style={{ display: "grid", gridTemplateColumns: "280px minmax(0, 1fr)", gap: 10, alignItems: "start" }}>
+        {/* The script's parts. */}
+        <div style={{ display: "grid", gap: 2, alignContent: "start", maxHeight: "calc(100vh - 230px)", overflowY: "auto", padding: 8, border: "1px solid #e3e8ef", borderRadius: 12, background: "#fff", position: "sticky", top: 8 }}>
+          {parts.map((p) => {
+            const n = takesOf(p.id).length;
+            const used = !!usedByPart[p.id];
+            const w = wordCount(text?.[p.id]);
+            const on = p.id === part?.id;
+            const isHead = p.seg !== lastSeg;
+            lastSeg = p.seg;
+            return (
+              <div key={p.id} style={{ display: "grid", gap: 2 }}>
+                {isHead && <div style={{ fontSize: 10, fontWeight: 900, color: "#7a8597", textTransform: "uppercase", letterSpacing: 0.5, marginTop: 8 }}>{p.segLabel}</div>}
+                <button type="button" disabled={recording} onClick={() => setPartId(p.id)}
+                  style={{ display: "flex", gap: 6, alignItems: "center", textAlign: "left", border: `2px solid ${on ? UI_BLUE : "transparent"}`, background: on ? "#e6f0fa" : used ? "#effaf2" : "#f6f8fb", borderRadius: 8, padding: "6px 8px", cursor: recording ? "default" : "pointer" }}>
+                  <span style={{ width: 14, fontWeight: 900, color: used ? "#15803d" : "#cfd7e3" }}>{used ? "✓" : "○"}</span>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 800, color: w ? "#1d2433" : "#9aa5b5", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.label || "Lead-in"}</span>
+                  <span style={{ fontSize: 10, fontWeight: 800, color: "#9aa5b5", fontVariantNumeric: "tabular-nums" }}>{w ? `~${Math.round((w / wpm) * 60)}s` : ""}</span>
+                  {n > 0 && <span title={`${n} take${n > 1 ? "s" : ""}`} style={{ fontSize: 10, fontWeight: 900, color: "#fff", background: used ? "#15803d" : "#7a8597", borderRadius: 8, padding: "0 6px" }}>{n}</span>}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={{ display: "grid", gap: 10, minWidth: 0 }}>
+          {/* The teleprompter, the camera in its corner. */}
+          <div style={{ position: "relative", borderRadius: 12, background: "#0b1426", border: `3px solid ${recording ? (rec.paused ? "#f6c66b" : RED) : "#0b1426"}`, height: "calc(100vh - 300px)", minHeight: 420, overflow: "hidden" }}>
+            <div style={{ position: "absolute", left: 0, right: 0, top: 0, padding: "14px 22px 24px", display: "flex", gap: 10, alignItems: "baseline", background: "linear-gradient(#0b1426 60%, rgba(11,20,38,0))", zIndex: 2 }}>
+              <span style={{ fontSize: 16, fontWeight: 900, color: "#9fc4ff", textTransform: "uppercase", letterSpacing: 0.6 }}>{partName(part)}</span>
+              <span style={{ fontSize: 12, fontWeight: 800, color: "#7f93b3" }}>{words} words · ~{Math.round((words / wpm) * 60)} s</span>
+            </div>
+            <div ref={promptRef} style={{ position: "absolute", inset: 0, overflowY: "auto", padding: "64px 34% 45% 44px", boxSizing: "border-box", scrollbarWidth: "thin" }}>
+              {body ? body.split(/\n{2,}/).map((para, i) => (
+                <p key={i} style={{ margin: "0 0 0.7em", fontSize: font, lineHeight: 1.35, fontWeight: 700, color: "#f4f7fb", whiteSpace: "pre-wrap" }}>{para}</p>
+              )) : <p style={{ fontSize: 24, fontWeight: 800, color: "#7f93b3" }}>No script for this part yet — write it in the Script tab, or just talk.</p>}
+              {note && <div style={{ marginTop: 14, padding: "8px 14px", borderLeft: `4px solid ${GOLD}`, fontSize: Math.max(16, font * 0.5), fontWeight: 700, color: "#f6c66b", whiteSpace: "pre-wrap" }}>{note}</div>}
+              {nextPart && <div style={{ marginTop: 30, fontSize: 15, fontWeight: 800, color: "#5d7192", textTransform: "uppercase" }}>Next: {partName(nextPart)}</div>}
+            </div>
+            <div style={{ position: "absolute", right: 16, top: 16, width: "28%", maxWidth: 420, aspectRatio: "16 / 9", borderRadius: 10, overflow: "hidden", background: "#000", border: `2px solid ${GOLD}`, zIndex: 3 }}>
+              {cam ? <CamPreview stream={cam} /> : <div style={{ display: "grid", placeItems: "center", height: "100%", color: "#7f93b3", fontSize: 12, fontWeight: 800 }}>Camera off</div>}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", fontSize: 12, fontWeight: 800, color: "#33415a" }}>
+            <button type="button" style={mini} disabled={recording || pi === 0} onClick={() => setPartId(parts[pi - 1].id)} title="Page Up">◀ Last part</button>
+            <button type="button" style={mini} disabled={recording || pi >= parts.length - 1} onClick={() => setPartId(parts[pi + 1].id)} title="Page Down">Next part ▶</button>
+            <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={scroll} onChange={(e) => setScroll(e.target.checked)} /> Scroll while recording</label>
+            <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>Speed <input type="range" min={100} max={210} step={5} value={wpm} onChange={(e) => setWpm(Number(e.target.value))} /> {wpm} wpm</label>
+            <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>Text size <input type="range" min={24} max={80} step={2} value={font} onChange={(e) => setFont(Number(e.target.value))} /></label>
+            <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} /> Next part after Stop</label>
+            <span style={{ color: "#7a8597", fontWeight: 700 }}>Enter REC / Stop · Page Up / Down part</span>
+          </div>
+
+          {/* This part's takes: which is in the video; use another; delete. */}
+          {partTakes.length > 0 && (
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", padding: "8px 10px", border: "1px solid #e3e8ef", borderRadius: 10, background: "#fff" }}>
+              <span style={{ fontSize: 11, fontWeight: 900, textTransform: "uppercase", letterSpacing: 0.5, color: "#5b6b84" }}>This part&apos;s takes</span>
+              {partTakes.slice().reverse().map((tk) => {
+                const inVideo = usedByPart[part.id] === tk.stem;
+                return (
+                  <span key={tk.stem} style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800, padding: "3px 8px", borderRadius: 999, background: inVideo ? "#effaf2" : "#f6f8fb", border: `1px solid ${inVideo ? "#15803d" : "#e3e8ef"}` }}>
+                    Take {tk.n} · {longClock(tk.dur * 1000)}
+                    {inVideo ? <b style={{ color: "#15803d" }}>✓ used</b>
+                      : <button type="button" style={{ ...mini, background: UI_BLUE, borderColor: UI_BLUE, color: "#fff" }} onClick={() => drop.useForPart(tk)} disabled={recording}>Use</button>}
+                    <button type="button" style={{ ...mini, color: RED }} onClick={() => { if (window.confirm(`Delete take ${tk.n} (its files in Live Drop)?`)) drop.removeTake(tk); }} disabled={recording} title="Delete its files">✕</button>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

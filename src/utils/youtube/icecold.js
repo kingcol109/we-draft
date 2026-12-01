@@ -33,7 +33,7 @@ function txt(x, y, value, size, fill, family, o = {}) {
   const css = family === SCRIPT ? SCRIPT_CSS : BOLD_CSS;
   return `<text x="${r1(x)}" y="${r1(y)}" font-family="${css}" font-size="${r1(size)}"${family === SCRIPT ? ' font-weight="bold"' : ` font-weight="${BOLD_WEIGHT}"`} fill="${fill}"`
     + `${o.anchor && o.anchor !== "start" ? ` text-anchor="${o.anchor}"` : ""}${o.opacity != null && o.opacity < 1 ? ` fill-opacity="${o.opacity}"` : ""}`
-    + `${o.filter ? ` filter="url(#${o.filter})"` : ""}${o.stroke ? ` stroke="${o.stroke}" stroke-width="${o.strokeW || 6}" stroke-linejoin="round" paint-order="stroke"` : ""}`
+    + `${o.ls ? ` letter-spacing="${r1(o.ls)}"` : ""}${o.filter ? ` filter="url(#${o.filter})"` : ""}${o.stroke ? ` stroke="${o.stroke}" stroke-width="${o.strokeW || 6}" stroke-linejoin="round" paint-order="stroke"` : ""}`
     + `>${esc(value)}</text>`;
 }
 const widthIn = (env, value, size, family) => env.measure(String(value), size, family);
@@ -354,6 +354,66 @@ function panelCard(pc, env, x, y, w, h) {
   return s;
 }
 
+// The thumbnail's film tag (user, 2026-12-01: "a channel-stylized film icon"):
+// a frozen strip of film — navy, white frame, ice-blue sprocket holes along
+// both edges, a white film reel at the left, the words in the middle, a frost
+// gloss over the top, icicles off the bottom edge and a couple of sparkles.
+// Tilted a touch. (x, y) = its top left; ts = the words' size.
+function filmBadge(env, x, y, tag, ts, k, seed = 11) {
+  const H = ts * 2.1;
+  const band = H * 0.2; // the sprocket strip, top and bottom
+  const reelR = (H - band * 2) * 0.44;
+  const padL = ts * 0.45;
+  const textX = x + padL + reelR * 2 + ts * 0.38;
+  const W = textX - x + widthIn(env, tag, ts, BOLD) + ts * 0.55;
+  const cx = x + W / 2;
+  const cy = y + H / 2;
+  const sw = r1(5 * k);
+  let s = `<defs><linearGradient id="iceFilmGloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${WHITE}" stop-opacity="0.38"/><stop offset="0.5" stop-color="${WHITE}" stop-opacity="0.06"/><stop offset="1" stop-color="${WHITE}" stop-opacity="0"/></linearGradient>`
+    + `<clipPath id="iceFilmClip"><rect x="${r1(x)}" y="${r1(y)}" width="${r1(W)}" height="${r1(H)}" rx="${r1(10 * k)}"/></clipPath></defs>`;
+  s += `<g transform="rotate(-3 ${r1(cx)} ${r1(cy)})">`;
+  // Icicles first (under the strip's edge): varied lengths along the bottom.
+  let rnd = seed * 9301 + 49297;
+  const rand = () => { rnd = (rnd * 9301 + 49297) % 233280; return rnd / 233280; };
+  for (let ix = x + 18 * k; ix < x + W - 14 * k; ix += 26 * k) {
+    const len = (12 + rand() * 30) * k;
+    const half = (5 + rand() * 4) * k;
+    s += `<path d="M${r1(ix - half)} ${r1(y + H - 2)}L${r1(ix + half)} ${r1(y + H - 2)}L${r1(ix + half * 0.15)} ${r1(y + H + len)}Z" fill="#e6f4ff" stroke="${WHITE}" stroke-width="1.5" stroke-linejoin="round"/>`;
+  }
+  // The strip.
+  s += `<g filter="url(#iceSoft)"><rect x="${r1(x)}" y="${r1(y)}" width="${r1(W)}" height="${r1(H)}" rx="${r1(10 * k)}" fill="${ICE_NAVY}" stroke="${WHITE}" stroke-width="${sw}"/></g>`;
+  s += `<g clip-path="url(#iceFilmClip)">`;
+  // Sprocket holes along both edges.
+  const hw = ts * 0.24;
+  const hh = band * 0.5;
+  for (let hx = x + ts * 0.3; hx < x + W - hw - ts * 0.15; hx += ts * 0.46) {
+    for (const hy of [y + (band - hh) / 2 + 1, y + H - band + (band - hh) / 2 - 1]) {
+      s += `<rect x="${r1(hx)}" y="${r1(hy)}" width="${r1(hw)}" height="${r1(hh)}" rx="${r1(hh * 0.3)}" fill="#c9e6fd"/>`;
+    }
+  }
+  // The thin lines between the sprockets and the frame.
+  s += `<rect x="${r1(x)}" y="${r1(y + band)}" width="${r1(W)}" height="${r1(2 * k)}" fill="${ICE_BLUE}" fill-opacity="0.7"/>`
+    + `<rect x="${r1(x)}" y="${r1(y + H - band - 2 * k)}" width="${r1(W)}" height="${r1(2 * k)}" fill="${ICE_BLUE}" fill-opacity="0.7"/>`;
+  // The gloss.
+  s += `<rect x="${r1(x)}" y="${r1(y)}" width="${r1(W)}" height="${r1(H * 0.55)}" fill="url(#iceFilmGloss)"/>`;
+  s += `</g>`;
+  // The reel: a white disc with five holes and a hub.
+  const rx = x + padL + reelR;
+  const ry = cy;
+  s += `<circle cx="${r1(rx)}" cy="${r1(ry)}" r="${r1(reelR)}" fill="${WHITE}"/>`;
+  for (let i = 0; i < 5; i += 1) {
+    const a = (-90 + i * 72) * (Math.PI / 180);
+    s += `<circle cx="${r1(rx + Math.cos(a) * reelR * 0.55)}" cy="${r1(ry + Math.sin(a) * reelR * 0.55)}" r="${r1(reelR * 0.22)}" fill="${ICE_NAVY}"/>`;
+  }
+  s += `<circle cx="${r1(rx)}" cy="${r1(ry)}" r="${r1(reelR * 0.12)}" fill="${ICE_BLUE}"/>`;
+  // The words.
+  s += txt(textX, cy + ts * 0.36, tag, ts, WHITE, BOLD);
+  // Sparkles on the frame.
+  const spark = (sx, sy, r, op = 0.95) => `<path d="M${r1(sx)} ${r1(sy - r)}Q${r1(sx)} ${r1(sy)} ${r1(sx + r)} ${r1(sy)}Q${r1(sx)} ${r1(sy)} ${r1(sx)} ${r1(sy + r)}Q${r1(sx)} ${r1(sy)} ${r1(sx - r)} ${r1(sy)}Q${r1(sx)} ${r1(sy)} ${r1(sx)} ${r1(sy - r)}Z" fill="${WHITE}" fill-opacity="${op}"/>`;
+  s += spark(x + W - 10 * k, y + 6 * k, 16 * k) + spark(x + W - 34 * k, y + 22 * k, 7 * k, 0.8) + spark(x + 8 * k, y + H - 4 * k, 10 * k, 0.85);
+  return `${s}</g>`;
+}
+
 // ── The thumbnail ──
 // input: { name (big, a line a word), tag ("2026 FILM", a pill under it),
 // nameSize / tagSize (1 = the default), photo
@@ -391,32 +451,38 @@ export function iceThumb(input, env) {
   body += `<rect width="${ICE_W}" height="70" fill="url(#iceFrost)"/>`;
 
   // His name, big down the left (a line a word), and the tag under it.
-  // nameSize / tagSize: 1 = the default.
-  const L = 64;
+  // nameSize / tagSize: 1 = the default. nameLay (user, 2026-12-01): where the
+  // name sits and how it's spaced — { x, y } (px moved), line (line spacing ×),
+  // letter (px between letters), gap (name → tag ×); the tag moves with it.
+  const lay = input.nameLay || {};
+  const L = 64 + (Number(lay.x) || 0);
+  const ls = Number(lay.letter) || 0;
   const maxW = Number(input.textWidth) || 1020;
   const big = String(input.name || "").toUpperCase().split(/\s+/).filter(Boolean);
   const tag = String(input.tag || "").toUpperCase().trim();
+  const film = input.tagStyle !== "pill";
   const nk = Math.min(2, Math.max(0.4, Number(input.nameSize) || 1));
   const tk = Math.min(2, Math.max(0.4, Number(input.tagSize) || 1));
-  const lh = 0.96;
-  const ts = 70 * tk;
-  const tagH = tag ? ts * 1.5 : 0;
+  const lh = 0.96 * (Number(lay.line) || 1);
+  const ts = (film ? 74 : 70) * tk;
+  const tagH = tag ? ts * (film ? 2.1 : 1.5) : 0;
   const room = 860 - 80 - (tag ? tagH + 36 : 0);
-  const auto = big.length ? Math.max(60, Math.min(300, room / (big.length * lh), ...big.map((w) => fit(env, w, 300, maxW, BOLD, 60)))) : 0;
+  const auto = big.length ? Math.max(60, Math.min(300, room / (big.length * 0.96), ...big.map((w) => fit(env, w, 300, maxW - ls * Math.max(0, w.length - 1), BOLD, 60)))) : 0;
   const size = auto * nk;
-  let y = 80;
+  let y = 80 + (Number(lay.y) || 0);
   big.forEach((w, i) => {
-    body += txt(L, y + size * 0.8 + i * size * lh, w, size, WHITE, BOLD, { filter: "iceShade" });
+    body += txt(L, y + size * 0.8 + i * size * lh, w, size, WHITE, BOLD, { filter: "iceShade", ls });
   });
-  y += big.length ? size * 0.8 + (big.length - 1) * size * lh + 44 : 0;
-  if (tag) {
+  y += big.length ? size * 0.8 + (big.length - 1) * size * lh + 44 * (lay.gap != null ? Number(lay.gap) : 1) : 0;
+  if (tag && film) body += filmBadge(env, L, y, tag, ts, tk, seed);
+  else if (tag) {
     const tw = widthIn(env, tag, ts, BOLD) + ts * 0.9;
     body += `<g filter="url(#iceSoft)"><rect x="${L}" y="${r1(y)}" width="${r1(tw)}" height="${r1(tagH)}" rx="${r1(tagH / 2)}" fill="${ICE_NAVY}" stroke="${WHITE}" stroke-width="${r1(5 * tk)}"/></g>`
       + txt(L + tw / 2, y + tagH / 2 + ts * 0.36, tag, ts, WHITE, BOLD, { anchor: "middle" });
   }
   // The brand, bottom left.
   const bs = fit(env, "Ice-Cold Cut-Ups", 118, 960, SCRIPT, 50);
-  body += txt(L - 6, ICE_H - 52, "Ice-Cold Cut-Ups", bs, ICE_NAVY, SCRIPT, { stroke: WHITE, strokeW: 9, filter: "iceSoft" });
+  body += txt(58, ICE_H - 52, "Ice-Cold Cut-Ups", bs, ICE_NAVY, SCRIPT, { stroke: WHITE, strokeW: 9, filter: "iceSoft" });
   return svgDoc(defs, body);
 }
 export const iceThumbImageUrls = (input) => [...new Set([input.photo, input.showLogo ? input.logo : ""].filter(Boolean))];

@@ -32,7 +32,7 @@ import { cardAt, drawChip, drawSection, drawSpot, isLineman, reportPanel } from 
 import { gamesByIds, playsForPlayer } from "../../utils/film/data";
 import { clipFile, gameFile, pickRoot, rootAccess, savedRoot } from "../../utils/film/library";
 import { cfbdTeam, filmName } from "../../utils/film/schedule";
-import { chaptersText, defaultOrder, groupPlays, parseOrder, timedSections } from "../../utils/studio/iceOrder";
+import { chaptersText, defaultOrder, groupKey, groupPlays, HIDDEN, OTHER, orderLines, parseOrder, timedSections, writeLines } from "../../utils/studio/iceOrder";
 import { PlayTag } from "./BreakdownStudio";
 import { ICE_W, ICE_H, ICE_WINDOW, ICE_NAVY } from "../../utils/youtube/icecold";
 
@@ -50,6 +50,20 @@ const head = { fontSize: 12, fontWeight: 900, textTransform: "uppercase", letter
 const box = { display: "grid", gap: 8, padding: 12, border: "1px solid #e3e8ef", borderRadius: 10, background: "#fff" };
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } };
+
+// A group's name, edited in place: saved on Enter / leaving the box (Esc undoes).
+function NameInput({ value, placeholder, onSave, title, style }) {
+  const [v, setV] = useState(value || "");
+  useEffect(() => setV(value || ""), [value]);
+  return (
+    <input value={v} placeholder={placeholder} title={title} size={Math.max(6, Math.min(24, (v || placeholder || "").length + 1))}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => { if (v.trim() !== (value || "")) onSave(v); }}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setV(value || ""); }}
+      onClick={(e) => e.stopPropagation()}
+      style={{ border: "1px solid transparent", borderBottom: "1px dashed #9aa6b8", background: "transparent", borderRadius: 4, padding: "1px 4px", fontSize: 12, fontWeight: 900, color: "#1d2433", fontFamily: "inherit", minWidth: 0, ...style }} />
+  );
+}
 
 // The left panel's cards and how long each is up before it turns.
 const CARD_SECS = { stats: 35, career: 35, report: 35 };
@@ -69,6 +83,11 @@ export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, f
   const [files, setFiles] = useState({});
   const [rule, setRule] = useState(stored.rule ?? null); // the written order (null = the default from his traits)
   const [manual, setManual] = useState(stored.manual || {}); // { groupKey: [ids] } — nudges inside a group
+  const [assign, setAssign] = useState(stored.assign || {}); // { playId: groupKey | "other" | "hidden" } — moved by hand
+  const [showHidden, setShowHidden] = useState(false);
+  const [asText, setAsText] = useState(false); // the groups as the written text box
+  const dragRef = useRef(null); // what's being dragged: { kind: "play", id } | { kind: "trait", from, name } | { kind: "line", i }
+  const [dropAt, setDropAt] = useState(""); // the drop target under the pointer (highlighted)
   const [brands, setBrands] = useState({}); // School → { Logo1, LogoDark }
   const [off, setOff] = useState(stored.off || []); // play ids left out
   const [seasons, setSeasons] = useState(stored.seasons || null); // null = the latest
@@ -131,9 +150,93 @@ export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, f
   const autoRule = useMemo(() => defaultOrder(inSeason), [inSeason]);
   const ruleText = rule ?? autoRule;
   const parsed = useMemo(() => parseOrder(ruleText), [ruleText]);
-  const groups = useMemo(() => groupPlays(inSeason, parsed, manual), [inSeason, parsed, manual]);
-  const list = useMemo(() => groups.flatMap((g) => g.plays), [groups]);
-  useEffect(() => { save(storeKey, { rule, manual, off, seasons, cardOn, showChip, showSection }); }, [rule, manual, off, seasons, cardOn, showChip, showSection]); // eslint-disable-line react-hooks/exhaustive-deps
+  const groups = useMemo(() => groupPlays(inSeason, parsed, manual, assign), [inSeason, parsed, manual, assign]);
+  // The video's plays (Neutral ones aren't shown).
+  const list = useMemo(() => groups.filter((g) => !g.hidden).flatMap((g) => g.plays), [groups]);
+  useEffect(() => { save(storeKey, { rule, manual, assign, off, seasons, cardOn, showChip, showSection }); }, [rule, manual, assign, off, seasons, cardOn, showChip, showSection]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Where a play can go: each written group, Other, Not shown.
+  const targets = useMemo(() => [...parsed.map((g) => ({ key: groupKey(g), label: g.label })), { key: "other", label: `${OTHER} (end)` }, { key: "hidden", label: HIDDEN }], [parsed]);
+  const moveTo = (id, gk) => setAssign((a) => ({ ...a, [id]: gk }));
+  // Dropped on a play: into that play's group, just before it.
+  const dropPlay = (g, beforeId) => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    setDropAt("");
+    if (d?.kind !== "play" || d.id === beforeId) return;
+    moveTo(d.id, g.key);
+    const ids = g.plays.map((x) => x.id).filter((x) => x !== d.id);
+    const at = beforeId ? ids.indexOf(beforeId) : ids.length;
+    ids.splice(at < 0 ? ids.length : at, 0, d.id);
+    setManual((m) => ({ ...m, [g.key]: ids }));
+  };
+
+  // ── The groups, by hand: combine labels (drag one onto another group), split one out (×) ──
+  const lines = useMemo(() => orderLines(ruleText), [ruleText]);
+  const setLines = (next) => setRule(writeLines(next));
+  // How many of his plays (Great/Good/Okay) each trait is on.
+  const traitCount = useMemo(() => {
+    const c = {};
+    inSeason.filter((p) => ["Great", "Good", "Okay"].includes(p.label)).forEach((p) => (p.traits || []).forEach((tr) => { const k = String(tr).trim().toLowerCase(); c[k] = (c[k] || 0) + 1; }));
+    return c;
+  }, [inSeason]);
+  const loose = useMemo(() => {
+    const used = new Set(lines.flatMap((l) => l.traits.map((x) => x.toLowerCase())));
+    const all = new Map();
+    inSeason.forEach((p) => (p.traits || []).forEach((tr) => { const k = String(tr).trim().toLowerCase(); if (k && !used.has(k) && !all.has(k)) all.set(k, String(tr).trim()); }));
+    return [...all.values()].sort((a, b) => (traitCount[b.toLowerCase()] || 0) - (traitCount[a.toLowerCase()] || 0) || a.localeCompare(b));
+  }, [lines, inSeason, traitCount]);
+  const dropOnLine = (j) => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    setDropAt("");
+    if (!d) return;
+    const next = lines.map((l) => ({ ...l, traits: [...l.traits] }));
+    if (d.kind === "trait") {
+      if (d.from === j) return;
+      if (d.from >= 0) next[d.from].traits = next[d.from].traits.filter((x) => x !== d.name);
+      if (j === -1) next.push({ time: "", traits: [d.name] });
+      else if (!next[j].traits.some((x) => x.toLowerCase() === d.name.toLowerCase())) next[j].traits.push(d.name);
+    } else if (d.kind === "line") {
+      if (d.i === j || j < 0) return;
+      next[j].traits = [...next[j].traits, ...next[d.i].traits.filter((x) => !next[j].traits.includes(x))];
+      if (!next[j].name && next[d.i].name) next[j].name = next[d.i].name;
+      next[d.i].traits = [];
+      next[d.i].name = "";
+    } else return;
+    setLines(next);
+  };
+  const shiftLine = (i, d) => {
+    const j = i + d;
+    if (j < 0 || j >= lines.length) return;
+    const next = [...lines];
+    [next[i], next[j]] = [next[j], next[i]];
+    setLines(next);
+  };
+  // A group's own name (user, 2026-12-01). When its key changes (a bucket is
+  // keyed by its name), the plays moved into it and its order go along.
+  const renameLine = (i, name) => {
+    const next = lines.map((l, j) => (j === i ? { ...l, name: name.trim() } : l));
+    if (!next[i] || (!next[i].traits.length && !next[i].name)) return; // a bucket keeps a name
+    const before = parsed[i];
+    const after = parseOrder(writeLines([next[i]]))[0];
+    const ok = before && groupKey(before);
+    const nk = after && groupKey(after);
+    if (ok && nk && ok !== nk) {
+      setAssign((a) => Object.fromEntries(Object.entries(a).map(([id, k]) => [id, k === ok ? nk : k])));
+      setManual((m) => { if (!m[ok]) return m; const { [ok]: v, ...rest } = m; return { ...rest, [nk]: v }; });
+    }
+    setLines(next);
+  };
+  // A new empty bucket to drop plays into.
+  const newBucket = () => {
+    const taken = new Set(lines.map((l) => l.name.toLowerCase()));
+    let n = 1;
+    while (taken.has(`group ${n}`)) n += 1;
+    setLines([...lines, { time: "", name: `Group ${n}`, traits: [] }]);
+  };
+  const removeLine = (i) => setLines(lines.filter((_, j) => j !== i));
+  // The play that's on stays in view in the list.
+  const rowRefs = useRef({});
   // ↑↓ inside a group.
   const move = (g, i, d) => {
     const ids = g.plays.map((p) => p.id);
@@ -185,6 +288,7 @@ export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, f
     const out = [];
     const ch = [];
     groups.forEach((g) => {
+      if (g.hidden) return;
       const inG = g.plays.filter((p) => !off.includes(p.id));
       if (!inG.length) return;
       ch.push({ label: g.label, start: at });
@@ -469,6 +573,7 @@ export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, f
 
   const inCount = layout.length;
   const curPlay = filmAt(layout, t)?.item.play;
+  useEffect(() => { rowRefs.current[curPlay]?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [curPlay]);
   // The groups on the timeline: each its own color, from its start to the next one's.
   const bands = chapters.map((c, i) => ({ ...c, end: chapters[i + 1]?.start ?? duration, color: GROUP_COLORS[i % GROUP_COLORS.length] }));
   const curBand = bands.find((b) => t >= b.start && t < b.end) || (t >= duration ? bands[bands.length - 1] : null);
@@ -476,27 +581,42 @@ export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, f
   // The list's headers: the written sections (each play under the one it starts in;
   // one left out stays with the play before it) — or, with no times, the trait groups.
   const sections = (() => {
-    const rows = groups.flatMap((g) => g.plays.map((p, i) => ({ p, g, i })));
+    const rows = groups.filter((g) => !g.hidden).flatMap((g) => g.plays.map((p, i) => ({ p, g, i })));
+    const hid = groups.find((g) => g.hidden);
+    const hiddenSec = hid ? [{ key: "hidden", label: `${HIDDEN} — Neutral, no level, or in no group`, group: hid, hidden: true, rows: hid.plays.map((p, i) => ({ p, g: hid, i })) }] : [];
     if (!timed.length) {
-      return groups.map((g) => {
+      // Every written group, empty ones too (a new bucket to drop plays into), then Other.
+      const byKey = Object.fromEntries(groups.map((g) => [g.key, g]));
+      const seen = new Set();
+      const written = parsed.map((pg, line) => ({ g: byKey[groupKey(pg)] || { key: groupKey(pg), label: pg.label, plays: [] }, line }))
+        .filter(({ g }) => (seen.has(g.key) ? false : seen.add(g.key)));
+      if (byKey.other) written.push({ g: byKey.other, line: -1 });
+      return [...written.map(({ g, line }) => {
         const b = bands.find((x) => x.label === g.label);
-        return { key: g.key, label: g.label, color: b?.color, start: b?.start, rows: rows.filter((r) => r.g === g) };
-      });
+        return { key: g.key, label: g.label, group: g, line, color: b?.color, start: b?.start, rows: rows.filter((r) => r.g.key === g.key) };
+      }), ...hiddenSec];
     }
-    const out = bands.map((b) => ({ key: `t:${b.label}:${b.start}`, label: b.label, color: b.color, start: b.start, rows: [] }));
+    const out = bands.map((b) => ({ key: `ts:${b.label}:${b.start}`, label: b.label, color: b.color, start: b.start, rows: [] }));
     let k = 0;
     rows.forEach((r) => {
       const item = layout.find((x) => x.play === r.p.id);
       if (item) { const j = bands.findIndex((b) => item.start >= b.start && item.start < b.end); if (j >= 0) k = j; }
       if (out[k]) out[k].rows.push(r);
     });
-    return out;
+    return [...out, ...hiddenSec];
   })();
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <div style={{ fontSize: 18, fontWeight: 900, color: "#1d2433", flex: 1 }}>Edit · {player.First} {player.Last} · Ice-Cold Cut-Up</div>
+        <button type="button" style={btn(false)} title="Back to the defaults for him: groups, moves, order, plays left out, seasons, graphics"
+          onClick={() => {
+            if (!window.confirm(`Reset ${player.First} ${player.Last}'s cut-up to the defaults? His groups, names, moves, order and left-out plays all go.`)) return;
+            setRule(null); setManual({}); setAssign({}); setOff([]); setSeasons(null);
+            setCardOn({ stats: true, career: true, report: true }); setShowChip(true); setShowSection(true);
+            setMsg("Reset to the defaults.");
+          }}>Reset</button>
         {onClose && <button type="button" style={btn(false)} onClick={onClose}>Back to the graphics</button>}
       </div>
 
@@ -507,8 +627,159 @@ export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, f
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 420px", gap: 12, alignItems: "start" }}>
-        <div style={{ display: "grid", gap: 8 }}>
+      {/* The plays beside the preview (user, 2026-12-01: like Game Review's Pick & order) — sticky, so what's on stays in view. */}
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(420px, 540px) minmax(0, 1fr)", gap: 12, alignItems: "start" }}>
+          <div style={{ ...box, position: "sticky", top: 8, maxHeight: "calc(100vh - 16px)", overflowY: "auto", alignContent: "start" }}>
+            <div style={head}>His plays</div>
+            {allSeasons.length > 0 && (
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                <span style={{ fontSize: 11, fontWeight: 800, color: "#7a8597" }}>Seasons</span>
+                {allSeasons.map((s2) => {
+                  const on = shownSeasons.includes(s2);
+                  return (
+                    <button key={s2} type="button" onClick={() => toggleSeason(s2)} title={on ? "Take this season out" : "Add this season"} style={{ ...mini, ...(on ? { background: UI_BLUE, color: "#fff", borderColor: UI_BLUE } : {}) }}>
+                      {on ? "" : "+ "}{s2} ({plays.filter((p) => p.season === s2).length})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div style={{ display: "grid", gap: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 900, color: "#33415a", flex: 1 }}>Groups — drag a label onto another group to combine them</span>
+                <button type="button" style={mini} onClick={() => setAsText((x) => !x)} title="Write the groups out (times at the start of a line make sections: 1:39 Contact Balance)">{asText ? "Done" : "Edit as text"}</button>
+                {rule != null && <button type="button" style={mini} onClick={() => setRule(null)} title="Back to the default: one group per trait, the most plays first">Default</button>}
+              </div>
+              {asText ? (
+                <textarea rows={Math.min(8, Math.max(3, ruleText.split("\n").length + 1))} value={ruleText} onChange={(e) => setRule(e.target.value)}
+                  placeholder={"0:00 Vision + Patience\n1:39 Contact balance\n3:10 Pass pro"}
+                  style={{ width: "100%", boxSizing: "border-box", border: "1px solid #cfd7e3", borderRadius: 8, padding: "6px 8px", fontSize: 12, fontWeight: 700, fontFamily: "inherit", lineHeight: 1.45, resize: "vertical" }} />
+              ) : (
+                <div style={{ display: "grid", gap: 4 }}>
+                  {lines.map((l, i) => {
+                    const over = dropAt === `line:${i}`;
+                    return (
+                      <div key={`${i}:${l.traits.join("+")}`}
+                        onDragOver={(e) => { if (dragRef.current && dragRef.current.kind !== "play") { e.preventDefault(); if (!over) setDropAt(`line:${i}`); } }}
+                        onDragLeave={() => over && setDropAt("")}
+                        onDrop={(e) => { e.preventDefault(); dropOnLine(i); }}
+                        style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap", padding: "4px 6px", borderRadius: 8, border: `1px ${over ? "dashed" : "solid"} ${over ? UI_BLUE : "#e3e8ef"}`, background: over ? "#e6f0fa" : "#f6f8fb" }}>
+                        <span draggable onDragStart={() => { dragRef.current = { kind: "line", i }; }} onDragEnd={() => { dragRef.current = null; setDropAt(""); }}
+                          title="Drag the whole group onto another one to combine them" style={{ cursor: "grab", color: "#7a8597", fontWeight: 900, padding: "0 2px" }}>⠿</span>
+                        {l.time && <span style={{ fontSize: 10, fontWeight: 900, color: "#fff", background: "#5b6b84", borderRadius: 4, padding: "1px 5px" }}>{l.time.trim()}</span>}
+                        <NameInput value={l.name} placeholder={l.traits.join(" & ") || "Name"} onSave={(v) => renameLine(i, v)}
+                          title="The group's name (on the video and in the chapters) — blank = its labels" />
+                        {!l.traits.length && <span style={{ fontSize: 10, fontWeight: 800, color: "#7a8597" }}>bucket — drop plays in</span>}
+                        {l.traits.map((tr) => (
+                          <span key={tr} draggable onDragStart={(e) => { e.stopPropagation(); dragRef.current = { kind: "trait", from: i, name: tr }; }} onDragEnd={() => { dragRef.current = null; setDropAt(""); }}
+                            title="Drag onto another group to move it there"
+                            style={{ display: "inline-flex", alignItems: "center", gap: 3, cursor: "grab", fontSize: 11, fontWeight: 800, color: "#fff", background: GROUP_COLORS[i % GROUP_COLORS.length], borderRadius: 12, padding: "2px 4px 2px 8px" }}>
+                            {tr}<span style={{ opacity: 0.75 }}>{traitCount[tr.toLowerCase()] || 0}</span>
+                            <button type="button" onClick={() => setLines(lines.map((x, j) => (j === i ? { ...x, traits: x.traits.filter((y) => y !== tr) } : x)))}
+                              title={l.traits.length > 1 ? "Split it out of this group" : "Take this group out"} style={{ border: "none", background: "rgba(255,255,255,0.25)", color: "#fff", borderRadius: 8, width: 15, height: 15, lineHeight: "13px", padding: 0, fontSize: 10, cursor: "pointer" }}>×</button>
+                          </span>
+                        ))}
+                        <span style={{ flex: 1 }} />
+                        <button type="button" style={mini} onClick={() => shiftLine(i, -1)} disabled={i === 0} title="Earlier in the video">↑</button>
+                        <button type="button" style={mini} onClick={() => shiftLine(i, 1)} disabled={i === lines.length - 1} title="Later in the video">↓</button>
+                        <button type="button" style={{ ...mini, color: "#a52a1e" }} onClick={() => removeLine(i)} title="Remove the group (its labels go back to Not in a group)">✕</button>
+                      </div>
+                    );
+                  })}
+                  <div onDragOver={(e) => { if (dragRef.current?.kind === "trait") { e.preventDefault(); if (dropAt !== "line:new") setDropAt("line:new"); } }}
+                    onDragLeave={() => dropAt === "line:new" && setDropAt("")}
+                    onDrop={(e) => { e.preventDefault(); dropOnLine(-1); }}
+                    style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap", padding: "4px 6px", borderRadius: 8, border: `1px dashed ${dropAt === "line:new" ? UI_BLUE : "#cfd7e3"}`, background: dropAt === "line:new" ? "#e6f0fa" : "#fff" }}>
+                    <span style={{ fontSize: 10, fontWeight: 900, color: "#7a8597", textTransform: "uppercase" }}>{loose.length ? "Not in a group (click = new group, drag = combine)" : "Drop a label here for a group of its own"}</span>
+                    {loose.map((tr) => (
+                      <button key={tr} type="button" draggable onDragStart={() => { dragRef.current = { kind: "trait", from: -1, name: tr }; }} onDragEnd={() => { dragRef.current = null; setDropAt(""); }}
+                        onClick={() => setLines([...lines, { time: "", traits: [tr] }])}
+                        style={{ border: "1px solid #cfd7e3", background: "#fff", color: "#33415a", borderRadius: 12, padding: "2px 8px", fontSize: 11, fontWeight: 800, cursor: "grab" }}>
+                        {tr} <span style={{ color: "#7a8597" }}>{traitCount[tr.toLowerCase()] || 0}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" style={{ ...mini, justifySelf: "start" }} onClick={newBucket} title="An empty, named group — drop plays into it, rename it">＋ New group</button>
+                </div>
+              )}
+              <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>In a group: Great → Good → Okay. Neutral, no-level and no-group plays aren&apos;t shown; Other (last) is only the Bad / Very bad plays unless you move one there. A play goes in the first group one of its labels is in. Move any play with its menu, or drag it onto another play or a group&apos;s header. {timed.length ? "Lines with a time are the sections and chapters, as written." : "Each group is a chapter in the description."}</div>
+            </div>
+
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <button type="button" style={mini} onClick={() => setOff((x) => x.filter((id) => !list.some((p) => p.id === id)))}>All in</button>
+              <button type="button" style={mini} onClick={() => setOff((x) => [...new Set([...x, ...list.map((p) => p.id)])])}>All out</button>
+              {Object.keys(manual).length > 0 && <button type="button" style={mini} onClick={() => setManual({})} title="Undo the ↑↓ nudges">Clear nudges</button>}
+              {Object.keys(assign).length > 0 && <button type="button" style={mini} onClick={() => setAssign({})} title="Every play back in the group its labels put it in">Undo moves ({Object.keys(assign).length})</button>}
+              <span style={{ flex: 1 }} />
+              {chapters.length > 1 && <button type="button" style={mini} onClick={() => navigator.clipboard?.writeText(chapterText).then(() => setMsg("Chapters copied."))}>Copy chapters</button>}
+            </div>
+            {raw === null && <div style={{ fontSize: 12, fontWeight: 700, color: "#7a8597" }}>Loading his plays…</div>}
+            {raw && !plays.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#a52a1e" }}>No plays tagged to him in the Film Manager yet. Cut and tag them there (or import from Premiere), then come back.</div>}
+            <div style={{ display: "grid", gap: 3 }}>
+              {sections.map((sec) => {
+                const inG = sec.rows.map((r) => r.p).filter((p) => !off.includes(p.id));
+                const headOver = dropAt === `sec:${sec.key}`;
+                const closed = sec.hidden && !showHidden;
+                return (
+                  <div key={sec.key} style={{ display: "grid", gap: 3 }}>
+                    <div onDragOver={(e) => { if (sec.group && dragRef.current?.kind === "play") { e.preventDefault(); if (!headOver) setDropAt(`sec:${sec.key}`); } }}
+                      onDragLeave={() => headOver && setDropAt("")}
+                      onDrop={(e) => { e.preventDefault(); if (sec.group) dropPlay(sec.group, null); }}
+                      onClick={sec.hidden ? () => setShowHidden((x) => !x) : undefined}
+                      style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 6, padding: "2px 4px", borderRadius: 6, background: headOver ? "#e6f0fa" : "transparent", outline: headOver ? `1px dashed ${UI_BLUE}` : "none", cursor: sec.hidden ? "pointer" : "default", fontSize: 11, fontWeight: 900, color: sec.color || "#7a8597", textTransform: "uppercase", letterSpacing: 0.4 }}>
+                      <span style={{ flex: 1, display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 9, height: 9, borderRadius: 2, background: sec.color || "#cfd7e3" }} />{sec.hidden ? `${closed ? "▸" : "▾"} ` : ""}
+                        {sec.line >= 0 && lines[sec.line]
+                          ? <NameInput value={lines[sec.line].name} placeholder={sec.label} onSave={(v) => renameLine(sec.line, v)} title="Rename this group" style={{ color: sec.color || "#33415a", textTransform: "uppercase", fontSize: 11, fontWeight: 900 }} />
+                          : sec.label}</span>
+                      <span style={{ color: "#7a8597", fontWeight: 800, textTransform: "none" }}>{sec.hidden ? `${sec.rows.length} · not in the video` : `${inG.length} · ${Math.round(inG.reduce((a, p) => a + p.out - p.in, 0))}s${sec.start != null ? ` · at ${clock(sec.start)}` : ""}`}</span>
+                    </div>
+                    {!sec.rows.length && sec.group && !sec.hidden && (
+                      <div onDragOver={(e) => { if (dragRef.current?.kind === "play") { e.preventDefault(); if (!headOver) setDropAt(`sec:${sec.key}`); } }}
+                        onDragLeave={() => headOver && setDropAt("")}
+                        onDrop={(e) => { e.preventDefault(); dropPlay(sec.group, null); }}
+                        style={{ padding: "8px 6px", borderRadius: 6, border: `1px dashed ${headOver ? UI_BLUE : "#cfd7e3"}`, background: headOver ? "#e6f0fa" : "#fff", fontSize: 11, fontWeight: 800, color: "#7a8597", textAlign: "center" }}>
+                        Empty — drag plays here, or pick this group in a play&apos;s menu
+                      </div>
+                    )}
+                    {!closed && sec.rows.map(({ p, g, i }) => {
+                      const isOff = off.includes(p.id);
+                      const item = layout.find((x) => x.play === p.id);
+                      const noFilm = access === "granted" && !files[p.path];
+                      const over = dropAt === `play:${p.id}`;
+                      const onNow = curPlay === p.id;
+                      return (
+                        <div key={p.id} draggable ref={(el) => { rowRefs.current[p.id] = el; }}
+                          onDragStart={() => { dragRef.current = { kind: "play", id: p.id }; }}
+                          onDragEnd={() => { dragRef.current = null; setDropAt(""); }}
+                          onDragOver={(e) => { if (dragRef.current?.kind === "play") { e.preventDefault(); if (!over) setDropAt(`play:${p.id}`); } }}
+                          onDragLeave={() => over && setDropAt("")}
+                          onDrop={(e) => { e.preventDefault(); dropPlay(g, p.id); }}
+                          style={{ display: "flex", gap: 4, alignItems: "center", fontSize: 11, fontWeight: 800, padding: "3px 6px", borderRadius: 6, cursor: "grab", background: onNow ? "#fff4d6" : "#f6f8fb", boxShadow: onNow ? "0 0 0 2px #f6a21d inset" : "none", borderLeft: `4px solid ${onNow ? "#f6a21d" : isOff || sec.hidden ? "#cfd7e3" : UI_BLUE}`, borderTop: over ? `2px solid ${UI_BLUE}` : "2px solid transparent", opacity: isOff || sec.hidden ? 0.55 : 1 }}>
+                          {onNow && <span title="On the preview now" style={{ color: "#b7791f", fontWeight: 900 }}>▶</span>}
+                          {!sec.hidden && <input type="checkbox" checked={!isOff} onChange={() => toggleOff(p.id)} title={isOff ? "Put it in" : "Leave it out"} />}
+                          <button type="button" disabled={!item} onClick={() => item && seek(item.start)} title={`${p.name} — click to watch it, drag to move it`}
+                            style={{ flex: 1, minWidth: 0, border: "none", background: "none", padding: 0, cursor: item ? "pointer" : "grab", textAlign: "left" }}>
+                            <PlayTag p={p} compact />
+                          </button>
+                          {noFilm && <span style={{ fontSize: 9, fontWeight: 900, color: "#a52a1e" }} title="This game isn't in the library folder on this computer">NO FILM</span>}
+                          <span style={{ color: "#7a8597", fontVariantNumeric: "tabular-nums" }}>{(p.out - p.in).toFixed(1)}s</span>
+                          <select value={g.key} onChange={(e) => moveTo(p.id, e.target.value)} title="Move it to another group"
+                            style={{ maxWidth: 92, fontSize: 10, fontWeight: 800, border: `1px solid ${assign[p.id] ? UI_BLUE : "#cfd7e3"}`, borderRadius: 6, padding: "1px 2px", background: "#fff", color: "#33415a" }}>
+                            {targets.map((tg) => <option key={tg.key} value={tg.key}>{tg.label}</option>)}
+                          </select>
+                          {!sec.hidden && <button type="button" style={mini} onClick={() => move(g, i, -1)} disabled={i === 0}>↑</button>}
+                          {!sec.hidden && <button type="button" style={mini} onClick={() => move(g, i, 1)} disabled={i === g.plays.length - 1}>↓</button>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+        <div style={{ display: "grid", gap: 8, minWidth: 0 }}>
           <canvas ref={canvasRef} width={W} height={H} style={{ width: "100%", aspectRatio: "16 / 9", borderRadius: 10, background: ICE }} />
           <video ref={filmRef} muted playsInline preload="auto" style={{ display: "none" }} />
           <video ref={filmRef2} muted playsInline preload="auto" style={{ display: "none" }} />
@@ -547,115 +818,44 @@ export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, f
               : <button type="button" style={btn(true)} onClick={doExport} disabled={!duration || !outline}>Export MP4</button>}
           </div>
           {msg && <div style={{ fontSize: 13, fontWeight: 800 }}>{msg}</div>}
-        </div>
-
-        <div style={{ display: "grid", gap: 10 }}>
-          <div style={box}>
-            <div style={head}>Graphics</div>
-            <div style={{ fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>Left panel turns through{lineman ? " (offensive line: career path, no stats)" : ""}:</div>
-            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-              {["stats", "career", "report"].map((k) => {
-                const has = !!panels[k];
-                if (k === "stats" && lineman) return null;
-                if (k === "career" && !lineman) return null;
-                const on = has && cardOn[k];
-                return (
-                  <button key={k} type="button" disabled={!has} onClick={() => setCardOn((x) => ({ ...x, [k]: !x[k] }))}
-                    title={has ? `${CARD_SECS[k]} s each turn` : k === "report" ? "No evaluations of him yet" : k === "stats" ? "No stats table for him" : "No career stops"}
-                    style={{ ...mini, ...(on ? { background: UI_BLUE, color: "#fff", borderColor: UI_BLUE } : {}), opacity: has ? 1 : 0.45 }}>
-                    {on ? "✓ " : ""}{CARD_NAMES[k]}
-                  </button>
-                );
-              })}
-            </div>
-            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800, color: "#33415a" }}>
-              <input type="checkbox" checked={showChip} onChange={(e) => setShowChip(e.target.checked)} /> Game chip, top left (vs opponent · year) — stays up, freezes into the next game
-            </label>
-            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800, color: "#33415a" }}>
-              <input type="checkbox" checked={showSection} onChange={(e) => setShowSection(e.target.checked)} /> Section label, bottom right of the film
-            </label>
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>His Film Manager circles and arrows show on every play that has one, from the snap until the moment it was set.</div>
-          </div>
-
-          <div style={box}>
-            <div style={head}>Music (optional)</div>
-            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-              <label style={{ ...btn(!music), display: "inline-block" }}>{music ? "Change" : "Add a music bed"}
-                <input type="file" accept="audio/*,.mp3,.m4a,.wav" style={{ display: "none" }} onChange={(e) => { openMusic(e.target.files?.[0]); e.target.value = ""; }} />
-              </label>
-              {music && <button type="button" style={mini} onClick={() => setMusic(null)}>Remove</button>}
-            </div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
-              {music ? `${music.file.name} · ${clock(music.duration)}${music.duration < duration ? ` — ends ${clock(duration - music.duration)} before the film` : ""}. Fades out over the last ${FADE} s.` : "None: the cut-up exports silent (the film's own sound isn't used)."}
-            </div>
-          </div>
-
-          <div style={box}>
-            <div style={head}>His plays</div>
-            {allSeasons.length > 0 && (
-              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
-                <span style={{ fontSize: 11, fontWeight: 800, color: "#7a8597" }}>Seasons</span>
-                {allSeasons.map((s2) => {
-                  const on = shownSeasons.includes(s2);
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 10, alignItems: "start" }}>
+            <div style={box}>
+              <div style={head}>Graphics</div>
+              <div style={{ fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>Left panel turns through{lineman ? " (offensive line: career path, no stats)" : ""}:</div>
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                {["stats", "career", "report"].map((k) => {
+                  const has = !!panels[k];
+                  if (k === "stats" && lineman) return null;
+                  if (k === "career" && !lineman) return null;
+                  const on = has && cardOn[k];
                   return (
-                    <button key={s2} type="button" onClick={() => toggleSeason(s2)} title={on ? "Take this season out" : "Add this season"} style={{ ...mini, ...(on ? { background: UI_BLUE, color: "#fff", borderColor: UI_BLUE } : {}) }}>
-                      {on ? "" : "+ "}{s2} ({plays.filter((p) => p.season === s2).length})
+                    <button key={k} type="button" disabled={!has} onClick={() => setCardOn((x) => ({ ...x, [k]: !x[k] }))}
+                      title={has ? `${CARD_SECS[k]} s each turn` : k === "report" ? "No evaluations of him yet" : k === "stats" ? "No stats table for him" : "No career stops"}
+                      style={{ ...mini, ...(on ? { background: UI_BLUE, color: "#fff", borderColor: UI_BLUE } : {}), opacity: has ? 1 : 0.45 }}>
+                      {on ? "✓ " : ""}{CARD_NAMES[k]}
                     </button>
                   );
                 })}
               </div>
-            )}
-
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
-                <span style={{ fontSize: 11, fontWeight: 900, color: "#33415a", flex: 1 }}>Sections + order — start a line with a time for a section (1:39 Contact Balance); traits order the plays (Vision + Patience)</span>
-                {rule != null && <button type="button" style={mini} onClick={() => setRule(null)} title="Back to the default: his traits, the most plays first">Default</button>}
+              <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800, color: "#33415a" }}>
+                <input type="checkbox" checked={showChip} onChange={(e) => setShowChip(e.target.checked)} /> Game chip, top left (vs opponent · year) — stays up, freezes into the next game
+              </label>
+              <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800, color: "#33415a" }}>
+                <input type="checkbox" checked={showSection} onChange={(e) => setShowSection(e.target.checked)} /> Section label, bottom right of the film
+              </label>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>His Film Manager circles and arrows show on every play that has one, from the snap until the moment it was set.</div>
+            </div>
+            <div style={box}>
+              <div style={head}>Music (optional)</div>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <label style={{ ...btn(!music), display: "inline-block" }}>{music ? "Change" : "Add a music bed"}
+                  <input type="file" accept="audio/*,.mp3,.m4a,.wav" style={{ display: "none" }} onChange={(e) => { openMusic(e.target.files?.[0]); e.target.value = ""; }} />
+                </label>
+                {music && <button type="button" style={mini} onClick={() => setMusic(null)}>Remove</button>}
               </div>
-              <textarea rows={Math.min(8, Math.max(3, ruleText.split("\n").length + 1))} value={ruleText} onChange={(e) => setRule(e.target.value)}
-                placeholder={"0:00 Vision + Patience\n1:39 Contact balance\n3:10 Pass pro"}
-                style={{ width: "100%", boxSizing: "border-box", border: "1px solid #cfd7e3", borderRadius: 8, padding: "6px 8px", fontSize: 12, fontWeight: 700, fontFamily: "inherit", lineHeight: 1.45, resize: "vertical" }} />
-              <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Inside a group: Great → Good → Okay → Neutral → Bad → Very bad. A play goes in the first line one of its traits is on; the rest go last in Other. Lines with a time are the sections on the timeline and the chapters in the description, as written (none: each trait group is one).</div>
-            </div>
-
-            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <button type="button" style={mini} onClick={() => setOff((x) => x.filter((id) => !list.some((p) => p.id === id)))}>All in</button>
-              <button type="button" style={mini} onClick={() => setOff((x) => [...new Set([...x, ...list.map((p) => p.id)])])}>All out</button>
-              {Object.keys(manual).length > 0 && <button type="button" style={mini} onClick={() => setManual({})} title="Undo the ↑↓ nudges">Clear nudges</button>}
-              <span style={{ flex: 1 }} />
-              {chapters.length > 1 && <button type="button" style={mini} onClick={() => navigator.clipboard?.writeText(chapterText).then(() => setMsg("Chapters copied."))}>Copy chapters</button>}
-            </div>
-            {raw === null && <div style={{ fontSize: 12, fontWeight: 700, color: "#7a8597" }}>Loading his plays…</div>}
-            {raw && !plays.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#a52a1e" }}>No plays tagged to him in the Film Manager yet. Cut and tag them there (or import from Premiere), then come back.</div>}
-            <div style={{ display: "grid", gap: 3, maxHeight: 620, overflowY: "auto" }}>
-              {sections.map((sec) => {
-                const inG = sec.rows.map((r) => r.p).filter((p) => !off.includes(p.id));
-                return (
-                  <div key={sec.key} style={{ display: "grid", gap: 3 }}>
-                    <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 6, fontSize: 11, fontWeight: 900, color: sec.color || "#7a8597", textTransform: "uppercase", letterSpacing: 0.4 }}>
-                      <span style={{ flex: 1, display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 9, height: 9, borderRadius: 2, background: sec.color || "#cfd7e3" }} />{sec.label}</span>
-                      <span style={{ color: "#7a8597", fontWeight: 800, textTransform: "none" }}>{inG.length} · {Math.round(inG.reduce((a, p) => a + p.out - p.in, 0))}s{sec.start != null ? ` · at ${clock(sec.start)}` : ""}</span>
-                    </div>
-                    {sec.rows.map(({ p, g, i }) => {
-                      const isOff = off.includes(p.id);
-                      const item = layout.find((x) => x.play === p.id);
-                      const noFilm = access === "granted" && !files[p.path];
-                      return (
-                        <div key={p.id} style={{ display: "flex", gap: 4, alignItems: "center", fontSize: 11, fontWeight: 800, padding: "3px 6px", borderRadius: 6, background: curPlay === p.id ? "#e6f0fa" : "#f6f8fb", borderLeft: `4px solid ${isOff ? "#cfd7e3" : UI_BLUE}`, opacity: isOff ? 0.5 : 1 }}>
-                          <input type="checkbox" checked={!isOff} onChange={() => toggleOff(p.id)} title={isOff ? "Put it in" : "Leave it out"} />
-                          <button type="button" disabled={!item} onClick={() => item && seek(item.start)} title={`${p.name} — click to watch it`}
-                            style={{ flex: 1, minWidth: 0, border: "none", background: "none", padding: 0, cursor: item ? "pointer" : "default", textAlign: "left" }}>
-                            <PlayTag p={p} compact />
-                          </button>
-                          {noFilm && <span style={{ fontSize: 9, fontWeight: 900, color: "#a52a1e" }} title="This game isn't in the library folder on this computer">NO FILM</span>}
-                          <span style={{ color: "#7a8597", fontVariantNumeric: "tabular-nums" }}>{(p.out - p.in).toFixed(1)}s</span>
-                          <button type="button" style={mini} onClick={() => move(g, i, -1)} disabled={i === 0}>↑</button>
-                          <button type="button" style={mini} onClick={() => move(g, i, 1)} disabled={i === g.plays.length - 1}>↓</button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
+                {music ? `${music.file.name} · ${clock(music.duration)}${music.duration < duration ? ` — ends ${clock(duration - music.duration)} before the film` : ""}. Fades out over the last ${FADE} s.` : "None: the cut-up exports silent (the film's own sound isn't used)."}
+              </div>
             </div>
           </div>
         </div>

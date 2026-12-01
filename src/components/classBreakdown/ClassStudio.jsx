@@ -21,7 +21,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { filmAt } from "../../utils/studio/timeline";
 import { drawCover, exportMp4, EXPORT } from "../../utils/studio/exportMp4";
 import { saveFileHandle, savedFileHandle } from "../../utils/film/library";
-import { drawFilm, drawIntro, drawNumbers, drawTitle, FACE, H, INTRO_SECONDS, VID, W } from "./draw";
+import { drawFilm, drawIntro, drawNumbers, drawTitle, FACE, H, INTRO_SECONDS, POS_GROUPS, VID, W } from "./draw";
+import { defaultFeatured, drawProgressBar } from "../../utils/video/progressBar";
+import { FeatureStar, IconButton, IconPicker } from "../video/ChapterIcon";
 
 const UI_BLUE = "#0055a5";
 const UI_GOLD = "#f6a21d";
@@ -53,6 +55,11 @@ export default function ClassStudio({ cb, onClose }) {
   const [cuts, setCuts] = useState(stored.cuts || {}); // { playerName: [{ in, out }] }
   const [tapes, setTapes] = useState({}); // playerName → { file, url, duration } | { handle, ask: true }
   const [sel, setSel] = useState(0); // the player being cut
+  // The progress bar (user, 2026-12-01): on / off, each section’s icon (a player’s: his position), the featured section.
+  const [barOn, setBarOn] = useState(stored.barOn ?? true);
+  const [barIcons, setBarIcons] = useState(stored.barIcons || {});
+  const [featuredPick, setFeaturedPick] = useState(stored.featured || null);
+  const [iconFor, setIconFor] = useState(null);
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [prog, setProg] = useState(null);
@@ -62,7 +69,7 @@ export default function ClassStudio({ cb, onClose }) {
   const filmRef = useRef(null);
   const tapeRef = useRef(null);
   const cancelRef = useRef(false);
-  useEffect(() => { save(storeKey, { marks, cuts }); }, [marks, cuts]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { save(storeKey, { marks, cuts, barOn, barIcons, featured: featuredPick }); }, [marks, cuts, barOn, barIcons, featuredPick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── The tapes: remembered handles, opened again (a click grants the rest). ──
   const openFile = async (name, file, handle) => {
@@ -174,7 +181,9 @@ export default function ClassStudio({ cb, onClose }) {
 
   // ── The frame at a moment ──
   const cache = useRef({});
-  useEffect(() => { cache.current = {}; }, [cb]);
+  useEffect(() => { cache.current = {}; }, [cb, barOn]);
+  // The bar on: no We-Draft.com logo under the panel (the bar runs there).
+  const fcb = useMemo(() => (barOn ? { ...cb, siteLogo: null } : cb), [cb, barOn]);
   const stillOf = (k, fn) => {
     if (!cache.current[k]) { const c = document.createElement("canvas"); c.width = W; c.height = H; fn(c.getContext("2d")); cache.current[k] = c; }
     return cache.current[k];
@@ -183,14 +192,14 @@ export default function ClassStudio({ cb, onClose }) {
   const overlayAt = (s, into) => {
     const sec = secAt(s);
     if (sec.key === "map") return stillOf("map", (c) => drawTitle(c, cb));
-    if (sec.key === "numbers") return stillOf("numbers", (c) => drawNumbers(c, cb));
+    if (sec.key === "numbers") return stillOf("numbers", (c) => drawNumbers(c, fcb));
     const local = s - startOf(sec.key);
     if (local < INTRO_SECONDS) {
       const c = into || introC.current || (introC.current = Object.assign(document.createElement("canvas"), { width: W, height: H }));
-      drawIntro(c.getContext("2d"), cb, sec.i, local);
+      drawIntro(c.getContext("2d"), fcb, sec.i, local);
       return c;
     }
-    return stillOf(`film${sec.i}`, (c) => drawFilm(c, cb, sec.i));
+    return stillOf(`film${sec.i}`, (c) => drawFilm(c, fcb, sec.i));
   };
 
   // ── Playback ──
@@ -202,7 +211,17 @@ export default function ClassStudio({ cb, onClose }) {
   const seek = (s) => { const v = faceRef.current; if (v) v.currentTime = Math.max(0, Math.min(duration, s)); setT(Math.max(0, Math.min(duration, s))); };
   const urls = useMemo(() => Object.fromEntries(Object.entries(tapes).filter(([, x]) => x.url).map(([n, x]) => [n, x.url])), [tapes]);
   const live = useRef({});
-  live.current = { face, marks, duration, layout, urls, playing, overlayAt };
+  // ── The progress bar: every section but the class map (a full-screen map) ──
+  const barChapters = marks && duration ? sections.map((s) => ({ t: startOf(s.key), id: s.key, label: s.label })) : [];
+  const posOf = (s) => (s.i != null ? String(cb.players[s.i]?.pos || "").toUpperCase().slice(0, 4) : "");
+  const defIcon = (s) => (s.key === "map" ? "vec:pin" : s.key === "numbers" ? "vec:hash" : posOf(s) || "vec:person");
+  const barIconMap = Object.fromEntries(sections.map((s) => [s.key, barIcons[s.key] ?? defIcon(s)]).filter(([, v]) => v));
+  const featured = barChapters.some((c) => c.id === featuredPick) ? featuredPick : defaultFeatured(barChapters);
+  const drawBar = (ctx, s) => {
+    if (!barOn || !barChapters.length || secAt(s).key === "map") return;
+    drawProgressBar(ctx, { accent: cb.theme.GOLD, dark: cb.theme.NAVY, t: s, total: duration, chapters: barChapters, icons: barIconMap, featured });
+  };
+  live.current = { face, marks, duration, layout, urls, playing, overlayAt, drawBar };
   useEffect(() => {
     let raf = 0;
     let lastUi = 0;
@@ -230,6 +249,7 @@ export default function ClassStudio({ cb, onClose }) {
           }
           if (v && v.readyState >= 2) drawCover(ctx, v, FACE);
           ctx.drawImage(L.overlayAt(now), 0, 0);
+          L.drawBar(ctx, now);
         } else {
           ctx.drawImage(L.overlayAt(0), 0, 0);
         }
@@ -291,6 +311,7 @@ export default function ClassStudio({ cb, onClose }) {
     const started = Date.now();
     setProg({ i: 0, n: 1, status: "Starting…" });
     const ovC = document.createElement("canvas");
+    const barC = Object.assign(document.createElement("canvas"), { width: W, height: H });
     ovC.width = W;
     ovC.height = H;
     try {
@@ -299,7 +320,15 @@ export default function ClassStudio({ cb, onClose }) {
         duration, faceFile: face.file, layout,
         files: Object.fromEntries(Object.entries(tapes).filter(([, x]) => x.file).map(([n, x]) => [n, x.file])),
         boxesAt: () => ({ VID, FACE }),
-        overlayAt: async (s) => overlayAt(s, ovC),
+        overlayAt: async (s) => {
+          const o = overlayAt(s, ovC);
+          if (!barOn || secAt(s).key === "map") return o;
+          const bc = barC.getContext("2d");
+          bc.clearRect(0, 0, W, H);
+          bc.drawImage(o, 0, 0);
+          drawBar(bc, s);
+          return barC;
+        },
         assetAt: async () => null,
         onProgress: (p) => setProg(p),
         isCancelled: () => cancelRef.current,
@@ -402,6 +431,36 @@ export default function ClassStudio({ cb, onClose }) {
               );
             })}
             {marks && <button type="button" style={{ ...mini, justifySelf: "start" }} onClick={() => navigator.clipboard?.writeText(chapters()).then(() => setMsg("YouTube chapters copied."))}>Copy YouTube chapters</button>}
+          </div>
+
+          {/* The progress bar (user, 2026-12-01): a player's icon is his position by default. */}
+          <div style={box}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ ...head, flex: 1 }}>Progress bar</div>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 800, color: "#33415a" }} title="A game-style progress bar along the bottom (in place of the We-Draft.com logo)">
+                <input type="checkbox" checked={barOn} onChange={(e) => setBarOn(e.target.checked)} /> On
+              </label>
+            </div>
+            {barOn && sections.map((s, i) => {
+              const pos = posOf(s);
+              const extras = [...new Set([pos, ...POS_GROUPS].filter(Boolean))].map((x) => ({ spec: x, label: x }));
+              return (
+                <div key={s.key} style={{ display: "grid", gap: 4 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <FeatureStar on={featured === s.key} onClick={() => setFeaturedPick(s.key)} />
+                    <IconButton spec={barIconMap[s.key] || ""} fallback={String(i + 1)} open={iconFor === s.key} onClick={() => setIconFor((x) => (x === s.key ? null : s.key))} />
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 800, color: "#1d2433", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.label}</span>
+                    {s.key === "map" && <span style={{ fontSize: 10, fontWeight: 800, color: "#9aa5b5" }}>bar hidden on the map</span>}
+                    {featured === s.key && <span style={{ fontSize: 10, fontWeight: 900, color: "#b7791f" }}>FEATURED</span>}
+                  </div>
+                  {iconFor === s.key && (
+                    <IconPicker value={barIcons[s.key]} extras={extras} onClose={() => setIconFor(null)}
+                      onPick={(v) => setBarIcons((m) => { const x = { ...m }; if (v == null) delete x[s.key]; else x[s.key] = v; return x; })} />
+                  )}
+                </div>
+              );
+            })}
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>★ = the featured section (the last by default) — the one this video sells. Position labels (QB, WR …) are in each icon list.</div>
           </div>
 
           {/* Cutting a tape */}
