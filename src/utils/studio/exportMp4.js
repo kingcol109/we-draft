@@ -246,7 +246,7 @@ export async function exportMp4(writable, opts) {
       if (as) ctx.drawImage(as, 0, 0, width, height);
       if (tagAt) tagAt(ctx, t);
       await video.add(t, 1 / fps); // eslint-disable-line no-await-in-loop
-      if (i % 15 === 0) onProgress({ i, n, status: `Frame ${i + 1} of ${n}` });
+      if (i % 15 === 0) onProgress({ i, n, status: `Rendering… ${Math.floor((100 * (i + 1)) / n)}%` }); // (a percentage — user, 2026-12-01)
     }
     await pumpAudio(Infinity);
     onProgress({ i: n, n, status: "Finishing the file…" });

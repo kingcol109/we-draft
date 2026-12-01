@@ -35,6 +35,7 @@ import SavedVideos from "./studio/SavedVideos";
 import { CMP_ATT, GR_STAT_DEFAULTS, cmpAttOf, gameLine, grPosGroup } from "../utils/youtube/gameReviewStats";
 import { filmLeaders } from "../utils/film/filmLeaders";
 import WdLogo from "../assets/Logo2.png";
+import { savedReviewThumb } from "../utils/youtube/thumbOpen";
 import KcsLogo from "../assets/KingColdSports.png";
 
 const TEMPLATES = { thumbnail: [{ id: "icecold", name: "Ice Cold" }, { id: "gamereview", name: "Game Review" }, { id: "portal", name: "Transfer Portal" }, { id: "filmlive", name: "Film Breakdown Live" }], outline: [{ id: "icecold", name: "Ice Cold" }, { id: "filmlive", name: "Film Breakdown Live" }] };
@@ -248,6 +249,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
         setPt((x) => ({ ...x, kind: ptKind, fromName: pl.PortalOriginalSchool || (resolved ? pl.PriorSchool : pl.School) || "", toName, ...portalDefaults(ptKind, toName), wordsTouched: false }));
       }
       if (!restore) setSavedId(null);
+      if (isReview && !restore) await applyReviewThumb(pl.id).catch(() => null);
       setGrGames(null);
       setGrStats(null);
       setMsg(c.problem || (!c.photos.action.length && kind === "thumbnail" ? "He has no action shots in Photos, so this is his headshot. Add one in Content → Photos, or paste or upload a cutout below." : ""));
@@ -283,7 +285,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
     : isPt
       ? { kind: pt.kind, first, last, kicker: pt.kicker, headline: pt.headline, from: schoolOf(pt.fromName), to: schoolOf(pt.toName), photo, adjust, brandLogo: WdLogo, layout: pt.layout, flip: pt.flip === true }
       : isGr
-      ? { name: `${first} ${last}`.trim(), headline: g.headline, color: g.color, accent: g.accent, headColor: g.headColor, dotColor: g.dotColor, dots: g.dots, texture: g.texture, mesh: g.mesh, featureName: !!g.featureName, nameColor: g.nameColor, photo, adjust, brandLogo: WdLogo, logoWhite: g.logoWhite, photoBehind: g.photoBehind, layout: g.layout }
+      ? { name: `${first} ${last}`.trim(), headline: g.headline, color: g.color, accent: g.accent, headColor: g.headColor, dotColor: g.dotColor, dots: g.dots, texture: g.texture, mesh: g.mesh, featureName: !!g.featureName, nameColor: g.nameColor, photo, adjust, brandLogo: WdLogo, logoWhite: g.logoWhite, photoBehind: g.photoBehind, layout: g.layout, badge: g.badge }
       : { name: `${first} ${last}`.trim(), tag, nameSize, tagSize, photo, adjust, logo, showLogo, iceEdge, seed }), [kind, isGr, isPt, isFl, gr, fl, pt, schoolBy, first, last, sub, table, games, number, logo, cta, fillWindow, tag, nameSize, tagSize, photo, adjust, showLogo, iceEdge, seed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The images: the photo cut out (or as it is), the rest as they are.
@@ -363,7 +365,15 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
         stats: gameLine(g, statOptions(p.espn, grSeason, null, g), p.player.Position, grStats),
       };
     }),
-  } : null), [p, first, last, grPalette, logo, pickedGames, schools, grSeason, grStats]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The 30 s open (gameReviewFrame drawIntro): the thumbnail's photo, his
+    // number, size, recruiting, his high school.
+    card: {
+      photo: photo && !photo.startsWith("data:") ? photo : p.photos?.action?.[0]?.url || "",
+      number, ht: p.player.Height || "", wt: p.player.Weight || "",
+      stars: Number(p.player.RecruitStars) || 0, rank: p.player.RecruitRank || "", recruitYear: p.player.RecruitYear || "",
+      hs: p.player.HighSchool || "", state: p.player.State || "",
+    },
+  } : null), [p, first, last, grPalette, logo, pickedGames, schools, grSeason, grStats, photo, number]); // eslint-disable-line react-hooks/exhaustive-deps
   // Every stat he has in the games picked (the chips), Comp/Att first for a passer.
   const grStatOptions = useMemo(() => {
     if (!p) return [];
@@ -390,8 +400,11 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
     if (!p) return;
     const id = p.player.id;
     const prev = grSaved[id] || {};
-    const thumb = (await grPreviewRef.current?.thumb?.()) || prev.thumb || "";
-    const data = { kind: "gamereview", playerId: id, first, last, status: prev.status || "draft", design: { palette: grPalette, games: grGames, stats: grStats }, thumb, updatedAt: Date.now() };
+    // The main thumb: his Game Review thumbnail (the one open, else the draft's, else his newest) — its
+    // saved image; the frame's picture only when he has none.
+    const rt = await savedReviewThumb(id, savedId || prev.design?.thumbId || null).catch(() => null);
+    const thumb = rt?.thumb || (await grPreviewRef.current?.thumb?.()) || prev.thumb || "";
+    const data = { kind: "gamereview", playerId: id, first, last, status: prev.status || "draft", design: { palette: grPalette, games: grGames, stats: grStats, thumbId: rt?.id || prev.design?.thumbId || null }, thumb, updatedAt: Date.now() };
     try {
       // merge: the studio's plan (design.run / sections) stays.
       await setDoc(doc(db, "videoSaves", `gamereview_${id}`), JSON.parse(JSON.stringify(data)), { merge: true });
@@ -400,9 +413,26 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
       if (!quiet) setMsg("Draft saved.");
     } catch (e) { setMsg(`Couldn't save the draft: ${e.message}`); }
   };
+  // His Game Review thumbnail into the package's Thumbnail (user, 2026-12-01: "make sure the right
+  // thumb is loading as the main thumb for this video"): the one his draft is tied to, else his newest.
+  async function applyReviewThumb(pid, preferId = null) {
+    const t = await savedReviewThumb(pid, preferId);
+    if (!t?.design) return null;
+    const d = t.design;
+    if (d.first) setFirst(d.first);
+    if (d.last) setLast(d.last);
+    if (d.photo) setPhoto(d.photo);
+    setCutout(d.cutout !== false);
+    setAdjust(d.adjust || NO_ADJUST);
+    if (d.gr) setGr({ ...GR_DEFAULTS, ...d.gr });
+    setSavedId(t.id);
+    return t;
+  }
   const grOpenSaved = async (pl, to) => {
     const d = grSaved[pl.id]?.design || {};
-    await pick(pl);
+    await pick(pl, true);
+    setSavedId(null);
+    await applyReviewThumb(pl.id, d.thumbId || null).catch(() => null);
     setGrGames(Array.isArray(d.games) ? d.games : null);
     setGrStats(Array.isArray(d.stats) ? d.stats : null);
     if (d.palette) setGrPalette(d.palette);
@@ -427,7 +457,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
       if (!env || env.tpl !== tpl || tpl === "ice") return;
       const [x, y] = grPoint(e);
       const boxes = isPt ? portalThumbBoxes(input, env) : gameReviewBoxes(input, env);
-      const order = isPt ? ["kicker", "headline", "name", "schools", "logo", "oldLogo", "photo"] : ["name", "headline", "logo", "photo"];
+      const order = isPt ? ["kicker", "headline", "name", "schools", "logo", "oldLogo", "photo"] : ["name", "headline", "badge", "logo", "photo"];
       const inBox = (b) => b && b[2] > 0 && x >= b[0] - 12 && x <= b[0] + b[2] + 12 && y >= b[1] - 12 && y <= b[1] + b[3] + 12;
       const hit = order.find((k) => inBox(boxes[k]));
       if (!hit) return;
@@ -546,7 +576,7 @@ export default function AdminYouTubeGraphics({ kind: kindProp, pkg = "" }) {
     return <GameReviewStudio key={p?.player.id || "none"} player={p?.player || null} onClose={() => setEditing(false)} />;
   }
   if (isReview && editing === "edit" && p && grFrame) {
-    return <GameReviewEdit player={p.player} frame={grFrame} fileBase={fileName(`${first}-${last}-game-review`) || "game-review"} onClose={() => setEditing(false)} onChapters={setChapters} />;
+    return <GameReviewEdit player={p.player} frame={grFrame} thumbId={savedId || grSaved[p.player.id]?.design?.thumbId || null} fileBase={fileName(`${first}-${last}-game-review`) || "game-review"} onClose={() => setEditing(false)} onChapters={setChapters} fonts={grFonts} setFonts={setGrFonts} />;
   }
   if (pkg && editing && p && studioSvg) {
     return <IceStudio player={p.player} outlineSvg={studioSvg} makeOutline={makeOutline} hasStats={!!table?.rows?.length} fileBase={fileName(`${first}-${last}-ice-cold-cut-up`) || "ice-cold-cut-up"} onClose={() => setEditing(false)} onChapters={setChapters} />;

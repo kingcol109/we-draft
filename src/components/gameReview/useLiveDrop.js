@@ -31,9 +31,16 @@ export default function useLiveDrop(lib, who, { create = true } = {}) {
     return d;
   }, [lib.root, lib.access, whoKey, create]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Takes still being saved (stopped, files not closed yet): already in the
+  // edit and the takes, but their files aren't readable until saved().
+  const pending = useRef(new Map()); // stem → take
+  const busy = useRef(new Set()); // file names not readable yet
+  const [saving, setSaving] = useState([]);
+
   const refresh = useCallback(async (d = dir) => {
     if (!d) { setTakes([]); return; }
-    const [ts, ed] = await Promise.all([listTakes(d).catch(() => []), readEdit(d, who).catch(() => null)]);
+    const [disk, ed] = await Promise.all([listTakes(d).catch(() => []), readEdit(d, who).catch(() => null)]);
+    const ts = [...disk, ...[...pending.current.values()].filter((p) => !disk.some((t) => t.stem === p.stem))];
     // Takes the edit hasn't seen go on the end (or replace their clip).
     let e = ed || { v: 1, clips: [] };
     const fresh = unseenTakes(e, ts);
@@ -67,7 +74,7 @@ export default function useLiveDrop(lib, who, { create = true } = {}) {
   const files = useRef(new Map());
   useEffect(() => { files.current = new Map(); }, [dir]);
   const file = useCallback(async (name) => {
-    if (!name) return null;
+    if (!name || busy.current.has(name)) return null;
     if (!files.current.has(name)) files.current.set(name, fileIn(dir, name).catch(() => null));
     const f = await files.current.get(name);
     if (!f) files.current.delete(name);
@@ -83,5 +90,28 @@ export default function useLiveDrop(lib, who, { create = true } = {}) {
     setTakes((ts) => (ts || []).filter((x) => x.stem !== t.stem));
   };
 
-  return { dir, write, takes, edit, setEdit, msg, setMsg, open, refresh, file, removeTake };
+  // The studio's Stop: the take (recorder's take.final) goes into the edit
+  // and the takes now; saved() lets its files be read once they're closed.
+  const addPending = (t) => {
+    if (!t?.stem) return;
+    pending.current.set(t.stem, t);
+    [t.film, t.face].filter(Boolean).forEach((n) => { busy.current.add(n); files.current.delete(n); });
+    setSaving((s) => [...s.filter((x) => x !== t.stem), t.stem]);
+    setTakes((ts) => [...(ts || []).filter((x) => x.stem !== t.stem), t]);
+    setEdit((e) => {
+      if (!unseenTakes(e, [t]).length) return e;
+      const next = addTake(e, t);
+      return { ...next, seen: [...new Set([...(e.seen || []), t.stem])] };
+    });
+  };
+  const saved = (t, ok = true) => {
+    if (!t?.stem) return;
+    pending.current.delete(t.stem);
+    [t.film, t.face].filter(Boolean).forEach((n) => { busy.current.delete(n); files.current.delete(n); });
+    setSaving((s) => s.filter((x) => x !== t.stem));
+    if (!ok) setEdit((e) => ({ ...e, clips: (e.clips || []).filter((c) => c.take !== t.stem) }));
+    refresh();
+  };
+
+  return { dir, write, takes, edit, setEdit, msg, setMsg, open, refresh, file, removeTake, saving, addPending, saved };
 }

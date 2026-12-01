@@ -536,7 +536,13 @@ async function runTick(db, { now = Date.now(), log = () => {}, forceSlate = fals
       metaUpdate.calendarSeason = CONFIG.SEASON;
     }
     const wk = currentWeek(calendar, now);
-    if (!wk) { summary.idle = "no current week"; return summary; }
+    if (!wk) {
+      // Saved too (with a fetched calendar), so api/live-ingest.js's idle
+      // gate sees the check happened and doesn't run again every minute.
+      summary.idle = "no current week";
+      await metaRef(db).set({ ...metaUpdate, lastTick: { at: now, idle: summary.idle }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      return summary;
+    }
     summary.week = `${wk.seasonType} ${wk.week}`;
 
     const slate = (await db.collection("liveSlate").doc("current").get()).data() || {};
@@ -777,4 +783,4 @@ async function ingestOneGame(db, providerGameId) {
   return ingestFinalGame(db, game, game.status === "final" ? (level === "live" ? "live" : "free") : level);
 }
 
-module.exports = { CONFIG, currentWeek, runTick, ingestOneGame, withoutStaleState, enrich, storePlays };
+module.exports = { CONFIG, currentWeek, isOn, runTick, ingestOneGame, withoutStaleState, enrich, storePlays };

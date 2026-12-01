@@ -223,4 +223,27 @@ async function videoTrafficSources(db, videoId) {
   return { trafficSources };
 }
 
-module.exports = { syncAnalytics, videoTotals, videoDaily, dailyOps, firstWindows, writePlayerRollup, videoTrafficSources, LIFETIME_START };
+// Edit analytics (user, 2026-12-01: "connect the edit metadata to video performance so we can use
+// retention rates to see what best practices are for editing"): one video's lifetime audience
+// retention curve — at each 1% of the video, the share of views still watching (audienceWatchRatio,
+// can pass 1 with rewatches) and how that compares with similar-length YouTube videos
+// (relativeRetentionPerformance, 0–1, 0.5 = typical). Kept on the video: ytVideos.{id}.retention.
+// Small videos can come back empty (YouTube's privacy floor) — points: [].
+async function videoRetention(db, videoId) {
+  if (!m.ID_RE.test(String(videoId || ""))) throw g.httpError(400, "Bad video ID.");
+  const { id: channelId } = await configuredChannel(db);
+  const v = (await db.collection("ytVideos").doc(videoId).get()).data();
+  if (!v) throw g.httpError(404, "That video isn't tracked.");
+  const today = m.pacificDay();
+  const from = v.yt?.publishedAt ? m.pacificDay(Date.parse(v.yt.publishedAt)) : LIFETIME_START;
+  const rep = await g.analyticsQuery(db, channelId, {
+    startDate: from, endDate: today, metrics: "audienceWatchRatio,relativeRetentionPerformance",
+    dimensions: "elapsedVideoTimeRatio", filters: `video==${videoId}`, sort: "elapsedVideoTimeRatio",
+  });
+  const points = m.rowsToObjects(rep).map((r) => [Number(r.elapsedVideoTimeRatio) || 0, Number(r.audienceWatchRatio) || 0, r.relativeRetentionPerformance == null ? null : Number(r.relativeRetentionPerformance)]);
+  const retention = { from, to: today, points, fetchedAt: Date.now() };
+  await db.collection("ytVideos").doc(videoId).set({ retention }, { merge: true });
+  return { retention };
+}
+
+module.exports = { syncAnalytics, videoTotals, videoDaily, dailyOps, firstWindows, writePlayerRollup, videoTrafficSources, videoRetention, LIFETIME_START };

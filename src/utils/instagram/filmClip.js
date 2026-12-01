@@ -190,7 +190,7 @@ export async function renderFilmClip({ items, files, frame, win, onProgress = ()
         const t = i / CLIP_FPS;
         await Promise.all(outs.map((o) => o.source.add(t, 1 / CLIP_FPS))); // eslint-disable-line no-await-in-loop
         i += 1;
-        if (i % 10 === 0) onProgress({ i, n, status: `Frame ${i} of ${n}` });
+        if (i % 10 === 0) onProgress({ i, n, status: `Rendering… ${Math.floor((100 * i) / n)}%` });
       }
       await it2.return?.(); // eslint-disable-line no-await-in-loop
     }
@@ -232,7 +232,7 @@ export async function brandClip({ src, frame, onProgress = () => {}, isCancelled
       if (frame) ctx.drawImage(frame, 0, 0);
       await o.source.add(t, d); // eslint-disable-line no-await-in-loop
       i += 1;
-      if (i % 10 === 0) onProgress({ i, n, status: `Frame ${i} of ${n}` });
+      if (i % 10 === 0) onProgress({ i, n, status: `Rendering… ${Math.floor((100 * i) / n)}%` });
     }
     onProgress({ i: n, n, status: "Finishing…" });
     await o.output.finalize();

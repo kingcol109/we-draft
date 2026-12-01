@@ -464,11 +464,12 @@ function SaveBar({ type, defaultName, stateNow, caption, svgs, post, setPost, on
           <WhenPicker value={when} onChange={setWhen} />
           <button onClick={scheduleIt} disabled={busy || !!hold || !!holdPublish || !Number.isFinite(fromLocalInput(when))} style={{ ...btn(true), background: STATUS.scheduled[1], padding: "5px 14px", opacity: busy ? 0.5 : 1 }}>Schedule</button>
           <button onClick={() => setWhen("")} disabled={busy} style={linkBtn}>Never mind</button>
+          <span style={{ width: "100%", fontSize: "10px", fontWeight: 700, color: "#8a97ab" }}>Scheduled posts go out on the hour (:00). Pick an on-the-hour time, or use Post now when it can&apos;t wait.</span>
         </div>
       )}
       {status === "scheduled" && (
         <div style={{ marginTop: "6px", fontSize: "11px", fontWeight: 800, color: STATUS.scheduled[1] }}>
-          Scheduled for {fmtET(post.ig?.scheduledAt)} — change the time or cancel it in Saved posts.
+          Scheduled for {fmtET(post.ig?.scheduledAt)}. It goes out at the first top of the hour after that. Change the time, cancel it, or Post now (time sensitive) in Saved posts.
         </div>
       )}
       {status === "published" && (
@@ -530,6 +531,22 @@ function SavedPosts({ version, onOpen, setMsg }) {
     } catch (e) {
       setMsg(`Couldn't change it: ${e.message}`);
     } finally {
+      setMine((n) => n + 1);
+    }
+  };
+  // Post now (user, 2026-12-01): the schedule runs hourly at :00, so a
+  // time-sensitive scheduled post can be forced through here.
+  const [forcing, setForcing] = useState("");
+  const postNow = async (p) => {
+    if (!window.confirm(`Post "${p.name}" to @wedraftsite now instead of ${fmtET(p.ig?.scheduledAt)}?`)) return;
+    setForcing(p.id);
+    try {
+      const r = await igApi("publish-now", { postId: p.id });
+      setMsg(r.pending ? `"${p.name}" is still processing on Instagram. Resume it from Saved posts in a minute.` : `Posted "${p.name}".`);
+    } catch (e) {
+      setMsg(`Couldn't post it: ${e.message}`);
+    } finally {
+      setForcing("");
       setMine((n) => n + 1);
     }
   };
@@ -617,6 +634,10 @@ function SavedPosts({ version, onOpen, setMsg }) {
                     ) : (
                       <div style={{ display: "flex" }}>
                         <button onClick={() => setChanging({ id: p.id, when: toLocalInput(p.ig?.scheduledAt || nextHour()) })} style={{ ...linkBtn, padding: "3px 0 0" }}>Change time</button>
+                        {p.ig?.scheduleReady !== false && (
+                          <button onClick={() => postNow(p)} disabled={!!forcing} title="Time sensitive: post it now instead of waiting for the hourly run"
+                            style={{ ...linkBtn, padding: "3px 0 0", marginLeft: "8px", color: "#15803d", opacity: forcing ? 0.5 : 1 }}>{forcing === p.id ? "Posting…" : "Post now"}</button>
+                        )}
                         <button onClick={() => cancelSchedule(p)} style={{ ...linkBtn, padding: "3px 0 0", marginLeft: "auto", color: "#a52a1e" }}>Cancel</button>
                       </div>
                     )}

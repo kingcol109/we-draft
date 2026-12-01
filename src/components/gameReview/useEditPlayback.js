@@ -11,6 +11,13 @@
 // screen. A clip that runs straight on from the last (same take, its in =
 // the last one's out) just keeps playing.
 //
+// Seamless (user, 2026-12-01: "still a weird flash in between clips"): both
+// pairs stay opaque and stacked — the one on screen on top (shown / pairStyle)
+// — so the waiting pair's frame is really painted (an opacity-0 video can
+// come up black for a frame). At the cut the new pair starts a frame early
+// and only comes on top once it has drawn a playing frame
+// (requestVideoFrameCallback); until then the old pair holds its last frame.
+//
 // → { filmV, faceV (the pair on screen — .current), filmRefs, faceRefs (both
 // pairs, to render), active (0 / 1: which pair is up), T, tl, total, … }.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -33,6 +40,24 @@ export default function useEditPlayback({ clips, file, win = window }) {
   const [active, setActiveState] = useState(0);
   const activeRef = useRef(0);
   const setActive = (k) => { activeRef.current = k; setActiveState(k); };
+  // Which pair is on top (can trail `active` by a frame at a cut).
+  const [shown, setShownState] = useState(0);
+  const shownRef = useRef(0);
+  const setShown = (k) => {
+    if (shownRef.current === k) return;
+    shownRef.current = k;
+    [filmRefs, faceRefs].forEach((rs) => rs.forEach((r, j) => { if (r.current) r.current.style.zIndex = j === k ? "2" : "1"; }));
+    setShownState(k);
+  };
+  // On top once it has drawn a frame (or 150 ms, whichever first).
+  const reveal = (k) => {
+    const v = filmRefs[k].current;
+    if (!v?.requestVideoFrameCallback) { setShown(k); return; }
+    let done = false;
+    const go = () => { if (done) return; done = true; if (activeRef.current === k) setShown(k); };
+    v.requestVideoFrameCallback(go);
+    setTimeout(go, 150);
+  };
   // The pair on screen, as refs (filmV.current = the shown film video).
   const filmV = useMemo(() => ({ get current() { return filmRefs[activeRef.current].current; } }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const faceV = useMemo(() => ({ get current() { return faceRefs[activeRef.current].current; } }), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -41,6 +66,13 @@ export default function useEditPlayback({ clips, file, win = window }) {
   const [playing, setPlaying] = useState(false);
   const playingRef = useRef(false);
   playingRef.current = playing;
+  // The clip the pair on screen is showing (by id — survives edits), and the
+  // seeks in flight: the clock leaves the playhead alone while one is, and an
+  // older seek that finishes late does nothing (user, 2026-12-01: the
+  // playhead froze / jumped while editing).
+  const onClip = useRef(null);
+  const seekGen = useRef(0);
+  const seeking = useRef(0);
   // What each pair has loaded: { film, face } file names, and the clip it's parked on.
   const loaded = useRef([{ film: "", face: "" }, { film: "", face: "" }]);
   const parked = useRef([null, null]);
@@ -57,6 +89,7 @@ export default function useEditPlayback({ clips, file, win = window }) {
     loaded.current[k][which] = name;
     const u = await urlOf(name);
     if (loaded.current[k][which] !== name) return;
+    if (!u) loaded.current[k][which] = ""; // still saving / missing: load it next time
     if (u) v.src = u; else v.removeAttribute("src");
     await new Promise((res) => { if (!u || v.readyState >= 1) res(); else { v.addEventListener("loadedmetadata", res, { once: true }); v.addEventListener("error", res, { once: true }); } });
   };
@@ -104,37 +137,52 @@ export default function useEditPlayback({ clips, file, win = window }) {
     const x = Math.max(0, Math.min(total, t));
     tRef.current = x;
     setT(x);
+    // Parked without playing = stopped (it used to stay "playing" on a still frame).
+    if (!keep && playingRef.current) { playingRef.current = false; setPlaying(false); }
     const hit = clipAt(clips, x);
     if (!hit) return;
-    const k = activeRef.current;
-    await park(k, hit.clip, hit.local);
-    sound(k, hit.clip);
-    stopPair(1 - k);
-    if (keep) run(k, hit.clip);
-    prime(hit.i);
+    const gen = ++seekGen.current;
+    seeking.current += 1;
+    try {
+      const k = activeRef.current;
+      await park(k, hit.clip, hit.local);
+      if (gen !== seekGen.current) return; // a newer seek took over
+      onClip.current = hit.clip.id;
+      setShown(k);
+      sound(k, hit.clip);
+      stopPair(1 - k);
+      if (keep && playingRef.current) run(k, hit.clip);
+      prime(hit.i);
+    } finally { seeking.current -= 1; }
   };
-  const play = () => { if (!clips.length) return; if (tRef.current >= total - 0.05) tRef.current = 0; setPlaying(true); seekTo(tRef.current, true); };
-  const pause = () => { setPlaying(false); [0, 1].forEach(stopPair); };
+  const play = () => { if (!clips.length) return; if (tRef.current >= total - 0.05) tRef.current = 0; playingRef.current = true; setPlaying(true); seekTo(tRef.current, true); };
+  const pause = () => { playingRef.current = false; setPlaying(false); [0, 1].forEach(stopPair); };
   const toggle = () => (playingRef.current ? pause() : play());
 
   // While playing: the clock follows the film on screen; at a clip's out, the cut.
   useEffect(() => {
     if (!playing) return undefined;
     let id = 0;
-    let busy = false;
     const tick = () => {
       id = win.requestAnimationFrame(tick);
-      if (busy) return;
+      if (seeking.current) return;
       const k = activeRef.current;
       const f = filmRefs[k].current;
-      const hit = clipAt(clips, tRef.current);
-      if (!f || !hit) return;
-      const c = hit.clip;
-      if (f.currentTime >= c.out - 0.02 || f.ended) {
+      if (!f || !tl.length) return;
+      // The clip on screen, found by id: after an edit (moved, trimmed) the
+      // clock follows the film where that clip now sits.
+      const i = tl.findIndex((x) => x.id === onClip.current);
+      if (i < 0) { seekTo(Math.min(tRef.current, total), true); return; }
+      const c = tl[i];
+      const hit = { i, clip: c };
+      if (f.currentTime < c.in - 0.1) { seekTo(c.start, true); return; } // its in moved past the film
+      // A frame and a half early: play() takes a moment to get going.
+      if (f.currentTime >= c.out - 0.05 || f.ended) {
         const nx = tl[hit.i + 1];
         if (!nx) { pause(); tRef.current = total; setT(total); return; }
         // Runs straight on: keep playing, the clock moves into the next clip.
         if (nx.take === c.take && Math.abs(nx.in - c.out) < 0.05 && !f.ended) {
+          onClip.current = nx.id;
           tRef.current = nx.start + Math.max(0, f.currentTime - nx.in);
           setT(tRef.current);
           prime(hit.i + 1);
@@ -143,18 +191,19 @@ export default function useEditPlayback({ clips, file, win = window }) {
         const j = 1 - k;
         if (parked.current[j]?.id === nx.id) {
           // The cut: the waiting pair starts and comes up; this one stops.
+          onClip.current = nx.id;
           sound(j, nx);
           run(j, nx);
           setActive(j);
-          stopPair(k);
+          reveal(j);
+          stopPair(k); // holds its last frame until the new pair is up
           parked.current[k] = null;
           tRef.current = nx.start;
           setT(nx.start);
           prime(hit.i + 1);
           return;
         }
-        busy = true;
-        seekTo(nx.start, true).finally(() => { busy = false; });
+        seekTo(nx.start, true);
         return;
       }
       tRef.current = c.start + Math.max(0, f.currentTime - c.in);
@@ -169,5 +218,7 @@ export default function useEditPlayback({ clips, file, win = window }) {
   useEffect(() => { parked.current = [null, null]; if (!playingRef.current && clips.length) seekTo(Math.min(tRef.current, total), false); }, [clips]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hit = clipAt(clips, T);
-  return { tl, total, filmV, faceV, filmRefs, faceRefs, active, T, tRef, playing, seekTo, play, pause, toggle, hit };
+  // For the videos' style: both opaque, stacked, the shown pair on top.
+  const pairStyle = (k) => ({ position: k ? "absolute" : "relative", ...(k ? { inset: 0 } : null), zIndex: shown === k ? 2 : 1 });
+  return { tl, total, filmV, faceV, filmRefs, faceRefs, active, shown, pairStyle, T, tRef, playing, seekTo, play, pause, toggle, hit };
 }

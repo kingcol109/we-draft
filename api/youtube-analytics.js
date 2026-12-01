@@ -172,6 +172,7 @@ module.exports = async function handler(req, res) {
       case "edit-disconnect": await require("../server/youtube-analytics/edit").disconnectEdit(db); return res.status(200).json({ ok: true });
       case "set-thumbnail": return res.status(200).json(await require("../server/youtube-analytics/edit").setVideoThumbnail(db, uid, body));
       case "traffic": return res.status(200).json(await require("../server/youtube-analytics/analytics").videoTrafficSources(db, body.videoId));
+      case "retention": return res.status(200).json(await require("../server/youtube-analytics/analytics").videoRetention(db, body.videoId));
       default: return res.status(400).json({ error: "unknown action" });
     }
   } catch (e) {

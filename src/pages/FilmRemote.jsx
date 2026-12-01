@@ -341,7 +341,22 @@ function CutPanel({ s, t, cmd }) {
 // Record (user, 2026-11-30): the PC's Game Review recording (Videos →
 // Packages → Game Review) — REC / pause / stop once Live Drop is allowed on the PC. The clock runs here off the PC's last report.
 function RecBar({ s, cmd, compact = false }) {
-  const r = s.rec || {};
+  // A tap shows at once (user, 2026-12-01: REC took a while to change); the
+  // PC's report settles it (or 6 s pass).
+  const r0 = s.rec || {};
+  const [pend, setPend] = useState(null); // { v, at }
+  useEffect(() => {
+    if (!pend) return;
+    const ok = pend.v === "start" ? r0.on && !r0.paused : pend.v === "stop" ? !r0.on : pend.v === "pause" ? !!r0.paused : !r0.paused;
+    if (ok) setPend(null);
+  }, [r0.on, r0.paused, pend]);
+  useEffect(() => { if (!pend) return undefined; const id = setTimeout(() => setPend(null), 6000); return () => clearTimeout(id); }, [pend]);
+  const go = (v) => { setPend({ v, at: Date.now() }); cmd("rec", { v }); };
+  const r = !pend ? r0
+    : pend.v === "start" ? { ...r0, on: true, paused: false, t0: pend.at }
+      : pend.v === "stop" ? { ...r0, on: false, paused: false }
+        : pend.v === "pause" ? { ...r0, paused: true, el: r0.on && r0.t0 ? pend.at - r0.t0 : r0.el || 0 }
+          : { ...r0, paused: false, t0: pend.at - (r0.el || 0) };
   const [, tick] = useState(0);
   useEffect(() => { if (!r.on || r.paused) return undefined; const id = setInterval(() => tick((x) => x + 1), 500); return () => clearInterval(id); }, [r.on, r.paused]);
   if (!r.can) return null;
@@ -350,9 +365,9 @@ function RecBar({ s, cmd, compact = false }) {
   const red = "#c0262d";
   if (compact) {
     return !r.armed ? null : r.on ? (
-      <button type="button" onClick={() => cmd("rec", { v: "stop" })} style={{ minHeight: 40, borderRadius: 10, border: "none", background: red, color: "#fff", fontSize: 14, fontWeight: 900, padding: "0 12px", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>■ {t}</button>
+      <button type="button" onClick={() => go("stop")} style={{ minHeight: 40, borderRadius: 10, border: "none", background: red, color: "#fff", fontSize: 14, fontWeight: 900, padding: "0 12px", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>■ {t}</button>
     ) : (
-      <button type="button" onClick={() => cmd("rec", { v: "start" })} style={{ minHeight: 40, borderRadius: 10, border: `2px solid ${red}`, background: "transparent", color: "#ff8a80", fontSize: 14, fontWeight: 900, padding: "0 12px", flexShrink: 0 }}>● REC</button>
+      <button type="button" onClick={() => go("start")} style={{ minHeight: 40, borderRadius: 10, border: `2px solid ${red}`, background: "transparent", color: "#ff8a80", fontSize: 14, fontWeight: 900, padding: "0 12px", flexShrink: 0 }}>● REC</button>
     );
   }
   return (
@@ -371,10 +386,10 @@ function RecBar({ s, cmd, compact = false }) {
             <span style={{ flex: 1 }} />
             {r.on ? (
               <>
-                <button type="button" style={big()} onClick={() => cmd("rec", { v: r.paused ? "resume" : "pause" })}>{r.paused ? "▶ Resume" : "❚❚ Pause"}</button>
-                <button type="button" style={big(true, red)} onClick={() => cmd("rec", { v: "stop" })}>■ Stop</button>
+                <button type="button" style={big()} onClick={() => go(r.paused ? "resume" : "pause")}>{r.paused ? "▶ Resume" : "❚❚ Pause"}</button>
+                <button type="button" style={big(true, red)} onClick={() => go("stop")}>■ Stop</button>
               </>
-            ) : <button type="button" style={{ ...big(true, red), minWidth: 160 }} onClick={() => cmd("rec", { v: "start" })}>● REC</button>}
+            ) : <button type="button" style={{ ...big(true, red), minWidth: 160 }} onClick={() => go("start")}>● REC</button>}
           </>
         )}
       </div>
@@ -713,7 +728,14 @@ export default function FilmRemote() {
   useEffect(() => { try { localStorage.setItem("wd.film.remote.pick", pickOpen ? "open" : "closed"); } catch { /* private window */ } }, [pickOpen]);
 
   useEffect(() => watchState(setState, (e) => setErr(e.message)), []);
-  useEffect(() => watchPlay((p) => { recv.current = performance.now(); setPlay(p); setOpt(null); }), []);
+  // Each command carries q (increasing); the Game Review studio echoes the
+  // last q it ran in its reports. A report from before the last tap is
+  // stale (user, 2026-12-01: scrubbing made the playhead jump all over —
+  // the PC's reports of the in-between seeks landed after the drop), so the
+  // tap's own picture stays until the PC has caught up. Reports with no q
+  // (the Viewer) settle it as before.
+  const lastQ = useRef(0);
+  useEffect(() => watchPlay((p) => { recv.current = performance.now(); setPlay(p); if (p?.q == null || p.q >= lastQ.current) setOpt(null); }), []);
   useEffect(() => {
     filmPeople().then((ps) => setPeople(ps.sort((a, b) => String(a.name).localeCompare(String(b.name))))).catch((e) => setErr(e.message));
     listGames().then(setGames).catch(() => {});
@@ -722,6 +744,8 @@ export default function FilmRemote() {
 
   // The PC is live when its heartbeat is recent.
   const live = !!play && Date.now() - (play.ms || 0) < 15000;
+  // (Never more than 4 s on the tap's own picture, should the PC miss one.)
+  useEffect(() => { if (!opt) return undefined; const id = setTimeout(() => setOpt(null), 4000); return () => clearTimeout(id); }, [opt]);
   const playing = opt?.playing ?? !!play?.playing;
   const rate = opt?.rate ?? play?.rate ?? 1;
   const base = opt?.t ?? play?.t ?? 0;
@@ -731,8 +755,11 @@ export default function FilmRemote() {
   const [drawUp, setDrawUp] = useState(false);
   const drawLink = useRef(null);
   const cmd = (type, args) => {
-    if (drawLink.current) { drawLink.current.send({ t: "cmd", type, args: args || {} }); return; }
-    sendCmd(type, args).catch((e) => setErr(e.message));
+    const q = Math.max(Date.now(), lastQ.current + 1);
+    lastQ.current = q;
+    const a = { ...(args || {}), q };
+    if (drawLink.current) { drawLink.current.send({ t: "cmd", type, args: a }); return; }
+    sendCmd(type, a).catch((e) => setErr(e.message));
   };
   const toggle = () => { setOpt((o) => ({ ...o, playing: !playing, t: tNow, ms: performance.now() })); cmd("toggle"); };
   const skip = (s) => { setOpt((o) => ({ ...o, t: Math.max(0, tNow + s), ms: performance.now() })); cmd("skip", { s }); };

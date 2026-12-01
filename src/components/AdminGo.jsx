@@ -38,6 +38,8 @@ import { gradeLabel } from "../utils/gradeScale";
 import { loadBlurbs, saveBlurb } from "../utils/prospectBlurbs";
 import { NFL_TARGETS_DOC } from "../utils/nflTargets";
 import { enterPortal, withdrawPortal, resolvePortal, applyMove } from "../utils/portalMoves";
+import { loadPortalPool } from "../utils/portalData";
+import { loadManual, manualCommit, manualEnter, manualKey, manualWithdraw, poolBase, saveManual } from "../utils/portalManualStore";
 import { igApi, cleanUsername } from "../utils/instagram/api";
 import { loadStats } from "../utils/printLayouts";
 import { useCareerPath } from "./PlayerEligibilityInfo";
@@ -269,15 +271,38 @@ function BlurbCard({ r, value, onSaved, flash, bare = false }) {
 }
 
 // ── Portal ──
+// We-Draft players move on their own record (utils/portalMoves.js); everyone else — any FBS player in
+// the Portal Sim pool, or one typed in by hand — goes in as a manual entry (config/portalManual,
+// utils/portalManualStore.js — the desktop Manual Entries' writes), which the public portal reads live
+// (user, 2026-12-01: "the portal manager in go needs to include non we-draft players").
 function PortalTask({ players, update, flash }) {
   const [q, setQ] = useState("");
-  const [picking, setPicking] = useState(null); // the player choosing his new school
+  const [picking, setPicking] = useState(null); // { wd: player } | { key, e } — choosing his new school
   const [busy, setBusy] = useState("");
+  const [manual, setManual] = useState(null); // config/portalManual entries
+  const [poolData, setPoolData] = useState(null); // the Portal Sim pool ({ pool, locks }) | false
+  const [hand, setHand] = useState(null); // { n, pos, from } — adding one by hand
+  useEffect(() => {
+    let c = false;
+    loadManual().then((m) => { if (!c) setManual(m); }).catch(() => { if (!c) setManual({}); });
+    loadPortalPool().then((d) => { if (!c) setPoolData(d); }).catch(() => { if (!c) setPoolData(false); });
+    return () => { c = true; };
+  }, []);
   const t = norm(q);
+  const wdIds = useMemo(() => new Set(players.map((p) => p.id)), [players]);
+  const schoolOf = useMemo(() => Object.fromEntries((poolData?.pool?.teams || []).map((x) => [x.slug, x.school])), [poolData]);
   const inPortal = players.filter((p) => p.InPortal).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   const found = t.length >= 2 ? players.filter((p) => norm(`${nameOf(p)} ${p.School} ${p.Position}`).includes(t)).slice(0, 20) : [];
+  // Manual entries for players who aren't on We-Draft (a We-Draft player's shows on his own row).
+  const others = Object.entries(manual || {}).filter(([, e]) => !(e.wd && wdIds.has(e.wd)));
+  const othersIn = others.filter(([, e]) => e.st === "u").sort((a, b) => String(a[1].n).localeCompare(String(b[1].n)));
+  const poolFound = t.length >= 2 && poolData ? poolData.pool.players
+    .filter((x) => !(x.wdId && wdIds.has(x.wdId)) && norm(`${x.name} ${schoolOf[x.team] || ""} ${x.pos}`).includes(t))
+    .sort((x, y) => (y.stars || 0) - (x.stars || 0))
+    .slice(0, 15) : [];
+  const handFound = t.length >= 2 ? others.filter(([k, e]) => k.startsWith("m:") && norm(`${e.n} ${e.from} ${e.pos}`).includes(t)) : [];
 
-  // Writes a move; the toast's Undo puts the old fields back.
+  // We-Draft players: writes a move; the toast's Undo puts the old fields back.
   const run = async (p, move) => {
     setBusy(p.id);
     try {
@@ -294,16 +319,45 @@ function PortalTask({ players, update, flash }) {
     if (window.confirm(`${nameOf(p)} committed to ${school}?${move.eligible !== p.Eligible ? `\n\nMoves him to the ${move.eligible} class (slug updates Feb 1).` : ""}`)) run(p, move);
   };
 
+  // Everyone else: a manual entry.
+  const saveM = async (key, entry, what) => {
+    setBusy(key);
+    try {
+      await saveManual(key, entry);
+      setManual((m) => ({ ...(m || {}), [key]: entry }));
+      flash(`${entry.n}: ${what}`);
+    } catch (e) { flash(`Couldn't save: ${e.message}`); } finally { setBusy(""); }
+  };
+  const enterPool = (x) => {
+    const base = poolBase(x, { schoolOf, locks: poolData.locks });
+    if (window.confirm(`Move ${base.n} (${base.from || "?"}) into the Transfer Portal?`)) { const e = manualEnter(base); saveM(manualKey(e), e, "in the portal"); }
+  };
+  const enterAgain = (key, e) => { if (window.confirm(`${e.n} back in the portal (uncommitted)?`)) { const n = manualEnter({ ...e }); delete n.to; delete n.cd; saveM(key, n, "in the portal"); } };
+  const withdrawM = (key, e) => { if (window.confirm(`${e.n} withdrew — stays at ${e.from}?`)) saveM(key, manualWithdraw(e), "withdrew"); };
+  const commitM = (key, e, school) => { setPicking(null); if (window.confirm(`${e.n} committed to ${school}?`)) saveM(key, manualCommit(e, school), `committed to ${school}`); };
+  const addHand = () => {
+    const n = hand.n.trim();
+    const from = hand.from.trim();
+    if (!n || !from) { flash("Enter his name and the school he's leaving."); return; }
+    const e = manualEnter({ n, pos: hand.pos, sub: "", from });
+    const key = manualKey(e);
+    if (manual?.[key] && !window.confirm(`${n} already has an entry. Replace it?`)) return;
+    setHand(null);
+    setQ("");
+    saveM(key, e, "in the portal");
+  };
+
+  const chip = (text, bg) => <div style={{ marginTop: 4, marginRight: 6, display: "inline-block", fontSize: 11, fontWeight: 900, color: "#fff", background: bg, borderRadius: 999, padding: "2px 9px" }}>{text}</div>;
   const row = (p) => (
     <div key={p.id} style={card}>
       <div>
         <div style={{ fontSize: 17, fontWeight: 900, color: INK }}>{nameOf(p)}</div>
         <div style={{ fontSize: 13, fontWeight: 700, color: "#5f6b7a" }}>{p.Position} · {p.School} · {p.Eligible}</div>
-        {p.InPortal && <div style={{ marginTop: 4, display: "inline-block", fontSize: 11, fontWeight: 900, color: "#fff", background: GOLD, borderRadius: 999, padding: "2px 9px" }}>IN THE PORTAL{p.PortalOriginalSchool ? ` · from ${p.PortalOriginalSchool}` : ""}</div>}
+        {p.InPortal && chip(`IN THE PORTAL${p.PortalOriginalSchool ? ` · from ${p.PortalOriginalSchool}` : ""}`, GOLD)}
       </div>
       {p.InPortal ? (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          <button type="button" disabled={busy === p.id} onClick={() => setPicking(p)} style={big(GREEN)}>Committed to…</button>
+          <button type="button" disabled={busy === p.id} onClick={() => setPicking({ wd: p })} style={big(GREEN)}>Committed to…</button>
           <button type="button" disabled={busy === p.id} onClick={() => withdraw(p)} style={big("#7a8597", false)}>Withdrew</button>
         </div>
       ) : (
@@ -311,21 +365,78 @@ function PortalTask({ players, update, flash }) {
       )}
     </div>
   );
+  // A manual entry (or a pool player without one yet).
+  const mrow = (key, e, poolP = null) => {
+    const name = e?.n || poolP?.name;
+    const from = e?.from || (poolP && schoolOf[poolP.team]) || "";
+    const pos = e?.pos || poolP?.pos || "";
+    const id = key || `pool:${poolP?.id}`;
+    return (
+      <div key={id} style={card}>
+        <div>
+          <div style={{ fontSize: 17, fontWeight: 900, color: INK }}>{name}</div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: "#5f6b7a" }}>{[pos, from, poolP?.stars ? `${poolP.stars}★` : e?.s ? `${e.s}★` : ""].filter(Boolean).join(" · ")}</div>
+          {chip(key?.startsWith("m:") ? "ADDED BY HAND" : "NOT ON WE-DRAFT", "#7a8597")}
+          {e?.st === "u" && chip(`IN THE PORTAL · from ${e.from}`, GOLD)}
+          {e?.st === "c" && chip(`COMMITTED · ${e.to}`, GREEN)}
+          {e?.st === "w" && chip(`WITHDREW · stays at ${e.from}`, "#8a5a00")}
+        </div>
+        {e?.st === "u" ? (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <button type="button" disabled={busy === key} onClick={() => setPicking({ key, e })} style={big(GREEN)}>Committed to…</button>
+            <button type="button" disabled={busy === key} onClick={() => withdrawM(key, e)} style={big("#7a8597", false)}>Withdrew</button>
+          </div>
+        ) : e ? (
+          <button type="button" disabled={busy === key} onClick={() => enterAgain(key, e)} style={big(BLUE, false)}>{busy === key ? "Saving…" : "Back in the portal"}</button>
+        ) : (
+          <button type="button" disabled={busy === id || !poolData} onClick={() => enterPool(poolP)} style={big(BLUE)}>{busy === id ? "Saving…" : "Move to portal"}</button>
+        )}
+      </div>
+    );
+  };
 
+  const nIn = inPortal.length + othersIn.length;
   return (
     <div style={{ display: "grid", gap: 10 }}>
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search any 2027–2030 player or school" style={field} />
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search any player — We-Draft or not — or a school" style={field} />
       {t.length >= 2 && (
         <>
-          <SectionHead text={`Search · ${found.length}${found.length === 20 ? "+" : ""}`} />
-          {!found.length && <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Nobody matches.</div>}
+          <SectionHead text={`We-Draft players · ${found.length}${found.length === 20 ? "+" : ""}`} />
+          {!found.length && <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>No We-Draft player matches.</div>}
           {found.map(row)}
+          <SectionHead text={`Not on We-Draft · ${poolData === null ? "loading…" : poolFound.length + handFound.length}`} />
+          {poolData === false && <div style={{ ...card, color: RED, fontWeight: 800 }}>Couldn&apos;t load the FBS pool — add him by hand below.</div>}
+          {handFound.map(([k, e]) => mrow(k, e))}
+          {poolFound.map((x) => { const k = manualKey({ pid: x.id }); return mrow(manual?.[k] ? k : null, manual?.[k] || null, x); })}
+          {!hand ? (
+            <button type="button" onClick={() => setHand({ n: q.trim(), pos: "QB", from: "" })} style={big(INK, false)}>+ Add “{q.trim()}” by hand</button>
+          ) : (
+            <div style={card}>
+              <div style={{ fontSize: 15, fontWeight: 900, color: INK }}>Into the portal, by hand</div>
+              <input value={hand.n} onChange={(e) => setHand((h) => ({ ...h, n: e.target.value }))} placeholder="His name" style={field} />
+              <div style={{ display: "grid", gridTemplateColumns: "110px 1fr", gap: 8 }}>
+                <select value={hand.pos} onChange={(e) => setHand((h) => ({ ...h, pos: e.target.value }))} style={field}>
+                  {["QB", "RB", "WR", "TE", "OL", "EDGE", "DL", "LB", "DB", "K", "P"].map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+                <input value={hand.from} onChange={(e) => setHand((h) => ({ ...h, from: e.target.value }))} placeholder="School he's leaving" list="go-portal-schools" style={field} />
+                <datalist id="go-portal-schools">{[...new Set(Object.values(schoolOf))].sort().map((x) => <option key={x} value={x} />)}</datalist>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <button type="button" onClick={addHand} style={big(BLUE)}>Into the portal</button>
+                <button type="button" onClick={() => setHand(null)} style={big("#7a8597", false)}>Cancel</button>
+              </div>
+            </div>
+          )}
         </>
       )}
-      <SectionHead text={`In the portal now · ${inPortal.length}`} />
-      {!inPortal.length && <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Nobody's in the portal. Search above to move someone in.</div>}
+      <SectionHead text={`In the portal now · ${nIn}`} />
+      {!nIn && <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Nobody&apos;s in the portal. Search above to move someone in.</div>}
       {inPortal.map(row)}
-      {picking && <SchoolPicker player={picking} onPick={(s) => commit(picking, s)} onClose={() => setPicking(null)} />}
+      {othersIn.map(([k, e]) => mrow(k, e))}
+      {picking && (
+        <SchoolPicker player={picking.wd || { First: picking.e.n }}
+          onPick={(sc) => (picking.wd ? commit(picking.wd, sc) : commitM(picking.key, picking.e, sc))} onClose={() => setPicking(null)} />
+      )}
     </div>
   );
 }

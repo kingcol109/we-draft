@@ -27,12 +27,13 @@
 // bumps), Withdrew → withdrawPortal, dated from the entry. Remove leaves his
 // record alone. "Sync player pages" re-applies every entry (older ones).
 import { useEffect, useMemo, useState } from "react";
-import { deleteField, doc, FieldPath, getDoc, setDoc, Timestamp, updateDoc } from "firebase/firestore";
+import { doc, getDoc, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { activePortalSeason } from "../utils/eligibility";
 import { enterPortal, resolvePortal, withdrawPortal } from "../utils/portalMoves";
 import { fetchPortalBoard, lastNameOf, loadPortalPool, manualKey, starsWithLocks } from "../utils/portalData";
 import TransferStars from "./TransferStars";
+import { saveManual } from "../utils/portalManualStore";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -147,8 +148,7 @@ export default function AdminPortalManual({ allPlayers = [] }) {
   const save = async (key, entry) => {
     setBusy(true); setError(""); setNote("");
     try {
-      if (!(await getDoc(REF())).exists()) await setDoc(REF(), { entries: {} });
-      await updateDoc(REF(), new FieldPath("entries", key), entry === null ? deleteField() : entry);
+      await saveManual(key, entry); // (the same write Admin → Go's portal job makes — utils/portalManualStore.js)
       setEntries((prev) => { const n = { ...prev }; if (entry === null) delete n[key]; else n[key] = entry; return n; });
       if (entry) {
         try { const n = await syncPlayer(entry); if (n) setNote(n); }

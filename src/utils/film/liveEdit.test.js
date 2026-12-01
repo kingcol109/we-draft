@@ -1,4 +1,4 @@
-import { addTake, chapters, clipAt, clipsFromTake, editLength, move, moveRun, playAt, playMarks, runOf, split, takeLength, timed, toggleRun, trim, unseenTakes } from "./liveEdit";
+import { addTake, chapterAt, chapterList, chapters, cutRange, clipAt, clipsFromTake, editLength, move, moveRun, playAt, playMarks, runOf, split, takeLength, timed, toggleRun, trim, unseenTakes } from "./liveEdit";
 
 const take = (stem, events, extra = {}) => ({ stem, film: `${stem}.mp4`, face: `${stem} facecam.mp4`, log: { events, plays: [{ id: "a", n: 1, opp: "West Virginia", year: "2025" }, { id: "b", n: 2, opp: "Baylor", year: "2025" }], ...extra } });
 
@@ -82,4 +82,33 @@ test("drops add into a section, never swap", () => {
   expect(dropInRun(ids, mk, "z", "e")).toEqual({ ids: ["a", "b", "c", "d", "z", "e"], markers: ["a", "c"] });
   // Downward moves land before the target too.
   expect(dropInRun(ids, mk, "a", "e").ids).toEqual(["b", "c", "d", "a", "e"]);
+});
+
+test("cut a stretch out, across clips", () => {
+  const cs = [{ id: "a", take: "t1", in: 0, out: 10 }, { id: "b", take: "t2", in: 5, out: 15 }];
+  // 8..12 in edit time: a keeps 0–8, b loses its first 2 s.
+  expect(cutRange(cs, 12, 8).map(({ id, in: i, out: o }) => [id, i, o])).toEqual([["a", 0, 8], ["b", 7, 15]]);
+  // Inside one clip: it becomes two.
+  expect(cutRange(cs, 2, 4).map(({ id, in: i, out: o }) => [id, i, o])).toEqual([["a", 0, 2], ["a~4000", 4, 10], ["b", 5, 15]]);
+  // A sliver left behind goes; the whole of b goes.
+  expect(cutRange(cs, 0.1, 20).map((c) => c.id)).toEqual([]);
+  expect(cutRange(cs, 3, 3)).toBe(cs);
+});
+
+test("chapter list: an Intro for the open, renames kept by id", () => {
+  const clip = { id: "c", take: "t1", in: 0, out: 120, marks: [
+    { t: 0, playId: "a", opp: "West Virginia", year: 2025 }, { t: 20, playId: "b", opp: "Baylor", year: 2025 }, { t: 60, playId: "c2", opp: "Rice", year: 2025 },
+  ] };
+  const plain = chapterList([clip]);
+  expect(plain.map((c) => [c.t, c.id])).toEqual([[0, "a"], [20, "b"], [60, "c2"]]);
+  // A 30 s open: Intro at 0, the play on at 30 starts there, the rest as they were.
+  const withIntro = chapterList([clip], null, { intro: 30, names: { b: "The deep ball" } });
+  expect(withIntro.map((c) => [c.t, c.label])).toEqual([[0, "Intro"], [30, "The deep ball"], [60, "Play 3 · vs Rice '25"]]);
+  expect(chapterAt(withIntro, 45)).toMatchObject({ label: "The deep ball", n: 2, total: 3 });
+  // Taken out / put in by hand.
+  const edited = chapterList([clip], null, { hidden: ["b"], added: [{ id: "x1", t: 90, label: "Wrap-up" }] });
+  expect(edited.map((c) => [c.t, c.id, c.label])).toEqual([[0, "a", "Play 1 · vs West Virginia '25"], [60, "c2", "Play 3 · vs Rice '25"], [90, "x1", "Wrap-up"]]);
+  // Taking out the first: the next one starts at 0.
+  expect(chapterList([clip], null, { hidden: ["a"] })[0]).toMatchObject({ t: 0, id: "b" });
+  expect(chapters([clip])).toBe("0:00 Play 1 · vs West Virginia '25\n0:20 Play 2 · vs Baylor '25\n1:00 Play 3 · vs Rice '25");
 });

@@ -144,6 +144,25 @@ export function split(clips, id, at) {
   return [...clips.slice(0, i), { ...c, out: r3(at) }, { ...c, id: `${c.id}~${Math.round(at * 1000)}`, in: r3(at) }, ...clips.slice(i + 1)];
 }
 export const remove = (clips, id) => clips.filter((c) => c.id !== id);
+/** Cut a stretch out of the edit (user, 2026-12-01): edit time a..b, across
+ *  clips — what's before and after it stays (a clip cut in the middle becomes
+ *  two), anything left shorter than MIN_CLIP goes. */
+export function cutRange(clips, a, b) {
+  const lo = Math.max(0, Math.min(a, b));
+  const hi = Math.max(a, b);
+  if (hi - lo < 0.01) return clips;
+  const out = [];
+  timed(clips).forEach(({ start, end, ...c }) => {
+    if (end <= lo || start >= hi) { out.push(c); return; }
+    const left = start < lo && lo - start >= MIN_CLIP;
+    if (left) out.push({ ...c, out: r3(c.in + (lo - start)) });
+    if (end > hi && end - hi >= MIN_CLIP) {
+      const at = r3(c.in + (hi - start));
+      out.push({ ...c, id: left ? `${c.id}~${Math.round(at * 1000)}` : c.id, in: at });
+    }
+  });
+  return out;
+}
 /** Move clip `id` to position `to` (its index in the list after the move). */
 export function move(clips, id, to) {
   const i = clips.findIndex((c) => c.id === id);
@@ -157,18 +176,43 @@ export function move(clips, id, to) {
  *  number), one a section ("Section 2", before the first = "Intro"); without,
  *  one a game ("Play 1 · vs West Virginia '25"). "0:00" first. */
 export function chapters(clips, secOf = null) {
-  const clock = (s) => { const t = Math.floor(s); const h = Math.floor(t / 3600); const m = Math.floor((t % 3600) / 60); const x = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+  return chaptersText(chapterList(clips, secOf));
+}
+const chClock = (s) => { const t = Math.floor(s); const h = Math.floor(t / 3600); const m = Math.floor((t % 3600) / 60); const x = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+/** The chapters as a list: [{ t, id, label }], the first at 0. id stays put across edits (a
+ *  section's number, else the play's id) so a renamed chapter keeps its name (names: { id: label }
+ *  — user, 2026-12-01: "let the user edit the chapter names"). intro: an open's length — an
+ *  "Intro" chapter at 0 and the rest from its end. */
+// hidden: ids taken out; added: [{ id, t, label }] put in by hand (edit time) — user, 2026-12-01:
+// "let user get rid of and add chapters". The first chapter always starts at 0 (YouTube's rule).
+export function chapterList(clips, secOf = null, { intro = 0, names = {}, hidden = [], added = [] } = {}) {
   const pm = playMarks(clips);
   const useSec = secOf && Object.values(secOf).some((v) => v > 0);
-  const out = [];
+  let out = [];
   pm.forEach((m, i) => {
     const what = m.kind === "hs" ? `High school${m.year ? ` ${m.year}` : ""}` : `${m.opp ? `vs ${m.opp}` : m.name || "Play"}${m.year ? ` '${String(m.year).slice(-2)}` : ""}`;
     const key = useSec ? (secOf[m.playId] ? `Section ${secOf[m.playId]}` : "Intro") : what;
     const label = useSec ? key : `Play ${i + 1} · ${what}`;
-    if (!out.length || out[out.length - 1].key !== key) out.push({ t: m.t, key, label });
+    if (!out.length || out[out.length - 1].key !== key) out.push({ t: m.t, key, id: useSec ? key : m.playId || `p${i}`, label });
   });
-  if (out.length) out[0].t = 0;
-  return out.map((x) => `${clock(x.t)} ${x.label}`).join("\n");
+  if (intro > 0 && out.length) {
+    const before = out.filter((x) => x.t < intro);
+    const after = out.filter((x) => x.t >= intro);
+    if (before.length && (!after.length || after[0].t > intro + 1)) after.unshift({ ...before[before.length - 1], t: intro });
+    out = [{ t: 0, key: "intro", id: "intro", label: "Intro" }, ...after];
+  } else if (out.length) out[0].t = 0;
+  const gone = new Set(hidden);
+  out = [...out.filter((x) => !gone.has(x.id)), ...(added || []).filter((x) => x && Number.isFinite(x.t)).map((x) => ({ t: x.t, id: x.id, label: x.label || "Chapter", added: true }))]
+    .sort((a, b) => a.t - b.t);
+  if (out.length) out[0] = { ...out[0], t: 0 };
+  return out.map((x) => ({ t: x.t, id: x.id, label: String(names[x.id] ?? x.label), ...(x.added ? { added: true } : {}) }));
+}
+export const chaptersText = (list) => list.map((x) => `${chClock(x.t)} ${x.label}`).join("\n");
+/** The chapter on at t (and its number): { ...chapter, n, total } or null. */
+export function chapterAt(list, t) {
+  let i = -1;
+  list.forEach((x, k) => { if (x.t <= t + 1e-6) i = k; });
+  return i < 0 ? null : { ...list[i], n: i + 1, total: list.length };
 }
 
 // ── The run: which plays the review shows, in what order (the studio's list) ──

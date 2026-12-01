@@ -461,12 +461,20 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
     if (!t) return;
     takeRef.current = null;
     setRec((r) => ({ ...r, on: false, paused: false, el: t.elapsed(), saving: true }));
+    // Into the Live Editor now (a redo takes its clip's place); the files finish behind it.
+    const done = t.stop();
+    drop.addPending(t.final);
+    setRedo(null);
     try {
-      const { files } = await t.stop();
+      const { files, ms } = await done;
+      console.info(`Game Review: take ${t.n} saved in ${(ms / 1000).toFixed(1)} s`);
       setRec((r) => ({ ...r, saving: false, files, stem: t.stem, firstPlay: t.firstPlay || null }));
-      setRedo(null);
-      drop.refresh(); // into the edit (a redo takes its clip's place)
-    } catch (e) { setRecMsg(`Couldn't finish the take: ${e.message}`); setRec((r) => ({ ...r, saving: false })); }
+      drop.saved(t.final);
+    } catch (e) {
+      setRecMsg(`Couldn't finish the take: ${e.message}`);
+      setRec((r) => ({ ...r, saving: false }));
+      drop.saved(t.final, false);
+    }
   }
   // ↻ Redo take: the last take is thrown away and recorded again from the play it started on.
   const redoNext = useRef(false);
@@ -530,9 +538,12 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
 
   // ── The iPad remote (/film/remote): its commands run here; what's up and the playback go back to it. ──
   const run = useRef(null);
+  const ackQ = useRef(0); // the remote's last command run (its q), echoed in the playback report
+  const reportNow = useRef(null);
   run.current = (c) => {
     const a = api.current;
     const x = c.args || {};
+    if (Number(x.q) > ackQ.current) { ackQ.current = Number(x.q); clearTimeout(reportNow.t); reportNow.t = setTimeout(() => reportNow.current?.(), 60); }
     switch (c.type) {
       case "pickPlayer": if (x.person?.key) pick(x.person); break;
       case "toggle": a?.toggle(); break;
@@ -614,18 +625,21 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
   playRef.current = { curId: cur?.id || null, range: cur?.range || null };
   useEffect(() => {
     let last = null;
-    const id = setInterval(() => {
+    const report = () => {
       const a = api.current;
       const now = Date.now();
       const p = a ? { playing: !a.paused(), t: Math.round((a.time() || 0) * 10) / 10, rate: a.rate() || 1, dur: Math.round((a.duration() || 0) * 10) / 10 } : { playing: false, t: 0, rate: 1, dur: 0 };
       const { curId, range: r } = playRef.current;
       const predicted = last ? last.t + (last.playing ? ((now - last.ms) / 1000) * last.rate : 0) : null;
-      const changed = !last || last.playing !== p.playing || last.rate !== p.rate || Math.abs(last.dur - p.dur) > 0.5 || last.curId !== curId || Math.abs(predicted - p.t) > 0.75 || now - last.ms > 5000;
+      const q = ackQ.current;
+      const changed = !last || last.q !== q || last.playing !== p.playing || last.rate !== p.rate || Math.abs(last.dur - p.dur) > 0.5 || last.curId !== curId || Math.abs(predicted - p.t) > 0.75 || now - last.ms > 5000;
       if (!changed) return;
-      last = { ...p, curId, ms: now };
-      putPlay({ ...p, curId, rin: r?.in ?? null, rout: r?.out ?? null, ms: now });
-    }, 400);
-    return () => clearInterval(id);
+      last = { ...p, curId, q, ms: now };
+      putPlay({ ...p, curId, q, rin: r?.in ?? null, rout: r?.out ?? null, ms: now });
+    };
+    reportNow.current = report;
+    const id = setInterval(report, 400);
+    return () => { clearInterval(id); clearTimeout(reportNow.t); reportNow.current = null; };
   }, []);
 
   // ── The finder ──
@@ -785,7 +799,7 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
               )}
             </div>
             <div style={{ fontSize: 12, fontWeight: 700, color: MUTED }}>
-              {rec?.saving ? "Saving the take…"
+              {rec?.saving ? `Saving take ${rec.n} — it's already in the Live Editor; it plays there once saved.`
                 : rec?.files ? `Saved take ${rec.n} to Live Drop — it's in the Live Editor.`
                   : "Records the film (1080p) and your face cam as two files, your mic on both so they line up, plus a log of which play came up when — straight into Live Drop. REC here or on the iPad."}
               {recMsg && <span style={{ color: "#ff9b8f" }}> {recMsg}</span>}

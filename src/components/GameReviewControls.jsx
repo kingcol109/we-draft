@@ -150,8 +150,9 @@ export default function GameReviewControls({ gr, setGr, selected, setSelected, a
         : <Slider name="Dots" value={gr.dots} min={0} max={1.5} step={0.05} reset={1} fmt={(v) => (v ? `${Math.round(v * 100)}%` : "Off")} onChange={(v) => set({ dots: v })} />}
       <label style={{ ...small, display: "flex", gap: "6px", alignItems: "center" }}><input type="checkbox" checked={gr.logoWhite !== false} onChange={(e) => set({ logoWhite: e.target.checked })} /> White We-Draft logo</label>
       <label style={{ ...small, display: "flex", gap: "6px", alignItems: "center" }}><input type="checkbox" checked={!!gr.photoBehind} onChange={(e) => set({ photoBehind: e.target.checked })} /> Player behind the words</label>
+      {!gr.featureName && <label style={{ ...small, display: "flex", gap: "6px", alignItems: "center" }}><input type="checkbox" checked={gr.badge !== false} onChange={(e) => set({ badge: e.target.checked })} /> GAME REVIEW tag under the headline</label>}
 
-      <LayoutEditor elements={GR_ELEMENTS} labels={GR_LABELS} layout={gr.layout} setLayout={(fn) => setGr((g) => ({ ...g, layout: fn(g.layout || {}) }))}
+      <LayoutEditor elements={gr.featureName || gr.badge === false ? GR_ELEMENTS.filter((k) => k !== "badge") : GR_ELEMENTS} labels={GR_LABELS} layout={gr.layout} setLayout={(fn) => setGr((g) => ({ ...g, layout: fn(g.layout || {}) }))}
         selected={selected} setSelected={setSelected} adjust={adjust} setAdjust={setAdjust} storageKey={storageKey} templateName={templateName} setMsg={setMsg}
         noSpacing={["logo"]} lineSpacing={gr.featureName ? ["name", "headline"] : ["headline"]} />
     </>

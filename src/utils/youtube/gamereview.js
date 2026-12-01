@@ -27,8 +27,14 @@ export const GR_NAME_FONT = "WD Black Lives";
 export const GR_HEAD_FONT = "WD Milker";
 const NAME_CSS = `'${GR_NAME_FONT}', 'Black Lives', 'a Black Lives', 'Arial Black', sans-serif`;
 const HEAD_CSS = `'${GR_HEAD_FONT}', 'Milker', 'Arial Black', sans-serif`;
-export const GR_ELEMENTS = ["name", "headline", "logo", "photo"];
-export const GR_LABELS = { name: "Name", headline: "Headline", logo: "We-Draft logo", photo: "Player" };
+export const GR_ELEMENTS = ["name", "headline", "badge", "logo", "photo"];
+export const GR_LABELS = { name: "Name", headline: "Headline", badge: "Game Review tag", logo: "We-Draft logo", photo: "Player" };
+// The GAME REVIEW tag under the headline (user, 2026-12-01: "some kind of game review icon to put
+// below the title, make it look good but dont draw attention away from the title"): a thin white
+// outlined pill — a film frame with a play mark, GAME REVIEW in the name's font — small and
+// see-through. Game Review only (input.badge !== false; never Film Breakdown Live's featureName).
+const BADGE_TEXT = "GAME REVIEW";
+export const showBadge = (input) => input.badge !== false && !input.featureName;
 
 const hex = (v, fb) => (/^#?[0-9a-f]{6}$/i.test(String(v || "").trim()) ? `#${String(v).trim().replace("#", "").toLowerCase()}` : fb);
 const shade = (h, f) => `#${[1, 3, 5].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(h.slice(i, i + 2), 16) * f))).toString(16).padStart(2, "0")).join("")}`;
@@ -88,6 +94,18 @@ export function gameReviewLayout(input, env) {
   const hw = hl.length ? Math.max(...hl.map((t) => widthOf(env, t, hs, "headline", h.spacing))) : 0;
   const center = !!B.headline.center;
   out.headline = { lines: hl, x: hx, center, base: htop + hs * 0.8, size: hs, step, spacing: h.spacing, box: [center ? hx - hw / 2 : hx, htop, hw, hl.length ? hs * 0.86 + step * (hl.length - 1) : 0] };
+
+  // The tag: under the headline, lined up with it.
+  const bg = lay(input, "badge");
+  const bs = bg.scale * 1.25;
+  const bsz = 32 * bs;
+  const bsp = 5 * bs + bg.spacing;
+  const bh = 66 * bs;
+  const bw = 24 * bs + 56 * bs + 16 * bs + widthOf(env, BADGE_TEXT, bsz, "name", bsp) + 30 * bs;
+  const hb = out.headline.box;
+  const bx = hb[0] + 6 + bg.dx;
+  const by = hb[1] + hb[3] + 44 + bg.dy;
+  out.badge = { x: bx, y: by, w: bw, h: bh, s: bs, size: bsz, spacing: bsp, box: [bx, by, bw, bh] };
 
   const g = lay(input, "logo");
   const im = env.images?.[input.brandLogo];
@@ -181,16 +199,38 @@ export function gameReview(input, env) {
     + `<filter id="grPhoto" x="-10%" y="-10%" width="125%" height="125%"><feDropShadow dx="-16" dy="14" stdDeviation="16" flood-color="${shade(ground, 0.25)}" flood-opacity="0.6"/></filter>`
     + `<filter id="grText" x="-5%" y="-10%" width="115%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000" flood-opacity="0.25"/></filter>`
     + `<filter id="grWhite"><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0"/></filter>`;
-  let body = `<rect width="${GR_W}" height="${GR_H}" fill="${ground}"/>`
+  const groundSvg = `<rect width="${GR_W}" height="${GR_H}" fill="${ground}"/>`
     + (mesh ? mesh.body : halftone(dot, clamp(input.dots, 0, 1.5, 1)))
     + `<rect width="${GR_W}" height="${GR_H}" fill="url(#grVig)"/>`;
+  let body = groundSvg;
 
   let words = "";
+  const pieces = { ground: groundSvg, base: `<rect width="${GR_W}" height="${GR_H}" fill="${ground}"/>`, vig: `<rect width="${GR_W}" height="${GR_H}" fill="url(#grVig)"/>` };
   // Featured (Film Breakdown Live): white, stroked in the accent; else in the accent.
   const nameFill = input.featureName ? hex(input.nameColor, "#ffffff") : accent;
   const nameStroke = input.featureName ? ` stroke="${accent}" stroke-width="${r1(L.name.size * 0.045)}" stroke-linejoin="round" paint-order="stroke"` : "";
-  L.name.lines.forEach((t, i) => { words += txt(L.name.x, L.name.base + i * L.name.step, t, L.name.size, nameFill, NAME_CSS, L.name.spacing, `${nameStroke} filter="url(#grText)"`); });
-  L.headline.lines.forEach((t, i) => { words += txt(L.headline.x, L.headline.base + i * L.headline.step, t, L.headline.size, head, HEAD_CSS, L.headline.spacing, `${L.headline.center ? ' text-anchor="middle"' : ""} filter="url(#grText)"`); });
+  L.name.lines.forEach((t, i) => { const w = txt(L.name.x, L.name.base + i * L.name.step, t, L.name.size, nameFill, NAME_CSS, L.name.spacing, `${nameStroke} filter="url(#grText)"`); words += w; pieces[`name:${i}`] = w; });
+  L.headline.lines.forEach((t, i) => { const w = txt(L.headline.x, L.headline.base + i * L.headline.step, t, L.headline.size, head, HEAD_CSS, L.headline.spacing, `${L.headline.center ? ' text-anchor="middle"' : ""} filter="url(#grText)"`); words += w; pieces[`headline:${i}`] = w; });
+  if (showBadge(input)) {
+    const B = L.badge;
+    const s = B.s;
+    const ix = B.x + 24 * s;
+    const iy = B.y + (B.h - 40 * s) / 2;
+    let holes = "";
+    for (let i = 0; i < 4; i += 1) {
+      holes += `<rect x="${r1(ix + 7 * s + i * 12 * s)}" y="${r1(iy + 5 * s)}" width="${r1(6 * s)}" height="${r1(4.5 * s)}" rx="${r1(1 * s)}" fill="#ffffff"/>`;
+      holes += `<rect x="${r1(ix + 7 * s + i * 12 * s)}" y="${r1(iy + 30.5 * s)}" width="${r1(6 * s)}" height="${r1(4.5 * s)}" rx="${r1(1 * s)}" fill="#ffffff"/>`;
+    }
+    const tag = `<g opacity="0.92" filter="url(#grText)">`
+      + `<rect x="${r1(B.x)}" y="${r1(B.y)}" width="${r1(B.w)}" height="${r1(B.h)}" rx="${r1(B.h / 2)}" fill="${shade(ground, 0.5)}" fill-opacity="0.45" stroke="#ffffff" stroke-width="${r1(3.5 * s)}"/>`
+      + `<rect x="${r1(ix)}" y="${r1(iy)}" width="${r1(56 * s)}" height="${r1(40 * s)}" rx="${r1(7 * s)}" fill="none" stroke="#ffffff" stroke-width="${r1(3.5 * s)}"/>`
+      + holes
+      + `<path d="M${r1(ix + 23 * s)} ${r1(iy + 13 * s)} L${r1(ix + 36 * s)} ${r1(iy + 20 * s)} L${r1(ix + 23 * s)} ${r1(iy + 27 * s)} Z" fill="#ffffff"/>`
+      + txt(ix + 72 * s, B.y + B.h / 2 + B.size * 0.36, BADGE_TEXT, B.size, "#ffffff", NAME_CSS, B.spacing)
+      + `</g>`;
+    words += tag;
+    pieces.badge = tag;
+  }
   const im = env.images?.[input.brandLogo];
   const logo = im?.href ? `<image x="${r1(L.logo.x)}" y="${r1(L.logo.y)}" width="${r1(L.logo.w)}" height="${r1(L.logo.h)}" preserveAspectRatio="xMinYMid meet" href="${im.href}"${input.logoWhite !== false ? ' filter="url(#grWhite)"' : ""}/>` : "";
   let photo = "";
@@ -201,12 +241,26 @@ export function gameReview(input, env) {
     photo = `<g filter="url(#grPhoto)">${kit.placed(one, px, py, pw, ph, input.adjust)}</g>`;
   }
   body += input.photoBehind ? photo + words + logo : words + logo + photo;
+  // One piece alone (input.only — the Game Review open animates the thumbnail
+  // a piece at a time: "ground", "photo", "logo", "name:i", "headline:i").
+  if (input.only) {
+    Object.assign(pieces, { photo, logo });
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${GR_W}" height="${GR_H}" viewBox="0 0 ${GR_W} ${GR_H}"><defs>${defs}</defs>${pieces[input.only] || ""}</svg>`;
+  }
 
   const sel = input.selected && L[input.selected]?.box;
   if (sel && sel[2] > 0 && sel[3] > 0) {
     body += `<rect x="${r1(sel[0] - 8)}" y="${r1(sel[1] - 8)}" width="${r1(sel[2] + 16)}" height="${r1(sel[3] + 16)}" fill="none" stroke="#00e5ff" stroke-width="4" stroke-dasharray="16 10"/>`;
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${GR_W}" height="${GR_H}" viewBox="0 0 ${GR_W} ${GR_H}"><defs>${defs}</defs>${body}</svg>`;
+}
+/** The halftone's recipe (the Game Review open draws the dots itself, a wave running through
+ *  them — gameReviewFrame.js): { color, strength, gap } or null (mesh / no dots). */
+export function halftoneSpec(input) {
+  if (input.texture === "mesh") return null;
+  const strength = clamp(input.dots, 0, 1.5, 1);
+  if (strength <= 0) return null;
+  return { color: hex(input.dotColor, hex(input.accent, "#ffc72c")), strength, gap: 34 };
 }
 export const gameReviewImageUrls = (input) => [...new Set([input.photo, input.brandLogo].filter(Boolean))];
 

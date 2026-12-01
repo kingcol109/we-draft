@@ -21,6 +21,8 @@
 //   schedule-confirm { postId, attempt } every slide sent: the schedule's set
 //   schedule-change { postId, scheduledAt } a new time
 //   schedule-cancel { postId } back to draft/ready, its sent slides deleted
+//   publish-now     { postId } a scheduled post forced through now (the
+//                   cron is hourly — for time-sensitive posts)
 //   stage           { postId, attempt, index, jpeg (base64) } one slide
 //   publish         { postId, attempt } containers → media_publish →
 //                   { published, mediaId, permalink } or { pending: true }
@@ -52,8 +54,10 @@
 // Firestore (admin read in firestore.rules); only the server writes them.
 //
 // GET with Authorization: Bearer $CRON_SECRET — Vercel Cron (vercel.json),
-// every minute: publishes a scheduled post that's due (publish.js runDue).
-// At :47 each hour it also retries staged-file cleanup for published posts,
+// once an hour at :00 (user, 2026-12-01 — was every minute; Saved posts'
+// Post now forces a time-sensitive one through): publishes every scheduled
+// post that's due (publish.js runDue, up to MAX_DUE_PER_TICK), retries
+// staged-file cleanup for published posts,
 // deletes uploaded clips no saved post uses (videos.js sweepOrphans),
 // refreshes the Home page's public feed (feed.js — config/instagramFeed),
 // then, once an admin has turned the schedule on, one analytics step
@@ -81,18 +85,28 @@ function cronAuthorized(header, secret) {
 
 const HOUR = 3600e3;
 
-// Every minute: a scheduled post that's due (one query when none is). Once
-// an hour (at :47, as before): cleanup retries and the analytics step.
-async function cronTick(db, tickAt = new Date(), { feed = refreshFeed } = {}) {
+// Hourly: every scheduled post that's due (one query when none is), then
+// cleanup retries, the feed and the analytics step.
+const MAX_DUE_PER_TICK = 5;
+async function cronTick(db, { feed = refreshFeed } = {}) {
   const pub = require("../server/instagram/publish");
   const out = {};
+  const t0 = Date.now();
   try {
-    out.scheduled = await pub.runDue(pub.context(db));
+    // A post can take minutes (video processing), so later ones wait for the
+    // next run once a minute has gone — never past the function's 300 s.
+    const posted = [];
+    let r = await pub.runDue(pub.context(db));
+    while (r.postId && posted.length < MAX_DUE_PER_TICK - 1) {
+      posted.push(r);
+      if (r.pending || r.skipped || Date.now() - t0 > 60e3) { r = {}; break; } // the rest go next run
+      r = await pub.runDue(pub.context(db));
+    }
+    out.scheduled = posted.length ? [...posted, ...(r.postId ? [r] : [])] : r;
   } catch (e) {
     console.error("instagram schedule tick failed:", e.message);
     out.scheduled = { error: String(e.message).slice(0, 200) };
   }
-  if (tickAt.getUTCMinutes() !== 47) return out;
   try {
     out.cleanup = await pub.cleanupPending(pub.context(db));
   } catch (e) {
@@ -115,6 +129,8 @@ async function cronTick(db, tickAt = new Date(), { feed = refreshFeed } = {}) {
   }
   const st = (await db.doc("igAnalytics/status").get()).data() || {};
   if (!st.auto?.enabled) return { ...out, skipped: "scheduled sync is off" };
+  // The analytics step can take 4 min; after a long publish it waits an hour.
+  if (Date.now() - t0 > 45e3) return { ...out, skipped: "publishing ran long" };
   const last = (op) => st.sync?.[op]?.lastSuccessAt || 0;
   const now = Date.now();
   const due = ["account", "media"].filter((op) => now - last(op) > 6 * HOUR - 10 * 60e3 || (st.sync?.[op]?.more && st.sync?.[op]?.state !== "error"));
@@ -187,6 +203,7 @@ module.exports = async function handler(req, res) {
       case "schedule-confirm": return res.status(200).json(await pub().confirmSchedule(pub().context(db), uid, body));
       case "schedule-change": return res.status(200).json(await pub().reschedule(pub().context(db), uid, body));
       case "schedule-cancel": return res.status(200).json(await pub().cancelSchedule(pub().context(db), uid, body));
+      case "publish-now": return res.status(200).json(await pub().publishNow(pub().context(db), uid, body));
       case "stage": return res.status(200).json(await pub().stageSlide(pub().context(db), uid, body));
       case "publish": return res.status(200).json(await pub().runPublish(pub().context(db), uid, body));
       case "video-upload": return res.status(200).json(await vid().startUpload(pub().context(db).bucket, { type: body.type, bytes: body.bytes, origin: req.headers.origin || null }));

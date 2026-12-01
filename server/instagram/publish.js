@@ -311,7 +311,12 @@ async function runDue(ctx) {
   const due = posts.filter(({ p }) => p.status === "scheduled" && p.ig?.scheduledAt <= now).sort((a, b) => a.p.ig.scheduledAt - b.p.ig.scheduledAt)[0];
   const pick = resume || due;
   if (!pick) return { due: 0, scheduled: posts.filter(({ p }) => p.status === "scheduled").length };
-  const { ref, p } = pick;
+  return publishClaimed(ctx, pick.ref, pick.p, now);
+}
+
+// Claim a scheduled post (scheduled → publishing, only if nothing changed
+// under us) and publish it; a "publishing" one just resumes.
+async function publishClaimed(ctx, ref, p, now, { anyTime = false } = {}) {
   if (p.status === "scheduled") {
     if (!p.ig.scheduleReady) {
       await ref.update({ status: "failed", "ig.scheduledActive": false, "ig.error": metaError(httpError(409, "Its time came before all its slides were sent. Open the post and schedule or publish it again.", { code: "not_staged" }), "staging", now) });
@@ -320,7 +325,7 @@ async function runDue(ctx) {
     let claimed = false;
     await ctx.db.runTransaction(async (tx) => {
       const cur = (await tx.get(ref)).data();
-      if (cur?.status !== "scheduled" || cur.ig?.attempt !== p.ig.attempt || !(cur.ig.scheduledAt <= now)) return;
+      if (cur?.status !== "scheduled" || cur.ig?.attempt !== p.ig.attempt || !(anyTime || cur.ig.scheduledAt <= now)) return;
       tx.update(ref, { status: "publishing", "ig.dueAt": now });
       claimed = true;
     });
@@ -333,6 +338,20 @@ async function runDue(ctx) {
     // runPublish recorded the failure on the post (and its Meta error).
     return { postId: ref.id, failed: e.code || e.message };
   }
+}
+
+// Post now (user, 2026-12-01): the cron runs hourly, so a time-sensitive
+// scheduled post can be forced through from Saved posts instead of waiting.
+async function publishNow(ctx, uid, { postId } = {}) {
+  const ref = postRef(ctx, postId);
+  const p = (await ref.get()).data();
+  if (p?.status !== "scheduled") throw httpError(409, "This post isn't scheduled (it may be publishing already).", { code: "not_scheduled" });
+  if (!p.ig?.scheduleReady) throw httpError(409, "Its slides didn't all send. Cancel the schedule and publish it again.", { code: "not_staged" });
+  await ref.update({ "ig.forcedBy": uid || null });
+  const r = await publishClaimed(ctx, ref, p, ctx.now(), { anyTime: true });
+  if (r.failed) throw httpError(502, `It didn't post: ${r.failed}`, { code: "failed" });
+  if (r.skipped) throw httpError(409, "It changed while posting. Refresh and try again.", { code: "changed" });
+  return r;
 }
 
 // ── 2. stage ──
@@ -550,5 +569,5 @@ async function deletePost(ctx, uid, { postId } = {}) {
 
 module.exports = {
   POSTS, MAX_SLIDES, MAX_TAGS, LEASE_MS, resolveTags, POLL_MS, SCHEDULE_MIN_LEAD, context, captionProblem, startPublish, stageSlide, runPublish, cleanupPost, cleanupPending, deletePost, recover,
-  confirmSchedule, reschedule, cancelSchedule, runDue,
+  confirmSchedule, reschedule, cancelSchedule, runDue, publishNow,
 };

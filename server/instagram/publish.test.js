@@ -342,6 +342,19 @@ test("scheduled: slides sent now, published by the cron at its time — once", a
   assert.equal(publishCalls(meta), 1);
 });
 
+test("post now: a scheduled post forced through before its time — once", async () => {
+  const meta = fakeMeta();
+  const { db, ctx } = setup(meta);
+  await schedule(ctx, clock + 3 * HOUR);
+  const r = await pub.publishNow(ctx, "admin1", { postId: "P1" });
+  assert.equal(r.published, true);
+  assert.equal(post(db).status, "published");
+  assert.equal(post(db).ig.forcedBy, "admin1");
+  await assert.rejects(pub.publishNow(ctx, "admin1", { postId: "P1" }), (e) => e.code === "not_scheduled");
+  assert.deepEqual(await pub.runDue(ctx), { due: 0, scheduled: 0 });
+  assert.equal(publishCalls(meta), 1);
+});
+
 test("two ticks at once take a due post once", async () => {
   const meta = fakeMeta();
   const { ctx } = setup(meta);
