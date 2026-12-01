@@ -41,7 +41,13 @@ const PALETTE = ["#2f6fd6", "#16a34a", "#c2410c", "#7c3aed", "#0891b2", "#be185d
 const colorOf = (c) => { const k = c.kind === "hs" ? "hs" : `${c.opp}|${c.year}`; let h = 0; for (let i = 0; i < k.length; i += 1) h = (h * 31 + k.charCodeAt(i)) >>> 0; return c.kind === "hs" ? "#8a6a1c" : PALETTE[h % PALETTE.length]; };
 const clock = (s) => { const t = Math.max(0, s || 0); const m = Math.floor(t / 60); return `${m}:${(t % 60).toFixed(1).padStart(4, "0")}`; };
 const yy = (y) => (y ? `'${String(y).slice(-2)}` : "");
-const tagOf = (c) => (c.kind === "hs" ? `HS ${yy(c.year)}` : `${c.opp || c.name || "Play"} ${yy(c.year)}`.trim());
+// A clip is a recording (its plays inside it — marks): "Take 3 · 12 plays", else the play.
+const playName = (c) => (c.kind === "hs" ? `HS ${yy(c.year)}` : `${c.opp || c.name || "Play"} ${yy(c.year)}`.trim());
+const tagOf = (c) => {
+  const n = (c.marks || []).filter((m) => m.t >= (c.in || 0) - 0.001 && m.t < c.out).length;
+  const take = String(c.take || "").replace(/^.* take (\d+)$/, "Take $1");
+  return c.marks?.length > 1 ? `${take} · ${Math.max(1, n)} play${n === 1 ? "" : "s"}` : playName(c);
+};
 const btn = (on = false, color = BLUE) => ({ border: `1px solid ${on ? color : "#334058"}`, background: on ? color : "#1b2538", color: "#fff", borderRadius: 8, padding: "6px 11px", fontSize: 13, fontWeight: 900, cursor: "pointer", whiteSpace: "nowrap" });
 const head = { fontSize: 11, fontWeight: 900, textTransform: "uppercase", letterSpacing: 0.6, color: "#9fb0c8" };
 const FRAME = 1 / 30;
@@ -351,6 +357,12 @@ function Editor({ drop, who, recording, onRerecord, win }) {
                   <span>{i + 1}</span><span style={{ opacity: 0.9 }}>{tagOf(c)}</span>
                 </div>
                 <Wave pk={peaks[c.take]} from={c.in} to={c.out} w={Math.max(4, (c.end - c.start) * pps - 2)} h={104} color={colorOf(c)} />
+                {/* Where each play came up in the recording. */}
+                {(c.marks || []).filter((m) => m.t > c.in + 0.05 && m.t < c.out - 0.05).map((m) => (
+                  <div key={`${m.playId}-${m.t}`} title={playName(m)} style={{ position: "absolute", left: (m.t - c.in) * pps, top: 30, bottom: 0, width: 2, background: "rgba(255,255,255,0.55)", pointerEvents: "none" }}>
+                    <span style={{ position: "absolute", top: 2, left: 4, fontSize: 10, fontWeight: 900, color: "#fff", whiteSpace: "nowrap", textShadow: "0 1px 2px #000" }}>{playName(m)}</span>
+                  </div>
+                ))}
                 {/* trim handles */}
                 {["in", "out"].map((part) => {
                   const lit = on || td?.part === part;

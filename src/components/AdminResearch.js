@@ -18,9 +18,11 @@
 //           blocking, defense, pass rush, coverage…) with record, points and
 //           EPA/play; click a team for its Team view.
 //
-// The Team view opens with the team's unit report (Offense / Defense /
-// Special Teams: unit grades, team stats with PFF's league ranks), and each
-// player row expands to his standard stats (GROUP_STATS) for his position.
+// The Team view is a game-style screen (TeamBreakdown, 2026-11-30): one
+// position room at a time with scouting progress — see the Team view
+// section below. Its unit report (Offense / Defense: unit grades, team
+// stats with PFF's league ranks) sits behind Team stats, and each player
+// opens to his grading panel and standard stats (GROUP_STATS).
 //
 // Both views can also show specific grades (SUBS — pass block, run block,
 // pass rush, coverage…): the League view's Grade picker re-colors and
@@ -60,13 +62,13 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "../firebase";
 import { sanitizeUrl } from "./MarginAds";
-import { Chip, LABEL_COLOR, byUrgency, applied, writeTeamNeeds } from "./AdminTeamNeeds";
-import { NEED_LABELS, NEED_KEY_NAMES, ROLES, ROLE_BY_KEY, rolesForGroup, resolveNeeds } from "../utils/draftSim/engine";
+import { LABEL_COLOR, byUrgency, applied, writeTeamNeeds } from "./AdminTeamNeeds";
+import { NEED_LABELS, NEED_KEY_NAMES, ROLES, ROLE_BY_KEY, rolesForGroup, resolveNeeds, needWeight } from "../utils/draftSim/engine";
 import { suggestNeeds, suggestionReason } from "../utils/teamNeedSuggestions";
 import { fetchEspnRoster } from "../utils/nflRoster";
 import {
   TALENT_TAGS, DEV_TAGS, MAX_TRAITS, talentTag, devTag, loadTeamNotes, loadPlayerTags, loadTraits, traitsFor,
-  saveGroupNote, saveGroupWants, saveGroupOrder, saveRoleOrder, savePlayerTags, cleanPlayerTags,
+  saveGroupNote, saveGroupWants, saveGroupOrder, saveRoleOrder, saveNeedOrder, savePlayerTags, cleanPlayerTags,
 } from "../utils/depthNotes";
 
 const BLUE = "#0055a5";
@@ -96,7 +98,8 @@ const GROUPS = [
   { key: "RB", pos: ["HB", "FB"], unit: "o", starters: 1, subs: ["run", "route", "pblk"] },
   { key: "WR", pos: ["WR"], unit: "o", starters: 3, subs: ["route", "hands", "rblk"] },
   { key: "TE", pos: ["TE"], unit: "o", starters: 1, subs: ["route", "rblk", "pblk"] },
-  { key: "OL", pos: ["T", "G", "C"], unit: "o", starters: 5, subs: ["pblk", "rblk"] },
+  // slots: the starters by spot (user, 2026-11-30 — the OL by position).
+  { key: "OL", pos: ["T", "G", "C"], unit: "o", starters: 5, subs: ["pblk", "rblk"], slots: ["LT", "LG", "C", "RG", "RT"] },
   { key: "IDL", pos: ["DI"], unit: "d", starters: 2, subs: ["prush", "rdef"] },
   { key: "EDGE", pos: ["ED"], unit: "d", starters: 2, subs: ["prush", "rdef"] },
   { key: "LB", pos: ["LB"], unit: "d", starters: 2, subs: ["rdef", "cov", "prush", "tkl"] },
@@ -267,11 +270,24 @@ function summarizeTeam(team, order = {}) {
     const slot = new Map((order[g.key] || []).map((id, i) => [String(id), i]));
     const all = players.filter((p) => p.group === g.key)
       .sort((a, b) => (b.sn || 0) - (a.sn || 0) || (a.d || 99) - (b.d || 99));
-    const list = all.filter((p) => !p.off).sort((a, b) => (slot.get(String(a.id)) ?? Infinity) - (slot.get(String(b.id)) ?? Infinity));
+    let list = all.filter((p) => !p.off).sort((a, b) => (slot.get(String(a.id)) ?? Infinity) - (slot.get(String(b.id)) ?? Infinity));
     const gone = all.filter((p) => p.off);
     const hasSnaps = list.some((p) => p.sn);
     const ordered = list.some((p) => slot.has(String(p.id)));
-    const starters = ordered || hasSnaps ? list.slice(0, g.starters) : list.filter((p) => p.d === 1).slice(0, g.starters);
+    // A group with slots (the OL) and no order of the admin's: each spot's
+    // man from PFF's alignment — its current starter (d 1), else the most
+    // snaps there, else anyone left by snaps — then the rest by snaps.
+    if (g.slots && !ordered) {
+      const used = new Set();
+      const at = g.slots.map((spot) => {
+        const here = list.filter((p) => !used.has(p.id) && p.al === spot);
+        const man = here.find((p) => p.d === 1) || here[0] || list.find((p) => !used.has(p.id));
+        if (man) used.add(man.id);
+        return man;
+      }).filter(Boolean);
+      list = [...at, ...list.filter((p) => !used.has(p.id))];
+    }
+    const starters = ordered || hasSnaps || g.slots ? list.slice(0, g.starters) : list.filter((p) => p.d === 1).slice(0, g.starters);
     const pool = hasSnaps ? list : starters;
     groups[g.key] = {
       ordered,
@@ -701,15 +717,80 @@ function TeamUnitReport({ team, unitRanks }) {
 }
 
 // ── Team view ──
+// A franchise-mode screen (user, 2026-11-30 — "make it feel a bit more like
+// a game"): one position room at a time instead of every group side by
+// side. The team switcher (◀ ▶ or the logo grid) up top with the team's
+// scouting progress, a tab bar of the ten rooms (grade, need, progress ✓),
+// then the room: its need, its depth chart (drag or ▲▼ to reorder — starters
+// above the line), tap a player to grade him, the room's notes and wants
+// and its roles. "Scouted" = a player has a grade or a dev grade.
+// Keys: ← → room, [ ] team.
+const G = { bg: "#0b1220", panel: "#121b2e", panel2: "#18233b", line: "#24324f", text: "#e8edf5", mute: "#8494ad", dim: "#5d6b85" };
+const GROUP_NAMES = {
+  QB: "Quarterbacks", RB: "Running Backs", WR: "Wide Receivers", TE: "Tight Ends", OL: "Offensive Line",
+  IDL: "Interior D-Line", EDGE: "Edge Rushers", LB: "Linebackers", CB: "Cornerbacks", S: "Safeties",
+};
+const isScouted = (entry) => !!(entry?.talent || entry?.dev);
+const progressOf = (players, tags) => {
+  const on = players.filter((p) => !p.off);
+  return { done: on.filter((p) => isScouted(tags[p.id])).length, total: on.length };
+};
+const teamProgress = (team, tags) => progressOf((team.players || []).filter((p) => GROUP_OF_POS[p.pos]), tags);
+const pctOf = ({ done, total }) => (total ? done / total : 0);
+const topNeed = (needs, keys) => keys.map((k) => (needs[k]?.labels || []).filter((l) => l !== "Set")[0]).find(Boolean) || "Set";
+// The Needs screen (user, 2026-11-30): every need the team has (a label
+// other than Set / Crowded Room — a position's or a role's) on one page,
+// left of QB, dragged into the admin's order (nflDepthNotes needOrder). A
+// need not in the saved order yet (labelled since) goes after the ranked
+// ones; one that's back to Set drops off. Crowded Rooms list apart.
+const NEEDS_TAB = "NEEDS";
+const groupOfNeed = (key) => (["OT", "G", "C"].includes(key) ? "OL" : ROLE_BY_KEY[key]?.parent || key);
+const needLabels = (n) => (n?.labels || []).filter((l) => l !== "Set" && l !== "Crowded Room");
+const urgency = (n) => NEED_LABELS.indexOf(needLabels(n)[0]);
+function rankedNeeds(needs, saved = []) {
+  const keys = Object.keys(needs).filter((k) => needLabels(needs[k]).length);
+  const byDefault = [...keys].sort((a, b) => urgency(needs[a]) - urgency(needs[b]) || needWeight(groupOfNeed(b)) - needWeight(groupOfNeed(a)) || a.localeCompare(b));
+  const kept = saved.filter((k) => keys.includes(k));
+  return { list: [...kept, ...byDefault.filter((k) => !kept.includes(k))], fresh: new Set(saved.length ? byDefault.filter((k) => !kept.includes(k)) : []), custom: kept.length > 0 };
+}
+
+function Ring({ pct, size = 46, stroke = 5, color = GOLD, children }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  return (
+    <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
+      <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={pct >= 1 ? "#3fd17a" : color} strokeWidth={stroke} strokeLinecap="round"
+          strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(1, pct))} style={{ transition: "stroke-dashoffset 0.4s" }} />
+      </svg>
+      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: size > 40 ? "12px" : "9px", fontWeight: 900, color: "#fff" }}>{children}</div>
+    </div>
+  );
+}
+const Bar = ({ pct, color = GOLD, h = 4 }) => (
+  <div style={{ height: h, background: "rgba(255,255,255,0.1)", borderRadius: h, overflow: "hidden" }}>
+    <div style={{ width: `${Math.min(100, pct * 100)}%`, height: "100%", background: pct >= 1 ? "#3fd17a" : color, transition: "width 0.4s" }} />
+  </div>
+);
+const gameBtn = (on, color = GOLD) => ({
+  border: `1px solid ${on ? color : G.line}`, background: on ? color : "transparent", color: on ? (color === GOLD ? "#1a1200" : "#fff") : G.text,
+  borderRadius: "999px", padding: "4px 11px", fontSize: "11px", fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap",
+});
+const sectionLabel = { fontSize: "10px", fontWeight: 900, letterSpacing: "0.12em", color: G.mute, textTransform: "uppercase" };
+const GSave = ({ state }) => (state ? <span style={{ fontSize: "10px", fontWeight: 800, color: state.startsWith("Couldn't") ? "#ff6b6b" : G.mute }}>{state}</span> : null);
+const typing = (t) => t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+
 function TeamBreakdown({ team, summary, ranks, unitRanks, nfl, teams, season, onPick, focusGroup, needs, setNeeds, notes, setNotes, tags, setTags, traits }) {
   const brand = nfl[team.abbr] || {};
   const c1 = brand.Color1 || BLUE;
+  const c2 = brand.Color2 || G.bg;
   const abbr = team.abbr;
   const teamNeeds = resolveNeeds(needs[abbr]);
   // The group notes, wants and order are the team's; the players' tags are
   // everyone's, by PFF id.
   const mine = notes[abbr] || {};
-  const teamNotes = { groups: mine.groups || {}, wants: mine.wants || {}, order: mine.order || {}, roleOrder: mine.roleOrder || {}, players: tags };
+  const teamNotes = { groups: mine.groups || {}, wants: mine.wants || {}, order: mine.order || {}, roleOrder: mine.roleOrder || {}, needOrder: mine.needOrder || [], players: tags };
   const setTeamField = (field, group, value) => setNotes?.((all) => {
     const t = all[abbr] || { groups: {}, wants: {}, order: {}, roleOrder: {} };
     const next = { ...(t[field] || {}) };
@@ -753,15 +834,40 @@ function TeamBreakdown({ team, summary, ranks, unitRanks, nfl, teams, season, on
     await saveGroupOrder(abbr, group, ids);
     setTeamField("order", group, ids ? ids.map(String) : null);
   };
+  const saveNeedRank = async (keys) => {
+    await saveNeedOrder(abbr, keys);
+    setNotes?.((all) => ({ ...all, [abbr]: { ...(all[abbr] || { groups: {}, wants: {}, order: {}, roleOrder: {} }), needOrder: keys || [] } }));
+  };
   const saveRoleOrderFor = async (role, ids) => {
     await saveRoleOrder(abbr, role, ids);
     setTeamField("roleOrder", role, ids ? ids.map(String) : null);
   };
+
+  // The room on screen, the team picker, the unit report and the toast.
+  const [groupKey, setGroupKey] = useState(focusGroup || NEEDS_TAB);
+  useEffect(() => { if (focusGroup) setGroupKey(focusGroup); }, [focusGroup, team.abbr]);
+  const [picking, setPicking] = useState(false);
+  const [showUnits, setShowUnits] = useState(false);
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
+  const flash = (t) => { setToast(t); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 2200); };
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+  const onNeeds = groupKey === NEEDS_TAB;
+  const group = GROUPS.find((g) => g.key === groupKey) || GROUPS[0];
+  const data = summary.groups[group.key];
+
   const savePlayer = async (id, entry) => {
+    const was = isScouted(tags[id]);
     const full = { ...entry, team: abbr };
     await savePlayerTags(id, full);
     const clean = cleanPlayerTags(full);
     setTags?.((all) => { const next = { ...all }; if (clean) next[id] = clean; else delete next[id]; return next; });
+    if (!was && isScouted(clean)) {
+      const after = { ...tags, [id]: clean };
+      const room = progressOf(data.list, after);
+      flash(room.done === room.total ? { big: true, text: `${group.key} ROOM COMPLETE`, sub: `${room.done}/${room.total} scouted` } : { text: "+1 SCOUTED", sub: `${group.key} room ${room.done}/${room.total}` });
+    }
   };
 
   // A role's players on the depth chart: the role's own order first, then
@@ -773,58 +879,663 @@ function TeamBreakdown({ team, summary, ranks, unitRanks, nfl, teams, season, on
     return all.map((p, i) => ({ p, i })).sort((a, b) => (own.get(String(a.p.id)) ?? Infinity) - (own.get(String(b.p.id)) ?? Infinity) || a.i - b.i).map((x) => x.p);
   };
 
+  // A role's spot filled from its panel (user, 2026-11-30): anyone in the
+  // groups the role takes (engine ROLES groups — a Sub LB can be a safety)
+  // who isn't in it yet, and adding / removing one tags his roles.
+  const roleCandidates = (r) => {
+    const seen = new Set();
+    return (r.groups || [r.parent]).flatMap((g) => summary.groups[g]?.list || [])
+      .filter((p) => !seen.has(p.id) && seen.add(p.id) && !(tags[p.id]?.roles || []).includes(r.key));
+  };
+  const setRole = (p, roleKey, on) => {
+    const e = tags[p.id] || {};
+    const roles = e.roles || [];
+    return savePlayer(p.id, {
+      talent: e.talent || null, dev: e.dev || null, strengths: e.strengths || [], weaknesses: e.weaknesses || [], note: e.note || "",
+      roles: on ? [...new Set([...roles, roleKey])] : roles.filter((k) => k !== roleKey), n: p.n, g: e.g || p.group,
+    });
+  };
+
+  const sortedTeams = useMemo(() => [...teams].sort((a, b) => a.abbr.localeCompare(b.abbr)), [teams]);
+  const stepTeam = (d) => {
+    const i = sortedTeams.findIndex((t) => t.abbr === abbr);
+    onPick(sortedTeams[(i + d + sortedTeams.length) % sortedTeams.length].abbr);
+  };
+  // The screens in order: Needs, then the rooms.
+  const SCREENS = [NEEDS_TAB, ...GROUPS.map((g) => g.key)];
+  const gi = SCREENS.indexOf(onNeeds ? NEEDS_TAB : group.key);
+  const stepGroup = (d) => setGroupKey(SCREENS[(gi + d + SCREENS.length) % SCREENS.length]);
   useEffect(() => {
-    if (!focusGroup) return;
-    document.getElementById(`research-group-${focusGroup}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [focusGroup, team.abbr]);
+    const onKey = (e) => {
+      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "ArrowRight") { stepGroup(1); e.preventDefault(); }
+      else if (e.key === "ArrowLeft") { stepGroup(-1); e.preventDefault(); }
+      else if (e.key === "]") stepTeam(1);
+      else if (e.key === "[") stepTeam(-1);
+      else if (e.key === "Escape") setPicking(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const tp = teamProgress(team, tags);
+  const logo = brand.LogoDark || brand.Logo1;
+  const arrowBtn = { border: "1px solid rgba(255,255,255,0.35)", background: "rgba(0,0,0,0.18)", color: "#fff", borderRadius: "10px", width: "34px", height: "44px", fontSize: "16px", fontWeight: 900, cursor: "pointer", flexShrink: 0 };
+  const prev = SCREENS[(gi - 1 + SCREENS.length) % SCREENS.length];
+  const next = SCREENS[(gi + 1) % SCREENS.length];
+  const ranked = rankedNeeds(teamNeeds, teamNotes.needOrder);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap", background: `linear-gradient(120deg, ${c1}, ${c1}cc)`, color: "#fff", borderRadius: "10px", padding: "14px 18px" }}>
-        <TeamMark abbr={team.abbr} nfl={nfl} size={44} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: "20px", fontWeight: 900 }}>
-            {team.name}
-            {team.unit && (
-              <span style={{ fontSize: "13px", fontWeight: 800, opacity: 0.9, marginLeft: "10px" }}>
-                {team.unit.w}-{team.unit.l}{team.unit.t ? `-${team.unit.t}` : ""} · {team.unit.pf}–{team.unit.pa}
-                {" · "}PFF overall {fmt1(team.unit.grades?.overall)} (#{unitRanks.overall.get(team.abbr) || "—"})
-                {" · "}ST {fmt1(team.unit.grades?.st)} (#{unitRanks.st.get(team.abbr) || "—"})
-              </span>
-            )}
+    <div style={{ background: G.bg, color: G.text, borderRadius: "16px", padding: "14px", display: "flex", flexDirection: "column", gap: "12px", position: "relative" }}>
+      {/* Team HUD */}
+      <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap", background: `linear-gradient(115deg, ${c1} 0%, ${c1} 45%, ${c2} 130%)`, borderRadius: "12px", padding: "12px 14px", boxShadow: "inset 0 -3px 0 rgba(0,0,0,0.25)" }}>
+        <button onClick={() => stepTeam(-1)} style={arrowBtn} title="Previous team ( [ )">◀</button>
+        <button onClick={() => setPicking((v) => !v)} title="Pick a team" style={{ display: "flex", alignItems: "center", gap: "12px", border: "none", background: "none", color: "#fff", cursor: "pointer", padding: 0, textAlign: "left", minWidth: 0 }}>
+          {logo ? <img src={sanitizeUrl(logo)} alt="" referrerPolicy="no-referrer" style={{ width: 56, height: 56, objectFit: "contain", filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.35))" }} /> : null}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: "24px", fontWeight: 900, lineHeight: 1.05, textShadow: "0 2px 6px rgba(0,0,0,0.3)" }}>{team.name} <span style={{ fontSize: "14px", opacity: 0.85 }}>▾</span></div>
+            <div style={{ fontSize: "12px", fontWeight: 800, opacity: 0.92, marginTop: "3px" }}>
+              {team.unit ? `${team.unit.w}-${team.unit.l}${team.unit.t ? `-${team.unit.t}` : ""} · ` : ""}
+              OFF {fmt1(summary.OFF.grade)} <span style={{ opacity: 0.75 }}>#{ranks.overall.OFF.get(abbr) || "—"}</span>
+              {"  ·  "}DEF {fmt1(summary.DEF.grade)} <span style={{ opacity: 0.75 }}>#{ranks.overall.DEF.get(abbr) || "—"}</span>
+              {team.unit ? <>{"  ·  "}PFF {fmt1(team.unit.grades?.overall)} <span style={{ opacity: 0.75 }}>#{unitRanks.overall.get(abbr) || "—"}</span></> : null}
+            </div>
           </div>
-          <div style={{ fontSize: "12px", fontWeight: 800, opacity: 0.9 }}>
-            Depth chart: offense {fmt1(summary.OFF.grade)} (#{ranks.overall.OFF.get(team.abbr) || "—"}) · {fmt1(summary.OFF.age)}y
-            {"  ·  "}defense {fmt1(summary.DEF.grade)} (#{ranks.overall.DEF.get(team.abbr) || "—"}) · {fmt1(summary.DEF.age)}y
+        </button>
+        <button onClick={() => stepTeam(1)} style={arrowBtn} title="Next team ( ] )">▶</button>
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "10px" }}>
+          <Ring pct={pctOf(tp)} size={52}>{Math.round(pctOf(tp) * 100)}%</Ring>
+          <div style={{ lineHeight: 1.15 }}>
+            <div style={{ fontSize: "10px", fontWeight: 900, letterSpacing: "0.12em", opacity: 0.85 }}>TEAM SCOUTED</div>
+            <div style={{ fontSize: "16px", fontWeight: 900 }}>{tp.done}<span style={{ opacity: 0.7 }}>/{tp.total}</span></div>
+          </div>
+          <button onClick={() => setShowUnits((v) => !v)} style={{ ...gameBtn(showUnits, "#fff"), color: showUnits ? "#111" : "#fff", borderColor: "rgba(255,255,255,0.5)" }}>{showUnits ? "Hide team stats" : "Team stats"}</button>
+        </div>
+      </div>
+
+      {picking && <TeamPicker teams={sortedTeams} nfl={nfl} tags={tags} current={abbr} onPick={(a) => { onPick(a); setPicking(false); }} onClose={() => setPicking(false)} />}
+      {showUnits && <div style={{ background: "#f4f6fa", borderRadius: "12px", padding: "10px" }}><TeamUnitReport team={team} unitRanks={unitRanks} /></div>}
+
+      {/* Room tabs */}
+      <div style={{ display: "flex", gap: "6px", overflowX: "auto", paddingBottom: "2px" }}>
+        <button onClick={() => setGroupKey(NEEDS_TAB)} style={{
+          flex: "1 0 96px", textAlign: "left", cursor: "pointer", borderRadius: "10px", padding: "7px 9px 8px", color: G.text,
+          background: onNeeds ? `linear-gradient(135deg, ${G.panel2}, #2a1f0a)` : G.panel, border: onNeeds ? `2px solid ${GOLD}` : `1px solid ${G.line}`,
+          boxShadow: onNeeds ? "0 0 0 3px rgba(246,162,29,0.18)" : "none", transform: onNeeds ? "translateY(-1px)" : "none",
+        }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <span style={{ fontSize: "15px", fontWeight: 900, color: GOLD }}>NEEDS</span>
+            <span style={{ marginLeft: "auto", background: GOLD, color: "#1a1200", fontSize: "11px", fontWeight: 900, padding: "1px 7px", borderRadius: "999px" }}>{ranked.list.length}</span>
+          </div>
+          <div style={{ fontSize: "10px", fontWeight: 800, color: ranked.list.length ? LABEL_COLOR[needLabels(teamNeeds[ranked.list[0]])[0]] : G.dim, margin: "3px 0 5px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {ranked.list.length ? `#1 ${NEED_KEY_NAMES[ranked.list[0]] || ranked.list[0]}` : "None set"}
+          </div>
+          <Bar pct={ranked.custom && !ranked.fresh.size ? 1 : 0} />
+        </button>
+        {GROUPS.map((g) => {
+          const d = summary.groups[g.key];
+          const pr = progressOf(d.list, tags);
+          const on = !onNeeds && g.key === group.key;
+          const need = topNeed(teamNeeds, needKeysOf(g.key));
+          const t = gradeTone(d.grade);
+          return (
+            <button key={g.key} onClick={() => setGroupKey(g.key)} style={{
+              flex: "1 0 86px", textAlign: "left", cursor: "pointer", borderRadius: "10px", padding: "7px 9px 8px", color: G.text,
+              background: on ? G.panel2 : G.panel, border: on ? `2px solid ${GOLD}` : `1px solid ${G.line}`,
+              boxShadow: on ? "0 0 0 3px rgba(246,162,29,0.18)" : "none", transform: on ? "translateY(-1px)" : "none",
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <span style={{ fontSize: "15px", fontWeight: 900 }}>{g.key}</span>
+                {pr.total > 0 && pr.done === pr.total && <span style={{ color: "#3fd17a", fontSize: "13px", fontWeight: 900 }}>✓</span>}
+                <span style={{ marginLeft: "auto", background: t.bg, color: t.fg, fontSize: "11px", fontWeight: 900, padding: "1px 6px", borderRadius: "5px" }}>{fmt1(d.grade)}</span>
+              </div>
+              <div style={{ fontSize: "10px", fontWeight: 800, color: need === "Set" ? G.dim : LABEL_COLOR[need], margin: "3px 0 5px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {need === "Set" ? "Set" : need}
+              </div>
+              <Bar pct={pctOf(pr)} />
+            </button>
+          );
+        })}
+      </div>
+
+      {onNeeds ? (
+        <NeedsScreen key={abbr} needs={teamNeeds} ranked={ranked} summary={summary} ranks={ranks} abbr={abbr}
+          onOrder={saveNeedRank} onOpen={(k) => setGroupKey(groupOfNeed(k))} />
+      ) : <RoomScreen key={`${abbr}-${group.key}`} group={group} data={data} abbr={abbr} ranks={ranks} season={season}
+        needs={teamNeeds} onNeed={saveNeed} suggestFor={suggestFor}
+        notes={teamNotes} tags={tags} onGroupNote={saveGroup} onPlayerNote={savePlayer}
+        onWants={saveWants} onOrder={saveOrder} traits={traitsFor(traits, group.key)}
+        roles={ROLES.filter((r) => r.parent === group.key)} roleList={roleList} onRoleOrder={saveRoleOrderFor}
+        roleCandidates={roleCandidates} onRoleTag={setRole} />}
+
+      {/* Footer nav */}
+      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+        <button onClick={() => stepGroup(-1)} style={{ ...gameBtn(false), padding: "9px 16px", fontSize: "13px" }}>◀ {prev === NEEDS_TAB ? "Needs" : prev}</button>
+        <span style={{ flex: 1, textAlign: "center", fontSize: "11px", fontWeight: 700, color: G.dim }}>← → screens · [ ] teams · drag ⠿ or ▲▼ to reorder · tap a player to grade him</span>
+        <button onClick={() => stepGroup(1)} style={{ ...gameBtn(true), padding: "9px 16px", fontSize: "13px" }}>Next: {next === NEEDS_TAB ? "Needs" : next} ▶</button>
+      </div>
+
+      {toast && (
+        <div style={{
+          position: "fixed", left: "50%", bottom: "32px", transform: "translateX(-50%)", zIndex: 50, pointerEvents: "none",
+          background: toast.big ? "linear-gradient(120deg, #1f7a3a, #3fd17a)" : "linear-gradient(120deg, #b7791f, #f6a21d)",
+          color: "#fff", borderRadius: "14px", padding: toast.big ? "14px 26px" : "10px 20px", textAlign: "center",
+          boxShadow: "0 10px 30px rgba(0,0,0,0.35)", animation: "wdPop 0.35s ease-out",
+        }}>
+          <style>{"@keyframes wdPop{0%{transform:translateX(-50%) scale(0.7);opacity:0}70%{transform:translateX(-50%) scale(1.08);opacity:1}100%{transform:translateX(-50%) scale(1)}}"}</style>
+          <div style={{ fontSize: toast.big ? "20px" : "15px", fontWeight: 900, letterSpacing: "0.06em" }}>{toast.big ? "🏆 " : ""}{toast.text}</div>
+          <div style={{ fontSize: "11px", fontWeight: 800, opacity: 0.9 }}>{toast.sub}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Every need the team has, ranked: drag ⠿ or ▲▼ to reorder (saved at
+// once), tap one to open its room. Reset goes back to the default (most
+// urgent label, then the position's weight).
+function NeedsScreen({ needs, ranked, summary, ranks, abbr, onOrder, onOpen }) {
+  const [rows, setRows] = useState(ranked.list);
+  const [drag, setDrag] = useState(null);
+  const [grab, setGrab] = useState(null);
+  const [state, save] = useSaver(onOrder);
+  const sig = ranked.list.join();
+  useEffect(() => { setRows(ranked.list); }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  const move = (from, to) => {
+    if (to < 0 || to >= rows.length || from === to) return;
+    const next = [...rows];
+    const [k] = next.splice(from, 1);
+    next.splice(to, 0, k);
+    setRows(next);
+    save(next);
+  };
+  const crowded = Object.keys(needs).filter((k) => (needs[k]?.labels || []).includes("Crowded Room"));
+  const arrow = { border: `1px solid ${G.line}`, background: "transparent", color: G.text, borderRadius: "6px", width: "26px", height: "22px", fontSize: "10px", cursor: "pointer", padding: 0 };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      <div style={{ background: G.panel, border: `1px solid ${G.line}`, borderRadius: "12px", padding: "12px 14px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
+          <span style={{ fontSize: "22px", fontWeight: 900 }}>Team Needs</span>
+          <span style={sectionLabel}>{rows.length} ranked · biggest first</span>
+          <GSave state={state} />
+          <span style={{ marginLeft: "auto", fontSize: "11px", fontWeight: 700, color: G.dim }}>{ranked.custom ? "Your order" : "Default order (most urgent first)"}</span>
+          {ranked.custom && <button onClick={() => save(null)} style={gameBtn(false)}>Reset</button>}
+        </div>
+        {!rows.length && <div style={{ padding: "14px", fontSize: "13px", color: G.dim }}>No needs set yet — set them in each room (QB, RB…) and they line up here.</div>}
+        {rows.map((k, i) => {
+          const n = needs[k];
+          const labels = needLabels(n);
+          const role = ROLE_BY_KEY[k];
+          const gk = groupOfNeed(k);
+          const d = summary.groups[gk];
+          const t = gradeTone(d?.grade);
+          const top = i < 3;
+          return (
+            <div key={k} draggable={grab === i} onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()}
+              onDrop={() => { if (drag != null) move(drag, i); setDrag(null); setGrab(null); }} onDragEnd={() => { setDrag(null); setGrab(null); }}
+              onClick={() => onOpen(k)}
+              style={{
+                display: "flex", alignItems: "center", gap: "12px", padding: "9px 12px", marginBottom: "6px", borderRadius: "11px", cursor: "pointer", opacity: drag === i ? 0.5 : 1,
+                background: top ? `linear-gradient(90deg, rgba(246,162,29,${(0.16 - i * 0.04).toFixed(2)}), ${G.panel2} 60%)` : G.panel2,
+                border: `1px solid ${i === 0 ? GOLD : top ? "#5a4a26" : G.line}`,
+              }}>
+              <span onMouseDown={() => setGrab(i)} onClick={(e) => e.stopPropagation()} title="Drag to move" style={{ color: G.dim, fontSize: "16px", cursor: "grab", userSelect: "none" }}>⠿</span>
+              <span style={{ width: "40px", textAlign: "center", fontSize: top ? "24px" : "18px", fontWeight: 900, color: top ? GOLD : G.mute }}>{i + 1}</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: "16px", fontWeight: 900, color: "#fff" }}>{NEED_KEY_NAMES[k] || k}</span>
+                  {role && <span style={{ fontSize: "10px", fontWeight: 800, color: G.mute, border: `1px solid ${G.line}`, borderRadius: "999px", padding: "0 7px" }}>{role.parent} role</span>}
+                  {ranked.fresh.has(k) && <span style={{ fontSize: "9px", fontWeight: 900, color: "#1a1200", background: GOLD, borderRadius: "999px", padding: "1px 7px" }}>NEW — place it</span>}
+                  {labels.map((l) => <span key={l} style={{ fontSize: "10px", fontWeight: 900, color: "#fff", background: LABEL_COLOR[l] || BLUE, borderRadius: "999px", padding: "2px 8px" }}>{l}</span>)}
+                </div>
+                {n?.note ? <div style={{ fontSize: "11px", color: G.mute, marginTop: "2px" }}>{n.note}</div> : null}
+              </div>
+              <div title={`${gk} room grade`} style={{ textAlign: "center" }}>
+                <div style={{ fontSize: "8px", fontWeight: 900, color: G.dim, letterSpacing: "0.06em" }}>{gk} ROOM</div>
+                <span style={{ display: "inline-block", minWidth: "40px", background: t.bg, color: t.fg, fontWeight: 900, fontSize: "12px", padding: "2px 6px", borderRadius: "6px" }}>{fmt1(d?.grade)}</span>
+                <div style={{ fontSize: "9px", fontWeight: 800, color: G.dim }}>#{ranks.overall[gk]?.get(abbr) || "—"}</div>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px" }} onClick={(e) => e.stopPropagation()}>
+                <button onClick={() => move(i, i - 1)} disabled={i === 0} style={{ ...arrow, opacity: i === 0 ? 0.25 : 1 }} aria-label="Move up">▲</button>
+                <button onClick={() => move(i, i + 1)} disabled={i === rows.length - 1} style={{ ...arrow, opacity: i === rows.length - 1 ? 0.25 : 1 }} aria-label="Move down">▼</button>
+              </div>
+              <span style={{ color: G.dim, fontSize: "12px", fontWeight: 900 }}>›</span>
+            </div>
+          );
+        })}
+      </div>
+      {crowded.length > 0 && (
+        <div style={{ background: G.panel, border: `1px solid ${G.line}`, borderRadius: "12px", padding: "10px 14px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <span style={sectionLabel}>Crowded rooms</span>
+          {crowded.map((k) => <button key={k} onClick={() => onOpen(k)} style={{ ...gameBtn(false), borderColor: LABEL_COLOR["Crowded Room"], color: "#7fd8cc" }}>{NEED_KEY_NAMES[k] || k}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The 32 teams as logo tiles, each with its scouting progress.
+function TeamPicker({ teams, nfl, tags, current, onPick, onClose }) {
+  return (
+    <div style={{ background: G.panel, border: `1px solid ${G.line}`, borderRadius: "12px", padding: "12px" }}>
+      <div style={{ display: "flex", alignItems: "center", marginBottom: "8px" }}>
+        <span style={sectionLabel}>Choose a team</span>
+        <button onClick={onClose} style={{ ...gameBtn(false), marginLeft: "auto" }}>Close</button>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(92px, 1fr))", gap: "6px" }}>
+        {teams.map((t) => {
+          const b = nfl[t.abbr] || {};
+          const pr = teamProgress(t, tags);
+          const logo = b.LogoDark || b.Logo1;
+          return (
+            <button key={t.abbr} onClick={() => onPick(t.abbr)} title={t.name} style={{
+              cursor: "pointer", borderRadius: "10px", padding: "8px 6px 7px", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", gap: "4px",
+              background: b.Color1 || G.panel2, border: t.abbr === current ? `2px solid ${GOLD}` : "2px solid transparent",
+            }}>
+              {logo ? <img src={sanitizeUrl(logo)} alt="" referrerPolicy="no-referrer" style={{ width: 36, height: 36, objectFit: "contain" }} /> : <span style={{ height: 36 }} />}
+              <span style={{ fontSize: "12px", fontWeight: 900 }}>{t.abbr}{pr.total && pr.done === pr.total ? " ✓" : ""}</span>
+              <div style={{ width: "100%" }}><Bar pct={pctOf(pr)} h={3} /></div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// One position room.
+function RoomScreen({ group, data, abbr, ranks, season, needs, onNeed, suggestFor, notes, tags, onGroupNote, onPlayerNote, onWants, onOrder, traits, roles, roleList, onRoleOrder, roleCandidates, onRoleTag }) {
+  const tone = gradeTone(data.grade);
+  const rank = ranks.overall[group.key].get(abbr);
+  const pr = progressOf(data.list, tags);
+  const keys = needKeysOf(group.key);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      {/* Room banner */}
+      <div style={{ background: G.panel, border: `1px solid ${G.line}`, borderRadius: "12px", padding: "12px 14px", display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}>
+        <div style={{ background: tone.bg, color: tone.fg, borderRadius: "12px", width: "64px", height: "64px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", boxShadow: "inset 0 -3px 0 rgba(0,0,0,0.2)" }}>
+          <span style={{ fontSize: "22px", fontWeight: 900, lineHeight: 1 }}>{fmt1(data.grade)}</span>
+          <span style={{ fontSize: "10px", fontWeight: 900, opacity: 0.85 }}>#{rank || "—"}/32</span>
+        </div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: "22px", fontWeight: 900, letterSpacing: "0.02em" }}>{GROUP_NAMES[group.key] || group.key}</div>
+          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginTop: "3px", fontSize: "12px", fontWeight: 800 }}>
+            <span style={{ color: ageTone(data.age, group.key) === "#555" ? G.mute : ageTone(data.age, group.key) }}>avg age {fmt1(data.age)}</span>
+            {data.aging > 0 && <span style={{ fontSize: "10px", fontWeight: 900, color: "#fff", background: "#c0392b", padding: "2px 8px", borderRadius: "999px" }}>{data.aging}/{data.starters} starters {group.key === "RB" ? "28" : "30"}+</span>}
+            {group.subs.map((k) => {
+              const g = data.subs[k];
+              const t = gradeTone(g);
+              const r = ranks[k][group.key].get(abbr);
+              return (
+                <span key={k} title={`${SUBS[k].label}: ${fmt1(g)}${r ? ` (#${r} of 32)` : ""}`} style={{ display: "inline-flex", alignItems: "center", gap: "5px", border: `1px solid ${G.line}`, borderRadius: "999px", padding: "1px 8px 1px 2px" }}>
+                  <span style={{ background: t.bg, color: t.fg, fontSize: "10px", fontWeight: 900, padding: "1px 6px", borderRadius: "999px" }}>{fmt1(g)}</span>
+                  <span style={{ fontSize: "10px", color: G.mute }}>{SUBS[k].label} #{r || "—"}</span>
+                </span>
+              );
+            })}
           </div>
         </div>
-        <select value={team.abbr} onChange={(e) => onPick(e.target.value)}
-          style={{ padding: "8px 10px", borderRadius: "6px", border: "none", fontSize: "14px", fontWeight: 800, color: "#111" }}>
-          {[...teams].sort((a, b) => a.abbr.localeCompare(b.abbr)).map((t) => <option key={t.abbr} value={t.abbr}>{t.abbr} — {t.name}</option>)}
-        </select>
+        <div style={{ marginLeft: "auto", minWidth: "170px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px" }}>
+            <span style={sectionLabel}>Room scouted</span>
+            <span style={{ fontSize: "12px", fontWeight: 900, color: pr.total && pr.done === pr.total ? "#3fd17a" : GOLD }}>{pr.done}/{pr.total}{pr.total && pr.done === pr.total ? " ✓" : ""}</span>
+          </div>
+          <Bar pct={pctOf(pr)} h={8} />
+        </div>
       </div>
 
-      <TeamUnitReport team={team} unitRanks={unitRanks} />
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(520px, 1fr))", gap: "14px", alignItems: "start" }}>
-        {GROUPS.map((g) => (
-          <GroupCard key={`${team.abbr}-${g.key}`} group={g} data={summary.groups[g.key]} abbr={team.abbr} ranks={ranks}
-            season={season} highlight={focusGroup === g.key}
-            needs={teamNeeds} onNeed={saveNeed} suggestFor={suggestFor}
-            notes={teamNotes} onGroupNote={saveGroup} onPlayerNote={savePlayer}
-            onWants={saveWants} onOrder={saveOrder} traits={traitsFor(traits, g.key)} />
+      {/* Need */}
+      <div style={{ background: G.panel, border: `1px solid ${G.line}`, borderRadius: "12px", padding: "12px 14px", display: "flex", flexDirection: "column", gap: "10px" }}>
+        {keys.map((k) => (
+          <NeedPicker key={k} title={keys.length > 1 ? NEED_KEY_NAMES[k] : "What does this room need?"} value={needs[k]} onSave={(v) => onNeed(k, v)} suggest={() => suggestFor(k)} />
         ))}
       </div>
 
-      <div style={{ fontSize: "13px", fontWeight: 900, color: "#111", letterSpacing: "0.04em", marginTop: "4px" }}>
-        ROLES <span style={{ fontSize: "11px", fontWeight: 700, color: "#8a95a5", letterSpacing: 0 }}>· tag players with a role in their group&apos;s Notes</span>
+      {/* Depth chart */}
+      <DepthChart group={group} data={data} season={season} tags={tags} traits={traits} onPlayerNote={onPlayerNote} onOrder={(ids) => onOrder(group.key, ids)} />
+
+      {/* Roles */}
+      {roles.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          {roles.map((r) => (
+            <RolePanel key={r.key} role={r} players={roleList(r)} ordered={(notes.roleOrder[r.key] || []).length > 0} tags={tags}
+              need={needs[r.key]} onNeed={(v) => onNeed(r.key, v)} suggest={() => suggestFor(r.key)} onOrder={(ids) => onRoleOrder(r.key, ids)}
+              candidates={roleCandidates(r)} onTag={(p, on) => onRoleTag(p, r.key, on)} />
+          ))}
+        </div>
+      )}
+
+      {/* Notes + wants */}
+      <RoomNotes text={notes.groups?.[group.key] || ""} wants={notes.wants?.[group.key] || []} traits={traits}
+        onNote={(t) => onGroupNote(group.key, t)} onWants={(list) => onWants(group.key, list)} />
+    </div>
+  );
+}
+
+// A need key's labels, as big toggles — saved the moment one's clicked —
+// with Set (no label) and Suggest (the suggestion with why, to use or leave).
+function NeedPicker({ title, value, onSave, suggest, small }) {
+  const [state, save] = useSaver(onSave);
+  const [sug, setSug] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const labels = (value?.labels || []).filter((l) => l !== "Set");
+  const toggle = (l) => save({ labels: l === "Set" ? [] : labels.includes(l) ? labels.filter((x) => x !== l) : [...labels, l].sort(byUrgency), note: value?.note || "" });
+  const ask = async () => {
+    setLoading(true);
+    try { setSug((await suggest()) || { none: true }); } catch (e) { setSug({ error: e.message }); } finally { setLoading(false); }
+  };
+  const same = sug?.label && (labels.length ? labels.join() : "Set") === sug.label;
+  const chip = (l) => {
+    const on = l === "Set" ? !labels.length : labels.includes(l);
+    const c = LABEL_COLOR[l] || BLUE;
+    return (
+      <button key={l} onClick={() => toggle(l)} style={{
+        border: `2px solid ${on ? c : G.line}`, background: on ? c : "transparent", color: on ? "#fff" : G.text,
+        borderRadius: "10px", padding: small ? "4px 9px" : "7px 12px", fontSize: small ? "11px" : "12px", fontWeight: 900, cursor: "pointer",
+        boxShadow: on ? `0 0 12px ${c}66` : "none", whiteSpace: "nowrap",
+      }}>{l}</button>
+    );
+  };
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "7px" }}>
+        <span style={sectionLabel}>{title}</span>
+        <GSave state={state} />
+        <button onClick={ask} disabled={loading} style={{ ...gameBtn(false), marginLeft: "auto" }}>{loading ? "Thinking…" : "🎯 Suggest"}</button>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: "14px", alignItems: "start" }}>
-        {ROLES.map((r) => (
-          <RoleCard key={`${team.abbr}-${r.key}`} role={r} players={roleList(r)} ordered={(teamNotes.roleOrder[r.key] || []).length > 0}
-            tags={tags} need={teamNeeds[r.key]} onNeed={(v) => saveNeed(r.key, v)} suggest={() => suggestFor(r.key)}
-            onOrder={(ids) => saveRoleOrderFor(r.key, ids)} />
-        ))}
+      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>{NEED_LABELS.map(chip)}</div>
+      {sug && (
+        <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", background: G.panel2, border: `1px dashed ${G.line}`, borderRadius: "10px", padding: "8px 10px", fontSize: "12px", color: G.mute }}>
+          {sug.error ? <span style={{ color: "#ff6b6b" }}>Couldn't suggest: {sug.error}</span> : sug.none ? <span>No suggestion for this position.</span> : (
+            <>
+              <span style={{ fontWeight: 900, color: G.text }}>Suggestion:</span>
+              <span style={{ fontWeight: 900, color: LABEL_COLOR[sug.label] || G.text }}>{sug.label}</span>
+              <span style={{ flex: "1 1 220px", minWidth: 0 }}>{suggestionReason(sug)}</span>
+              {sug.injured?.length > 0 && <span style={{ color: "#ff9a52", fontWeight: 700 }}>Counting {sug.injured.map((i) => `${i.name} (${i.status})`).join(", ")} as healthy — without: {sug.without.label}</span>}
+              {same ? <span style={{ fontWeight: 900, color: "#3fd17a" }}>✓ Matches</span> : <button onClick={() => save(applied(value, sug))} style={gameBtn(true)}>Use it</button>}
+            </>
+          )}
+          <button onClick={() => setSug(null)} style={{ border: "none", background: "none", color: G.mute, cursor: "pointer", fontWeight: 900 }}>✕</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The depth chart: starters above the line, the bench below, anyone who's
+// left the team at the bottom. Drag ⠿ or ▲▼ to move a player — every move
+// saves the whole order; Reset goes back to PFF's (most snaps).
+function DepthChart({ group, data, season, tags, traits, onPlayerNote, onOrder }) {
+  const [rows, setRows] = useState(data.list);
+  const [drag, setDrag] = useState(null);
+  const [grab, setGrab] = useState(null);
+  const [open, setOpen] = useState(() => new Set());
+  const [state, save] = useSaver(onOrder);
+  useEffect(() => { setRows(data.list); }, [data.list]);
+  const move = (from, to) => {
+    if (to < 0 || to >= rows.length || from === to) return;
+    const next = [...rows];
+    const [p] = next.splice(from, 1);
+    next.splice(to, 0, p);
+    setRows(next);
+    save(next.map((x) => x.id));
+  };
+  const toggle = (id) => setOpen((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  return (
+    <div style={{ background: G.panel, border: `1px solid ${G.line}`, borderRadius: "12px", padding: "12px 14px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+        <span style={sectionLabel}>Depth chart</span>
+        <GSave state={state} />
+        <span style={{ marginLeft: "auto", fontSize: "11px", fontWeight: 700, color: G.dim }}>{data.ordered ? "Your order" : group.slots ? `PFF's depth chart by spot (${group.slots.join(" · ")})` : "PFF order (most snaps)"}</span>
+        {data.ordered && <button onClick={() => save(null)} style={gameBtn(false)}>Reset to PFF</button>}
+      </div>
+      {rows.length + data.gone.length === 0 && <div style={{ padding: "12px", fontSize: "12px", color: G.dim, fontStyle: "italic" }}>No players on the depth chart.</div>}
+      {rows.map((p, i) => (
+        <Fragment key={p.id}>
+          {i === group.starters && <div style={{ display: "flex", alignItems: "center", gap: "8px", margin: "8px 0 6px" }}><div style={{ flex: 1, borderTop: `2px dashed ${G.line}` }} /><span style={sectionLabel}>Bench</span><div style={{ flex: 1, borderTop: `2px dashed ${G.line}` }} /></div>}
+          <div draggable={grab === i} onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()}
+            onDrop={() => { if (drag != null) move(drag, i); setDrag(null); setGrab(null); }} onDragEnd={() => { setDrag(null); setGrab(null); }}
+            style={{ opacity: drag === i ? 0.5 : 1 }}>
+            <PlayerCard p={p} slot={i < group.starters ? group.slots?.[i] || `${group.key}${i + 1}` : `#${i + 1}`} starter={i < group.starters} group={group} season={season}
+              entry={tags[p.id]} traits={traits} expanded={open.has(p.id)} onToggle={() => toggle(p.id)}
+              onSave={(e) => onPlayerNote(p.id, { ...e, n: p.n, g: group.key })}
+              onGrab={() => setGrab(i)} onUp={i > 0 ? () => move(i, i - 1) : null} onDown={i < rows.length - 1 ? () => move(i, i + 1) : null} />
+          </div>
+        </Fragment>
+      ))}
+      {data.gone.length > 0 && (
+        <>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", margin: "8px 0 6px" }}><div style={{ flex: 1, borderTop: `1px dotted ${G.line}` }} /><span style={sectionLabel}>Off the depth chart</span><div style={{ flex: 1, borderTop: `1px dotted ${G.line}` }} /></div>
+          {data.gone.map((p) => (
+            <PlayerCard key={p.id} p={p} slot="OFF" group={group} season={season} entry={tags[p.id]} traits={traits}
+              expanded={open.has(p.id)} onToggle={() => toggle(p.id)} onSave={(e) => onPlayerNote(p.id, { ...e, n: p.n, g: group.key })} />
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+// One player, a full-width row: slot, overall, name + tags, age / exp, the
+// group's specific grades, snaps. Tap to open his grading panel.
+function PlayerCard({ p, slot, starter, group, season, entry, traits, expanded, onToggle, onSave, onGrab, onUp, onDown }) {
+  const exp = p.ey ? season - p.ey : null;
+  const t = talentTag(entry?.talent);
+  const d = devTag(entry?.dev);
+  const scouted = isScouted(entry);
+  const ov = gradeTone(p.g);
+  const arrow = { border: `1px solid ${G.line}`, background: "transparent", color: G.text, borderRadius: "6px", width: "24px", height: "20px", fontSize: "9px", cursor: "pointer", padding: 0 };
+  return (
+    <div style={{ marginBottom: "6px", borderRadius: "10px", border: `1px solid ${expanded ? GOLD : starter ? "#2f4470" : G.line}`, background: starter ? G.panel2 : "#0f182a", opacity: p.off ? 0.65 : 1, overflow: "hidden" }}>
+      <div onClick={onToggle} style={{ display: "flex", alignItems: "center", gap: "10px", padding: "7px 10px", cursor: "pointer" }}>
+        {onGrab ? <span onMouseDown={onGrab} onClick={(e) => e.stopPropagation()} title="Drag to move" style={{ color: G.dim, fontSize: "15px", cursor: "grab", userSelect: "none" }}>⠿</span> : <span style={{ width: "10px" }} />}
+        <span style={{ width: "40px", fontSize: "11px", fontWeight: 900, color: starter ? "#3fd17a" : G.dim }}>{slot}</span>
+        <div title={`Overall ${fmt1(p.g)}${p.rk ? ` — #${p.rk} of ${p.of} ${p.pos}` : ""}`} style={{ width: "46px", flexShrink: 0, textAlign: "center", background: ov.bg, color: ov.fg, borderRadius: "8px", padding: "3px 0" }}>
+          <div style={{ fontSize: "16px", fontWeight: 900, lineHeight: 1.1 }}>{fmt1(p.g)}</div>
+          <div style={{ fontSize: "8px", fontWeight: 900, opacity: 0.85 }}>{p.rk ? `#${p.rk}/${p.of}` : "OVR"}</div>
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+            <span style={{ fontSize: "14px", fontWeight: 900, color: "#fff" }}>{p.n}</span>
+            {p.s && <span title={p.s} style={{ fontSize: "9px", fontWeight: 900, color: "#fff", background: "#c0392b", padding: "1px 5px", borderRadius: "3px", textTransform: "uppercase" }}>{p.s.slice(0, 3)}</span>}
+            {t && <span style={tagStyle(t.color)}>{t.label}</span>}
+            {d && <span style={tagStyle(d.color)} title={d.label}>{d.short}</span>}
+            {!scouted && !p.off && <span style={{ fontSize: "9px", fontWeight: 900, color: GOLD, border: `1px solid ${GOLD}`, padding: "0 6px", borderRadius: "999px" }}>NOT GRADED</span>}
+            {(entry?.roles || []).map((k) => ROLE_BY_KEY[k]).filter(Boolean).map((r) => <span key={r.key} style={{ fontSize: "9px", fontWeight: 800, color: G.text, border: `1px solid ${G.line}`, padding: "0 6px", borderRadius: "999px" }}>{r.name}</span>)}
+          </div>
+          <div style={{ fontSize: "11px", color: G.mute, fontWeight: 700 }}>
+            {[p.al || p.pos, heightOf(p.ht), p.wt ? `${p.wt}` : "", p.no ? `#${p.no}` : ""].filter(Boolean).join(" · ")}
+            <span style={{ marginLeft: "8px", color: ageTone(p.age, group.key) === "#555" ? G.mute : ageTone(p.age, group.key), fontWeight: 900 }}>{fmt1(p.age)}y</span>
+            <span style={{ marginLeft: "6px" }}>{exp == null ? "" : exp === 0 ? "Rookie" : `${exp} yr${exp === 1 ? "" : "s"}`}</span>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: "4px" }}>
+          {group.subs.map((k) => {
+            const v = p.x?.[k];
+            const tt = gradeTone(v?.[0]);
+            return (
+              <div key={k} title={v ? `${SUBS[k].label} ${fmt1(v[0])} on ${v[1]} snaps${v[2] ? ` — #${v[2]} of ${v[3]} ${p.pos}` : ""}` : SUBS[k].label} style={{ width: "38px", textAlign: "center" }}>
+                <div style={{ fontSize: "8px", fontWeight: 900, color: G.dim, letterSpacing: "0.04em" }}>{SUBS[k].short}</div>
+                <div style={{ background: v ? tt.bg : "transparent", color: v ? tt.fg : G.dim, fontSize: "11px", fontWeight: 900, borderRadius: "5px", padding: "1px 0" }}>{v ? fmt1(v[0]) : "—"}</div>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ width: "70px" }} title="Snap share">
+          <div style={{ fontSize: "10px", fontWeight: 900, color: G.mute, textAlign: "right", marginBottom: "2px" }}>{p.sp != null ? `${Math.round(p.sp)}%` : "—"}</div>
+          <Bar pct={(p.sp || 0) / 100} color="#4b8cf5" h={5} />
+        </div>
+        {(onUp !== undefined || onDown !== undefined) && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "2px" }} onClick={(e) => e.stopPropagation()}>
+            <button onClick={onUp || undefined} disabled={!onUp} style={{ ...arrow, opacity: onUp ? 1 : 0.25 }} aria-label="Move up">▲</button>
+            <button onClick={onDown || undefined} disabled={!onDown} style={{ ...arrow, opacity: onDown ? 1 : 0.25 }} aria-label="Move down">▼</button>
+          </div>
+        )}
+        <span style={{ color: G.dim, fontSize: "11px", width: "10px" }}>{expanded ? "▲" : "▼"}</span>
+      </div>
+      {expanded && <PlayerPanel p={p} group={group} entry={entry} traits={traits} onSave={onSave} />}
+    </div>
+  );
+}
+
+// His grading panel: one grade (a player or a developmental one — picking
+// either clears the other, clicking the one he has clears it), roles,
+// Strengths / Weaknesses (never both, MAX_TRAITS each), a note (saved on
+// blur) and his stat line.
+function PlayerPanel({ p, group, entry, traits, onSave }) {
+  const cur = { talent: entry?.talent || null, dev: entry?.dev || null, roles: entry?.roles || [], strengths: entry?.strengths || [], weaknesses: entry?.weaknesses || [], note: entry?.note || "" };
+  const [note, setNote] = useState(cur.note);
+  const [state, save] = useSaver(onSave);
+  useEffect(() => { setNote(entry?.note || ""); }, [entry?.note]);
+  const roles = rolesForGroup(group.key);
+  const pick = (field, key) => save({ ...cur, note, talent: null, dev: null, [field]: cur[field] === key ? null : key });
+  const flipRole = (key) => save({ ...cur, note, roles: cur.roles.includes(key) ? cur.roles.filter((k) => k !== key) : [...cur.roles, key] });
+  const flip = (kind, trait) => {
+    const other = kind === "strengths" ? "weaknesses" : "strengths";
+    if (cur[other].includes(trait)) return;
+    if (cur[kind].includes(trait)) save({ ...cur, note, [kind]: cur[kind].filter((x) => x !== trait) });
+    else if (cur[kind].length < MAX_TRAITS) save({ ...cur, note, [kind]: [...cur[kind], trait] });
+  };
+  const tile = (on, color) => ({
+    border: `2px solid ${on ? color : G.line}`, background: on ? color : "transparent", color: on ? "#fff" : G.text,
+    borderRadius: "9px", padding: "6px 11px", fontSize: "12px", fontWeight: 900, cursor: "pointer", whiteSpace: "nowrap", boxShadow: on ? `0 0 10px ${color}77` : "none",
+  });
+  const small = (on, color) => ({ border: `1px solid ${on ? color : G.line}`, background: on ? color : "transparent", color: on ? "#fff" : G.text, borderRadius: "999px", padding: "2px 9px", fontSize: "11px", fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" });
+  const stats = (GROUP_STATS[group.key] || []).filter((k) => p.st?.[k] != null);
+  const row = { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" };
+  const lbl = { ...sectionLabel, width: "86px", flexShrink: 0 };
+  return (
+    <div onClick={(e) => e.stopPropagation()} style={{ borderTop: `1px solid ${G.line}`, background: "#0a1322", padding: "10px 12px 12px 70px", display: "flex", flexDirection: "column", gap: "9px" }}>
+      <div style={row}><span style={lbl}>Grade</span>{TALENT_TAGS.map((t) => <button key={t.key} onClick={() => pick("talent", t.key)} style={tile(cur.talent === t.key, t.color)}>{t.label}</button>)}</div>
+      <div style={row}><span style={lbl}>Dev grade</span>{DEV_TAGS.map((t) => <button key={t.key} onClick={() => pick("dev", t.key)} style={tile(cur.dev === t.key, t.color)}>{t.label}</button>)}</div>
+      {roles.length > 0 && <div style={row}><span style={lbl}>Roles</span>{roles.map((r) => <button key={r.key} onClick={() => flipRole(r.key)} style={small(cur.roles.includes(r.key), "#4b6cb7")}>{r.name}</button>)}</div>}
+      {traits.length ? ["strengths", "weaknesses"].map((kind) => {
+        const color = kind === "strengths" ? "#1f9d55" : "#d64545";
+        return (
+          <div key={kind} style={row}>
+            <span style={{ ...lbl, color }}>{kind} {cur[kind].length}/{MAX_TRAITS}</span>
+            {traits.map((tr) => {
+              const on = cur[kind].includes(tr);
+              const blocked = !on && (cur[kind === "strengths" ? "weaknesses" : "strengths"].includes(tr) || cur[kind].length >= MAX_TRAITS);
+              return <button key={tr} onClick={() => flip(kind, tr)} disabled={blocked} style={{ ...small(on, color), opacity: blocked ? 0.3 : 1, cursor: blocked ? "default" : "pointer" }}>{tr}</button>;
+            })}
+          </div>
+        );
+      }) : <div style={row}><span style={lbl}>Traits</span><span style={{ fontSize: "11px", color: G.dim }}>No trait list for this position.</span></div>}
+      <div style={row}>
+        <span style={lbl}>Note</span>
+        <input value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note.trim() !== cur.note.trim()) save({ ...cur, note }); }}
+          placeholder="Note on him (optional)"
+          style={{ flex: 1, minWidth: 0, background: G.panel, color: G.text, border: `1px solid ${G.line}`, borderRadius: "8px", padding: "6px 9px", fontSize: "12px", fontFamily: "Arial, sans-serif" }} />
+        <GSave state={state} />
+      </div>
+      <div style={row}>
+        <span style={lbl}>Stats</span>
+        {stats.length ? stats.map((k) => (
+          <span key={k} style={{ fontSize: "11px", whiteSpace: "nowrap", marginRight: "8px" }}>
+            <span style={{ color: G.mute, fontWeight: 800 }}>{STAT_LABEL_IN_GROUP[group.key]?.[k] || STAT_DEFS[k][0]}</span>{" "}
+            <span style={{ color: "#fff", fontWeight: 900 }}>{fmtStat(p.st[k], STAT_DEFS[k][1])}</span>
+          </span>
+        )) : <span style={{ fontSize: "11px", color: G.dim, fontStyle: "italic" }}>No stats yet.</span>}
+      </div>
+    </div>
+  );
+}
+
+// A role inside its room: its need, and the players tagged with it — the
+// first plays it; ▲▼ to change who.
+function RolePanel({ role, players, ordered, tags, need, onNeed, suggest, onOrder, candidates = [], onTag }) {
+  const [rows, setRows] = useState(players);
+  const [state, save] = useSaver(onOrder);
+  const [tagState, tag] = useSaver(onTag);
+  const [adding, setAdding] = useState(false);
+  const ids = players.map((p) => p.id).join();
+  useEffect(() => { setRows(players); }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
+  const move = (from, to) => {
+    if (to < 0 || to >= rows.length) return;
+    const next = [...rows];
+    const [p] = next.splice(from, 1);
+    next.splice(to, 0, p);
+    setRows(next);
+    save(next.map((x) => x.id));
+  };
+  const arrow = { border: `1px solid ${G.line}`, background: "transparent", color: G.text, borderRadius: "6px", width: "22px", height: "18px", fontSize: "9px", cursor: "pointer", padding: 0 };
+  return (
+    <div style={{ background: G.panel, border: `1px solid ${G.line}`, borderRadius: "12px", padding: "10px 14px", display: "flex", flexDirection: "column", gap: "8px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <span style={{ fontSize: "15px", fontWeight: 900 }}>{role.name}</span>
+        <span style={sectionLabel}>Role</span>
+        <GSave state={state} /><GSave state={tagState} />
+        <span style={{ marginLeft: "auto", display: "inline-flex", gap: "6px" }}>
+          {ordered && <button onClick={() => save(null)} style={gameBtn(false)}>Reset order</button>}
+          {onTag && <button onClick={() => setAdding((v) => !v)} style={gameBtn(adding)}>{adding ? "Done" : "+ Add player"}</button>}
+        </span>
+      </div>
+      {adding && (
+        <div style={{ background: "#0a1322", border: `1px dashed ${G.line}`, borderRadius: "10px", padding: "8px", display: "flex", flexDirection: "column", gap: "4px", maxHeight: "260px", overflowY: "auto" }}>
+          {candidates.length ? candidates.map((p) => {
+            const t = talentTag(tags[p.id]?.talent);
+            return (
+              <button key={p.id} onClick={() => tag(p, true)} style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%", textAlign: "left", cursor: "pointer", background: "transparent", border: `1px solid ${G.line}`, borderRadius: "8px", padding: "5px 8px", color: G.text }}>
+                <span style={{ color: GOLD, fontWeight: 900, fontSize: "14px", width: "14px" }}>+</span>
+                <span style={{ flex: 1, minWidth: 0, fontSize: "13px", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.n}</span>
+                {t && <span style={tagStyle(t.color)}>{t.label}</span>}
+                <span style={{ fontSize: "10px", fontWeight: 800, color: G.mute }}>{p.pos}{p.sp != null ? ` · ${Math.round(p.sp)}%` : ""}</span>
+                <GradeChip g={p.g} min="34px" />
+              </button>
+            );
+          }) : <span style={{ fontSize: "11px", color: G.dim }}>Everyone who can play it is already in.</span>}
+        </div>
+      )}
+      <NeedPicker title="Need" value={need} onSave={onNeed} suggest={suggest} small />
+      {rows.length ? rows.map((p, i) => {
+        const t = talentTag(tags[p.id]?.talent);
+        return (
+          <div key={p.id} style={{ display: "flex", alignItems: "center", gap: "8px", padding: "5px 8px", borderRadius: "8px", background: i === 0 ? G.panel2 : "transparent", border: `1px solid ${i === 0 ? "#2f4470" : G.line}` }}>
+            <span style={{ width: "52px", fontSize: "10px", fontWeight: 900, color: i === 0 ? "#3fd17a" : G.dim }}>{i === 0 ? "STARTER" : `#${i + 1}`}</span>
+            <span style={{ flex: 1, minWidth: 0, fontSize: "13px", fontWeight: i === 0 ? 900 : 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.n}</span>
+            {t && <span style={tagStyle(t.color)}>{t.label}</span>}
+            <span style={{ fontSize: "10px", fontWeight: 800, color: G.mute }}>{p.pos}{p.sp != null ? ` · ${Math.round(p.sp)}%` : ""}</span>
+            <GradeChip g={p.g} min="34px" />
+            {rows.length > 1 && <>
+              <button onClick={() => move(i, i - 1)} disabled={i === 0} style={{ ...arrow, opacity: i === 0 ? 0.25 : 1 }} aria-label="Move up">▲</button>
+              <button onClick={() => move(i, i + 1)} disabled={i === rows.length - 1} style={{ ...arrow, opacity: i === rows.length - 1 ? 0.25 : 1 }} aria-label="Move down">▼</button>
+            </>}
+            {onTag && <button onClick={() => tag(p, false)} title={`Take him out of ${role.name}`} style={{ ...arrow, color: "#ff6b6b" }} aria-label="Remove">✕</button>}
+          </div>
+        );
+      }) : <div style={{ fontSize: "11px", color: G.dim }}>No one here yet — + Add player (or open a player above and tap {role.name} under Roles). Until then Suggest goes by PFF&apos;s read of the role.</div>}
+    </div>
+  );
+}
+
+// The room's note (saved on blur) and the traits it wants (saved on click).
+function RoomNotes({ text, wants, traits, onNote, onWants }) {
+  const [draft, setDraft] = useState(text);
+  const [picking, setPicking] = useState(false);
+  const [noteState, saveNote] = useSaver(onNote);
+  const [wantState, saveWants] = useSaver(onWants);
+  useEffect(() => { setDraft(text); }, [text]);
+  const toggle = (t) => saveWants(wants.includes(t) ? wants.filter((x) => x !== t) : [...wants, t]);
+  const chip = (on) => ({ border: `1px solid ${on ? "#8b5cf6" : G.line}`, background: on ? "#8b5cf6" : "transparent", color: on ? "#fff" : G.text, borderRadius: "999px", padding: "3px 10px", fontSize: "11px", fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" });
+  return (
+    <div style={{ background: G.panel, border: `1px solid ${G.line}`, borderRadius: "12px", padding: "12px 14px", display: "flex", flexDirection: "column", gap: "10px" }}>
+      <div>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}><span style={sectionLabel}>Room notes</span><GSave state={noteState} /></div>
+        <textarea value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft.trim() !== text.trim()) saveNote(draft); }} rows={3}
+          placeholder="How this room looks — who's ascending, who's on the way out, what it needs…"
+          style={{ width: "100%", boxSizing: "border-box", background: "#0a1322", color: G.text, border: `1px solid ${G.line}`, borderRadius: "8px", padding: "8px 10px", fontSize: "13px", fontFamily: "Arial, sans-serif", resize: "vertical" }} />
+      </div>
+      <div>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+          <span style={sectionLabel}>Wants</span><GSave state={wantState} />
+          <button onClick={() => setPicking((v) => !v)} style={{ ...gameBtn(picking, "#8b5cf6"), marginLeft: "auto" }}>{picking ? "Done" : "+ Edit wants"}</button>
+        </div>
+        <div style={{ display: "flex", gap: "5px", flexWrap: "wrap" }}>
+          {picking
+            ? (traits.length ? traits.map((t) => <button key={t} onClick={() => toggle(t)} style={chip(wants.includes(t))}>{t}</button>) : <span style={{ fontSize: "11px", color: G.dim }}>No trait list for this position.</span>)
+            : wants.length ? wants.map((t) => <span key={t} style={{ ...chip(true), cursor: "default" }}>{t}</span>) : <span style={{ fontSize: "11px", color: G.dim }}>None picked.</span>}
+        </div>
       </div>
     </div>
   );
@@ -841,168 +1552,6 @@ function GradeChip({ g, rank, of, title, min = "40px" }) {
   );
 }
 
-function GroupCard({ group, data, abbr, ranks, season, highlight, needs, onNeed, suggestFor, notes, onGroupNote, onPlayerNote, onWants, onOrder, traits }) {
-  const tone = gradeTone(data.grade);
-  const rank = ranks.overall[group.key].get(abbr);
-  // Player stat lines: click a row to open it, or Show stats for all.
-  const [open, setOpen] = useState(() => new Set());
-  const [allOpen, setAllOpen] = useState(false);
-  // Notes: the group's note and each player's tags + note, to edit.
-  const [editing, setEditing] = useState(false);
-  // Set Starters: the depth order, to slide players around.
-  const [arranging, setArranging] = useState(false);
-  const groupNote = notes.groups?.[group.key] || "";
-  const wants = notes.wants?.[group.key] || [];
-  const toggle = (id) => setOpen((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const statKeys = GROUP_STATS[group.key] || [];
-  const colCount = 5 + group.subs.length;
-  return (
-    <div id={`research-group-${group.key}`} style={{
-      background: "#fff", borderRadius: "10px", overflow: "hidden", scrollMarginTop: "80px",
-      border: highlight ? `2px solid ${GOLD}` : "1px solid #e5e7eb",
-      boxShadow: highlight ? "0 0 0 3px #fde8c4" : "none",
-    }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "10px 12px", borderBottom: "1px solid #eef1f5" }}>
-        <div style={{ fontSize: "16px", fontWeight: 900, color: "#111", width: "52px" }}>{group.key}</div>
-        <span style={{ background: tone.bg, color: tone.fg, fontWeight: 900, fontSize: "14px", padding: "3px 9px", borderRadius: "6px" }}>{fmt1(data.grade)}</span>
-        <span style={{ fontSize: "12px", fontWeight: 800, color: "#555" }}>#{rank || "—"} of 32</span>
-        <span style={{ marginLeft: "auto", fontSize: "12px", fontWeight: 800, color: ageTone(data.age, group.key) }}>avg {fmt1(data.age)}y</span>
-        {data.aging > 0 && (
-          <span style={{ fontSize: "10px", fontWeight: 900, color: "#fff", background: "#c0392b", padding: "2px 7px", borderRadius: "999px" }}>
-            {data.aging}/{data.starters} starters {group.key === "RB" ? "28" : "30"}+
-          </span>
-        )}
-        <button onClick={() => setArranging((v) => !v)} style={pillBtn(arranging, "#15803d")}>{arranging ? "Done" : "Set starters"}</button>
-        <button onClick={() => setEditing((v) => !v)} style={pillBtn(editing, GOLD)}>{editing ? "Done" : "Notes"}</button>
-        <button onClick={() => { setAllOpen((v) => !v); setOpen(new Set()); }} style={pillBtn(allOpen, BLUE)}>{allOpen ? "Hide stats" : "Show stats"}</button>
-      </div>
-      {needKeysOf(group.key).map((k) => (
-        <NeedsBar key={k} needKey={k} split={needKeysOf(group.key).length > 1} value={needs[k]} onSave={(v) => onNeed(k, v)} suggest={() => suggestFor(k)} />
-      ))}
-      {arranging && <StarterSlots group={group} list={data.list} ordered={data.ordered} onSave={(ids) => onOrder(group.key, ids)} />}
-      {(editing || wants.length > 0) && <GroupWants wants={wants} editing={editing} traits={traits} onSave={(list) => onWants(group.key, list)} />}
-      {(editing || groupNote) && (
-        <GroupNote text={groupNote} editing={editing} onSave={(t) => onGroupNote(group.key, t)} />
-      )}
-      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", padding: "8px 12px", borderBottom: "1px solid #eef1f5", background: "#fafbfd" }}>
-        {group.subs.map((k) => {
-          const g = data.subs[k];
-          const t = gradeTone(g);
-          const r = ranks[k][group.key].get(abbr);
-          return (
-            <span key={k} title={`${group.key} ${SUBS[k].label}: ${fmt1(g)}${r ? ` (#${r} of 32)` : ""}`}
-              style={{ display: "inline-flex", alignItems: "center", gap: "6px", border: "1px solid #e3e7ee", borderRadius: "999px", padding: "2px 9px 2px 3px", background: "#fff" }}>
-              <span style={{ background: t.bg, color: t.fg, fontWeight: 900, fontSize: "11px", padding: "1px 6px", borderRadius: "999px" }}>{fmt1(g)}</span>
-              <span style={{ fontSize: "10px", fontWeight: 900, color: "#445", letterSpacing: "0.04em" }}>{SUBS[k].label}</span>
-              <span style={{ fontSize: "10px", fontWeight: 800, color: "#8a95a5" }}>#{r || "—"}</span>
-            </span>
-          );
-        })}
-      </div>
-      {data.list.length + data.gone.length === 0 ? (
-        <div style={{ padding: "14px", fontSize: "12px", color: "#aaa", fontStyle: "italic" }}>No players on the depth chart.</div>
-      ) : (
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
-          <thead>
-            <tr style={{ color: "#8a95a5", fontSize: "10px", fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase" }}>
-              <td style={{ padding: "6px 12px" }}>Player</td>
-              <td style={{ textAlign: "right" }}>Age</td>
-              <td style={{ textAlign: "right" }}>Exp</td>
-              <td style={{ textAlign: "center" }}>Grade</td>
-              {group.subs.map((k) => <td key={k} style={{ textAlign: "center" }} title={SUBS[k].label}>{SUBS[k].short}</td>)}
-              <td style={{ padding: "0 12px 0 8px" }}>Snaps</td>
-            </tr>
-          </thead>
-          <tbody>
-            {[...data.list, ...data.gone].map((p) => {
-              const starter = data.starterIds.has(p.id);
-              const exp = p.ey ? season - p.ey : null;
-              const expanded = allOpen || open.has(p.id);
-              const stats = statKeys.filter((k) => p.st?.[k] != null);
-              return (
-                <Fragment key={p.id}>
-                <tr onClick={() => toggle(p.id)} title="Click for his stats" style={{
-                  borderTop: p.off && p.id === data.gone[0].id ? "2px dashed #e3e7ee" : "1px solid #f3f4f7",
-                  background: p.off ? "#fafafa" : starter ? "#fbfcfe" : "#fff", cursor: "pointer", opacity: p.off ? 0.75 : 1,
-                }}>
-                  <td style={{ padding: "6px 12px", maxWidth: "190px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <span style={{ fontSize: "9px", fontWeight: 900, color: "#8a95a5", width: "34px", flexShrink: 0 }}>{p.al}</span>
-                      <span style={{ fontWeight: starter ? 900 : 700, color: "#111", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.n}</span>
-                      {p.off && (
-                        <span title="Played for this team this season but isn't on its current depth chart (injured, released or traded). Not counted in the group's grade or age."
-                          style={{ fontSize: "9px", fontWeight: 900, color: "#666", background: "#e6e9ee", padding: "1px 5px", borderRadius: "3px", flexShrink: 0 }}>OFF DC</span>
-                      )}
-                      {p.s && <span title={p.s} style={{ fontSize: "9px", fontWeight: 900, color: "#fff", background: "#c0392b", padding: "1px 5px", borderRadius: "3px", textTransform: "uppercase", flexShrink: 0 }}>{p.s.slice(0, 3)}</span>}
-                    </div>
-                    <div style={{ fontSize: "10px", color: "#9aa3ad", fontWeight: 700, paddingLeft: "40px" }}>
-                      {[p.pos, heightOf(p.ht), p.wt ? `${p.wt}` : "", p.no ? `#${p.no}` : ""].filter(Boolean).join(" · ")}
-                    </div>
-                    <PlayerTags entry={notes.players?.[p.id]} />
-                  </td>
-                  <td style={{ textAlign: "right", fontWeight: 900, color: ageTone(p.age, group.key) }}>{fmt1(p.age)}</td>
-                  <td style={{ textAlign: "right", fontWeight: 800, color: "#666" }}>{exp == null ? "—" : exp === 0 ? "R" : exp}</td>
-                  <td style={{ padding: "0 4px" }}>
-                    <GradeChip g={p.g} rank={p.rk} of={p.of} title={`Overall ${fmt1(p.g)}${p.rk ? ` — #${p.rk} of ${p.of} ${p.pos}` : ""}`} />
-                  </td>
-                  {group.subs.map((k) => {
-                    const v = p.x?.[k];
-                    return (
-                      <td key={k} style={{ padding: "0 3px" }}>
-                        {v ? (
-                          <GradeChip g={v[0]} rank={v[2]} of={v[3]} min="34px"
-                            title={`${SUBS[k].label} ${fmt1(v[0])} on ${v[1]} snaps${v[2] ? ` — #${v[2]} of ${v[3]} ${p.pos}` : " (too few snaps to rank)"}`} />
-                        ) : <div style={{ textAlign: "center", color: "#c5ccd6" }}>—</div>}
-                      </td>
-                    );
-                  })}
-                  <td style={{ padding: "0 12px 0 8px", width: "96px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <div style={{ flex: 1, height: "6px", background: "#eef1f5", borderRadius: "3px", overflow: "hidden" }}>
-                        <div style={{ width: `${Math.min(100, p.sp || 0)}%`, height: "100%", background: BLUE }} />
-                      </div>
-                      <span style={{ fontSize: "10px", fontWeight: 800, color: "#666", width: "30px", textAlign: "right" }}>{p.sp != null ? `${Math.round(p.sp)}%` : "—"}</span>
-                    </div>
-                  </td>
-                </tr>
-                {editing && (
-                  <tr style={{ background: "#fffaf0" }}>
-                    <td colSpan={colCount} style={{ padding: "6px 12px 8px 52px", borderTop: "1px dashed #f1e2c4" }}>
-                      <PlayerNoteEditor entry={notes.players?.[p.id]} traits={traits} roles={rolesForGroup(group.key)} onSave={(e) => onPlayerNote(p.id, { ...e, n: p.n, g: group.key })} />
-                    </td>
-                  </tr>
-                )}
-                {expanded && (
-                  <tr style={{ background: "#f7f9fc" }}>
-                    <td colSpan={colCount} style={{ padding: "6px 12px 8px 52px", borderTop: "1px dashed #e3e7ee" }}>
-                      {stats.length ? (
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>
-                          {stats.map((k) => (
-                            <span key={k} style={{ fontSize: "11px", whiteSpace: "nowrap" }}>
-                              <span style={{ color: "#8a95a5", fontWeight: 800 }}>{STAT_LABEL_IN_GROUP[group.key]?.[k] || STAT_DEFS[k][0]}</span>{" "}
-                              <span style={{ color: "#111", fontWeight: 900 }}>{fmtStat(p.st[k], STAT_DEFS[k][1])}</span>
-                            </span>
-                          ))}
-                        </div>
-                      ) : <span style={{ fontSize: "11px", color: "#aaa", fontStyle: "italic" }}>No stats yet.</span>}
-                    </td>
-                  </tr>
-                )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-    </div>
-  );
-}
-
-const pillBtn = (on, color) => ({
-  fontSize: "10px", fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer",
-  border: `1px solid ${on ? color : "#d5dbe3"}`, background: on ? color : "#fff", color: on ? "#fff" : "#445",
-  borderRadius: "999px", padding: "3px 9px",
-});
 
 // A saved / saving / error line for an edit that saves itself.
 function useSaver(save) {
@@ -1020,269 +1569,5 @@ function useSaver(save) {
   };
   return [state, run];
 }
-const SaveState = ({ state }) => (state ? <span style={{ fontSize: "10px", fontWeight: 800, color: state.startsWith("Couldn't") ? "#c8102e" : "#8a95a5" }}>{state}</span> : null);
-
-// A group's need label(s) for one need key — the Draft Sim's (nflTeamNeeds),
-// saved the moment a label's clicked — and Suggest Need: the suggestion
-// with why, to use or leave. split: the group has more than one key (OL:
-// OT and IOL), so each is named. No label = Set.
-function NeedsBar({ needKey, split, value, onSave, suggest }) {
-  const [state, save] = useSaver(onSave);
-  const [sug, setSug] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const labels = (value?.labels || []).filter((l) => l !== "Set");
-  const top = labels[0] || "Set";
-  const toggle = (l) => save({ labels: labels.includes(l) ? labels.filter((x) => x !== l) : [...labels, l].sort(byUrgency), note: value?.note || "" });
-  const ask = async () => {
-    setLoading(true);
-    try { setSug((await suggest()) || { none: true }); } catch (e) { setSug({ error: e.message }); } finally { setLoading(false); }
-  };
-  const same = sug?.label && (labels.length ? labels.join() : "Set") === sug.label;
-  return (
-    <div style={{ padding: "8px 12px", borderBottom: "1px solid #eef1f5", background: "#fcfdff" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-        <span style={{ fontSize: "10px", fontWeight: 900, letterSpacing: "0.08em", color: "#8a95a5", minWidth: split ? "92px" : "38px" }}>
-          {split ? NEED_KEY_NAMES[needKey].toUpperCase() : "NEED"}
-        </span>
-        <span style={{ fontSize: "12px", fontWeight: 900, color: top === "Set" ? "#8a97ab" : LABEL_COLOR[top], marginRight: "4px" }}>{labels.length ? labels.join(" + ") : "Set"}</span>
-        {NEED_LABELS.filter((l) => l !== "Set").map((l) => <Chip key={l} label={l} small on={labels.includes(l)} onClick={() => toggle(l)} />)}
-        <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "8px" }}>
-          <SaveState state={state} />
-          <button onClick={ask} disabled={loading} style={pillBtn(false, BLUE)}>{loading ? "Suggesting…" : "Suggest need"}</button>
-        </span>
-      </div>
-      {sug && (
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "6px", fontSize: "11px", color: "#5b6b84" }}>
-          {sug.error ? <span style={{ color: "#c8102e" }}>Couldn't suggest: {sug.error}</span> : sug.none ? <span>No suggestion for this position.</span> : (
-            <>
-              <span style={{ fontWeight: 900, color: "#33415a" }}>Suggested</span>
-              <Chip label={sug.label} on small />
-              <span style={{ flex: "1 1 220px", minWidth: 0 }}>{suggestionReason(sug)}</span>
-              {sug.injured?.length > 0 && <span style={{ color: "#d9480f", fontWeight: 700 }}>Counting {sug.injured.map((i) => `${i.name} (${i.status})`).join(", ")} as healthy — without: {sug.without.label}</span>}
-              {same ? <span style={{ fontWeight: 800, color: "#15803d" }}>Matches</span> : (
-                <button onClick={() => save(applied(value, sug))} style={pillBtn(true, BLUE)}>Use it</button>
-              )}
-            </>
-          )}
-          <button onClick={() => setSug(null)} style={{ border: "none", background: "none", color: "#8a95a5", cursor: "pointer", fontSize: "11px", fontWeight: 800 }}>✕</button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// The group's note: read-only, or a box to write in (Notes), saved on blur.
-function GroupNote({ text, editing, onSave }) {
-  const [draft, setDraft] = useState(text);
-  const [state, save] = useSaver(onSave);
-  useEffect(() => { setDraft(text); }, [text]);
-  return (
-    <div style={{ padding: "8px 12px", borderBottom: "1px solid #eef1f5", background: "#fffaf0" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: editing ? "4px" : "2px" }}>
-        <span style={{ fontSize: "10px", fontWeight: 900, letterSpacing: "0.08em", color: "#b7791f" }}>GROUP NOTES</span>
-        <SaveState state={state} />
-      </div>
-      {editing ? (
-        <textarea value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft.trim() !== text.trim()) save(draft); }} rows={3}
-          placeholder="How this room looks — who's ascending, who's on the way out, what it needs…"
-          style={{ width: "100%", boxSizing: "border-box", border: "1px solid #ead9b8", borderRadius: "6px", padding: "6px 8px", fontSize: "12px", fontFamily: "Arial, sans-serif", resize: "vertical" }} />
-      ) : <div style={{ fontSize: "12px", color: "#33415a", whiteSpace: "pre-wrap", lineHeight: 1.45 }}>{text}</div>}
-    </div>
-  );
-}
 
 const tagStyle = (color) => ({ fontSize: "9px", fontWeight: 900, color: "#fff", background: color, padding: "1px 6px", borderRadius: "999px", whiteSpace: "nowrap" });
-
-// A player's talent and development tags and note, under his name.
-function PlayerTags({ entry }) {
-  const t = talentTag(entry?.talent);
-  const d = devTag(entry?.dev);
-  const str = entry?.strengths || [];
-  const weak = entry?.weaknesses || [];
-  const roles = (entry?.roles || []).map((k) => ROLE_BY_KEY[k]).filter(Boolean);
-  if (!t && !d && !entry?.note && !str.length && !weak.length && !roles.length) return null;
-  return (
-    <div style={{ paddingLeft: "40px", marginTop: "2px", display: "flex", gap: "4px", flexWrap: "wrap", alignItems: "center", whiteSpace: "normal" }}>
-      {t && <span style={tagStyle(t.color)}>{t.label}</span>}
-      {d && <span style={tagStyle(d.color)} title={d.label}>{d.short}</span>}
-      {t && d && <span style={{ fontSize: "10px", fontWeight: 900, color: "#c8102e" }}>Two grades — pick one</span>}
-      {roles.map((r) => <span key={r.key} style={{ ...tagStyle("#fff"), color: "#33415a", border: "1px solid #c9d2de" }}>{r.name}</span>)}
-      {str.length > 0 && <span style={{ fontSize: "10px", fontWeight: 800, color: "#15803d" }}>+ {str.join(", ")}</span>}
-      {weak.length > 0 && <span style={{ fontSize: "10px", fontWeight: 800, color: "#c8102e" }}>− {weak.join(", ")}</span>}
-      {entry?.note && <span style={{ fontSize: "10px", color: "#5b6b84", fontStyle: "italic" }}>{entry.note}</span>}
-    </div>
-  );
-}
-
-// Notes, a player's row: one grade — a player or a developmental one;
-// picking either clears the other, clicking the one he has clears it —
-// and a note, saved on blur.
-function PlayerNoteEditor({ entry, onSave, traits = [], roles = [] }) {
-  const cur = { talent: entry?.talent || null, dev: entry?.dev || null, roles: entry?.roles || [], strengths: entry?.strengths || [], weaknesses: entry?.weaknesses || [], note: entry?.note || "" };
-  const [traitsOpen, setTraitsOpen] = useState(false);
-  const [note, setNote] = useState(cur.note);
-  const [state, save] = useSaver(onSave);
-  useEffect(() => { setNote(entry?.note || ""); }, [entry?.note]);
-  const pick = (field, key) => save({ ...cur, note, talent: null, dev: null, [field]: cur[field] === key ? null : key });
-  // Roles: any number of his group's.
-  const flipRole = (key) => save({ ...cur, note, roles: cur.roles.includes(key) ? cur.roles.filter((k) => k !== key) : [...cur.roles, key] });
-  // Strengths / Weaknesses: never both, MAX_TRAITS each (the college rules).
-  const flip = (kind, trait) => {
-    const other = kind === "strengths" ? "weaknesses" : "strengths";
-    if (cur[other].includes(trait)) return;
-    if (cur[kind].includes(trait)) save({ ...cur, note, [kind]: cur[kind].filter((x) => x !== trait) });
-    else if (cur[kind].length < MAX_TRAITS) save({ ...cur, note, [kind]: [...cur[kind], trait] });
-  };
-  const pill = (on, color) => ({ border: `1px solid ${on ? color : "#d5dce6"}`, background: on ? color : "#fff", color: on ? "#fff" : "#33415a", borderRadius: "999px", padding: "2px 8px", fontSize: "10px", fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" });
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "5px" }} onClick={(e) => e.stopPropagation()}>
-      <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", alignItems: "center" }}>
-        <span style={{ fontSize: "9px", fontWeight: 900, color: "#8a95a5", width: "62px" }}>GRADE</span>
-        {TALENT_TAGS.map((t) => <button key={t.key} onClick={() => pick("talent", t.key)} style={pill(cur.talent === t.key, t.color)}>{t.label}</button>)}
-      </div>
-      <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", alignItems: "center" }}>
-        <span style={{ fontSize: "9px", fontWeight: 900, color: "#8a95a5", width: "62px" }}>DEV GRADE</span>
-        {DEV_TAGS.map((t) => <button key={t.key} onClick={() => pick("dev", t.key)} style={pill(cur.dev === t.key, t.color)}>{t.label}</button>)}
-      </div>
-      {roles.length > 0 && (
-        <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", alignItems: "center" }}>
-          <span style={{ fontSize: "9px", fontWeight: 900, color: "#8a95a5", width: "62px" }}>ROLES</span>
-          {roles.map((r) => <button key={r.key} onClick={() => flipRole(r.key)} style={pill(cur.roles.includes(r.key), "#33415a")}>{r.name}</button>)}
-        </div>
-      )}
-      <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", alignItems: "center" }}>
-        <span style={{ fontSize: "9px", fontWeight: 900, color: "#8a95a5", width: "62px" }}>TRAITS</span>
-        <button onClick={() => setTraitsOpen((v) => !v)} style={pill(traitsOpen, "#33415a")}>
-          Strengths {cur.strengths.length}/{MAX_TRAITS} · Weaknesses {cur.weaknesses.length}/{MAX_TRAITS} {traitsOpen ? "▲" : "▼"}
-        </button>
-      </div>
-      {traitsOpen && (
-        traits.length ? ["strengths", "weaknesses"].map((kind) => (
-          <div key={kind} style={{ display: "flex", gap: "4px", flexWrap: "wrap", alignItems: "center", paddingLeft: "66px" }}>
-            <span style={{ fontSize: "9px", fontWeight: 900, color: kind === "strengths" ? "#15803d" : "#c8102e", width: "70px" }}>{kind.toUpperCase()}</span>
-            {traits.map((tr) => {
-              const on = cur[kind].includes(tr);
-              const blocked = !on && (cur[kind === "strengths" ? "weaknesses" : "strengths"].includes(tr) || cur[kind].length >= MAX_TRAITS);
-              return <button key={tr} onClick={() => flip(kind, tr)} disabled={blocked} style={{ ...pill(on, kind === "strengths" ? "#15803d" : "#c8102e"), opacity: blocked ? 0.35 : 1, cursor: blocked ? "default" : "pointer" }}>{tr}</button>;
-            })}
-          </div>
-        )) : <div style={{ paddingLeft: "66px", fontSize: "11px", color: "#8a95a5" }}>No trait list for this position.</div>
-      )}
-      <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-        <input value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note.trim() !== cur.note.trim()) save({ ...cur, note }); }}
-          placeholder="Note on him (optional)"
-          style={{ flex: 1, minWidth: 0, border: "1px solid #ead9b8", borderRadius: "6px", padding: "4px 8px", fontSize: "11px", fontFamily: "Arial, sans-serif" }} />
-        <SaveState state={state} />
-      </div>
-    </div>
-  );
-}
-
-// Set Starters: the group's players in depth order — the first
-// group.starters start (green), the rest are the bench. Drag a row, or
-// nudge it with the arrows, to move him; every move saves the whole order.
-// Reset goes back to PFF's (most snaps start). ordered: an order's saved.
-// title / slotName: the heading and each starter's label (a role's: "Starter").
-function StarterSlots({ group, list, ordered, onSave, title = "STARTING SLOTS — DRAG TO REORDER", slotName = (i) => `${group.key}${i + 1}`, resetLabel = "Reset to PFF", defaultLabel = "PFF order (most snaps)" }) {
-  const [rows, setRows] = useState(list);
-  const [drag, setDrag] = useState(null);
-  const [state, save] = useSaver(onSave);
-  useEffect(() => { setRows(list); }, [list]);
-  const move = (from, to) => {
-    if (to < 0 || to >= rows.length || from === to) return;
-    const next = [...rows];
-    const [p] = next.splice(from, 1);
-    next.splice(to, 0, p);
-    setRows(next);
-    save(next.map((x) => x.id));
-  };
-  const arrow = { border: "1px solid #d5dbe3", background: "#fff", borderRadius: "4px", width: "22px", height: "20px", fontSize: "10px", cursor: "pointer", padding: 0, color: "#445" };
-  return (
-    <div style={{ padding: "8px 12px", borderBottom: "1px solid #eef1f5", background: "#f3faf5" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
-        <span style={{ fontSize: "10px", fontWeight: 900, letterSpacing: "0.08em", color: "#15803d" }}>{title}</span>
-        <SaveState state={state} />
-        <span style={{ marginLeft: "auto", fontSize: "10px", fontWeight: 800, color: "#8a95a5" }}>{ordered ? "Your order" : defaultLabel}</span>
-        {ordered && <button onClick={() => save(null)} style={pillBtn(false, BLUE)}>{resetLabel}</button>}
-      </div>
-      {rows.map((p, i) => {
-        const starter = i < group.starters;
-        return (
-          <Fragment key={p.id}>
-            {i === group.starters && <div style={{ borderTop: "2px dashed #b9dcc4", margin: "4px 0", fontSize: "9px", fontWeight: 900, color: "#8a95a5", letterSpacing: "0.1em", paddingTop: "2px" }}>BENCH</div>}
-            <div draggable onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (drag != null) move(drag, i); setDrag(null); }} onDragEnd={() => setDrag(null)}
-              style={{
-                display: "flex", alignItems: "center", gap: "8px", padding: "3px 6px", marginBottom: "2px", borderRadius: "6px", cursor: "grab",
-                background: drag === i ? "#e3f1e7" : "#fff", border: `1px solid ${starter ? "#9fd3b0" : "#e3e7ee"}`,
-              }}>
-              <span style={{ color: "#b0b8c4", fontSize: "12px" }}>⠿</span>
-              <span style={{ width: "40px", fontSize: "10px", fontWeight: 900, color: starter ? "#15803d" : "#8a95a5" }}>{starter ? slotName(i) : `#${i + 1}`}</span>
-              <span style={{ flex: 1, minWidth: 0, fontSize: "12px", fontWeight: starter ? 900 : 700, color: "#111", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.n}</span>
-              <span style={{ fontSize: "10px", fontWeight: 800, color: "#8a95a5" }}>{p.pos}{p.sp != null ? ` · ${Math.round(p.sp)}%` : ""}</span>
-              <button onClick={() => move(i, i - 1)} disabled={i === 0} style={{ ...arrow, opacity: i === 0 ? 0.3 : 1 }} aria-label="Move up">▲</button>
-              <button onClick={() => move(i, i + 1)} disabled={i === rows.length - 1} style={{ ...arrow, opacity: i === rows.length - 1 ? 0.3 : 1 }} aria-label="Move down">▼</button>
-            </div>
-          </Fragment>
-        );
-      })}
-    </div>
-  );
-}
-
-// The traits a group wants: chips, or (Notes) its trait list to pick from.
-function GroupWants({ wants, editing, traits, onSave }) {
-  const [state, save] = useSaver(onSave);
-  const toggle = (t) => save(wants.includes(t) ? wants.filter((x) => x !== t) : [...wants, t]);
-  const chip = (on) => ({ border: `1px solid ${on ? "#7a3cff" : "#d5dce6"}`, background: on ? "#7a3cff" : "#fff", color: on ? "#fff" : "#33415a", borderRadius: "999px", padding: "2px 8px", fontSize: "10px", fontWeight: 800, cursor: editing ? "pointer" : "default", whiteSpace: "nowrap" });
-  return (
-    <div style={{ padding: "8px 12px", borderBottom: "1px solid #eef1f5", background: "#f8f5ff" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
-        <span style={{ fontSize: "10px", fontWeight: 900, letterSpacing: "0.08em", color: "#7a3cff" }}>WANTS</span>
-        <SaveState state={state} />
-      </div>
-      <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
-        {editing
-          ? (traits.length ? traits.map((t) => <button key={t} onClick={() => toggle(t)} style={chip(wants.includes(t))}>{t}</button>) : <span style={{ fontSize: "11px", color: "#8a95a5" }}>No trait list for this position.</span>)
-          : wants.map((t) => <span key={t} style={chip(true)}>{t}</span>)}
-      </div>
-    </div>
-  );
-}
-
-// A role as its own group: its need label (NeedsBar, the role's key) and
-// the team's players with the role (their tags — players: everyone on the
-// current depth chart with it, the parent group's first and in its order;
-// the suggestion picks its man the same way, by order, then talent).
-function RoleCard({ role, players, ordered, tags, need, onNeed, suggest, onOrder }) {
-  const [arranging, setArranging] = useState(false);
-  return (
-    <div style={{ background: "#fff", borderRadius: "10px", overflow: "hidden", border: "1px solid #e5e7eb" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "9px 12px", borderBottom: "1px solid #eef1f5" }}>
-        <span style={{ fontSize: "14px", fontWeight: 900, color: "#111" }}>{role.name}</span>
-        <span style={{ fontSize: "10px", fontWeight: 900, color: "#8a95a5", letterSpacing: "0.06em" }}>{role.parent} ROLE</span>
-        <span style={{ marginLeft: "auto", fontSize: "11px", fontWeight: 800, color: "#8a95a5" }}>{players.length} tagged</span>
-        {players.length > 1 && <button onClick={() => setArranging((v) => !v)} style={pillBtn(arranging, "#15803d")}>{arranging ? "Done" : "Set order"}</button>}
-      </div>
-      <NeedsBar needKey={role.key} value={need} onSave={onNeed} suggest={suggest} />
-      {arranging && players.length > 1 && (
-        <StarterSlots group={{ key: role.key, starters: 1 }} list={players} ordered={ordered} onSave={onOrder}
-          title="ROLE ORDER — DRAG TO REORDER" slotName={() => "Starter"} resetLabel="Reset" defaultLabel="Depth chart order" />
-      )}
-      {players.length ? players.map((p, i) => {
-        const t = talentTag(tags[p.id]?.talent);
-        return (
-          <div key={p.id} style={{ display: "flex", alignItems: "center", gap: "8px", padding: "5px 12px", borderTop: i ? "1px solid #f3f4f7" : "none", fontSize: "12px" }}>
-            <span style={{ fontWeight: i === 0 ? 900 : 700, color: "#111", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.n}</span>
-            {t && <span style={tagStyle(t.color)}>{t.label}</span>}
-            <span style={{ fontSize: "10px", fontWeight: 800, color: "#8a95a5" }}>{p.pos}{p.sp != null ? ` · ${Math.round(p.sp)}%` : ""}</span>
-            <GradeChip g={p.g} min="34px" />
-          </div>
-        );
-      }) : (
-        <div style={{ padding: "10px 12px", fontSize: "11px", color: "#8a95a5", lineHeight: 1.4 }}>
-          No one tagged yet — tag players in the {role.parent} card&apos;s Notes. Until then Suggest Need goes by PFF&apos;s read of the role.
-        </div>
-      )}
-    </div>
-  );
-}

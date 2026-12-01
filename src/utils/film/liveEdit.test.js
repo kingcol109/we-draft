@@ -1,29 +1,35 @@
-import { addTake, chapters, clipAt, clipsFromTake, editLength, move, moveRun, runOf, split, takeLength, timed, toggleRun, trim, unseenTakes } from "./liveEdit";
+import { addTake, chapters, clipAt, clipsFromTake, editLength, move, moveRun, playAt, playMarks, runOf, split, takeLength, timed, toggleRun, trim, unseenTakes } from "./liveEdit";
 
 const take = (stem, events, extra = {}) => ({ stem, film: `${stem}.mp4`, face: `${stem} facecam.mp4`, log: { events, plays: [{ id: "a", n: 1, opp: "West Virginia", year: "2025" }, { id: "b", n: 2, opp: "Baylor", year: "2025" }], ...extra } });
 
-test("a take is cut into one clip per play; time before the first play joins it", () => {
+test("one recording = one clip, with when each play came up", () => {
   const t = take("K take 1", [{ t: 0, type: "start" }, { t: 400, type: "play", id: "a" }, { t: 5000, type: "play", id: "b" }, { t: 9000, type: "stop" }]);
   expect(takeLength(t.log)).toBe(9);
   const c = clipsFromTake(t);
-  expect(c.map((x) => [x.playId, x.in, x.out, x.opp])).toEqual([["a", 0, 5, "West Virginia"], ["b", 5, 9, "Baylor"]]);
+  expect(c.map((x) => [x.id, x.in, x.out, x.playId, x.opp])).toEqual([["K take 1#0", 0, 9, "a", "West Virginia"]]);
+  expect(c[0].marks.map((m) => [m.t, m.playId])).toEqual([[0, "a"], [5, "b"]]);
   expect(c[0].film).toBe("K take 1.mp4");
   expect(c[0].face).toBe("K take 1 facecam.mp4");
 });
 
-test("stray taps are dropped, a play logged twice in a row is one clip", () => {
-  const t = take("T", [{ t: 0, type: "play", id: "a" }, { t: 3000, type: "play", id: "b" }, { t: 3100, type: "play", id: "a" }, { t: 6000, type: "play", id: "a" }, { t: 8000, type: "stop" }]);
-  expect(clipsFromTake(t).map((x) => [x.playId, x.in, x.out])).toEqual([["a", 0, 3], ["a", 3.1, 8]]);
+test("the play on screen, across trims and clips", () => {
+  const c = clipsFromTake(take("T", [{ t: 0, type: "play", id: "a" }, { t: 3000, type: "play", id: "b" }, { t: 3100, type: "play", id: "b" }, { t: 6000, type: "play", id: "a" }, { t: 8000, type: "stop" }]))[0];
+  expect(c.marks.map((m) => m.playId)).toEqual(["a", "b", "a"]);
+  // Trimmed to start at 4 s (inside b): b is up at 0.
+  const clips = [{ ...c, in: 4, out: 8 }, { id: "x", in: 0, out: 2, playId: "z", opp: "Baylor" }];
+  expect(playMarks(clips).map((m) => [m.t, m.playId])).toEqual([[0, "b"], [2, "a"], [4, "z"]]);
+  expect(playAt(clips, 2.5)).toMatchObject({ playId: "a", n: 2, total: 3 });
+  expect(playAt(clips, 0)).toMatchObject({ playId: "b", n: 1 });
 });
 
 test("a re-record replaces its clip in place; other takes go on the end", () => {
   let e = addTake(null, take("T1", [{ t: 0, type: "play", id: "a" }, { t: 4000, type: "play", id: "b" }, { t: 8000, type: "stop" }]));
-  expect(e.clips.map((c) => c.id)).toEqual(["T1#0", "T1#1"]);
+  expect(e.clips.map((c) => c.id)).toEqual(["T1#0"]);
   e = addTake(e, take("T2", [{ t: 0, type: "play", id: "a" }, { t: 2500, type: "stop" }], { replace: "T1#0", only: "a" }));
-  expect(e.clips.map((c) => [c.id, c.out])).toEqual([["T2#0", 2.5], ["T1#1", 8]]);
+  expect(e.clips.map((c) => [c.id, c.out])).toEqual([["T2#0", 2.5]]);
   e = addTake(e, take("T3", [{ t: 0, type: "play", id: "b" }, { t: 1000, type: "stop" }]));
-  expect(e.clips.map((c) => c.id)).toEqual(["T2#0", "T1#1", "T3#0"]);
-  expect(unseenTakes(e, [{ stem: "T1" }, { stem: "T4" }]).map((x) => x.stem)).toEqual(["T4"]);
+  expect(e.clips.map((c) => c.id)).toEqual(["T2#0", "T3#0"]);
+  expect(unseenTakes(e, [{ stem: "T1" }, { stem: "T4" }]).map((x) => x.stem)).toEqual(["T1", "T4"]);
 });
 
 test("timing, trimming, splitting, moving", () => {

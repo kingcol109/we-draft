@@ -19,10 +19,18 @@
 // takes over once it shows him committed and the manual entry doesn't, and
 // the manual entry can be removed. A We-Draft player's own portal record
 // (the player editor's Move to Portal / Committed / Withdrew) always wins.
+//
+// Entries for a We-Draft player (wd) also register on his own record (user,
+// 2026-12-01: Drake Lindsey's page didn't say he was in the portal) — the
+// same utils/portalMoves.js writes the player editor's buttons make:
+// Uncommitted → enterPortal, Committed → resolvePortal (School moves, class
+// bumps), Withdrew → withdrawPortal, dated from the entry. Remove leaves his
+// record alone. "Sync player pages" re-applies every entry (older ones).
 import { useEffect, useMemo, useState } from "react";
-import { deleteField, doc, FieldPath, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import { deleteField, doc, FieldPath, getDoc, setDoc, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { activePortalSeason } from "../utils/eligibility";
+import { enterPortal, resolvePortal, withdrawPortal } from "../utils/portalMoves";
 import { fetchPortalBoard, lastNameOf, loadPortalPool, manualKey, starsWithLocks } from "../utils/portalData";
 import TransferStars from "./TransferStars";
 
@@ -88,12 +96,64 @@ export default function AdminPortalManual({ allPlayers = [] }) {
       .slice(0, 25);
   }, [q, pool]);
 
+  // Mirror an entry onto the We-Draft player's own record. Returns a note
+  // for the admin, or "" when there's nothing to do (not a We-Draft player,
+  // or his record already matches).
+  const syncPlayer = async (e) => {
+    if (!e?.wd) return "";
+    const ref = doc(db, "players", e.wd);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return `${e.n}: no We-Draft record (${e.wd}).`;
+    const p = snap.data();
+    const at = (ms) => (ms ? Timestamp.fromMillis(ms) : undefined);
+    let write;
+    if (e.st === "u") {
+      if (p.InPortal) return "";
+      if (p.PortalCommittedAt && p.School && p.School !== e.from)
+        return `${e.n}: his record has him committed to ${p.School} — undo that in the player editor.`;
+      write = enterPortal({ ...p, School: e.from || p.School }).write;
+      if (e.d) write.PortalEnteredAt = at(e.d);
+    } else if (e.st === "c") {
+      if (!p.InPortal && p.School === e.to) return "";
+      const base = { ...p, PortalOriginalSchool: p.PortalOriginalSchool || e.from || p.School };
+      write = resolvePortal(base, e.to).write;
+      if (e.cd) write.PortalCommittedAt = at(e.cd);
+      if (!p.PortalEnteredAt && e.d) write.PortalEnteredAt = at(e.d);
+      if (!p.PortalCycle) write.PortalCycle = String(activePortalSeason());
+    } else if (e.st === "w") {
+      if (!p.InPortal && p.PortalWithdrawnAt) return "";
+      write = withdrawPortal(p).write;
+      if (e.cd) write.PortalWithdrawnAt = at(e.cd);
+      if (!p.PortalEnteredAt && e.d) write.PortalEnteredAt = at(e.d);
+    } else return "";
+    await updateDoc(ref, write);
+    return `${e.n}: player page updated (${STATUS[e.st][0].toLowerCase()}${e.st === "c" ? ` · ${e.to}` : ""}).`;
+  };
+
+  const [note, setNote] = useState("");
+  const syncAll = async () => {
+    setBusy(true); setError(""); setNote("");
+    try {
+      const notes = [];
+      for (const e of Object.values(entries)) { const n = await syncPlayer(e); if (n) notes.push(n); }
+      setNote(notes.length ? notes.join(" ") : "Every We-Draft player already matches his manual entry.");
+    } catch (err) {
+      setError(`Sync failed: ${err.message || err}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const save = async (key, entry) => {
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setNote("");
     try {
       if (!(await getDoc(REF())).exists()) await setDoc(REF(), { entries: {} });
       await updateDoc(REF(), new FieldPath("entries", key), entry === null ? deleteField() : entry);
       setEntries((prev) => { const n = { ...prev }; if (entry === null) delete n[key]; else n[key] = entry; return n; });
+      if (entry) {
+        try { const n = await syncPlayer(entry); if (n) setNote(n); }
+        catch (err) { setError(`Saved, but his player page didn't update: ${err.message || err}`); }
+      }
       return true;
     } catch (e) {
       setError(`Save failed: ${e.message || e}`);
@@ -149,9 +209,10 @@ export default function AdminPortalManual({ allPlayers = [] }) {
     <div style={{ maxWidth: "1100px" }}>
       <div style={{ fontSize: "13px", fontWeight: 700, color: "#5b6b84", lineHeight: 1.6, marginBottom: "14px" }}>
         CFBD drives the {activePortalSeason()} portal, but it lags. Enter big moves here as they happen: they show on the public portal, team Movement pages and projected rosters as soon as they&apos;re saved.
-        Sim needs and suggestions pick them up at the next team-page rebuild. For a We-Draft player you can also use the player editor&apos;s portal buttons, which update his own page.
+        Sim needs and suggestions pick them up at the next team-page rebuild. A We-Draft player&apos;s own page updates too (committing moves his school, like the player editor&apos;s buttons).
       </div>
       {error && <div style={{ marginBottom: "10px", color: "#c0392b", fontWeight: 800, fontSize: "13px" }}>{error}</div>}
+      {note && <div style={{ marginBottom: "10px", color: GREEN, fontWeight: 800, fontSize: "13px" }}>{note}</div>}
 
       {/* ── Add ── */}
       <div style={{ border: "2px solid " + BLUE, borderRadius: "12px", overflow: "hidden", background: "#fff", marginBottom: "18px" }}>
@@ -208,7 +269,10 @@ export default function AdminPortalManual({ allPlayers = [] }) {
 
       {/* ── Entries ── */}
       <div style={{ border: "1px solid #e3e8ef", borderRadius: "12px", overflow: "hidden", background: "#fff" }}>
-        <div style={{ padding: "10px 14px", background: "#f7f9fc", fontWeight: 900, fontSize: "12px", color: "#5b6b84", textTransform: "uppercase", letterSpacing: "0.08em" }}>Manual entries ({list.length})</div>
+        <div style={{ padding: "10px 14px", background: "#f7f9fc", fontWeight: 900, fontSize: "12px", color: "#5b6b84", textTransform: "uppercase", letterSpacing: "0.08em", display: "flex", alignItems: "center" }}>
+          Manual entries ({list.length})
+          <button type="button" disabled={busy || !list.length} onClick={syncAll} title="Apply every entry to its We-Draft player's own page" style={{ ...btn(), marginLeft: "auto" }}>Sync player pages</button>
+        </div>
         {list.length === 0 && <div style={{ padding: "18px 14px", color: "#8a97ab", fontStyle: "italic", fontSize: "13px" }}>None yet.</div>}
         {list.map(([key, e]) => {
           const [label, color, bg] = STATUS[e.st] || STATUS.u;

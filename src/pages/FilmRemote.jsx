@@ -142,7 +142,7 @@ function useWakeLock() {
 }
 
 // A bar you drag to scrub (a game) — the time follows the finger, the seek goes on release.
-function Scrub({ t, dur, ticks = [], onSeek, onScrub = null }) {
+function Scrub({ t, dur, ticks = [], onSeek, onScrub = null, onGrab = null, onLetGo = null }) {
   const ref = useRef(null);
   const [drag, setDrag] = useState(null);
   // Let go: the knob stays where it was dropped until the PC's report gets
@@ -157,10 +157,10 @@ function Scrub({ t, dur, ticks = [], onSeek, onScrub = null }) {
   return (
     <div>
       <div ref={ref} style={{ position: "relative", height: 44, touchAction: "none", cursor: "pointer" }}
-        onPointerDown={(e) => { if (!dur) return; ref.current.setPointerCapture?.(e.pointerId); const x = at(e); setDrag(x); scrub(x); }}
+        onPointerDown={(e) => { if (!dur) return; e.preventDefault(); ref.current.setPointerCapture?.(e.pointerId); onGrab?.(); const x = at(e); setDrag(x); scrub(x); }}
         onPointerMove={(e) => { if (drag != null) { const x = at(e); setDrag(x); scrub(x); } }}
-        onPointerUp={(e) => { if (drag == null) return; const x = at(e); setDrag(null); setHeld({ x, ms: performance.now() }); onSeek(x); }}
-        onPointerCancel={() => setDrag(null)}>
+        onPointerUp={(e) => { if (drag == null) return; const x = at(e); setDrag(null); setHeld({ x, ms: performance.now() }); onSeek(x); onLetGo?.(); }}
+        onPointerCancel={() => { if (drag != null) onLetGo?.(); setDrag(null); }}>
         <div style={{ position: "absolute", left: 0, right: 0, top: 18, height: 8, borderRadius: 4, background: "#26324a" }} />
         {dur > 0 && ticks.map(({ a, b }, i) => <div key={i} style={{ position: "absolute", top: 15, height: 14, left: `${(a / dur) * 100}%`, width: `max(3px, ${((b - a) / dur) * 100}%)`, borderRadius: 2, background: "#4b6a96" }} />)}
         <div style={{ position: "absolute", left: 0, top: 18, height: 8, width: `${pct}%`, borderRadius: 4, background: GOLD, opacity: 0.6 }} />
@@ -741,6 +741,7 @@ export default function FilmRemote() {
   // Slow motion (user, 2026-11-27): HOLD 🐢 ▶ / ◀ = ½× forward / backward;
   // let go and the film pauses (at normal speed for the next ▶).
   const slowWas = useRef(null);
+  const scrubWas = useRef(false); // playing when a finger went on the scrubber
   const slowStart = (dir) => { slowWas.current = { playing, rate: rate > 0 ? rate : 1 }; setOpt({ playing: true, rate: dir * 0.5, t: tNow, ms: performance.now() }); cmd("slow", { dir }); };
   const slowEnd = () => { const w = slowWas.current || { playing: false, rate: 1 }; setOpt({ playing: w.playing, rate: w.rate, t: tNow, ms: performance.now() }); cmd("slowEnd"); };
   // A frame (Game Review's tap): paused there.
@@ -991,7 +992,13 @@ export default function FilmRemote() {
         {live ? (
           <DrawMode s={s} dev={dev} playing={playing} rate={rate} onToggle={toggle} onRate={setRate} cmd={cmd} linkRef={drawLink} onClose={() => {}} review brands={brands}
             motion={{ step: stepFrame, slowStart, slowEnd, fastStart, fastEnd }}
-            scrub={<Scrub t={Math.max(0, tNow - rin)} dur={Math.max(0, rout - rin)} onSeek={(x) => seek(rin + x)} onScrub={(x) => cmd("seek", { t: rin + x })} />} />
+            scrub={(
+              <Scrub t={Math.max(0, Math.min(rout - rin, tNow - rin))} dur={Math.max(0, rout - rin)}
+                onGrab={() => { scrubWas.current = playing; if (playing) { setOpt((o) => ({ ...o, playing: false, t: tNow, ms: performance.now() })); cmd("pause"); } }}
+                onScrub={(x) => cmd("seek", { t: rin + Math.min(x, Math.max(0, rout - rin - 0.08)) })}
+                onSeek={(x) => seek(rin + Math.min(x, Math.max(0, rout - rin - 0.08)))}
+                onLetGo={() => { if (scrubWas.current) { setOpt((o) => ({ ...o, playing: true, ms: performance.now() })); cmd("play"); } scrubWas.current = false; }} />
+            )} />
         ) : (
           <div style={{ minHeight: "100dvh", display: "grid", placeItems: "center", alignContent: "center", gap: 10, color: "#8494ad", fontWeight: 800, textAlign: "center", padding: 24 }}>
             <div style={{ fontSize: 22, color: "#e8edf5" }}>🎬 Game Review</div>

@@ -177,6 +177,18 @@ function CuratedList({ teamKey, teamName, curated, featured, list, targets, colo
   );
 }
 
+// His round target, set in Admin → NFL Targets (entry day: 1 / 2 / 3):
+// "Day 2 Target" in the team's color, outlined.
+function DayTag({ day, color, big = false }) {
+  if (![1, 2, 3].includes(day)) return null;
+  return (
+    <span title={`A Day ${day} target (${["", "Round 1", "Rounds 2–3", "Rounds 4–7"][day]})`} style={{
+      flexShrink: 0, border: `2px solid ${color}`, color, background: "#fff", borderRadius: 999, padding: big ? "1px 10px" : "0 8px",
+      fontSize: big ? 12 : 11, fontWeight: 900, letterSpacing: "0.05em", textTransform: "uppercase", whiteSpace: "nowrap",
+    }}>Day {day} Target</span>
+  );
+}
+
 // A list target, the full row: his headshot (school logo on its corner),
 // name, position and school; his 2026 season numbers (height and weight
 // for a lineman, or when there's no season line); then his fit — whose it
@@ -222,6 +234,7 @@ function TargetRow({ p, blurb = "", school, photo, back, reason, color1, color2,
         <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, fontFamily: BODY, fontSize: 13, fontWeight: 800, color: "#5f6b7a" }}>
           <span style={{ flexShrink: 0, background: color1, color: "#fff", borderRadius: 5, padding: "2px 8px", fontWeight: 900, fontSize: 12, letterSpacing: "0.04em" }}>{p.pos}</span>
           {p.school && <Link to={schoolHref(p.school)} style={{ color: "inherit", textDecoration: "none", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.school}</Link>}
+          <DayTag day={p.day} color={color1} />
         </span>
       </span>
       {stats && <span style={{ display: "flex", width: isMobile ? "100%" : "auto" }}>{stats}</span>}
@@ -302,6 +315,7 @@ function Featured({ p, teamKey, version, writeUp, school, fit, members, photo, b
         <span style={{ background: color1, color: "#fff", borderRadius: 6, padding: "2px 9px", fontWeight: 900, fontSize: isMobile ? 13 : 14, letterSpacing: "0.04em" }}>{p.pos}</span>
         {school?.Logo1 && <img src={school.Logo1} alt="" style={{ width: 24, height: 24, objectFit: "contain" }} />}
         {p.school && <Link to={schoolHref(p.school)} style={{ color: "inherit", textDecoration: "none" }}>{p.school}</Link>}
+        <DayTag day={p.day} color={color1} big={!isMobile} />
         {mockPick && (
           <span style={{ fontSize: 12, fontWeight: 900, color: "#7a4a00", background: "#fff4e0", border: `1px solid ${GOLD}`, borderRadius: 999, padding: "2px 10px", letterSpacing: "0.03em" }}>
             Latest mock: Rd {mockPick.round}, Pick {mockPick.overall} · {mockPick.teamName}

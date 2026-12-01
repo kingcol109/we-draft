@@ -7,8 +7,9 @@
 //          (the face + mic), "{stem}.json" (its log: t = ms into the take,
 //          pauses already taken out; a "play" event each time a play came up).
 //   clip   a piece of a take: { id, take (stem), film, face, in, out (seconds
-//          into the take), playId, n, name, opp, year, kind }. A take is cut
-//          into one clip per play, at the log's "play" events.
+//          into the take), playId, n, name, opp, year, kind (its first play),
+//          marks: [{ t, playId, … }] — when each play came up }. A recording
+//          is ONE clip (user, 2026-11-30); split it in the Live Editor if wanted.
 //   edit   { v: 1, player, clips: [clip] } — the order they play in. The Live
 //          Editor reorders, trims, splits and removes clips; a re-recorded
 //          play's new take REPLACES that clip where it sits.
@@ -30,39 +31,62 @@ export function takeLength(log) {
   return r3(((stop ? stop.t : ev.reduce((m, e) => Math.max(m, e.t || 0), 0)) || 0) / 1000);
 }
 
-/** A take → its clips, one per play that came up (in the order they came up).
- *  Time before the first play goes with the first play. */
+/** A take → ONE clip, the whole recording (user, 2026-11-30: "one recording
+ *  should be one clip"). It keeps when each play came up (marks: t = seconds
+ *  into the take) so the graphic and the chapters still know the play on
+ *  screen. Its playId / opp / year are the first play's. */
 export function clipsFromTake(take) {
   const log = take.log || {};
   const len = take.dur ?? takeLength(log);
+  if (len < MIN_CLIP) return [];
   const playsById = Object.fromEntries((log.plays || []).map((p) => [p.id, p]));
-  const marks = (log.events || []).filter((e) => e.type === "play").map((e) => ({ t: (e.t || 0) / 1000, p: { ...(playsById[e.id] || {}), ...e } }));
-  // A re-record of one play: the whole take is that play.
-  if (log.only) {
-    const p = marks.find((m) => m.p.id === log.only)?.p || playsById[log.only] || { id: log.only };
-    return len >= MIN_CLIP ? [mk(take, 0, 0, len, p)] : [];
-  }
-  if (!marks.length) return len >= MIN_CLIP ? [mk(take, 0, 0, len, {})] : [];
-  const out = [];
-  marks.forEach((m, i) => {
-    const a = i === 0 ? 0 : m.t;
-    const b = i + 1 < marks.length ? marks[i + 1].t : len;
-    if (b - a >= MIN_CLIP) out.push(mk(take, out.length, a, b, m.p));
-    else if (out.length && i + 1 === marks.length) out[out.length - 1].out = r3(b); // a last stub joins the one before
+  let marks = (log.events || []).filter((e) => e.type === "play").map((e) => {
+    const p = { ...(playsById[e.id] || {}), ...e };
+    return { t: r3((e.t || 0) / 1000), playId: p.id || null, n: p.n || null, name: p.name || "", opp: p.opp || "", year: p.year || "", kind: p.kind || "" };
   });
-  // The same play twice in a row (logged again after a pause): one clip.
-  return out.reduce((acc, c) => {
-    const prev = acc[acc.length - 1];
-    if (prev && prev.playId && prev.playId === c.playId && Math.abs(prev.out - c.in) < 0.001) prev.out = c.out;
-    else acc.push(c);
-    return acc;
-  }, []);
+  // A re-record of one play: that play the whole way.
+  if (log.only) {
+    const p = marks.find((m) => m.playId === log.only) || { ...(playsById[log.only] || {}), playId: log.only };
+    marks = [{ ...p, t: 0 }];
+  }
+  // The same play logged again (after a pause): once. The first play starts the take.
+  marks = marks.filter((m, i) => !i || m.playId !== marks[i - 1].playId);
+  if (marks.length) marks[0] = { ...marks[0], t: 0 };
+  const first = marks[0] || {};
+  return [{
+    id: clipId(take.stem, 0), take: take.stem, film: take.film, face: take.face || null, in: 0, out: r3(len),
+    playId: first.playId || null, n: first.n || null, name: first.name || "", opp: first.opp || "", year: first.year || "", kind: first.kind || "",
+    marks,
+  }];
 }
-function mk(take, i, a, b, p) {
-  return {
-    id: clipId(take.stem, i), take: take.stem, film: take.film, face: take.face || null,
-    in: r3(a), out: r3(b), playId: p.id || null, n: p.n || null, name: p.name || "", opp: p.opp || "", year: p.year || "", kind: p.kind || "",
-  };
+
+/** Every play's moment on the video (edit time), in order — from the clips'
+ *  marks (a clip without marks: its own play at its start). Consecutive
+ *  repeats of a play are one. → [{ t, playId, opp, year, kind, name }]. */
+export function playMarks(clips) {
+  const out = [];
+  timed(clips).forEach((c) => {
+    const ms = c.marks?.length ? c.marks : [{ t: c.in, playId: c.playId, opp: c.opp, year: c.year, kind: c.kind, name: c.name }];
+    const before = ms.filter((m) => m.t <= c.in);
+    const startMark = before[before.length - 1] || ms[0];
+    const inside = ms.filter((m) => m.t > c.in && m.t < c.out);
+    [{ ...startMark, at: c.start }, ...inside.map((m) => ({ ...m, at: c.start + (m.t - c.in) }))].forEach((m) => {
+      const last = out[out.length - 1];
+      if (last && last.playId && last.playId === m.playId) return;
+      out.push({ t: r3(m.at), playId: m.playId || null, opp: m.opp || "", year: m.year || "", kind: m.kind || "", name: m.name || "" });
+    });
+  });
+  return out;
+}
+
+/** The play on screen at video time t: { ...mark, n, total } (n counts plays in the order they come up), or null. */
+export function playAt(clips, t) {
+  const pm = playMarks(clips);
+  if (!pm.length) return null;
+  let i = pm.findIndex((m) => m.t > t + 1e-6) - 1;
+  if (i < -1) i = pm.length - 1;
+  if (i < 0) i = 0;
+  return { ...pm[i], n: i + 1, total: pm.length };
 }
 
 /** A new take into the edit: a re-record replaces its clip where it sits; anything else goes on the end. */
@@ -129,23 +153,19 @@ export function move(clips, id, to) {
   return [...rest.slice(0, k), clips[i], ...rest.slice(k)];
 }
 
-/** YouTube chapters: one a play (its opponent and year), "0:00" first. */
+/** YouTube chapters, from the plays' moments: with sections (secOf: playId →
+ *  number), one a section ("Section 2", before the first = "Intro"); without,
+ *  one a game ("Play 1 · vs West Virginia '25"). "0:00" first. */
 export function chapters(clips, secOf = null) {
   const clock = (s) => { const t = Math.floor(s); const h = Math.floor(t / 3600); const m = Math.floor((t % 3600) / 60); const x = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+  const pm = playMarks(clips);
+  const useSec = secOf && Object.values(secOf).some((v) => v > 0);
   const out = [];
-  // Sections set: one chapter a section ("Section 2"), before the first = "Intro".
-  if (secOf && Object.values(secOf).some((v) => v > 0)) {
-    timed(clips).forEach((c) => {
-      const label = secOf[c.playId] ? `Section ${secOf[c.playId]}` : "Intro";
-      if (!out.length || out[out.length - 1].label !== label) out.push({ t: c.start, label });
-    });
-    if (out.length) out[0].t = 0;
-    return out.map((x) => `${clock(x.t)} ${x.label}`).join("\n");
-  }
-  timed(clips).forEach((c, i) => {
-    const what = c.kind === "hs" ? `High school${c.year ? ` ${c.year}` : ""}` : `${c.opp ? `vs ${c.opp}` : c.name || "Play"}${c.year ? ` '${String(c.year).slice(-2)}` : ""}`;
-    const label = `Play ${i + 1} · ${what}`;
-    if (!out.length || out[out.length - 1].label.replace(/^Play \d+ · /, "") !== what) out.push({ t: c.start, label });
+  pm.forEach((m, i) => {
+    const what = m.kind === "hs" ? `High school${m.year ? ` ${m.year}` : ""}` : `${m.opp ? `vs ${m.opp}` : m.name || "Play"}${m.year ? ` '${String(m.year).slice(-2)}` : ""}`;
+    const key = useSec ? (secOf[m.playId] ? `Section ${secOf[m.playId]}` : "Intro") : what;
+    const label = useSec ? key : `Play ${i + 1} · ${what}`;
+    if (!out.length || out[out.length - 1].key !== key) out.push({ t: m.t, key, label });
   });
   if (out.length) out[0].t = 0;
   return out.map((x) => `${clock(x.t)} ${x.label}`).join("\n");

@@ -79,11 +79,12 @@ export const traitsFor = (traits, group) => [...new Set([...(traits[TRAIT_DOC[gr
 export const talentTag = (key) => TALENT_TAGS.find((t) => t.key === key) || null;
 export const devTag = (key) => DEV_TAGS.find((t) => t.key === key) || null;
 
-// Every team's notes → { [abbr]: { groups, wants, order, roleOrder } }.
+// Every team's notes → { [abbr]: { groups, wants, order, roleOrder, needOrder } }.
 export async function loadTeamNotes() {
   const snap = await getDocs(collection(db, "nflDepthNotes"));
   return Object.fromEntries(snap.docs.map((d) => [d.id, {
     groups: d.data().groups || {}, wants: d.data().wants || {}, order: d.data().order || {}, roleOrder: d.data().roleOrder || {},
+    needOrder: d.data().needOrder || [],
   }]));
 }
 
@@ -102,6 +103,9 @@ export const saveGroupWants = (abbr, group, list) => teamField(abbr, "wants", gr
 export const saveGroupOrder = (abbr, group, ids) => teamField(abbr, "order", group, ids?.length ? ids.map(String) : null);
 // A role's order, the one who plays it first (null: back to the default).
 export const saveRoleOrder = (abbr, role, ids) => teamField(abbr, "roleOrder", role, ids?.length ? ids.map(String) : null);
+// The team's needs in the admin's order, biggest first — need keys (QB, OT,
+// SLOTWR…) — Research → Team → Needs (null: back to the default order).
+export const saveNeedOrder = (abbr, keys) => setDoc(doc(db, "nflDepthNotes", abbr), { needOrder: keys?.length ? keys : deleteField(), updatedAt: serverTimestamp() }, { merge: true });
 
 // The stored form of a player's entry ({ n, talent, dev, roles, strengths,
 // weaknesses, note, team, g }); null when there's nothing in it.

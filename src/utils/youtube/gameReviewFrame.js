@@ -23,6 +23,7 @@
 //            season, games: [{ opp, at, date, result, score, logo, logoLight, stats: [{ label, value, hi }] }] }
 //   state  { play: { n, total, opp, year, kind, logo } | null }
 import { loadDataImage } from "../../components/SocialMakerKit";
+import { playAt } from "../film/liveEdit";
 
 export const GR_VID = { x: 36, y: 150, w: 1440, h: 810 };
 export const GR_FACE = { x: 1500, y: 36, w: 384, h: 216 };
@@ -338,13 +339,10 @@ export function drawFrame(canvas, input, state = {}, images = {}) {
   frameBox(ctx, GR_FACE, GOLD, 5, 14);
 }
 
-/** The frame's state at a clip: its play (n of the plays in the edit, a split play counted once). */
-export function frameStateOf(clips, i, logoOf = () => "") {
-  const c = clips[i];
-  if (!c) return { play: null };
-  const order = [];
-  clips.forEach((x) => { const k = x.playId || x.id; if (order[order.length - 1] !== k) order.push(k); });
-  let n = 0;
-  for (let j = 0, last = null; j <= i; j += 1) { const k = clips[j].playId || clips[j].id; if (k !== last) { n += 1; last = k; } }
-  return { play: { n, total: order.length, opp: c.opp, year: c.year, kind: c.kind, logo: logoOf(c.opp) } };
+/** The frame's state at video time t: the play on screen (from the clips'
+ *  marks — one recording is one clip, its plays inside it), n of total. */
+export function frameStateAt(clips, t, logoOf = () => "") {
+  const p = playAt(clips, t);
+  if (!p) return { play: null };
+  return { play: { n: p.n, total: p.total, opp: p.opp, year: p.year, kind: p.kind, logo: logoOf(p.opp) } };
 }

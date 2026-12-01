@@ -18,7 +18,8 @@
 //     featured: [Entry] (≤ 5, with note), list: [Entry] (≤ 30)
 //   }
 //   Entry = { id (players doc), slug, first, last, pos, school, note, shot
-//             (a placed action shot's url), order }
+//             (a placed action shot's url), order, day (his round target —
+//             1 / 2 / 3 = Day 1 / 2 / 3, shown on the page; null = none) }
 // Unpublished: admin-only (firestore.rules) — the team keeps the legacy
 // view for 2027 too, and an admin sees the list as a preview.
 import { FIT_TIERS, fitTier } from "./draftProfiles.js";

@@ -549,7 +549,12 @@ export default function GameReviewStudio({ player = null, onClose = null }) {
       case "restart": restart(); break;
       case "skip": a?.nudge(Number(x.s) || 0); break;
       case "step": a?.pause(); a?.step(Number(x.d) < 0 ? -1 : 1); break;
-      case "seek": a?.seek(Math.max(0, Number(x.t) || 0)); break;
+      case "seek": {
+        const R = cur?.range;
+        const t0 = Math.max(0, Number(x.t) || 0);
+        a?.seek(R ? Math.min(R.out - 0.08, Math.max(R.in, t0)) : t0);
+        break;
+      }
       case "rate": setRate(Number(x.r) || 1); break;
       case "washed": setWashed(!!x.on); break;
       case "marks": setMarks(!!x.on); break;

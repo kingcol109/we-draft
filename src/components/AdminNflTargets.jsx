@@ -38,6 +38,7 @@ import { NFL_TARGETS_DOC, TARGETS_YEAR, FEATURED_MAX, LIST_MAX, byOrder, fitFor,
 import { loadBlurbs, saveBlurb } from "../utils/prospectBlurbs";
 import { NEED_LABELS, resolveNeeds, needName } from "../utils/draftSim/engine";
 import { LABEL_COLOR } from "./AdminTeamNeeds";
+import { averageGradesFor, gradeLabel, gradeLook } from "../utils/communityGrades";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -54,6 +55,21 @@ const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").tr
 const TEAMS = Object.keys(NFL_TEAMS).sort((a, b) => NFL_TEAMS[a].localeCompare(NFL_TEAMS[b]));
 const fieldsOf = (p) => ({ slug: p.Slug || "", first: p.First || "", last: p.Last || "", pos: p.Position || "", school: p.School || "" });
 const EMPTY = { featured: [], list: [], intro: "", published: false };
+
+// Roster order for the position buttons; anything else goes after.
+const POS_ORDER = ["QB", "RB", "WR", "TE", "OL", "OT", "IOL", "G", "C", "DL", "IDL", "EDGE", "LB", "DB", "CB", "S", "K", "P", "LS"];
+const posOrder = (p) => { const i = POS_ORDER.indexOf(p); return i < 0 ? POS_ORDER.length : i; };
+
+// The Board's day filters, on the community grade (1 = Early First … 10 =
+// UDFA, rounded): Day 1 = the first round, Day 2 = rounds 2–3, Day 3 =
+// rounds 4–7, Other = UDFA or no grade yet (Watchlist).
+const DAYS = [
+  { key: "all", label: "All" },
+  { key: "d1", label: "Day 1", test: (r) => r != null && r <= 3 },
+  { key: "d2", label: "Day 2", test: (r) => r === 4 || r === 5 },
+  { key: "d3", label: "Day 3", test: (r) => r >= 6 && r <= 9 },
+  { key: "other", label: "Other (UDFA / WL)", test: (r) => r == null || r >= 10 },
+];
 
 // "Fit 84 · Match 91" — his best fit numbers, short.
 function fitLabel(fit) {
@@ -132,6 +148,95 @@ function NeedsPanel({ needs }) {
   );
 }
 
+// The Board (user, 2026-11-30): the community board without the bells and
+// whistles, to add players fast — position by position, a day filter
+// (Day 1 / Day 2 / Day 3 / Other), the class in board order (community
+// grade, best first; no grade last), each with + Featured / + List.
+// players: the 2027 class; grades: { [id]: avg } (null while loading);
+// picked: ids already on this team's lists; fitOf(id): his staff fit or null.
+const BOARD_PAGE = 40;
+function LiteBoard({ players, grades, picked, fitOf, onAdd }) {
+  const [pos, setPos] = useState(null);
+  const [day, setDay] = useState("all");
+  const [shown, setShown] = useState(BOARD_PAGE);
+  const live = useMemo(() => (players || []).filter((p) => p.Live !== false && p.Position), [players]);
+  const counts = useMemo(() => live.reduce((m, p) => ({ ...m, [p.Position]: (m[p.Position] || 0) + 1 }), {}), [live]);
+  const positions = Object.keys(counts).sort((a, b) => posOrder(a) - posOrder(b) || a.localeCompare(b));
+  const at = pos && counts[pos] ? pos : positions[0];
+  const roundOf = (id) => (grades?.[id] == null ? null : Math.round(grades[id]));
+  const test = DAYS.find((d) => d.key === day)?.test;
+  const rows = useMemo(() => live
+    .filter((p) => p.Position === at)
+    .map((p) => ({ p, avg: grades?.[p.id] ?? null }))
+    .sort((a, b) => (a.avg ?? 99) - (b.avg ?? 99) || `${a.p.Last}`.localeCompare(`${b.p.Last}`)), [live, at, grades]);
+  const filtered = test ? rows.filter(({ p }) => test(roundOf(p.id))) : rows;
+  const dayCount = (d) => (d.test ? rows.filter(({ p }) => d.test(roundOf(p.id))).length : rows.length);
+  const chip = (on, color) => ({
+    border: `1px solid ${on ? color : "#d5dce6"}`, background: on ? color : "#fff", color: on ? "#fff" : "#33415a",
+    borderRadius: 999, padding: "3px 10px", fontSize: 11, fontWeight: 900, cursor: "pointer", whiteSpace: "nowrap",
+  });
+  return (
+    <div style={card}>
+      <div style={{ padding: "9px 12px", background: BLUE, color: "#fff" }}>
+        <b style={{ fontSize: 13, textTransform: "uppercase", letterSpacing: "0.06em" }}>Board</b>
+        <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.85 }}>The {TARGETS_YEAR} class in community board order, position by position</div>
+      </div>
+      {!players ? <div style={{ padding: 12, color: "#9aa4b2", fontWeight: 700 }}>Loading the class…</div> : (
+        <>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", padding: "8px 12px", borderBottom: "1px solid #eef1f5", background: "#f5f8fc" }}>
+            {positions.map((k) => (
+              <button key={k} type="button" onClick={() => { setPos(k); setShown(BOARD_PAGE); }} aria-pressed={at === k} style={chip(at === k, BLUE)}>
+                {k} <span style={{ opacity: 0.7 }}>{counts[k]}</span>
+              </button>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", padding: "8px 12px", borderBottom: "1px solid #eef1f5" }}>
+            {DAYS.map((d) => (
+              <button key={d.key} type="button" onClick={() => { setDay(d.key); setShown(BOARD_PAGE); }} aria-pressed={day === d.key} style={chip(day === d.key, INK)}>
+                {d.label} <span style={{ opacity: 0.7 }}>{grades ? dayCount(d) : ""}</span>
+              </button>
+            ))}
+          </div>
+          {!grades && <div style={{ padding: "6px 12px", fontSize: 11, color: "#9aa4b2", fontWeight: 700 }}>Loading community grades…</div>}
+          {grades && !filtered.length && <div style={{ padding: 12, fontSize: 12, color: "#9aa4b2", fontWeight: 700 }}>Nobody at {at} in that range.</div>}
+          {filtered.slice(0, shown).map(({ p, avg }) => {
+            const taken = picked.has(p.id);
+            const label = gradeLabel(avg);
+            const look = label ? gradeLook(label) : null;
+            const fit = fitOf(p.id);
+            const n = rows.findIndex((r) => r.p.id === p.id) + 1;
+            return (
+              <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 12px", borderTop: "1px solid #eef1f5", opacity: taken ? 0.55 : 1 }}>
+                <span style={{ width: 26, textAlign: "right", fontSize: 11, fontWeight: 900, color: "#9aa4b2" }}>{at}{n}</span>
+                <span title={label || "No community grade yet"} style={{ minWidth: 34, textAlign: "center", fontSize: 10, fontWeight: 900, color: "#fff", background: look?.bg || "#c5ccd6", border: `1px solid ${look?.border || "#b3bcc8"}`, borderRadius: 5, padding: "1px 4px" }}>
+                  {look ? (look.qualifier ? `${look.qualifier[0]}1` : look.short) : "WL"}
+                </span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 900, color: INK, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.First} {p.Last}</div>
+                  <div style={{ fontSize: 11, color: "#7a8597", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {p.School}{fit ? <span style={{ color: GREEN, fontWeight: 900 }}> · {fitLabel(fit)}</span> : null}
+                  </div>
+                </div>
+                {taken ? <span style={{ fontSize: 10, fontWeight: 900, color: GREEN }}>✓ Picked</span> : (
+                  <span style={{ display: "flex", gap: 4 }}>
+                    <button type="button" onClick={() => onAdd("featured", p)} style={btn(BLUE)}>+ Featured</button>
+                    <button type="button" onClick={() => onAdd("list", p)} style={btn("#7a8597")}>+ List</button>
+                  </span>
+                )}
+              </div>
+            );
+          })}
+          {filtered.length > shown && (
+            <div style={{ padding: 8, borderTop: "1px solid #eef1f5" }}>
+              <button type="button" onClick={() => setShown((n) => n + BOARD_PAGE)} style={btn(BLUE)}>Show {Math.min(BOARD_PAGE, filtered.length - shown)} more of {filtered.length - shown}</button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function AdminNflTargets() {
   const [team, setTeam] = useState("");
   const [status, setStatus] = useState({}); // { [TEAM]: { published, n } }
@@ -145,6 +250,9 @@ export default function AdminNflTargets() {
   const [open, setOpen] = useState(null);
   const [preview, setPreview] = useState(null);
   const [allFits, setAllFits] = useState(false);
+  const [fitPos, setFitPos] = useState("ALL"); // the staff fit suggestions' position button
+  const [side, setSide] = useState("fits"); // the right column: "fits" (staff fit suggestions) | "board"
+  const [grades, setGrades] = useState(null); // { [playerId]: community avg | null } — the Board
   const [blurbs, setBlurbs] = useState({}); // { [playerId]: text } — generic write-ups
   const [allLists, setAllLists] = useState({}); // { [TEAM]: [entries] } — everyone on any list
   const [needs, setNeeds] = useState(null); // this team's needs (resolveNeeds)
@@ -188,6 +296,11 @@ export default function AdminNflTargets() {
     getDoc(doc(db, "nflTeamNeeds", team)).then((s) => live && setNeeds(resolveNeeds(s.exists() ? s.data().needs : {}))).catch(() => live && setNeeds({}));
     return () => { live = false; };
   }, [team]);
+
+  useEffect(() => {
+    if (!players?.length) return;
+    averageGradesFor(players.map((p) => p.id)).then(setGrades).catch(() => setGrades({}));
+  }, [players]);
 
   const byId = useMemo(() => new Map((players || []).map((p) => [p.id, p])), [players]);
   const featured = byOrder(state?.featured);
@@ -363,31 +476,51 @@ export default function AdminNflTargets() {
 
   // A plain function, not a component — an inner component would remount
   // (and drop the write-up box's focus) on every keystroke.
+  // One player's row (user, 2026-11-30 — cleaner): name, position, school,
+  // his fit; a pill for the write-up the page uses — green Write-up (the
+  // team's own), yellow Generic (his generic one), red None; his round
+  // target (Day 1 / 2 / 3 — shows on the page; click again to clear); then
+  // the buttons. A list row shows his generic write-up first, a featured
+  // one the team's (prospectBlurbs writeUpFor).
   const row = (r, keyName, i, count) => {
     const fit = fitFor(targets, r.id);
+    const own = !!String(r.note || "").trim();
+    const generic = !!blurbs[r.id];
+    const uses = keyName === "featured" ? (own ? "own" : generic ? "generic" : "none") : (generic ? "generic" : own ? "own" : "none");
+    const pill = { own: ["Write-up", GREEN, "#e7f6ec"], generic: ["Generic", "#a16207", "#fef6dc"], none: ["None", RED, "#fdeaea"] }[uses];
+    const small = (color, on = false) => ({ ...btn(color, on), padding: "3px 8px", fontSize: 10, borderWidth: 1.5 });
     return (
       <div key={r.id} style={{ borderTop: i ? "1px solid #eef1f5" : "none" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 12px" }}>
           <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            <button type="button" disabled={i === 0} onClick={() => move(keyName, r.id, -1)} style={{ ...btn("#7a8597"), padding: "0 6px", fontSize: 10, opacity: i === 0 ? 0.3 : 1 }}>▲</button>
-            <button type="button" disabled={i === count - 1} onClick={() => move(keyName, r.id, 1)} style={{ ...btn("#7a8597"), padding: "0 6px", fontSize: 10, opacity: i === count - 1 ? 0.3 : 1 }}>▼</button>
+            <button type="button" disabled={i === 0} onClick={() => move(keyName, r.id, -1)} style={{ ...small("#7a8597"), padding: "0 5px", opacity: i === 0 ? 0.3 : 1 }}>▲</button>
+            <button type="button" disabled={i === count - 1} onClick={() => move(keyName, r.id, 1)} style={{ ...small("#7a8597"), padding: "0 5px", opacity: i === count - 1 ? 0.3 : 1 }}>▼</button>
           </span>
-          <span style={{ minWidth: 200, flex: 1 }}>
-            <a href={`/player/${r.slug}`} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 900, color: INK, textDecoration: "none", fontSize: 14 }}>{r.first} {r.last}</a>
-            <span style={{ fontSize: 12, color: "#7a8597", fontWeight: 700 }}> · {r.pos} · {r.school}</span>
-            {fit && <span title="Shows on his snapshot on the page" style={{ marginLeft: 6, fontSize: 10, fontWeight: 900, color: "#fff", background: GREEN, borderRadius: 999, padding: "2px 7px" }}>{fitLabel(fit)}</span>}
-            {keyName === "featured" && shotless[r.id] && <div style={{ fontSize: 11, fontWeight: 800, color: RED, marginTop: 3 }}>No action shot — shows in the list on the page until one is placed (Content → Photos)</div>}
-            {keyName === "featured" && r.note && open !== r.id && <div style={{ fontSize: 11, fontWeight: 600, color: "#3b4756", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 520 }}>📝 {r.note}</div>}
-            {keyName === "featured" && !r.note && <div style={{ fontSize: 11, fontWeight: 800, color: blurbs[r.id] ? "#7a8597" : GOLD, marginTop: 3 }}>{blurbs[r.id] ? "No team write-up — showing his generic one" : "Needs a write-up (no generic one either)"}</div>}
-            {openBlurb !== r.id && (blurbs[r.id]
-              ? <div style={{ fontSize: 11, fontWeight: 600, color: "#5f6b7a", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 520 }}>Generic: {blurbs[r.id]}</div>
-              : keyName === "list" && <div style={{ fontSize: 11, fontWeight: 800, color: GOLD, marginTop: 3 }}>No generic write-up</div>)}
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <a href={`/player/${r.slug}`} target="_blank" rel="noopener noreferrer" style={{ display: "block", fontWeight: 900, color: INK, textDecoration: "none", fontSize: 14, lineHeight: 1.2 }}>{r.first} {r.last}</a>
+            <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+              <span style={{ fontSize: 12, color: "#7a8597", fontWeight: 700, whiteSpace: "nowrap" }}>{r.pos} · {r.school}</span>
+              {fit && <span title="Shows on his snapshot on the page" style={{ fontSize: 10, fontWeight: 900, color: "#fff", background: GREEN, borderRadius: 999, padding: "2px 7px", whiteSpace: "nowrap" }}>{fitLabel(fit)}</span>}
+            </span>
+            {keyName === "featured" && shotless[r.id] && <span title="Shows in the list on the page until one is placed (Content → Photos)" style={{ fontSize: 10, fontWeight: 800, color: RED }}>No action shot</span>}
           </span>
-          {keyName === "featured" && <button type="button" onClick={() => showCard(r)} style={btn(BLUE)}>Card</button>}
-          {keyName === "featured" && <button type="button" onClick={() => setOpen(open === r.id ? null : r.id)} style={btn(BLUE, open === r.id)}>{r.note ? "Edit write-up" : "Write-up"}</button>}
-          <button type="button" onClick={() => setOpenBlurb(openBlurb === r.id ? null : r.id)} style={btn("#7a8597", openBlurb === r.id)}>{blurbs[r.id] ? "Generic" : "+ Generic"}</button>
-          <button type="button" onClick={() => swap(keyName, r.id)} style={btn("#7a8597")}>{keyName === "featured" ? "↓ To list" : "↑ Feature"}</button>
-          <button type="button" onClick={() => remove(keyName, r.id)} style={btn(RED)}>Remove</button>
+          <span title={uses === "own" ? "The team write-up shows on the page" : uses === "generic" ? "His generic write-up shows on the page" : "No write-up shows on the page"}
+            style={{ fontSize: 10, fontWeight: 900, color: pill[1], background: pill[2], border: `1.5px solid ${pill[1]}`, borderRadius: 999, padding: "2px 9px", whiteSpace: "nowrap", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+            {pill[0]}
+          </span>
+          <span title="Round target — shows on the page" style={{ display: "inline-flex", border: "1.5px solid #d5dbe4", borderRadius: 7, overflow: "hidden" }}>
+            {[1, 2, 3].map((d) => (
+              <button key={d} type="button" onClick={() => patch(keyName, r.id, { day: r.day === d ? null : d })} aria-pressed={r.day === d}
+                style={{ border: "none", borderLeft: d > 1 ? "1px solid #d5dbe4" : "none", background: r.day === d ? INK : "#fff", color: r.day === d ? "#fff" : "#5f6b7a", padding: "3px 7px", fontSize: 10, fontWeight: 900, cursor: "pointer", whiteSpace: "nowrap" }}>
+                D{d}
+              </button>
+            ))}
+          </span>
+          {keyName === "featured" && <button type="button" onClick={() => showCard(r)} style={small(BLUE)}>Card</button>}
+          {keyName === "featured" && <button type="button" onClick={() => setOpen(open === r.id ? null : r.id)} style={small(BLUE, open === r.id)}>Write-up</button>}
+          <button type="button" onClick={() => setOpenBlurb(openBlurb === r.id ? null : r.id)} style={small("#7a8597", openBlurb === r.id)}>Generic</button>
+          <button type="button" onClick={() => swap(keyName, r.id)} title={keyName === "featured" ? "Move to the list" : "Feature him"} style={small("#7a8597")}>{keyName === "featured" ? "↓ List" : "↑ Feature"}</button>
+          <button type="button" onClick={() => remove(keyName, r.id)} title="Remove" aria-label="Remove" style={small(RED)}>✕</button>
         </div>
         {openBlurb === r.id && (
           <div style={{ padding: "4px 14px 12px 40px", background: "#fafbfd" }}>
@@ -406,7 +539,13 @@ export default function AdminNflTargets() {
     );
   };
 
-  const shownSuggestions = allFits ? suggestions : suggestions.slice(0, 15);
+  // Position buttons over the staff fit suggestions (user, 2026-11-30):
+  // ALL, then every position with a fit, in roster order, with counts.
+  const fitCounts = suggestions.reduce((m, x) => ({ ...m, [x.pos || "?"]: (m[x.pos || "?"] || 0) + 1 }), {});
+  const fitPositions = Object.keys(fitCounts).sort((a, b) => posOrder(a) - posOrder(b) || a.localeCompare(b));
+  const pos = fitPos === "ALL" || fitCounts[fitPos] ? fitPos : "ALL";
+  const posSuggestions = pos === "ALL" ? suggestions : suggestions.filter((x) => (x.pos || "?") === pos);
+  const shownSuggestions = allFits ? posSuggestions : posSuggestions.slice(0, 15);
   return (
     <div style={{ display: "grid", gap: 14, fontFamily: "Arial, sans-serif" }}>
       {picker}
@@ -472,11 +611,33 @@ export default function AdminNflTargets() {
             )}
           </div>
 
+          <div style={{ display: "flex", gap: 6 }}>
+            {[["fits", "Staff fits", GREEN], ["board", "Board", BLUE]].map(([k, label, c]) => (
+              <button key={k} type="button" onClick={() => setSide(k)} aria-pressed={side === k} style={{ ...btn(c, side === k), flex: 1, padding: "8px 10px", fontSize: 12 }}>{label}</button>
+            ))}
+          </div>
+
+          {side === "board" ? (
+            <LiteBoard players={players} grades={grades} picked={picked} fitOf={(id) => fitFor(targets, id)} onAdd={addTo} />
+          ) : (
           <div style={card}>
             <div style={{ padding: "9px 12px", background: GREEN, color: "#fff" }}>
               <b style={{ fontSize: 13, textTransform: "uppercase", letterSpacing: "0.06em" }}>Staff fit suggestions</b>
               <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.85 }}>{TARGETS_YEAR} prospects who fit this staff's draft history — {suggestions.length} found</div>
             </div>
+            {fitPositions.length > 1 && (
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", padding: "8px 12px", borderBottom: "1px solid #eef1f5", background: "#f6faf7" }}>
+                {["ALL", ...fitPositions].map((k) => {
+                  const on = pos === k;
+                  return (
+                    <button key={k} type="button" onClick={() => { setFitPos(k); setAllFits(false); }} aria-pressed={on} style={{
+                      border: `1px solid ${on ? GREEN : "#d5dce6"}`, background: on ? GREEN : "#fff", color: on ? "#fff" : "#33415a",
+                      borderRadius: 999, padding: "3px 10px", fontSize: 11, fontWeight: 900, cursor: "pointer",
+                    }}>{k} <span style={{ opacity: 0.7 }}>{k === "ALL" ? suggestions.length : fitCounts[k]}</span></button>
+                  );
+                })}
+              </div>
+            )}
             {targets === null ? <div style={{ padding: 12, color: "#9aa4b2", fontWeight: 700 }}>Loading fits…</div>
               : !suggestions.length ? <div style={{ padding: 12, fontSize: 12, color: "#9aa4b2", fontWeight: 700 }}>No {TARGETS_YEAR} fits on file for this staff.</div>
                 : shownSuggestions.map((s, i) => {
@@ -504,8 +665,9 @@ export default function AdminNflTargets() {
                     </div>
                   );
                 })}
-            {suggestions.length > 15 && <div style={{ padding: 8, borderTop: "1px solid #eef1f5" }}><button type="button" onClick={() => setAllFits(!allFits)} style={btn(GREEN)}>{allFits ? "Show fewer" : `Show all ${suggestions.length}`}</button></div>}
+            {posSuggestions.length > 15 && <div style={{ padding: 8, borderTop: "1px solid #eef1f5" }}><button type="button" onClick={() => setAllFits(!allFits)} style={btn(GREEN)}>{allFits ? "Show fewer" : `Show all ${posSuggestions.length}${pos === "ALL" ? "" : ` ${pos}`}`}</button></div>}
           </div>
+          )}
         </div>
       </div>
 

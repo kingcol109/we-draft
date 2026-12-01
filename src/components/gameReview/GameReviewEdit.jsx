@@ -15,8 +15,8 @@
 // are the same edit, saved to the same file.
 import { useEffect, useMemo, useRef, useState } from "react";
 import useFilmRoot from "../../utils/film/useFilmRoot";
-import { GR_FACE, GR_VID, drawFrame, ensureFrameFonts, frameImages, frameStateOf } from "../../utils/youtube/gameReviewFrame";
-import { chapters as chaptersOf, readSections, sectionMap } from "../../utils/film/liveEdit";
+import { GR_FACE, GR_VID, drawFrame, ensureFrameFonts, frameImages, frameStateAt } from "../../utils/youtube/gameReviewFrame";
+import { chapters as chaptersOf, playMarks, readSections, sectionMap } from "../../utils/film/liveEdit";
 import { drawCover, exportMp4 } from "../../utils/studio/exportMp4";
 import { useSchools } from "../DraftArchiveList";
 import useLiveDrop from "./useLiveDrop";
@@ -47,21 +47,24 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
 
   // ── The frame: one drawing a play (its panel) / section (its tracker), kept for a few ──
   const markers = useMemo(() => readSections(who.key), [who.key, drop.edit]); // eslint-disable-line react-hooks/exhaustive-deps
-  const secOf = useMemo(() => sectionMap(clips.map((c) => c.playId), markers), [clips, markers]);
-  const brands = useSchools([...new Set(clips.map((c) => c.opp).filter(Boolean))]);
+  // The plays inside the clips (a recording is one clip; its marks say when each play came up).
+  const pmarks = useMemo(() => playMarks(clips), [clips]);
+  const secOf = useMemo(() => sectionMap(pmarks.map((m) => m.playId), markers), [pmarks, markers]);
+  const brands = useSchools([...new Set(pmarks.map((m) => m.opp).filter(Boolean))]);
   const logoOf = (opp) => brands[opp]?.LogoDark || brands[opp]?.Logo1 || "";
   const [imgs, setImgs] = useState(null);
-  const logoKey = clips.map((c) => logoOf(c.opp)).join("|");
+  const logoKey = pmarks.map((m) => logoOf(m.opp)).join("|");
   useEffect(() => {
     let c = false;
-    Promise.all([ensureFrameFonts(), frameImages([frame.logo, frame.wdLogo, ...(frame.games || []).map((g) => g.logo), ...clips.map((x) => logoOf(x.opp))])]).then(([, im]) => { if (!c) setImgs(im); });
+    Promise.all([ensureFrameFonts(), frameImages([frame.logo, frame.wdLogo, ...(frame.games || []).map((g) => g.logo), ...pmarks.map((m) => logoOf(m.opp))])]).then(([, im]) => { if (!c) setImgs(im); });
     return () => { c = true; };
   }, [frame, logoKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const frames = useRef(new Map());
   useEffect(() => { frames.current = new Map(); }, [imgs, frame, clips]);
-  const frameAt = (i) => {
+  // The frame at video time t (the play on screen then).
+  const frameAt = (t) => {
     if (!imgs) return null;
-    const st = frameStateOf(clips, i, logoOf);
+    const st = frameStateAt(clips, t, logoOf);
     const k = JSON.stringify(st);
     let cv = frames.current.get(k);
     if (!cv) {
@@ -79,7 +82,7 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
   // ── The preview: the frame drawn live from the two videos ──
   const cvRef = useRef(null);
   const live = useRef({});
-  live.current = { hit: pb.hit, frameAt };
+  live.current = { hit: pb.hit, frameAt, tRef: pb.tRef };
   useEffect(() => {
     let id = 0;
     const draw = () => {
@@ -87,14 +90,14 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
       const cv = cvRef.current;
       if (!cv) return;
       const ctx = cv.getContext("2d");
-      const { hit, frameAt: fa } = live.current;
+      const { hit, frameAt: fa, tRef } = live.current;
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, W, H);
       const f = pb.filmV.current;
       if (f?.readyState >= 2) drawCover(ctx, f, VID);
       const fc = pb.faceV.current;
       if (hit?.clip?.face && fc?.readyState >= 2) drawCover(ctx, fc, FACE);
-      const ov = fa(hit ? hit.i : 0);
+      const ov = fa(tRef.current || 0);
       if (ov) ctx.drawImage(ov, 0, 0, W, H);
     };
     id = requestAnimationFrame(draw);
@@ -132,7 +135,7 @@ export default function GameReviewEdit({ player, frame, fileBase, onClose, onCha
         duration: pb.total, faceClips, files, layout,
         // A clip with no face cam: its film take stands in for the sound; the window stays the frame's.
         boxesAt: (t) => ({ VID, FACE: tl[idxAt(t)]?.face ? FACE : { x: -8, y: -8, w: 4, h: 4 } }),
-        overlayAt: async (t) => frameAt(idxAt(t)),
+        overlayAt: async (t) => frameAt(t),
         onProgress: (p) => setJob(p), isCancelled: () => cancel.current,
       });
       setJob({ done: true });

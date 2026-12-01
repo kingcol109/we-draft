@@ -25,6 +25,8 @@ import { getSiteSnapshot, fetchAds, fetchCfbAds, fetchAdTeamLogos } from "../uti
 import { loadWeeklyMockSummary, weeklyMockPlayerTitle, weeklyYearHref, hasTeamPages, WEEKLY_YEARS } from "../utils/weeklyMockNews";
 import { riserNewsItem } from "../utils/risers";
 import { portalNewsItem } from "../utils/portalNews";
+import { fetchPortalBoard, fetchPortalLocks, fetchPortalManual, starsWithLocks } from "../utils/portalData";
+import TransferStars from "../components/TransferStars";
 import { perfNewsItem } from "../utils/seniorBowlPerf";
 import { classIntroNewsItem } from "../utils/classIntro";
 import { NflTeamPicker, useMarginAdFit } from "../components/MarginAds";
@@ -2985,6 +2987,32 @@ export default function PlayerProfile() {
   const siteC1 = modern ? SITE_BLUE : color1;
   const siteC2 = modern ? SITE_GOLD : color2;
   const teamSlug = branding?.slug || toTeamSlug(player?.School);
+  // In the Transfer Portal (user, 2026-12-01): the hero leaves his old
+  // school's colors for the portal's site blue/gold (the /portal popups'
+  // look), the Transfer Portal mark takes the jersey number's side, the
+  // school line reads "Minnesota → ?", and a Transfer Portal card sits
+  // under the hero.
+  const inPortal = !!player?.InPortal && !draftedBy;
+  const heroC1 = inPortal ? SITE_BLUE : color1;
+  const heroC2 = inPortal ? SITE_GOLD : color2;
+  const portalFrom = player?.PortalOriginalSchool || player?.School || "";
+  // Transfer stars (portal players only): his manual entry's grade, else the
+  // board's built grade, with the admin's locks on top.
+  const [portalStars, setPortalStars] = useState(null);
+  useEffect(() => {
+    setPortalStars(null);
+    if (!inPortal || !player?.id) return undefined;
+    let live = true;
+    Promise.all([fetchPortalLocks(), fetchPortalManual(), fetchPortalBoard().catch(() => ({ stars: {} }))])
+      .then(([locks, manual, board]) => {
+        if (!live) return;
+        const m = Object.values(manual || {}).find((e) => e.wd === player.id);
+        const [poolId, built] = board?.stars?.[player.id] || [];
+        setPortalStars(starsWithLocks(locks, { id: m?.pid || poolId, wdId: player.id, stars: m?.s || built }));
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [inPortal, player?.id]);
 
   useEffect(() => {
     const fetch = async () => {
@@ -4297,6 +4325,29 @@ useEffect(() => {
   // background mark in the wordmark's place.
   // A preview link carries the number typed for its pitch graphic.
   const heroNumber = preview?.number ? preview.number : !draftedBy && jersey ? jersey.replace(/^#/, "") : "";
+  // The Transfer Portal card under the hero (inPortal only): where he's
+  // coming from → undecided and his transfer stars.
+  const portalCard = inPortal ? (
+    <div style={{ background: "#f3f7fd", borderBottom: "1px solid #dde6f2", padding: isMobile ? "10px 12px" : "14px 24px",
+      display: "flex", alignItems: "center", gap: isMobile ? "10px" : "18px", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 6 : 10 }}>
+        {heroLogo ? <img src={sanitizeUrl(heroLogo)} alt={portalFrom} style={{ width: isMobile ? 30 : 40, height: isMobile ? 30 : 40, objectFit: "contain",
+          background: color1 || SITE_BLUE, borderRadius: 8, padding: 4 }} /> : null}
+        <span style={{ color: SITE_GOLD, fontWeight: 900, fontSize: isMobile ? 16 : 22 }}>→</span>
+        <span style={{ width: isMobile ? 30 : 40, height: isMobile ? 30 : 40, borderRadius: 8, border: `2px dashed ${SITE_BLUE}`, color: SITE_BLUE,
+          display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: isMobile ? 15 : 20 }}>?</span>
+      </div>
+      <div style={{ flex: 1, minWidth: isMobile ? 150 : 220 }}>
+        <div style={{ color: SITE_BLUE, fontWeight: 900, fontSize: isMobile ? 13 : 16, textTransform: "uppercase", letterSpacing: "0.08em" }}>In the Transfer Portal</div>
+      </div>
+      {portalStars ? (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+          <TransferStars stars={portalStars} size={isMobile ? "sm" : "md"} />
+          <span style={{ fontSize: 10, fontWeight: 900, color: "#8a97ab", textTransform: "uppercase", letterSpacing: "0.1em" }}>Transfer grade</span>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
 
   // Find Comparison — a compact pill beside the Community Scouting Report
   // heading (null when the feature is off or the player has no slug).
@@ -5096,8 +5147,8 @@ useEffect(() => {
         <div>
 
         {/* ===== HERO CARD ===== */}
-        <div className="mb-6 rounded-lg overflow-hidden wdm-hero" style={{ border: `3px solid ${color1}` }}>
-          {/* Toolbar — kept as its own flat color1 bar, formatted exactly as
+        <div className="mb-6 rounded-lg overflow-hidden wdm-hero" style={{ border: `3px solid ${heroC1}` }}>
+          {/* Toolbar — kept as its own flat heroC1 bar, formatted exactly as
               before (not part of the gradient hero below it); only the
               up/down vote arrows were dropped, Like stays on its own. */}
           {/* A 3-column grid (not justify-content:space-between, which only
@@ -5107,7 +5158,7 @@ useEffect(() => {
               a middle group centered; now that Like has moved into the
               right-hand button group (directly left of Follow), it's just
               two groups pinned to either edge. */}
-          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", backgroundColor:color1, padding:isMobile?"10px 12px":"12px 20px" }}>
+          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", backgroundColor:heroC1, padding:isMobile?"10px 12px":"12px 20px" }}>
             <button onClick={()=>navigate(-1)} className="text-white font-extrabold transition wdm-tb"
               style={{ border:"2px solid #fff", background:"rgba(255,255,255,0.12)", fontSize:isMobile?"14px":"16px", padding:isMobile?"8px 16px":"10px 22px", borderRadius:"8px", cursor:"pointer", letterSpacing:"0.04em" }}>
               ← Back
@@ -5154,7 +5205,7 @@ useEffect(() => {
                   style={{
                     border: "2px solid #fff",
                     background: following ? "#fff" : "rgba(255,255,255,0.12)",
-                    color: following ? color1 : "#fff",
+                    color: following ? heroC1 : "#fff",
                     fontSize: "16px",
                     padding: "9px 18px",
                     fontWeight: 900,
@@ -5179,8 +5230,8 @@ useEffect(() => {
                   Playing Now scoreboard card on a phone. */}
               {mobileLiveGame ? <LivePill game={mobileLiveGame} size="toolbar" /> : <WatchButton
                 clips={watchClips}
-                color1={color1}
-                color2={color2}
+                color1={heroC1}
+                color2={heroC2}
                 isMobile={isMobile}
                 originPlayer={{
                   id: player.id,
@@ -5202,19 +5253,19 @@ useEffect(() => {
           </div>
 
           {/* Same DNA as TeamPage.js's HeroCard and GamePage.js's matchup
-              hero: a color1→color2 gradient with a dark overlay, a drifting
+              hero: a color1→heroC2 gradient with a dark overlay, a drifting
               stripe texture + breathing spotlight (PLAYER_HERO_STYLE above),
               a giant faded wordmark bleeding off the edge, and each team
               color's own soft corner glow — instead of the old plain white
               card. Just wraps the headshot/logo/name band; the toolbar above
-              stays its own flat color1 bar. */}
+              stays its own flat heroC1 bar. */}
           <div style={{
             position: "relative", overflow: "hidden",
             background: [
-              `radial-gradient(circle 220px at top left, ${color2}55, transparent 100%)`,
-              `radial-gradient(circle 220px at bottom right, ${color2}55, transparent 100%)`,
+              `radial-gradient(circle 220px at top left, ${heroC2}55, transparent 100%)`,
+              `radial-gradient(circle 220px at bottom right, ${heroC2}55, transparent 100%)`,
               "linear-gradient(rgba(0,0,0,0.4), rgba(0,0,0,0.4))",
-              `linear-gradient(120deg, ${color1} 0%, ${color1} 55%, ${color2} 100%)`,
+              `linear-gradient(120deg, ${heroC1} 0%, ${heroC1} 55%, ${heroC2} 100%)`,
             ].join(", "),
           }}>
             {/* Animated overlay layers — see PLAYER_HERO_STYLE; both sit
@@ -5276,7 +5327,24 @@ useEffect(() => {
                 onError={(e) => { e.currentTarget.style.display = "none"; }}
               />
             )}
-            {heroNumber ? (
+            {inPortal ? (
+              // In the portal: the Transfer Portal mark takes the number's
+              // (or the logo's) side, linking to the portal board.
+              <Link
+                to="/portal"
+                aria-label="Transfer Portal"
+                className="wd-hero-logo-link"
+                style={{
+                  position: "absolute", top: 0, bottom: 0, [headshot ? "right" : "left"]: 0,
+                  width: isMobile ? (headshot ? "27%" : "30%") : "32%", boxSizing: "border-box", zIndex: 2,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                }}
+              >
+                <img src="/logos/transfer-portal-white.svg" alt="Transfer Portal" className="wd-hero-logo-img"
+                  style={{ height: isMobile ? (headshot ? "48%" : "60%") : "70%", width: "auto", maxWidth: "80%", objectFit: "contain",
+                    filter: "drop-shadow(0 4px 14px rgba(0,0,0,0.45))" }} />
+              </Link>
+            ) : heroNumber ? (
               // The number centered in its side of the hero (the right with a
               // headshot, else the left); the "#" hangs off its top-left
               // corner, outside the centering, so the digits sit dead center.
@@ -5291,7 +5359,7 @@ useEffect(() => {
                   width: isMobile ? (headshot ? "27%" : "30%") : "32%", paddingLeft: isMobile ? "14px" : "36px", boxSizing: "border-box", zIndex: 2,
                   display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none",
                   fontFamily: "'Arial Black', 'Helvetica Neue', Arial, sans-serif", fontWeight: 900, color: "#fff",
-                  textShadow: `0 4px 18px rgba(0,0,0,0.45), 3px 3px 0 ${color2}`,
+                  textShadow: `0 4px 18px rgba(0,0,0,0.45), 3px 3px 0 ${heroC2}`,
                 }}
               >
                 <span className="wd-hero-logo-img" style={{
@@ -5383,7 +5451,7 @@ useEffect(() => {
             {/* With a jersey number, equal padding on both sides (wide enough
                 to clear the number's side) keeps the block on the hero's
                 exact middle whichever side the number is on. */}
-            <div className="flex-1 text-center" style={{ containerType: "inline-size", ...(heroNumber
+            <div className="flex-1 text-center" style={{ containerType: "inline-size", ...((heroNumber || inPortal)
               ? { paddingLeft: isMobile ? "27%" : "28%", paddingRight: isMobile ? "27%" : "28%" }
               : headshot ? { paddingLeft: isMobile ? 64 : 150, paddingRight: isMobile ? 76 : 170 } : {}) }}>
               {/* Transfer Portal banner — the one thing on this page that
@@ -5391,18 +5459,6 @@ useEffect(() => {
                   action (see PlayerDataSection there); everything else
                   about the player (name, position, etc.) stays exactly as
                   it was until a destination school actually resolves it. */}
-              {player.InPortal && (
-                <div style={{
-                  display: "inline-flex", alignItems: "center", gap: "6px",
-                  background: "#b45309", border: "2px solid #fff", borderRadius: "999px",
-                  color: "#fff", fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase",
-                  fontSize: isMobile ? "10px" : "13px", padding: isMobile ? "3px 12px" : "5px 16px",
-                  marginBottom: isMobile ? "8px" : "12px", textShadow: "0 1px 3px rgba(0,0,0,0.3)",
-                  pointerEvents: "auto",
-                }}>
-                  🔄 In the Transfer Portal
-                </div>
-              )}
               <HeroName first={player.First} last={player.Last} isMobile={isMobile} />
               {/* A fixed-height row, so the labels sit in the same spot with
                   or without a trend pill. */}
@@ -5418,8 +5474,14 @@ useEffect(() => {
                 <span style={{ color:"rgba(255,255,255,0.4)" }}>·</span>
                 {/* A real link opening the team page in a new tab. */}
                 <a href={`/team/${teamSlug}`} target="_blank" rel="noopener noreferrer" onClick={(e)=>e.stopPropagation()} className="font-extrabold hover:underline cursor-pointer" style={{ color:"#fff", textDecoration:"none", fontSize:isMobile?"12px":"19px", textShadow:"0 1px 4px rgba(0,0,0,0.4)", pointerEvents:"auto", position:"relative", zIndex:2 }}>
-                  {player.School}
+                  {inPortal ? portalFrom : player.School}
                 </a>
+                {inPortal && (
+                  <span style={{ display:"inline-flex", alignItems:"center", gap:isMobile?"5px":"8px" }}>
+                    <span style={{ color:SITE_GOLD, fontWeight:900, fontSize:isMobile?"13px":"20px" }}>→</span>
+                    <span title="Undecided" style={{ display:"inline-flex", alignItems:"center", justifyContent:"center", width:isMobile?18:28, height:isMobile?18:28, borderRadius:"50%", border:`2px dashed ${SITE_GOLD}`, color:SITE_GOLD, fontWeight:900, fontSize:isMobile?"11px":"16px" }}>?</span>
+                  </span>
+                )}
                 <span style={{ color:"rgba(255,255,255,0.4)" }}>·</span>
                 <span className="font-bold" style={{ color:"rgba(255,255,255,0.8)", fontSize:isMobile?"12px":"19px" }}>{formatEligible(player.Eligible)}</span>
                 </span>
@@ -5536,7 +5598,7 @@ useEffect(() => {
               {draftedBy && draftInfo && (
                 <div className="flex items-center justify-center flex-wrap mt-2" style={{ gap:isMobile?"6px":"10px" }}>
                   <span className="font-extrabold rounded-full" style={{
-                    background:color2, border:"2px solid #fff", color:"#fff",
+                    background:heroC2, border:"2px solid #fff", color:"#fff",
                     letterSpacing:"0.05em", textTransform:"uppercase", whiteSpace:"nowrap",
                     fontSize:isMobile?"11px":"15px", padding:isMobile?"2px 10px":"3px 16px",
                     textShadow:"0 1px 3px rgba(0,0,0,0.25)",
@@ -5553,7 +5615,8 @@ useEffect(() => {
           </div>
             </div>
           </div>
-          <div className="wdm-stripe" style={{ height: "4px", background: color2 }} />
+          <div className="wdm-stripe" style={{ height: "4px", background: heroC2 }} />
+          {inPortal && portalCard}
 
           {/* Community Scouting Report leads the card, right under the hero
               banner — Find Comparison beside its heading, and the
