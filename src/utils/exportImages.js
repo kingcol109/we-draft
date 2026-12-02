@@ -45,7 +45,8 @@ function toDataUrl(url) {
 export async function inlineImages(root) {
   if (!root) return;
   await Promise.all([...root.querySelectorAll("img")].map(async (el) => {
-    const src = el.getAttribute("src") || "";
+    // data-orig-src: the full-size file behind a resized copy (utils/imgOptimize.js)
+    const src = el.getAttribute("data-orig-src") || el.getAttribute("src") || "";
     if (src.startsWith("data:") || el.dataset.inlineFailed) return;
     const data = src ? await toDataUrl(src) : null;
     if (!data) {

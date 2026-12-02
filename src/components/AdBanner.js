@@ -16,7 +16,7 @@
 // a CFB one. Everything degrades: no wordmark → logo + name, no colors →
 // site blue/gold.
 import { useLayoutEffect, useRef, useState } from "react";
-import HomageLogo from "../assets/homagelogo.png";
+import HomageLogo from "../assets/homagelogo-sm.png"; // small copy: shown <=12px tall (full size stays for AdminSideGraphics)
 import { sanitizeUrl, isCfbAd, NFL_TEAM_ABBRS, teamNameFromAbbr } from "./MarginAds";
 
 const SITE_BLUE = "#0055a5";

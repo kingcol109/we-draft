@@ -19,8 +19,12 @@ import { doc as fsDoc, onSnapshot as fsOnSnapshot } from "firebase/firestore";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { fetchNflBranding } from "../utils/draftProfileData";
 import { NFL_DIVISIONS } from "./NFLTeamRail";
-import { countNewFeed } from "../utils/profileFeed";
 import { countUnreadMessages } from "../utils/userMessages";
+import { cachedBadgeCount, clearBadgeCounts } from "../utils/navBadgeCache";
+// profileFeed pulls in the Draft Sim engine (weeklyMock → engine/analysts) and
+// the ESPN stats card — ~200 KB the first paint of every page shouldn't
+// wait on. Loaded only for a signed-in user's badge.
+const countNewFeed = (uid) => import("../utils/profileFeed").then((m) => m.countNewFeed(uid));
 
 const FALLBACK_MESSAGE =
   "WELCOME TO WE-DRAFT.COM - CREATE DRAFT EVALUATIONS, VIEW COMMUNITY GRADES, DISCOVER HIDDEN GEMS, AND MORE - FOLLOW US ON INSTAGRAM AND X @WEDRAFTSITE FOR DAILY DRAFT CONTENT";
@@ -82,6 +86,13 @@ export default function Navbar() {
   // (utils/profileFeed.js — cached for the session, so a page change
   // rarely reads). Added to the same Profile sticker.
   const [feedNew, setFeedNew] = useState(0);
+  // Friend-request + unread-message counts are cached for a couple of
+  // minutes (utils/navBadgeCache.js) instead of re-read on every page
+  // change. On the pages where they change — Profile and We-Pick — they're
+  // always read fresh and the cache is dropped, so the badge is right again
+  // as soon as you leave.
+  const badgeFresh = /^\/(profile|we-pick)(\/|$)/.test(location.pathname);
+  useEffect(() => { if (badgeFresh && user) clearBadgeCounts(user.uid); }, [badgeFresh, user, location.pathname]);
   useEffect(() => {
     if (!user) { setFeedNew(0); return undefined; }
     let live = true;
@@ -93,9 +104,10 @@ export default function Navbar() {
   useEffect(() => {
     if (!user) { setUnreadMessages(0); return undefined; }
     let live = true;
-    countUnreadMessages(user.uid).then((n) => { if (live) setUnreadMessages(n); }).catch(() => {});
+    cachedBadgeCount("unread", user.uid, badgeFresh, () => countUnreadMessages(user.uid))
+      .then((n) => { if (live) setUnreadMessages(n); }).catch(() => {});
     return () => { live = false; };
-  }, [user, location.pathname, location.search]);
+  }, [user, location.pathname, location.search, badgeFresh]);
   const profileBadge = pendingFriendRequests + feedNew + unreadMessages;
   // Games in progress right now (liveSlate/status — a tiny doc the live
   // ingester only rewrites when the count changes). >0 shows the pulsing
@@ -238,11 +250,12 @@ export default function Navbar() {
   useEffect(() => {
     if (!user) { setPendingFriendRequests(0); return; }
     let cancelled = false;
-    getDocs(query(collection(db, "friendRequests"), where("toUid", "==", user.uid), where("status", "==", "pending")))
-      .then((snap) => { if (!cancelled) setPendingFriendRequests(snap.size); })
+    cachedBadgeCount("friends", user.uid, badgeFresh, () =>
+      getDocs(query(collection(db, "friendRequests"), where("toUid", "==", user.uid), where("status", "==", "pending"))).then((snap) => snap.size))
+      .then((n) => { if (!cancelled) setPendingFriendRequests(n); })
       .catch((err) => { console.error("Navbar pending-requests count error:", err); if (!cancelled) setPendingFriendRequests(0); });
     return () => { cancelled = true; };
-  }, [user, location.pathname]);
+  }, [user, location.pathname, badgeFresh]);
 
   const grouped = conferenceOrder.reduce((acc, conf) => {
     acc[conf] = schools.filter((s) => s.Conference === conf);

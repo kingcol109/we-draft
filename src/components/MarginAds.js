@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { db } from "../firebase";
 import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
-import HomageLogo from "../assets/homagelogo.png";
+import HomageLogo from "../assets/homagelogo-sm.png"; // small copy: shown <=12px tall (full size stays for AdminSideGraphics)
 import { fetchAds, fetchCfbAds, fetchAdTeamLogos } from "../utils/siteSnapshots";
 import { cssRect, viewportCssWidth, viewportCssHeight } from "../utils/pageZoom";
 

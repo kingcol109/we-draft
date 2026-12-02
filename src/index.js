@@ -4,8 +4,10 @@ import "./index.css";
 import App from "./App";
 import { AuthProvider } from "./context/AuthContext"; // ✅ import provider
 import { initPageZoom } from "./utils/pageZoom";
+import { installImageOptimizer } from "./utils/imgOptimize";
 
 initPageZoom();
+installImageOptimizer(); // resized ESPN/Imgur images on public pages (utils/imgOptimize.js)
 
 // "ResizeObserver loop completed with undelivered notifications" is the
 // browser noting a resize it deferred to the next frame — harmless, never

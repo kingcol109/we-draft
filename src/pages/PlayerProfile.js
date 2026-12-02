@@ -3,7 +3,7 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import { useEffect, useMemo, useState, useRef } from "react";
 import ReactDOM from "react-dom";
 import Logo1 from "../assets/Logo1.png";
-import HomageLogo from "../assets/homagelogo.png";
+import HomageLogo from "../assets/homagelogo-sm.png"; // small copy: shown <=12px tall (full size stays for AdminSideGraphics)
 import WatchLogo from "../assets/watchlogo.png";
 import {
   doc,
