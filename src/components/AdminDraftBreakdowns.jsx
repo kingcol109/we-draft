@@ -85,7 +85,7 @@ const KINGCOLD_UID = "pYSpX6IRyHdAlYpFP5NNbQ19ARI3"; // King Cold Sports — the
 const BD_DOC = doc(db, "config", "draftBreakdowns");
 // The player last opened in a breakdown tab: { id, team: { nfl } | { school } | null }.
 export const VIDEO_PLAYER_KEY = "wd.videoPlayer";
-const FONTS_CSS = "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Bebas+Neue&family=Montserrat:wght@900&display=block";
+const FONTS_CSS = "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Bebas+Neue&family=Montserrat:ital,wght@0,900;1,900&display=block";
 const DISP = '"Bebas Neue", Impact, "Arial Narrow", sans-serif';
 const BODY = '"Barlow Condensed", "Arial Narrow", Arial, sans-serif';
 const disp = (s) => `${s}px ${DISP}`;
@@ -108,12 +108,13 @@ export const VID_INTRO = { x: 0, y: 0, w: W, h: H };
 export const FACE_INTRO = { x: W - 36 - 320, y: 36, w: 320, h: 180 };
 export const ZOOM_S = 0.8;
 const INTRO_WIDE_S = 6;
-const introWide = (bd, seg) => seg === "intro" && !portalMode(bd);
+// A portal intro too (user, 2026-12-02): full-screen highlights under the transfer open.
+const introWide = (bd, seg) => seg === "intro";
 const lerpBox = (a, b, z) => ({ x: a.x + (b.x - a.x) * z, y: a.y + (b.y - a.y) * z, w: a.w + (b.w - a.w) * z, h: a.h + (b.h - a.h) * z });
 // The background clip's zoom-out: z (0 → 1) at the clip's time, and the
 // time left for the rest of its animation (rt, 0 → 1). null when none.
 function zoomOf(bd, view) {
-  if (portalMode(bd) || view.seg !== "background" || view.anim !== "background" || view.t == null) return null;
+  if (view.seg !== "background" || view.anim !== "background" || view.t == null) return null;
   const total = animSeconds(bd, "background");
   const sec = view.t * total;
   return { z: ease(clamp01(sec / ZOOM_S)), rt: clamp01((sec - ZOOM_S) / (total - ZOOM_S)) };
@@ -162,7 +163,7 @@ let fontsReady = null;
 export function ensureFonts() {
   if (fontsReady) return fontsReady;
   fontsReady = new Promise((resolve) => {
-    const load = () => Promise.all([disp(40), body(30, 800), body(30, 700), body(30, 600), '900 40px "Montserrat"'].map((f) => document.fonts.load(f))).then(resolve, resolve);
+    const load = () => Promise.all([disp(40), body(30, 800), body(30, 700), body(30, 600), '900 40px "Montserrat"', 'italic 900 40px "Montserrat"'].map((f) => document.fonts.load(f))).then(resolve, resolve);
     let link = document.querySelector(`link[href="${FONTS_CSS}"]`);
     if (link) { load(); return; }
     link = document.createElement("link");
@@ -406,19 +407,6 @@ function shine(ctx, box, p) {
   ctx.fillRect(sx - 80, box.y, 160, box.h);
   ctx.restore();
 }
-// A stat counted up to its value by p, written the way the value is ("4,129", "67.1%").
-const countUp = (value, p) => {
-  const s = String(value);
-  if (p >= 1) return s;
-  const m = s.match(/^([^\d]*)([\d,]*\.?\d+)(.*)$/);
-  if (!m) return s;
-  const num = parseFloat(m[2].replace(/,/g, ""));
-  if (Number.isNaN(num)) return s;
-  const dec = (m[2].split(".")[1] || "").length;
-  const v = num * p;
-  const txt = m[2].includes(",") ? v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec }) : v.toFixed(dec);
-  return `${m[1]}${txt}${m[3]}`;
-};
 // Each animation's length (s); a clip then holds its last frame ANIM_HOLD more.
 export const ANIM_SECONDS = { intro: 3.2, background: 2.6, list: 1.6, swap: 2.2, verdict: 1.8, reveal: 1.5, community: 3, teamfit: 3.6, pickgrade: 2.4 };
 // A portal background runs longer: the new school lands on the career path last.
@@ -426,7 +414,7 @@ export const ANIM_SECONDS = { intro: 3.2, background: 2.6, list: 1.6, swap: 2.2,
 // Everyone else's intro is the cold open (its name tag and hook), and their
 // background clip opens with the zoom out of it (ZOOM_S more).
 export const animSeconds = (bd, anim) => {
-  if (bd.mode === "portal") return anim === "background" ? 4.6 : ANIM_SECONDS[anim];
+  if (bd.mode === "portal") return anim === "intro" ? PORTAL_OPEN_S : anim === "background" ? 4.6 + ZOOM_S : ANIM_SECONDS[anim];
   if (anim === "intro") return INTRO_WIDE_S;
   if (anim === "background") return (bd.mode === "reaction" ? 6.4 : ANIM_SECONDS.background) + ZOOM_S;
   return ANIM_SECONDS[anim];
@@ -498,7 +486,7 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   const barImgs = Object.fromEntries(await Promise.all(iconImageUrls(bar.icons).map(async (u) => [u, await loadImage(u).catch(() => null)])));
   const [logo, headshot, cutout, draft, wd, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, wdOutline, states, pickLogo] = await Promise.all([
     loadImage(bd.logo), loadImage(bd.headshot),
-    view.seg === "title" || (portalOn && view.seg === "verdict") ? loadImage(bd.photo || bd.headshot) : view.seg === "background" ? loadImage(bd.bgPhoto || bd.photo || bd.headshot) : null,
+    view.seg === "title" || (portalOn && (view.seg === "verdict" || view.seg === "intro")) ? loadImage(bd.photo || bd.headshot) : view.seg === "background" ? loadImage(bd.bgPhoto || bd.photo || bd.headshot) : null,
     view.seg === "title" || (reaction && view.seg === "background") ? loadImage(draftLogo(bd.cls)) : null,
     loadImage(WeDraftLogo), loadImage(KingColdLogo),
     Promise.all((bd.fits || []).filter(Boolean).slice(0, MAX_FITS).map(nflLogo)),
@@ -533,7 +521,11 @@ export async function drawBreakdown(canvas, bd, view, branding) {
     else drawTitle(ctx, bd, reaction ? { ...img, logo: pickLogo || logo } : img);
     return;
   }
-  if (introWide(bd, view.seg)) { drawColdOpen(ctx, bd, img, view.anim === "intro" ? view.t : undefined, reaction); return; }
+  if (introWide(bd, view.seg)) {
+    if (portalOn) drawPortalOpen(ctx, bd, img, view.anim === "intro" ? view.t : undefined);
+    else drawColdOpen(ctx, bd, img, view.anim === "intro" ? view.t : undefined, reaction);
+    return;
+  }
   // The background clip's zoom out of the cold open: the whole frame drawn
   // scaled so the film window is the zoom's window, the face cam on its own.
   const zo = zoomOf(bd, view);
@@ -587,6 +579,20 @@ export async function drawBreakdown(canvas, bd, view, branding) {
     }
   }
   ctx.restore();
+  // A portal: the open's overlay (its move bar, its tag) fading away as the frame zooms in around the film.
+  if (portalOn && zo && zo.z < 1) {
+    const oc = drawBreakdown.overlay || (drawBreakdown.overlay = Object.assign(document.createElement("canvas"), { width: W, height: H }));
+    const ox = oc.getContext("2d");
+    ox.clearRect(0, 0, W, H);
+    ox.textBaseline = "alphabetic";
+    portalOverlay(ox, bd, img, Infinity);
+    // It rides the film down into its window (it's on the footage), fading as it goes.
+    const fb = lerpBox(VID_INTRO, VID, zo.z);
+    ctx.save();
+    ctx.globalAlpha = 1 - zo.z;
+    ctx.drawImage(oc, fb.x, fb.y, fb.w, fb.h);
+    ctx.restore();
+  }
   frameBox(ctx, faceBox, GOLD, zo ? 4 + zo.z : 5, 14, true);
 }
 
@@ -765,16 +771,63 @@ function panelShell(ctx, title, ribbon = GOLD, ribbonInk = NAVY, fill = "#ffffff
 }
 function drawPanel(ctx, bd, view, img, t) {
   const seg = view.seg;
-  // Only a portal's intro has a panel (the move, with its own subscribe); the
-  // subscribe pitch sits beside everyone else's background card.
-  if (seg === "intro") panelMove(ctx, bd, img, t);
-  else if (seg === "background") { if (portalMode(bd)) panelSeason(ctx, bd, t); else panelSubscribe(ctx, bd, img, t); }
+  // (Every intro is full screen now — no panel.) The subscribe pitch sits beside the background card.
+  if (portalMode(bd)) panelPortal(ctx, bd, view, img, t);
+  else if (seg === "background") panelSubscribe(ctx, bd, img, t);
   else if (seg === "strengths" || seg === "weaknesses") panelList(ctx, bd, seg, view.step, t, view.anim === "swap");
   else if (seg === "verdict" || seg === "pickgrade") panelKeyTraits(ctx, bd, t);
   else panelYourTurn(ctx, bd, t);
   ctx.restore();
 }
 
+// A portal breakdown's side panel is only plugs (user, 2026-12-02: "we wont use the sides for
+// stats they will only be website / channel plugs"): the channel beside the background and the
+// new team fit, We-Draft.com's portal page beside the strengths, the Portal Sim beside the
+// weaknesses, YOUR TURN (grade him on the site) beside the community grade.
+function panelPortal(ctx, bd, view, img, t) {
+  const seg = view.seg;
+  if (seg === "background" || seg === "verdict") panelSubscribe(ctx, bd, img, t);
+  else if (seg === "strengths") panelSitePlug(ctx, img, t, ["EVERY", "TRANSFER", "TRACKED"], "MOVES · RANKINGS · FILM", "WE-DRAFT.COM/PORTAL");
+  else if (seg === "weaknesses") panelSitePlug(ctx, img, t, ["PLAY THE", "PORTAL", "SIM"], "BUILD YOUR ROSTER · LAND TRANSFERS", "WE-DRAFT.COM/PORTALSIM");
+  else panelYourTurn(ctx, bd, t);
+}
+// A We-Draft.com plug: the logo, three big lines (the last two in the accent), a small line, the
+// address on an accent pill at the foot. Animated: the lines pop in, the pill pops and shines.
+function panelSitePlug(ctx, { wd }, t, lines, small, url) {
+  const b = panelShell(ctx, null, GOLD, NAVY, DEEP);
+  stripes(ctx, b.x, b.y, b.w, b.h, 0.05);
+  const cx = b.x + b.w / 2;
+  animIn(ctx, phase(t, 0, 0.2), 0, -20, () => contain(ctx, wd, b.x + 34, b.y + 36, b.w - 68, 84));
+  const sizes = [84, 128, 128];
+  let y = b.y + 170;
+  lines.forEach((l, i) => {
+    const sz = sizes[i] || 100;
+    const ly = y;
+    scaled(ctx, pop(t, 0.1 + i * 0.1, 0.34 + i * 0.1), cx, ly + sz * 0.4, () => {
+      ctx.fillStyle = i ? GOLD : "#ffffff";
+      fit(ctx, l, cx, ly + sz * 0.8, b.w - 44, sz, 30, "center");
+    });
+    y += sz * 0.92;
+  });
+  const sy = y + 26;
+  animIn(ctx, phase(t, 0.45, 0.65), 0, 16, () => {
+    ctx.fillStyle = alpha("#ffffff", 0.8);
+    ctx.letterSpacing = "1.5px";
+    fit(ctx, small, cx, sy, b.w - 50, 24, 12, "center", (z) => body(z, 800));
+    ctx.letterSpacing = "0px";
+  });
+  const [pill, ink] = lum(GOLD) > 0.85 ? [BLUE, "#ffffff"] : [GOLD, NAVY];
+  const ph = 74;
+  const py = b.y + b.h - ph - 28;
+  scaled(ctx, pop(t, 0.6, 0.8), cx, py + ph / 2, () => {
+    rr(ctx, b.x + 22, py, b.w - 44, ph, ph / 2);
+    ctx.fillStyle = pill;
+    ctx.fill();
+    ctx.fillStyle = ink;
+    fit(ctx, url, cx, py + ph / 2 + 13, b.w - 80, 38, 16, "center");
+    shine(ctx, { x: b.x + 22, y: py, w: b.w - 44, h: ph, r: ph / 2 }, phase(t, 0.8, 1));
+  });
+}
 // Background (beside the card): the pitch to subscribe — MORE DRAFT BREAKDOWNS / ALL WEEK, the
 // button, the King Cold Sports logo under it. Animated: the words pop in
 // line by line, ALL WEEK slides in over its underline, the button pops,
@@ -853,56 +906,6 @@ function panelSubscribe(ctx, bd, { kcs }, t) {
     ctx.letterSpacing = "0px";
   });
 }
-
-// Intro (a portal's background): his season — big numbers on navy, each with its national
-// rank when it's top 50. Animated: the ribbon drops, the rows slide in and
-// count up.
-function panelSeason(ctx, bd, t) {
-  const stats = (bd.stats || []).filter((s) => s.label && s.value).slice(0, STAT_COUNT);
-  const b = panelShell(ctx, String(bd.statsTitle || "THE SEASON").toUpperCase(), GOLD, NAVY, DEEP, 104, 74, phase(t, 0.1, 0.3));
-  stripes(ctx, b.x, b.y, b.w, b.h, 0.04);
-  if (!stats.length) {
-    ctx.fillStyle = alpha("#ffffff", 0.5);
-    fit(ctx, "NO STATS YET", b.x + b.w / 2, b.y + 80, b.w - 40, 34, 16, "center");
-    return;
-  }
-  const rowH = b.h / stats.length;
-  stats.forEach((s, i) => {
-    const p = stagger(t, i, stats.length, 0.22, 0.75);
-    const ry = b.y + i * rowH;
-    animIn(ctx, p, 60, 0, () => {
-      if (i) {
-        ctx.fillStyle = alpha("#ffffff", 0.12);
-        ctx.fillRect(b.x + 26, ry, b.w - 52, 2);
-      }
-      const mid = ry + rowH / 2;
-      ctx.fillStyle = GOLD;
-      ctx.letterSpacing = "2px";
-      fit(ctx, String(s.label).toUpperCase(), b.x + 30, mid - rowH * 0.2, b.w - 60, 22, 12, "left", (sz) => body(sz, 800));
-      ctx.letterSpacing = "0px";
-      let chipW = 0;
-      const rank = rankText(s.rank);
-      if (rank) {
-        ctx.font = body(20, 800);
-        chipW = ctx.measureText(rank).width + 26;
-        rr(ctx, b.x + b.w - 26 - chipW, mid + 2, chipW, 36, 18);
-        ctx.strokeStyle = GOLD;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.fillStyle = GOLD;
-        fit(ctx, rank, b.x + b.w - 26 - chipW / 2, mid + 27, chipW - 12, 20, 12, "center", (sz) => body(sz, 800));
-      }
-      ctx.fillStyle = "#ffffff";
-      fit(ctx, countUp(s.value, p), b.x + 28, mid + rowH * 0.34, b.w - 60 - (chipW ? chipW + 16 : 0), Math.round(rowH * 0.56), 30);
-    });
-  });
-}
-// CFBD's rank ("12" / "T-12") → "#12 FBS" — only a top-50 rank is worth showing.
-const RANK_SHOWN = 50;
-const rankText = (r) => {
-  const n = parseInt(String(r || "").replace(/^T-/, ""), 10);
-  return n && n <= RANK_SHOWN ? `${String(r).startsWith("T-") ? "T-" : ""}#${n} FBS` : "";
-};
 
 // Strengths / weaknesses, top down. Animated (the list's clip): the ribbon
 // drops and the traits file in one by one. The weaknesses' clip is the swap
@@ -1705,7 +1708,7 @@ const hookLines = (text) => {
 // By default they all fit the left half: he takes up the right.
 export const THUMB_PIECES = {
   name: "Player name", info: "School logo + position", eyebrow: "Name eyebrow", hook: "Hook words", graphic: "Draft Breakdown graphic", draft: "NFL Draft logo",
-  oldLogo: "Old school logo", school: "New school", wd: "We-Draft.com logo",
+  oldLogo: "Old school logo", school: "New school", wd: "We-Draft.com logo", swap: "Logo swap", from: "From line", arrow: "Arrow + TRANSFER", newLogo: "New school logo",
 };
 const TEXT_W = 860;
 function drawTitle(ctx, bd, { logo, cutout, draft, wd }) {
@@ -1855,110 +1858,6 @@ function drawTitle(ctx, bd, { logo, cutout, draft, wd }) {
 // still in the portal).
 const portalMode = (bd) => bd.mode === "portal";
 const schoolLogo = (brand, dark) => (brand ? (dark ? brand.LogoDark || brand.Logo1 : brand.Logo1 || brand.LogoDark) : "") || "";
-// Three gold chevrons pointing down, drawn in turn (p0…p2).
-function chevrons(ctx, cx, y, ps, size = 18) {
-  ps.forEach((p, k) => animIn(ctx, p, 0, -10, () => {
-    ctx.strokeStyle = GOLD;
-    ctx.lineWidth = 6;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(cx - size, y + k * size);
-    ctx.lineTo(cx, y + k * size + size * 0.75);
-    ctx.lineTo(cx + size, y + k * size);
-    ctx.stroke();
-  }));
-}
-// A school on a white disc (its main logo), or a "?" for a school to come.
-function schoolDisc(ctx, cx, cy, d, logo, ring) {
-  ctx.beginPath();
-  ctx.arc(cx, cy, d / 2, 0, Math.PI * 2);
-  ctx.fillStyle = "#ffffff";
-  ctx.fill();
-  if (ring) { ctx.lineWidth = 6; ctx.strokeStyle = GOLD; ctx.stroke(); }
-  if (logo) contain(ctx, logo, cx - d * 0.34, cy - d * 0.34, d * 0.68, d * 0.68);
-  else { ctx.fillStyle = NAVY; fit(ctx, "?", cx, cy + d * 0.2, d, Math.round(d * 0.6), 20, "center"); }
-}
-
-// Portal intro: THE MOVE — the old school (dimming once he's left), the
-// arrow, the new school popping in with a gold burst; then the subscribe
-// button. Animated in the intro's clip.
-function panelMove(ctx, bd, { fromLogo, toLogo }, t) {
-  const b = panelShell(ctx, "THE MOVE", GOLD, NAVY, DEEP, RIBBON_H, 40, phase(t, 0, 0.15));
-  stripes(ctx, b.x, b.y, b.w, b.h, 0.05);
-  const cx = b.x + b.w / 2;
-  const label = (text, y) => { ctx.fillStyle = GOLD; ctx.letterSpacing = "3px"; fit(ctx, text, cx, y, b.w - 40, 22, 12, "center", (s) => body(s, 800)); ctx.letterSpacing = "0px"; };
-  let y = b.y + 18;
-  // From.
-  const d1 = 96;
-  const fy = y;
-  animIn(ctx, phase(t, 0.04, 0.2), 0, -30, () => {
-    ctx.save();
-    ctx.globalAlpha *= 1 - 0.45 * phase(t, 0.3, 0.45);
-    label("FROM", fy + 16);
-    schoolDisc(ctx, cx, fy + 26 + d1 / 2, d1, fromLogo, false);
-    ctx.fillStyle = "#ffffff";
-    fit(ctx, String(bd.fromSchool || "").toUpperCase(), cx, fy + 26 + d1 + 34, b.w - 40, 32, 18, "center");
-    ctx.restore();
-  });
-  y += 26 + d1 + 46;
-  chevrons(ctx, cx, y, [phase(t, 0.3, 0.4), phase(t, 0.35, 0.45), phase(t, 0.4, 0.5)], 16);
-  y += 58;
-  // To.
-  const d2 = 130;
-  const dc = y + 26 + d2 / 2;
-  const ty = y;
-  animIn(ctx, phase(t, 0.46, 0.56), 0, 0, () => label(bd.toSchool ? "TO" : "NEXT STOP", ty + 16));
-  const burst = t == null ? 0 : clamp01((t - 0.56) / 0.3);
-  if (burst > 0 && burst < 1) {
-    ctx.save();
-    ctx.globalAlpha *= 1 - burst;
-    ctx.strokeStyle = GOLD;
-    ctx.lineWidth = 8 * (1 - burst) + 2;
-    ctx.beginPath();
-    ctx.arc(cx, dc, d2 / 2 + 60 * burst, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-  scaled(ctx, pop(t, 0.5, 0.68), cx, dc, () => schoolDisc(ctx, cx, dc, d2, bd.toSchool ? toLogo : null, true));
-  const ny = dc + d2 / 2;
-  animIn(ctx, phase(t, 0.6, 0.76), 0, 20, () => {
-    ctx.fillStyle = "#ffffff";
-    fit(ctx, String(bd.toSchool || "IN THE PORTAL").toUpperCase(), cx, ny + 40, b.w - 40, 38, 18, "center");
-    if (bd.toSchool) label("COMMITTED", ny + 68);
-  });
-  // Subscribe.
-  const bh = 76;
-  const bw = b.w - 56;
-  const bx = b.x + 28;
-  const by = b.y + b.h - bh - 22;
-  const beat = pulse(t, 0.86, 0.98);
-  scaled(ctx, pop(t, 0.74, 0.86) * (1 + 0.06 * beat), cx, by + bh / 2, () => {
-    ctx.save();
-    ctx.shadowColor = `rgba(255,0,0,${0.35 + 0.45 * beat})`;
-    ctx.shadowBlur = 20 + 26 * beat;
-    ctx.shadowOffsetY = 5;
-    rr(ctx, bx, by, bw, bh, 14);
-    ctx.fillStyle = "#ff0000";
-    ctx.fill();
-    ctx.restore();
-    const px = bx + 46;
-    rr(ctx, px - 24, by + bh / 2 - 17, 48, 34, 10);
-    ctx.fillStyle = "#ffffff";
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(px - 6, by + bh / 2 - 9);
-    ctx.lineTo(px + 10, by + bh / 2);
-    ctx.lineTo(px - 6, by + bh / 2 + 9);
-    ctx.closePath();
-    ctx.fillStyle = "#ff0000";
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    fit(ctx, "SUBSCRIBE", px + 38, by + bh / 2 + 18, bw - 90, 54, 22);
-    shine(ctx, { x: bx, y: by, w: bw, h: bh, r: 14 }, phase(t, 0.84, 1));
-  });
-}
-
 // The portal thumbnail (its own vibe — user, 2026-11-24): he's changing
 // teams. The top-left corner is the old school — its colors, its logo —
 // cut off by a diagonal in the new school's accent with the portal's arrows
@@ -1978,7 +1877,7 @@ function panelMove(ctx, bd, { fromLogo, toLogo }, t) {
 export const PORTAL_THUMB_POS = { x: 560, y: 1500, s: 1.45 }; // helmet near the top, legs off the bottom
 const PT_X0 = 900;
 const PT_RX = W - 72;
-export function drawTitlePortalMove(ctx, bd, { cutout, wd, portal, fromLogoDark, fromLogo, toLogoDark, toLogo }) {
+function drawPortalLanded(ctx, bd, { cutout, wd, portal, fromLogoDark, fromLogo, toLogoDark, toLogo }) {
   const boxes = {};
   // A piece drawn at its place, then moved and sized about its top-left corner.
   const piece = (key, box, fn) => {
@@ -2155,6 +2054,879 @@ export function drawTitlePortalMove(ctx, bd, { cutout, wd, portal, fromLogoDark,
     piece("wd", { x: lx, y: ly, w: lw, h: lh }, () => shadowed(() => ctx.drawImage(wd, lx, ly, lw, lh)));
   }
   ctx.canvas.titleBoxes = boxes;
+}
+
+// ── Portal thumbnail styles (user, 2026-12-02: "the current one is ok, but
+// want to see other ideas" — excitement around the move, nothing too busy).
+// bd.portalThumbStyle picks the look; "landed" (drawPortalLanded) is the
+// default. Each style's pieces are dragged / sized under their own keys in
+// bd.thumbLayout ("split.name" …) and he's placed per style
+// (bd.portalThumbPosBy[style]; Landed keeps bd.portalThumbPos), so trying
+// one never moves another.
+export const PT_STYLES = [
+  { key: "landed", label: "Landed", tip: "Him on the left, his old logo faded behind him, a chevron trail into the new school", pos: PORTAL_THUMB_POS, pieces: ["name", "school", "oldLogo", "wd"] },
+  { key: "transfer", label: "Transfer", tip: "Split down a gold seam, a curved arrow into the new logo, a TRANSFER ribbon, his name big in italic over the new school", pos: { x: 470, y: 1500, s: 1.45 }, pieces: ["transfer.name", "transfer.newLogo", "transfer.arrow", "transfer.oldLogo", "transfer.wd"] },
+  { key: "split", label: "Split", tip: "The old school's color on the left, a glowing seam, him stepping across it", pos: { x: 700, y: 1500, s: 1.45 }, pieces: ["split.school", "split.name", "split.wd"] },
+  { key: "swap", label: "Logo swap", tip: "Old logo (gray) → arrow → new logo, big — reads at any size", pos: { x: 480, y: 1500, s: 1.45 }, pieces: ["swap.swap", "swap.name", "swap.wd"] },
+  { key: "headline", label: "Headline", tip: "The new school's name huge across the frame, him in front of it", pos: { x: 1010, y: 1440, s: 1.42 }, pieces: ["headline.from", "headline.school", "headline.name", "headline.wd"] },
+  { key: "motion", label: "On the move", tip: "Him moving right, a trail of himself in the old school's color behind him", pos: { x: 800, y: 1500, s: 1.45 }, pieces: ["motion.school", "motion.name", "motion.wd"] },
+  { key: "portal", label: "Portal", tip: "Him stepping out of a glowing portal, the old school on the other side", pos: { x: 600, y: 1500, s: 1.45 }, pieces: ["portal.school", "portal.name", "portal.wd"] },
+];
+export const ptStyleOf = (bd) => PT_STYLES.find((s) => s.key === bd?.portalThumbStyle) || PT_STYLES[0];
+// Where he is on the style's thumbnail.
+export const ptPosOf = (bd) => {
+  const st = ptStyleOf(bd);
+  return st.key === "landed" ? { ...PORTAL_THUMB_POS, ...(bd.portalThumbPos || {}) } : { ...st.pos, ...(bd.portalThumbPosBy?.[st.key] || {}) };
+};
+// The old school's color (its first, else second, else a slate).
+const ptFromColor = (bd) => {
+  const c1 = bd.fromBrand?.Color1;
+  const c2 = bd.fromBrand?.Color2;
+  return isHex(c1) ? `#${String(c1).trim().replace("#", "")}` : isHex(c2) ? `#${String(c2).trim().replace("#", "")}` : "#3a4556";
+};
+function ptKit(ctx, bd, prefix) {
+  const boxes = {};
+  const lay = (k) => ({ dx: 0, dy: 0, s: 1, ...(bd.thumbLayout?.[`${prefix}.${k}`] || {}) });
+  const piece = (k, box, fn) => {
+    const L = lay(k);
+    ctx.save();
+    ctx.translate(box.x + L.dx, box.y + L.dy);
+    ctx.scale(L.s, L.s);
+    ctx.translate(-box.x, -box.y);
+    fn();
+    ctx.restore();
+    boxes[`${prefix}.${k}`] = { x: box.x + L.dx, y: box.y + L.dy, w: box.w * L.s, h: box.h * L.s };
+  };
+  const shadowed = (fn, blur = 16, oy = 6) => { ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = blur; ctx.shadowOffsetY = oy; fn(); ctx.restore(); };
+  return { boxes, piece, shadowed, lay };
+}
+// The new school's ground (as Landed's): dark on the left, its color on the right.
+function ptGround(ctx, k = 0.25) {
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, darken(BLUE, 0.65));
+  g.addColorStop(0.6, darken(BLUE, k));
+  g.addColorStop(1, BLUE);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+}
+function ptHim(ctx, bd, cutout, pos) {
+  ctx.save();
+  if (bd.thumbFlip) { ctx.translate(pos.x, 0); ctx.scale(-1, 1); ctx.translate(-pos.x, 0); }
+  placeCutoutFx(ctx, cutout, pos, THUMB_H, thumbFx(bd));
+  ctx.restore();
+}
+// His name: first in the accent over LAST in white, a slanted bar under it.
+const PT_BAR = 30;
+function ptNameLayout(ctx, bd, maxW, fMax, lMax) {
+  const first = String(bd.first || "FIRST").toUpperCase().trim();
+  const last = String(bd.last || "LAST").toUpperCase().trim();
+  ctx.letterSpacing = "3px";
+  const fitN = (t, max) => { let s = max; ctx.font = disp(s); while (s > 36 && ctx.measureText(t).width > maxW) { s -= 2; ctx.font = disp(s); } return s; };
+  const fs = fitN(first, fMax);
+  const ls = fitN(last, lMax);
+  ctx.font = disp(fs);
+  const fw = ctx.measureText(first).width;
+  ctx.font = disp(ls);
+  const lw = ctx.measureText(last).width;
+  ctx.letterSpacing = "0px";
+  return { first, last, fs, ls, fw, lw, w: Math.max(fw, lw), h: fs * 0.9 + 2 + ls * 0.86 + 20 + PT_BAR };
+}
+function ptNameDraw(ctx, L, x, y, center = false) {
+  const ox = (lineW) => (center ? x + (L.w - lineW) / 2 : x);
+  const lTop = y + L.fs * 0.9 + 2;
+  ctx.letterSpacing = "3px";
+  ctx.fillStyle = GOLD;
+  ctx.font = disp(L.fs);
+  ctx.fillText(L.first, ox(L.fw), y + L.fs * 0.82);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = disp(L.ls);
+  ctx.fillText(L.last, ox(L.lw), lTop + L.ls * 0.82);
+  ctx.letterSpacing = "0px";
+  const yb = lTop + L.ls * 0.86 + 20;
+  const bx = ox(L.lw);
+  ctx.fillStyle = GOLD;
+  ctx.beginPath();
+  ctx.moveTo(bx + PT_BAR * 0.6, yb); ctx.lineTo(bx + L.lw, yb); ctx.lineTo(bx + L.lw - PT_BAR * 0.6, yb + PT_BAR); ctx.lineTo(bx, yb + PT_BAR);
+  ctx.closePath();
+  ctx.fill();
+}
+// The school's name on one line or two, whichever is bigger, fit to w × h. → { lines, size }
+function ptSchoolLines(ctx, name, w, h, max = 170) {
+  const fitSize = (t) => { let s = max; ctx.font = disp(s); while (s > 30 && ctx.measureText(t).width > w) { s -= 2; ctx.font = disp(s); } return s; };
+  const sizeOf = (ls) => Math.min(...ls.map(fitSize), h / (0.86 + 0.88 * (ls.length - 1)));
+  let lines = [name];
+  if (name.includes(" ")) {
+    const ws = name.split(" ");
+    let best = null;
+    for (let i = 1; i < ws.length; i += 1) {
+      const two = [ws.slice(0, i).join(" "), ws.slice(i).join(" ")];
+      const z = sizeOf(two);
+      if (!best || z > best.z) best = { two, z };
+    }
+    if (best && best.z > sizeOf(lines) * 1.15) lines = best.two;
+  }
+  return { lines, size: sizeOf(lines) };
+}
+// The right-hand column (Split, On the move, Portal): the new school's logo
+// and name heading it, his name under it, We-Draft.com bottom right.
+function ptColumn(ctx, kit, bd, x0, { newLogo, wd }) {
+  const x1 = W - 72;
+  const lg = 150;
+  const top = 50;
+  const cy = top + lg / 2;
+  const name = String(bd.toSchool || "TRANSFER PORTAL").toUpperCase();
+  const hx = x0 + lg + 30;
+  ctx.letterSpacing = "2px";
+  const { lines, size } = ptSchoolLines(ctx, name, Math.max(200, x1 - hx), lg);
+  const step = size * 0.88;
+  const hh = size * 0.86 + step * (lines.length - 1);
+  ctx.font = disp(size);
+  const hw = Math.max(...lines.map((t) => ctx.measureText(t).width));
+  ctx.letterSpacing = "0px";
+  kit.piece("school", { x: x0, y: top, w: hx + hw - x0, h: Math.max(lg, hh) }, () => {
+    if (newLogo) kit.shadowed(() => contain(ctx, newLogo, x0, cy - lg / 2, lg, lg));
+    kit.shadowed(() => {
+      ctx.fillStyle = "#ffffff";
+      ctx.font = disp(size);
+      ctx.letterSpacing = "2px";
+      lines.forEach((t, i) => ctx.fillText(t, hx, cy - hh / 2 + size * 0.82 + i * step));
+      ctx.letterSpacing = "0px";
+    });
+  });
+  const L = ptNameLayout(ctx, bd, x1 - x0, 160, 240);
+  const ny = top + Math.max(lg, hh) + 70;
+  kit.piece("name", { x: x0, y: ny, w: L.w, h: L.h }, () => kit.shadowed(() => ptNameDraw(ctx, L, x0, ny)));
+  ptWd(ctx, kit, wd, x1);
+}
+function ptWd(ctx, kit, wd, x1, lw = 420) {
+  if (!wd) return;
+  const lh = (wd.height / wd.width) * lw;
+  const lx = x1 - lw;
+  const ly = H - 44 - lh;
+  kit.piece("wd", { x: lx, y: ly, w: lw, h: lh }, () => kit.shadowed(() => ctx.drawImage(wd, lx, ly, lw, lh)));
+}
+
+// Split: the old school's side cut off by a glowing diagonal seam; he's
+// stepping across it into the new school.
+function drawPortalSplit(ctx, bd, img, newLogo, oldLogo) {
+  const kit = ptKit(ctx, bd, "split");
+  const fc = ptFromColor(bd);
+  const pos = ptPosOf(bd);
+  ptGround(ctx);
+  // The seam runs through him: top a little right of him, bottom a little left.
+  const sx0 = pos.x + 170;
+  const sx1 = pos.x - 130;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-10, -10); ctx.lineTo(sx0, -10); ctx.lineTo(sx1, H + 10); ctx.lineTo(-10, H + 10);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, darken(fc, 0.25));
+  g.addColorStop(1, darken(fc, 0.65));
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.clip();
+  if (oldLogo) {
+    ctx.save();
+    ctx.filter = "grayscale(0.6)";
+    contain(ctx, oldLogo, 30, 60, Math.max(200, sx1 - 10), 520, 0.28);
+    ctx.restore();
+  }
+  ctx.restore();
+  // The seam, glowing in the new school's accent.
+  ctx.save();
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 14;
+  ctx.shadowColor = GOLD;
+  [50, 18].forEach((b) => { ctx.shadowBlur = b; ctx.beginPath(); ctx.moveTo(sx0, -20); ctx.lineTo(sx1, H + 20); ctx.stroke(); });
+  ctx.restore();
+  ptHim(ctx, bd, img.cutout, pos);
+  ptColumn(ctx, kit, bd, 1040, { newLogo, wd: img.wd });
+  return kit.boxes;
+}
+
+// Logo swap: old logo (gray, small) → a big arrow → the new logo, huge and
+// glowing, over his name. The move in one glance, even tiny on a phone.
+function drawPortalSwap(ctx, bd, img, newLogo, oldLogo) {
+  const kit = ptKit(ctx, bd, "swap");
+  const fc = ptFromColor(bd);
+  const pos = ptPosOf(bd);
+  ptGround(ctx);
+  // A faint wash of the old school down his side.
+  const wash = ctx.createLinearGradient(0, 0, W, 0);
+  wash.addColorStop(0, alpha(fc, 0.38));
+  wash.addColorStop(0.4, alpha(fc, 0));
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, W, H);
+  ptHim(ctx, bd, img.cutout, pos);
+  const x0 = 950;
+  const x1 = W - 60;
+  const cy = 250;
+  const ob = 210;
+  const nb = 400;
+  const ax0 = x0 + ob + 30;
+  const nx = x1 - nb;
+  kit.piece("swap", { x: x0, y: cy - nb / 2, w: x1 - x0, h: nb }, () => {
+    if (oldLogo) {
+      ctx.save();
+      ctx.filter = "grayscale(1)";
+      contain(ctx, oldLogo, x0, cy - ob / 2, ob, ob, 0.55);
+      ctx.restore();
+    }
+    // The arrow: a short shaft, a big head.
+    const ax1 = nx - 20;
+    const hw = 70;
+    kit.shadowed(() => {
+      ctx.fillStyle = GOLD;
+      ctx.beginPath();
+      ctx.moveTo(ax0, cy - 20); ctx.lineTo(ax1 - hw, cy - 20); ctx.lineTo(ax1 - hw, cy - 62); ctx.lineTo(ax1, cy);
+      ctx.lineTo(ax1 - hw, cy + 62); ctx.lineTo(ax1 - hw, cy + 20); ctx.lineTo(ax0, cy + 20);
+      ctx.closePath();
+      ctx.fill();
+    });
+    // The new logo, glowing.
+    const rg = ctx.createRadialGradient(nx + nb / 2, cy, 0, nx + nb / 2, cy, nb * 0.62);
+    rg.addColorStop(0, alpha(GOLD, 0.45));
+    rg.addColorStop(1, alpha(GOLD, 0));
+    ctx.fillStyle = rg;
+    ctx.fillRect(nx - nb * 0.2, cy - nb * 0.7, nb * 1.4, nb * 1.4);
+    if (newLogo) kit.shadowed(() => contain(ctx, newLogo, nx, cy - nb / 2, nb, nb), 24, 8);
+  });
+  const L = ptNameLayout(ctx, bd, x1 - x0, 150, 230);
+  const ny = cy + nb / 2 + 50;
+  const nxC = x0 + (x1 - x0 - L.w) / 2;
+  kit.piece("name", { x: nxC, y: ny, w: L.w, h: L.h }, () => kit.shadowed(() => ptNameDraw(ctx, L, nxC, ny, true)));
+  ptWd(ctx, kit, img.wd, x1, 360);
+  return kit.boxes;
+}
+
+// Headline: the new school's name huge across the frame — he stands in
+// front of it — "FROM MEMPHIS" over it, his name bottom left.
+function drawPortalHeadline(ctx, bd, img, newLogo, oldLogo) {
+  const kit = ptKit(ctx, bd, "headline");
+  const pos = ptPosOf(bd);
+  ptGround(ctx, 0.35);
+  const spot = ctx.createRadialGradient(pos.x, 480, 0, pos.x, 480, 900);
+  spot.addColorStop(0, "rgba(255,255,255,0.16)");
+  spot.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = spot;
+  ctx.fillRect(0, 0, W, H);
+  // FROM MEMPHIS (its logo first), top center.
+  const from = `FROM ${String(bd.fromSchool || "THE PORTAL").toUpperCase()}`;
+  const fsz = 70;
+  const lg = 92;
+  ctx.font = disp(fsz);
+  ctx.letterSpacing = "4px";
+  const tw = ctx.measureText(from).width;
+  ctx.letterSpacing = "0px";
+  const fw = (oldLogo ? lg + 18 : 0) + tw;
+  const fx = (W - fw) / 2;
+  const fy = 44;
+  kit.piece("from", { x: fx, y: fy, w: fw, h: lg }, () => kit.shadowed(() => {
+    if (oldLogo) contain(ctx, oldLogo, fx, fy, lg, lg);
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.font = disp(fsz);
+    ctx.letterSpacing = "4px";
+    ctx.fillText(from, fx + (oldLogo ? lg + 18 : 0), fy + lg / 2 + fsz * 0.34);
+    ctx.letterSpacing = "0px";
+  }));
+  // The new school, as big as the frame allows (one line, or two if bigger).
+  const name = String(bd.toSchool || "TRANSFER PORTAL").toUpperCase();
+  ctx.letterSpacing = "6px";
+  const { lines, size } = ptSchoolLines(ctx, name, W - 120, 560, 420);
+  const step = size * 0.9;
+  const hh = size * 0.86 + step * (lines.length - 1);
+  const top = 170;
+  ctx.font = disp(size);
+  const hw = Math.max(...lines.map((t) => ctx.measureText(t).width));
+  ctx.letterSpacing = "0px";
+  kit.piece("school", { x: (W - hw) / 2, y: top, w: hw, h: hh }, () => kit.shadowed(() => {
+    ctx.fillStyle = GOLD;
+    ctx.font = disp(size);
+    ctx.letterSpacing = "6px";
+    ctx.textAlign = "center";
+    lines.forEach((t, i) => ctx.fillText(t, W / 2, top + size * 0.82 + i * step));
+    ctx.textAlign = "left";
+    ctx.letterSpacing = "0px";
+  }, 30, 10));
+  ptHim(ctx, bd, img.cutout, pos);
+  // The new logo, bottom right above We-Draft.com; his name bottom left.
+  if (newLogo) kit.shadowed(() => contain(ctx, newLogo, W - 72 - 190, H - 44 - 90 - 210, 190, 190));
+  const L = ptNameLayout(ctx, bd, 560, 120, 190);
+  const nx = 64;
+  const ny = H - 50 - L.h;
+  kit.piece("name", { x: nx, y: ny, w: L.w, h: L.h }, () => kit.shadowed(() => ptNameDraw(ctx, L, nx, ny), 24, 8));
+  ptWd(ctx, kit, img.wd, W - 72, 380);
+  return kit.boxes;
+}
+
+// On the move: him heading right, a trail of himself in the old school's
+// color fading out behind him, speed lines on the left.
+function drawPortalMotion(ctx, bd, img, newLogo, oldLogo) {
+  const kit = ptKit(ctx, bd, "motion");
+  const fc = ptFromColor(bd);
+  const pos = ptPosOf(bd);
+  ptGround(ctx);
+  const wash = ctx.createLinearGradient(0, 0, W, 0);
+  wash.addColorStop(0, alpha(fc, 0.5));
+  wash.addColorStop(0.3, alpha(fc, 0.2));
+  wash.addColorStop(0.5, alpha(fc, 0));
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, W, H);
+  if (oldLogo) contain(ctx, oldLogo, 24, 24, 300, 300, 0.2);
+  // Speed lines.
+  ctx.save();
+  ctx.lineCap = "round";
+  [[150, 6, 0.16], [260, 3, 0.1], [380, 8, 0.12], [520, 4, 0.16], [640, 10, 0.1], [760, 3, 0.14], [880, 6, 0.12], [980, 4, 0.1]].forEach(([y, w, a], i) => {
+    ctx.strokeStyle = `rgba(255,255,255,${a})`;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(-10 + (i % 3) * 60, y);
+    ctx.lineTo(pos.x - 160 - (i % 4) * 70, y);
+    ctx.stroke();
+  });
+  ctx.restore();
+  // The trail: him, solid in the old school's color, stepping back and fading.
+  if (img.cutout) {
+    const h = THUMB_H * (pos.s || 1);
+    const w = (img.cutout.width / img.cutout.height) * h;
+    const sil = silhouette(img.cutout, w, h, fc, 8);
+    const lit = silhouette(img.cutout, w, h, "#ffffff", 8);
+    [[-480, 0.14], [-320, 0.26], [-160, 0.42]].forEach(([dx, a]) => {
+      ctx.save();
+      if (bd.thumbFlip) { ctx.translate(pos.x + dx, 0); ctx.scale(-1, 1); ctx.translate(-(pos.x + dx), 0); }
+      ctx.globalAlpha = a;
+      ctx.drawImage(sil, pos.x + dx - w / 2 - 8, pos.y - h - 8);
+      ctx.globalAlpha = a * 0.25;
+      ctx.drawImage(lit, pos.x + dx - w / 2 - 8, pos.y - h - 8);
+      ctx.restore();
+    });
+  }
+  ptHim(ctx, bd, img.cutout, pos);
+  ptColumn(ctx, kit, bd, 1120, { newLogo, wd: img.wd });
+  return kit.boxes;
+}
+
+// Portal: a glowing ring behind him in the new school's accent — the old
+// school (its color, its logo) on the other side — and he's stepping out.
+function drawPortalRing(ctx, bd, img, newLogo, oldLogo) {
+  const kit = ptKit(ctx, bd, "portal");
+  const fc = ptFromColor(bd);
+  const pos = ptPosOf(bd);
+  ptGround(ctx, 0.4);
+  const cx = pos.x;
+  const cy = 520;
+  const rx = 330 * Math.min(1.4, Math.max(0.7, pos.s / 1.45));
+  const ry = 480 * Math.min(1.4, Math.max(0.7, pos.s / 1.45));
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, ry);
+  rg.addColorStop(0, alpha(fc, 0.95));
+  rg.addColorStop(0.7, alpha(darken(fc, 0.4), 0.9));
+  rg.addColorStop(1, alpha(darken(fc, 0.7), 0.85));
+  ctx.fillStyle = rg;
+  ctx.fill();
+  ctx.clip();
+  if (oldLogo) contain(ctx, oldLogo, cx - rx * 0.8, cy - ry * 0.75, rx * 1.6, rx * 1.6, 0.3);
+  ctx.restore();
+  // The ring: glowing accent, a thin white edge inside it.
+  ctx.save();
+  ctx.strokeStyle = GOLD;
+  ctx.shadowColor = GOLD;
+  ctx.lineWidth = 22;
+  [70, 30].forEach((b) => { ctx.shadowBlur = b; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); });
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(255,255,255,0.55)";
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx - 22, ry - 22, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+  ptHim(ctx, bd, img.cutout, pos);
+  ptColumn(ctx, kit, bd, 1080, { newLogo, wd: img.wd });
+  return kit.boxes;
+}
+
+// Transfer (user, 2026-12-02 — their mock): the old school's side (its color,
+// diagonal stripes, its logo big top-left) cut off by a diagonal gold-edged
+// seam; him on it. A curved gold arrow runs from him to the new school's
+// logo, big, top right, a gold TRANSFER ribbon under the arrow; his name in
+// heavy italic (first in gold, LAST in white, huge), a gold rule, the new
+// school under it; We-Draft.com bottom right.
+const heavyI = (s) => `italic 900 ${s}px ${HEAVY}`;
+function ptStripes(ctx, x0, x1, a) {
+  ctx.save();
+  ctx.strokeStyle = `rgba(255,255,255,${a})`;
+  ctx.lineWidth = 26;
+  for (let x = x0 - H * 2; x < x1 + H; x += 110) {
+    ctx.beginPath();
+    // Carried on up past the top (the portal open draws it smaller, anchored bottom left).
+    ctx.moveTo(x, H + 20);
+    ctx.lineTo(x + (H + 620) * 0.75, -600);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+// s: seconds into the portal open's hype (drawPortalOpen) — the pieces build
+// in one after another; undefined is the thumbnail, all of it at once.
+function drawPortalTransfer(ctx, bd, img, newLogo, oldLogo, s) {
+  const kit = ptKit(ctx, bd, "transfer");
+  const fc = ptFromColor(bd);
+  const pos = ptPosOf(bd);
+  const T = (a, b) => (s == null ? 1 : ease(clamp01((s - a) / (b - a))));
+  // A slam: drawn from big down to its size, landing at `at`.
+  const slamIn = (at, cx, cy, fn) => {
+    if (s == null) { fn(); return; }
+    const p = clamp01((s - (at - 0.22)) / 0.22);
+    if (p <= 0) return;
+    const k = (2.2 + (1 - 2.2) * ease(p)) * (p >= 1 ? 1 + 0.05 * Math.max(0, 1 - (s - at) / 0.18) : 1);
+    ctx.save();
+    ctx.globalAlpha *= clamp01(p * 1.6);
+    ctx.translate(cx, cy);
+    ctx.scale(k, k);
+    ctx.translate(-cx, -cy);
+    fn();
+    ctx.restore();
+  };
+  // The new school's side.
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, darken(BLUE, 0.35));
+  g.addColorStop(1, darken(BLUE, 0.1));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, -600, W * 1.3, H + 600);
+  ptStripes(ctx, 0, W * 1.3, 0.035);
+  // The old school's side, cut off by the seam (sliding in from the left in the open).
+  const sx0 = 1000;
+  const sx1 = 860;
+  const so = -1100 * (1 - T(0, 0.4));
+  ctx.save();
+  ctx.translate(so, 0);
+  ctx.beginPath();
+  const sxTop = sx0 + ((sx0 - sx1) * 600) / H; // the seam carried on up to y = -600
+  ctx.moveTo(-1200, -600); ctx.lineTo(sxTop, -600); ctx.lineTo(sx1, H + 10); ctx.lineTo(-1200, H + 10);
+  ctx.closePath();
+  const og = ctx.createLinearGradient(0, 0, 0, H);
+  og.addColorStop(0, darken(fc, 0.3));
+  og.addColorStop(1, darken(fc, 0.6));
+  ctx.fillStyle = og;
+  ctx.fill();
+  ctx.clip();
+  ptStripes(ctx, -1200, sx0, 0.04);
+  ctx.restore();
+  if (oldLogo) {
+    kit.piece("oldLogo", { x: 10, y: 40, w: 380, h: 380 }, () => contain(ctx, oldLogo, 10, 40, 380, 380, 0.6 * T(0.45, 0.85)));
+  }
+  // The seam's gold edge.
+  ctx.save();
+  ctx.translate(so, 0);
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 8;
+  ctx.shadowColor = "rgba(0,0,0,0.5)";
+  ctx.shadowBlur = 20;
+  ctx.beginPath(); ctx.moveTo(sxTop, -600); ctx.lineTo(sx1, H + 20); ctx.stroke();
+  ctx.restore();
+
+  animIn(ctx, T(0.15, 0.6), -520, 0, () => ptHim(ctx, bd, img.cutout, pos));
+
+  // The arrow (from him, arcing up into the new logo) and the TRANSFER ribbon under it.
+  const ax0 = 820;
+  const ay0 = 300;
+  const ax1 = 1185;
+  const ay1 = 215;
+  const qx = 930;
+  const qy = 110;
+  kit.piece("arrow", { x: ax0, y: qy, w: 1310 - ax0, h: 410 - qy }, () => {
+    const draw = T(0.7, 1.05);
+    if (draw > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ax0 - 40, 0, (ax1 - ax0 + 120) * draw, 420);
+      ctx.clip();
+      kit.shadowed(() => {
+        const ag = ctx.createLinearGradient(ax0, 0, ax1, 0);
+        ag.addColorStop(0, alpha(GOLD, 0));
+        ag.addColorStop(0.35, alpha(GOLD, 0.9));
+        ag.addColorStop(1, GOLD);
+        ctx.strokeStyle = ag;
+        ctx.lineCap = "round";
+        ctx.lineWidth = 30;
+        // Stop the line short of the head.
+        const t = 0.88;
+        const ex = (1 - t) ** 2 * ax0 + 2 * (1 - t) * t * qx + t * t * ax1;
+        const ey = (1 - t) ** 2 * ay0 + 2 * (1 - t) * t * qy + t * t * ay1;
+        const mx = (1 - t) * ax0 + t * qx;
+        const my = (1 - t) * ay0 + t * qy;
+        ctx.beginPath();
+        ctx.moveTo(ax0, ay0);
+        ctx.quadraticCurveTo(mx, my, ex, ey);
+        ctx.stroke();
+        // The head, along the curve's end.
+        const ang = Math.atan2(ay1 - qy, ax1 - qx);
+        const hl = 80;
+        const hw = 62;
+        ctx.fillStyle = GOLD;
+        ctx.save();
+        ctx.translate(ax1, ay1);
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(0, 0); ctx.lineTo(-hl, -hw); ctx.lineTo(-hl * 0.78, 0); ctx.lineTo(-hl, hw);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }, 14, 5);
+      ctx.restore();
+    }
+    // TRANSFER, on a slanted gold ribbon.
+    const rx = 950;
+    const ry = 318;
+    const rw = 350;
+    const rh = 82;
+    slamIn(1.4, rx + rw / 2, ry + rh / 2, () => ptRibbon(ctx, kit, rx, ry, rw, rh, 60));
+  });
+
+  // The new school's logo, big, top right.
+  const lb = 380;
+  const lx = 1330;
+  const ly = 16;
+  if (newLogo) kit.piece("newLogo", { x: lx, y: ly, w: lb, h: lb }, () => slamIn(1.12, lx + lb / 2, ly + lb / 2, () => kit.shadowed(() => contain(ctx, newLogo, lx, ly, lb, lb), 26, 10)));
+
+  // His name, the rule, the school.
+  const cx = 1420;
+  const maxW = 880;
+  const first = String(bd.first || "FIRST").toUpperCase().trim();
+  const last = String(bd.last || "LAST").toUpperCase().trim();
+  const school = String(bd.toSchool || "TRANSFER PORTAL").toUpperCase();
+  const fitS = (t, max, f) => { let z = max; ctx.font = f(z); while (z > 30 && ctx.measureText(t).width > maxW) { z -= 2; ctx.font = f(z); } return z; };
+  const fs = fitS(first, 150, heavyI);
+  const ls = fitS(last, 250, heavyI);
+  const ss = fitS(school, 104, heavyI);
+  const top = 462;
+  const fy = top + fs * 0.74;
+  const ly2 = fy + 18 + ls * 0.74;
+  const ry2 = ly2 + 34;
+  const sy = ry2 + 26 + ss * 0.74;
+  ctx.font = heavyI(ls);
+  const lw = Math.min(maxW, ctx.measureText(last).width);
+  kit.piece("name", { x: cx - maxW / 2, y: top, w: maxW, h: sy + 20 - top }, () => {
+    ctx.textAlign = "center";
+    slamIn(1.62, cx, fy - fs * 0.37, () => kit.shadowed(() => {
+      const gg = ctx.createLinearGradient(0, fy - fs * 0.74, 0, fy);
+      gg.addColorStop(0, "#ffffff");
+      gg.addColorStop(0.3, GOLD);
+      gg.addColorStop(1, darken(GOLD, 0.15));
+      ctx.fillStyle = gg;
+      ctx.font = heavyI(fs);
+      ctx.fillText(first, cx, fy);
+    }, 22, 8));
+    slamIn(1.84, cx, ly2 - ls * 0.37, () => kit.shadowed(() => {
+      ctx.fillStyle = "#ffffff";
+      ctx.font = heavyI(ls);
+      ctx.fillText(last, cx, ly2);
+    }, 22, 8));
+    const rp = T(2.0, 2.3);
+    kit.shadowed(() => {
+      ctx.fillStyle = GOLD;
+      ctx.fillRect(cx - (lw / 2 + 20) * rp, ry2, (lw + 40) * rp, 9);
+    });
+    animIn(ctx, T(2.1, 2.4), 0, 30, () => kit.shadowed(() => {
+      ctx.fillStyle = "#ffffff";
+      ctx.font = heavyI(ss);
+      ctx.fillText(school, cx, sy);
+    }));
+    ctx.textAlign = "left";
+  });
+  ctx.save();
+  ctx.globalAlpha *= T(2.2, 2.5);
+  ptWd(ctx, kit, img.wd, W - 60, 400);
+  ctx.restore();
+  return kit.boxes;
+}
+// The slanted gold TRANSFER ribbon (the thumbnail's, the open's name bar).
+function ptRibbon(ctx, kit, rx, ry, rw, rh, size, text = "TRANSFER") {
+  const sk = rh * 0.27;
+  kit.shadowed(() => {
+    const rg = ctx.createLinearGradient(rx, ry, rx, ry + rh);
+    rg.addColorStop(0, "#ffffff");
+    rg.addColorStop(0.25, GOLD);
+    rg.addColorStop(1, darken(GOLD, 0.2));
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.moveTo(rx + sk, ry); ctx.lineTo(rx + rw, ry); ctx.lineTo(rx + rw - sk, ry + rh); ctx.lineTo(rx, ry + rh);
+    ctx.closePath();
+    ctx.fill();
+  }, 12, 4);
+  ctx.fillStyle = darken(BLUE, 0.35);
+  fit(ctx, text, rx + rw / 2, ry + rh / 2 + size * 0.35, rw - rh, size, 14, "center", heavyI);
+  ctx.textAlign = "left";
+}
+
+// ── The portal open (user, 2026-12-02: "change the intro so it is full screen
+// highlights with a graphic overlay the way game reviews works but use its
+// own transfer theme … transition into the background animated well") ──
+// Over his full-screen highlights (VID_INTRO), PORTAL_OPEN_S long:
+//   1. the hype: the Transfer thumbnail building itself (old school slides
+//      in, he does, the arrow draws, the new logo, the ribbon, his name slam
+//      in — done by ~2.5 s), held (user: "the graphic can hang a bit longer
+//      before fading into film"), then dissolved into the film by a sweep of
+//      transfer chevrons (user: "use the same dot animation that game review
+//      does it should be something transfer related") — Game Review's halftone
+//      open, its dots turned into ">" arrows running left to right, a gold
+//      edge flashing along the front — pushing in as it goes.
+//   2. the overlay (from ~5 s, then held for the rest of the intro — its
+//      PNG): a soft vignette, a TRANSFER PORTAL BREAKDOWN tag top left, and
+//      his name bar lower left — the new school's logo on a tile in its
+//      colors, his name in heavy italic on a slanted plate, POS · FROM
+//      {old school} in the accent, the gold TRANSFER ribbon on its top edge
+//      (no old school logo — user, 2026-12-02).
+// The face cam's thin ring (FACE_INTRO) the whole time. The Background clip
+// then zooms out of it (zoomOf) as the overlay rides the film into its window.
+export const PORTAL_OPEN_S = 8;
+const PO_DISSOLVE = 4.3;
+const PO_END = 5.2;
+const PO_K = 0.84;
+const PO_IN = 4.95; // the overlay starts coming in
+// A ">" chevron centered on (x, y), r its half-height.
+function chevronPath(c, x, y, r) {
+  c.beginPath();
+  c.moveTo(x - 0.6 * r, y - r);
+  c.lineTo(x, y - r);
+  c.lineTo(x + 0.9 * r, y);
+  c.lineTo(x, y + r);
+  c.lineTo(x - 0.6 * r, y + r);
+  c.lineTo(x + 0.3 * r, y);
+  c.closePath();
+}
+function drawPortalOpen(ctx, bd, img, t) {
+  const sec = t == null ? Infinity : t * PORTAL_OPEN_S;
+  portalOverlay(ctx, bd, img, sec);
+  if (sec < PO_END) {
+    const newLogo = bd.toSchool ? img.toLogoDark || img.toLogo : img.portal;
+    const oldLogo = img.fromLogoDark || img.fromLogo;
+    const tb = { ...bd, portalThumbStyle: "transfer" };
+    const hype = (c) => {
+      c.textBaseline = "alphabetic";
+      const g = c.createLinearGradient(0, 0, W, H);
+      g.addColorStop(0, darken(BLUE, 0.35));
+      g.addColorStop(1, darken(BLUE, 0.1));
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H);
+      c.save();
+      c.translate(0, H);
+      c.scale(PO_K, PO_K);
+      c.translate(0, -H);
+      drawPortalTransfer(c, tb, img, newLogo, oldLogo, sec);
+      c.restore();
+    };
+    const tmp = drawPortalOpen.tmp || (drawPortalOpen.tmp = Object.assign(document.createElement("canvas"), { width: W, height: H }));
+    const tc = tmp.getContext("2d");
+    tc.clearRect(0, 0, W, H);
+    hype(tc);
+    const p = clamp01((sec - PO_DISSOLVE) / (PO_END - PO_DISSOLVE));
+    // The chevrons: a grid of ">" (every other row nudged over), each opening a
+    // hole that grows past its neighbors; the sweep runs left to right.
+    const gapX = 84;
+    const gapY = 76;
+    const holes = [];
+    if (p > 0) {
+      for (let row = -1; row * gapY < H + gapY; row += 1) {
+        const y = row * gapY;
+        for (let col = -1; col * gapX < W + gapX; col += 1) {
+          const x = col * gapX + (row % 2 ? gapX / 2 : 0);
+          const q = clamp01(p * 2.3 - ((x / W) * 1.15 + Math.abs(y / H - 0.5) * 0.25));
+          if (q > 0) holes.push([x, y, q]);
+        }
+      }
+      tc.save();
+      tc.globalCompositeOperation = "destination-out";
+      tc.fillStyle = "#000";
+      holes.forEach(([x, y, q]) => { chevronPath(tc, x, y, ease(q) * gapX * 1.9); tc.fill(); });
+      tc.restore();
+    }
+    // A slow push the whole time, quicker as it dissolves.
+    const k = 1 + 0.03 * clamp01(sec / PO_DISSOLVE) + 0.08 * ease(p);
+    scaled(ctx, k, W / 2, H / 2, () => {
+      ctx.drawImage(tmp, 0, 0);
+      // The front of the sweep: the new holes' edges flash in the accent.
+      ctx.save();
+      ctx.strokeStyle = GOLD;
+      ctx.lineJoin = "round";
+      holes.forEach(([x, y, q]) => {
+        if (q >= 0.3) return;
+        ctx.globalAlpha = 0.85 * (1 - q / 0.3);
+        ctx.lineWidth = 4;
+        chevronPath(ctx, x, y, ease(q) * gapX * 1.9);
+        ctx.stroke();
+      });
+      ctx.restore();
+    });
+  }
+  // The face cam: a thin ring, a soft shadow so it sits on any footage.
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.5)";
+  ctx.shadowBlur = 24;
+  frameBox(ctx, FACE_INTRO, GOLD, 4, 14, false);
+  ctx.restore();
+  frameBox(ctx, FACE_INTRO, GOLD, 4, 14, true);
+}
+// The open's overlay at sec (Infinity = all in — the PNG, and what the
+// Background clip carries into the film window as it zooms).
+function portalOverlay(ctx, bd, img, sec) {
+  const at = (s) => PO_IN + s;
+  const T = (a, b) => (sec === Infinity ? 1 : ease(clamp01((sec - at(a)) / (b - a))));
+  const P = (a, b) => (sec === Infinity ? 1 : easeBack(clamp01((sec - at(a)) / (b - a))));
+  if (sec < at(-0.1)) return;
+  const kit = ptKit(ctx, bd, "open");
+  // The vignette, a low shade under the name bar.
+  ctx.save();
+  ctx.globalAlpha *= T(-0.1, 0.4);
+  const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.4, W / 2, H / 2, W * 0.62);
+  v.addColorStop(0, "rgba(0,0,0,0)");
+  v.addColorStop(1, "rgba(0,0,0,0.45)");
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, W, H);
+  const sh = ctx.createLinearGradient(0, H - 420, 0, H);
+  sh.addColorStop(0, "rgba(0,0,0,0)");
+  sh.addColorStop(1, "rgba(0,0,0,0.5)");
+  ctx.fillStyle = sh;
+  ctx.fillRect(0, H - 420, W, 420);
+  ctx.restore();
+
+  // TRANSFER PORTAL BREAKDOWN, top left.
+  const tag = "TRANSFER PORTAL BREAKDOWN";
+  ctx.font = disp(40);
+  ctx.letterSpacing = "2px";
+  const tw = ctx.measureText(tag).width;
+  ctx.letterSpacing = "0px";
+  const pm = img.portal ? 46 : 0;
+  const tgw = tw + 56 + (pm ? pm + 14 : 0);
+  animIn(ctx, T(0.5, 0.85), -60, 0, () => {
+    kit.shadowed(() => {
+      rr(ctx, 48, 44, tgw, 66, 33);
+      ctx.fillStyle = alpha(darken(BLUE, 0.4), 0.92);
+      ctx.fill();
+    }, 20, 6);
+    rr(ctx, 48, 44, tgw, 66, 33);
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    if (img.portal) contain(ctx, img.portal, 48 + 26, 44 + 10, pm, pm);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = disp(40);
+    ctx.letterSpacing = "2px";
+    ctx.fillText(tag, 48 + 28 + (pm ? pm + 14 : 0), 44 + 47);
+    ctx.letterSpacing = "0px";
+  });
+
+  // His name bar, lower left: the new school's tile, then the plate.
+  const ts = 184;
+  const tx = 60;
+  const ty = H - 66 - ts;
+  const ph = 136;
+  const px = tx + ts - 14;
+  const py = ty + ts - ph - 8;
+  const sk = 34; // the plate's slanted right end
+  const name = fullName(bd) || "PLAYER NAME";
+  const sub = [bd.pos, bd.toSchool ? (bd.fromSchool || bd.school ? `FROM ${bd.fromSchool || bd.school}` : "") : "IN THE PORTAL"].filter(Boolean).join("  ·  ").toUpperCase();
+  const nameS = (() => { let z = 80; ctx.font = heavyI(z); while (z > 40 && ctx.measureText(name).width > 1060) { z -= 2; ctx.font = heavyI(z); } return z; })();
+  const nw = ctx.measureText(name).width;
+  ctx.font = body(34, 800);
+  ctx.letterSpacing = "2px";
+  const sw = Math.min(1060, ctx.measureText(sub).width);
+  ctx.letterSpacing = "0px";
+  const pw = 14 + 44 + Math.max(nw, sw) + 56 + sk;
+  // The plate, sliding out from behind the tile.
+  const wipe = T(0.25, 0.7);
+  if (wipe > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(px, py - 70, pw * wipe + 10, ph + 90);
+    ctx.clip();
+    const plate = () => {
+      ctx.beginPath();
+      ctx.moveTo(px, py); ctx.lineTo(px + pw, py); ctx.lineTo(px + pw - sk, py + ph); ctx.lineTo(px, py + ph);
+      ctx.closePath();
+    };
+    kit.shadowed(() => {
+      plate();
+      const pg = ctx.createLinearGradient(px, py, px + pw, py + ph);
+      pg.addColorStop(0, alpha(darken(BLUE, 0.6), 0.96));
+      pg.addColorStop(1, alpha(darken(BLUE, 0.3), 0.96));
+      ctx.fillStyle = pg;
+      ctx.fill();
+    }, 30, 10);
+    ctx.save();
+    plate();
+    ctx.clip();
+    stripes(ctx, px, py, pw, ph, 0.05);
+    ctx.fillStyle = GOLD;
+    ctx.fillRect(px, py + ph - 7, pw, 7);
+    ctx.restore();
+    const x0 = px + 14 + 40;
+    animIn(ctx, T(0.4, 0.75), 60, 0, () => kit.shadowed(() => {
+      ctx.fillStyle = "#ffffff";
+      ctx.font = heavyI(nameS);
+      ctx.fillText(name, x0, py + 76);
+    }, 10, 3));
+    animIn(ctx, T(0.55, 0.85), 40, 0, () => {
+      ctx.fillStyle = GOLD;
+      ctx.letterSpacing = "2px";
+      fit(ctx, sub, x0 + 2, py + 116, 1060, 34, 16, "left", (z) => body(z, 800));
+      ctx.letterSpacing = "0px";
+    });
+    // One shine across it once it's in.
+    if (sec !== Infinity) {
+      const s = clamp01((sec - at(1.0)) / 0.6);
+      if (s > 0 && s < 1) {
+        ctx.save();
+        plate();
+        ctx.clip();
+        const sx = px - 200 + (pw + 400) * s;
+        const sg = ctx.createLinearGradient(sx - 120, 0, sx + 120, 0);
+        sg.addColorStop(0, "rgba(255,255,255,0)");
+        sg.addColorStop(0.5, "rgba(255,255,255,0.22)");
+        sg.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = sg;
+        ctx.fillRect(px, py, pw, ph);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+  // The TRANSFER ribbon on the plate's top edge.
+  scaled(ctx, P(0.65, 0.95), px + 44 + 115, py - 20, () => ptRibbon(ctx, kit, px + 44, py - 42, 230, 46, 32));
+  // The tile: the new school's colors and stripes, a gold edge, its logo.
+  const newL = bd.toSchool ? img.toLogoDark || img.toLogo : img.portal;
+  scaled(ctx, P(0, 0.35), tx + ts / 2, ty + ts / 2, () => {
+    kit.shadowed(() => {
+      rr(ctx, tx, ty, ts, ts, 20);
+      const tg = ctx.createLinearGradient(tx, ty, tx + ts, ty + ts);
+      tg.addColorStop(0, BLUE);
+      tg.addColorStop(1, darken(BLUE, 0.45));
+      ctx.fillStyle = tg;
+      ctx.fill();
+    }, 30, 10);
+    ctx.save();
+    rr(ctx, tx, ty, ts, ts, 20);
+    ctx.clip();
+    stripes(ctx, tx, ty, ts, ts, 0.06);
+    ctx.restore();
+    rr(ctx, tx, ty, ts, ts, 20);
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    if (newL) kit.shadowed(() => contain(ctx, newL, tx + 18, ty + 18, ts - 36, ts - 36), 14, 4);
+  });
+}
+
+const PT_DRAW = { transfer: drawPortalTransfer, split: drawPortalSplit, swap: drawPortalSwap, headline: drawPortalHeadline, motion: drawPortalMotion, portal: drawPortalRing };
+// The portal thumbnail, in its style.
+export function drawTitlePortalMove(ctx, bd, img) {
+  const st = ptStyleOf(bd);
+  const fn = PT_DRAW[st.key];
+  if (!fn) { drawPortalLanded(ctx, bd, img); return; }
+  const newLogo = bd.toSchool ? img.toLogoDark || img.toLogo : img.portal;
+  const oldLogo = img.fromLogoDark || img.fromLogo;
+  ctx.textBaseline = "alphabetic";
+  ctx.canvas.titleBoxes = fn(ctx, bd, img, newLogo, oldLogo);
 }
 
 // The career path a portal breakdown shows: the new school (or "?" while
@@ -2834,7 +3606,7 @@ const DEFAULTS = {
 };
 // What edits may set outright (the rest: facts, verdict merge; lists by title).
 const EDIT_KEYS = ["mode", "fromSchool", "toSchool", "first", "last", "pos", "school", "cls", "photo", "bgPhoto", "thumbPos", "bgPos", "statsTitle", "stats", "measures", "careerCat", "grade", "comp", "compNote", "fits",
-  "lowerThirds", "traitChapters", "times", "subTitle", "subLine", "cta", "celebrateTitle", "thumbMode", "thumbHook", "thumbLayout", "thumbGlow", "thumbOutline", "portalThumbPos", "thumbFlip", "nflTeam", "round", "pick", "pickGrade", "pickNote", "fitPos"];
+  "lowerThirds", "traitChapters", "times", "subTitle", "subLine", "cta", "celebrateTitle", "thumbMode", "thumbHook", "thumbLayout", "thumbGlow", "thumbOutline", "portalThumbPos", "portalThumbPosBy", "portalThumbStyle", "thumbFlip", "nflTeam", "round", "pick", "pickGrade", "pickNote", "fitPos"];
 
 // The breakdown: live data, then the edits on top. A trait list is its
 // titles (the edited list, else the live one), each with its note and key
@@ -2843,6 +3615,7 @@ function mergeBreakdown(live, e = {}, mode = "draft") {
   if (!live) return null;
   const out = { ...DEFAULTS, ...live };
   if (mode === "reaction") out.subTitle = "MORE DRAFT REACTIONS";
+  if (mode === "portal") out.subTitle = "MORE PORTAL BREAKDOWNS";
   EDIT_KEYS.forEach((k) => { if (e[k] !== undefined) out[k] = e[k]; });
   out.mode = mode;
   out.facts = { ...live.facts, ...(e.facts || {}) };
@@ -3352,6 +4125,9 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
     if (key) {
       dragRef.current = { piece: key, from, pos: { dx: 0, dy: 0, s: 1, ...(bd.thumbLayout?.[key] || {}) } };
       setThumbPiece(key);
+    } else if (dragSeg === "title" && portalMove && ptStyleOf(bd).key !== "landed") {
+      // A portal style other than Landed: him placed on that style's own spot.
+      dragRef.current = { posBy: ptStyleOf(bd).key, from, pos: ptPosOf(bd) };
     } else {
       const [posKey, def] = dragSeg === "title" ? (portalMove ? ["portalThumbPos", PORTAL_THUMB_POS] : ["thumbPos", DEFAULT_THUMB_POS]) : ["bgPos", DEFAULT_BG_POS];
       dragRef.current = { posKey, from, pos: { ...def, ...(bd[posKey] || {}) } };
@@ -3367,7 +4143,9 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
       edit((ed) => ({ thumbLayout: { ...(ed.thumbLayout || bd.thumbLayout || {}), [d.piece]: next } }));
       return;
     }
-    edit({ [d.posKey]: { ...d.pos, x: Math.round(d.pos.x + at.x - d.from.x), y: Math.round(d.pos.y + at.y - d.from.y) } });
+    const moved = { ...d.pos, x: Math.round(d.pos.x + at.x - d.from.x), y: Math.round(d.pos.y + at.y - d.from.y) };
+    if (d.posBy) { edit((ed) => ({ portalThumbPosBy: { ...(ed.portalThumbPosBy || bd.portalThumbPosBy || {}), [d.posBy]: moved } })); return; }
+    edit({ [d.posKey]: moved });
   };
   const dragEnd = () => { dragRef.current = null; };
 
@@ -3483,7 +4261,15 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
 
             {(!portalTab || portalMove) && (
             <div style={section}>
-              <div style={head}>Thumbnail{(isEdited("thumbMode") || isEdited("thumbHook")) && editedDot}</div>
+              <div style={head}>Thumbnail{(isEdited("thumbMode") || isEdited("thumbHook") || isEdited("portalThumbStyle")) && editedDot}</div>
+              {portalMove && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {PT_STYLES.map((st) => (
+                    <button key={st.key} type="button" title={st.tip} onClick={() => { edit({ portalThumbStyle: st.key === "landed" ? undefined : st.key }); setView({ seg: "title", step: 0 }); }}
+                      style={{ ...btn(ptStyleOf(bd).key === st.key), padding: "5px 12px" }}>{st.label}</button>
+                  ))}
+                </div>
+              )}
               {!portalTab && (
               <div style={{ display: "flex", gap: 6 }}>
                 {[["name", "Player name"], ["hook", "Hook words"]].map(([k, l]) => (
@@ -3514,12 +4300,12 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                 )}
               </div>
               <div style={lbl}>Sizes{isEdited("thumbLayout") && editedDot} — drag any of them on the preview to move it</div>
-              {(portalMove ? ["name", "school", "oldLogo", "wd"] : bd.thumbMode === "hook" ? ["eyebrow", "hook", "info", "draft"] : ["name", "info", "draft"]).map((k) => {
+              {(portalMove ? ptStyleOf(bd).pieces : bd.thumbMode === "hook" ? ["eyebrow", "hook", "info", "draft"] : ["name", "info", "draft"]).map((k) => {
                 const L = { dx: 0, dy: 0, s: 1, ...(bd.thumbLayout?.[k] || {}) };
                 const setL = (patch) => { edit((ed) => ({ thumbLayout: { ...(ed.thumbLayout || bd.thumbLayout || {}), [k]: { ...L, ...patch } } })); if (view.seg !== "title") setView({ seg: "title", step: 0 }); };
                 return (
                   <div key={k} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{ fontSize: 12, fontWeight: 800, color: thumbPiece === k ? UI_BLUE : "#5f6b7a", width: 150 }}>{THUMB_PIECES[k]}</span>
+                    <span style={{ fontSize: 12, fontWeight: 800, color: thumbPiece === k ? UI_BLUE : "#5f6b7a", width: 150 }}>{THUMB_PIECES[k.split(".").pop()]}</span>
                     <input type="range" min={0.4} max={2} step={0.02} value={L.s} style={{ flex: 1 }} onChange={(e) => setL({ s: Number(e.target.value) })} />
                     <span style={{ fontSize: 12, fontWeight: 800, width: 40 }}>{Math.round(L.s * 100)}%</span>
                     <button type="button" style={mini} onClick={() => edit((ed) => { const next = { ...(ed.thumbLayout || bd.thumbLayout || {}) }; delete next[k]; return { thumbLayout: Object.keys(next).length ? next : undefined }; })}>Reset</button>
@@ -3534,7 +4320,13 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
               {!bd.actions?.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#b45309" }}>No action shots for him — add some in Content → Photos. Using his headshot.</div>}
               {[["photo", portalMove ? "portalThumbPos" : "thumbPos", "Thumbnail", "title", portalMove ? PORTAL_THUMB_POS : DEFAULT_THUMB_POS], ["bgPhoto", "bgPos", "Background", "background", DEFAULT_BG_POS]].map(([key, posKey, title, seg, def]) => {
                 const current = bd[key] || (key === "bgPhoto" ? bd.photo : "") || bd.headshot;
-                const pos = { ...def, ...(bd[posKey] || {}) };
+                // A portal style other than Landed keeps him on its own spot (portalThumbPosBy).
+                const by = key === "photo" && portalMove && ptStyleOf(bd).key !== "landed" ? ptStyleOf(bd).key : null;
+                const pos = by ? ptPosOf(bd) : { ...def, ...(bd[posKey] || {}) };
+                const setPos = (v) => {
+                  if (!by) { edit({ [posKey]: v }); return; }
+                  edit((ed) => { const next = { ...(ed.portalThumbPosBy || bd.portalThumbPosBy || {}) }; if (v) next[by] = v; else delete next[by]; return { portalThumbPosBy: Object.keys(next).length ? next : undefined }; });
+                };
                 return (
                   <div key={key} style={{ display: "grid", gap: 6 }}>
                     <div style={lbl}>{title}{(isEdited(key) || isEdited(posKey)) && editedDot}</div>
@@ -3549,9 +4341,9 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <span style={{ fontSize: 12, fontWeight: 800, color: "#5f6b7a", width: 34 }}>Size</span>
                       <input type="range" min={0.4} max={5} step={0.02} value={pos.s} style={{ flex: 1 }}
-                        onChange={(e) => { edit({ [posKey]: { ...pos, s: Number(e.target.value) } }); if (view.seg !== seg) setView({ seg, step: 0 }); }} />
+                        onChange={(e) => { setPos({ ...pos, s: Number(e.target.value) }); if (view.seg !== seg) setView({ seg, step: 0 }); }} />
                       <span style={{ fontSize: 12, fontWeight: 800, width: 40 }}>{Math.round(pos.s * 100)}%</span>
-                      <button type="button" style={mini} onClick={() => edit({ [posKey]: undefined })}>Reset</button>
+                      <button type="button" style={mini} onClick={() => setPos(undefined)}>Reset</button>
                     </div>
                   </div>
                 );
@@ -3559,9 +4351,9 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
               <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Drag the player on the preview (Thumbnail or Background) to move him.</div>
             </div>
 
-            {!portalTab && (
+            {(
             <div style={section}>
-              <div style={head}>Background · subscribe card</div>
+              <div style={head}>{portalTab ? "Subscribe panel (background, team fit)" : "Background · subscribe card"}</div>
               {[["subTitle", "Headline"], ["subLine", "Gold line"]].map(([k, l]) => (
                 <div key={k}><div style={lbl}>{l}{isEdited(k) && editedDot}</div><input value={bd[k] || ""} onChange={(e) => edit({ [k]: e.target.value })} style={field} /></div>
               ))}
@@ -3607,21 +4399,6 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                   {r.name} <span style={{ color: "#7a8597" }}>{r.span}</span>
                 </label>
               ))}
-              <div><div style={lbl}>Season panel title{isEdited("statsTitle") && editedDot}</div><input value={bd.statsTitle} onChange={(e) => edit({ statsTitle: e.target.value })} style={field} /></div>
-              {Array.from({ length: STAT_COUNT }, (_, i) => {
-                const s = bd.stats[i] || { label: "", value: "" };
-                const setStat = (patch) => { const l = [...bd.stats]; while (l.length <= i) l.push({ label: "", value: "" }); l[i] = { ...l[i], ...patch }; edit({ stats: l }); };
-                return (
-                  <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 70px", gap: 4 }}>
-                    <select value="" onChange={(e) => { const o = statOpts.find((x) => x.key === e.target.value); if (o) setStat({ label: o.label, value: o.value, rank: o.rank || "" }); }} style={{ ...field, color: "#7a8597" }}>
-                      <option value="">{statOpts.length ? "ESPN stat…" : "No ESPN stats"}</option>
-                      {statOpts.map((o) => <option key={o.key} value={o.key}>{o.label} — {o.value}</option>)}
-                    </select>
-                    <input value={s.label} placeholder="Label" onChange={(e) => setStat({ label: e.target.value })} style={field} />
-                    <input value={s.value} placeholder="Value" onChange={(e) => setStat({ value: e.target.value })} style={field} />
-                  </div>
-                );
-              })}
             </div>
 
             {traitEditor("strengths", GREEN)}
