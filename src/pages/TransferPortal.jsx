@@ -333,6 +333,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const [starPicks, setStarPicks] = useState([]);
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState("Stars");
+  const [showUnrated, setShowUnrated] = useState(false); // the board's "Show more" (unrated FCS players)
   const [sortOrder, setSortOrder] = useState("desc");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [railConf, setRailConf] = useState(""); // the side rail's conference ("" = all FBS)
@@ -461,6 +462,9 @@ export default function TransferPortal({ view = "board", embedded = false }) {
         committedMs: status === "committed" ? e.d || 0 : 0, withdrawnMs: status === "withdrawn" ? e.d || 0 : 0, enteredMs: e.d || 0,
         elig: e.e ?? null, eligEst: false,
         stars: starsWithLocks(locks, { id: e.id, stars: e.s }), poolId: e.id || null,
+        // An FCS player the admin hasn't given transfer stars: behind the
+        // board's "Show more" (server/portal/public.js x).
+        unrated: !!e.x,
       };
     });
     return [...mine, ...entered, ...theirs];
@@ -475,7 +479,9 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const eligOptions = useMemo(() => [...new Set(all.map((p) => p.elig).filter((n) => n != null))].sort((a, b) => b - a).map(eligLabel), [all]);
   const confOptions = [...new Set(all.map(confOf).filter(Boolean))].sort();
 
-  const inFilters = (p, { skipPos = false, skipStatus = false } = {}) => {
+  const inFilters = (p, { skipPos = false, skipStatus = false, withUnrated = showUnrated } = {}) => {
+    // Unrated FCS players: only after "Show more", or when searched by name.
+    if (p.unrated && !withUnrated && !search.trim()) return false;
     if (!skipStatus && status && p.status !== status) return false;
     if (!skipPos && position && p.Position !== position) return false;
     if (!skipPos && sub && !inSubTab(p, position, sub)) return false;
@@ -511,14 +517,17 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     return list.sort((a, b) => dir * cmp(a, b) || (b.stars || 0) - (a.stars || 0) || (b.elig ?? -1) - (a.elig ?? -1) || b.enteredMs - a.enteredMs);
   };
   const shown = useMemo(() => sortRows(all.filter((p) => inFilters(p))),
-    [all, position, sub, status, states, eligs, confs, starPicks, search, sortKey, sortOrder, schools]); // eslint-disable-line react-hooks/exhaustive-deps
+    [all, position, sub, status, states, eligs, confs, starPicks, search, sortKey, sortOrder, schools, showUnrated]); // eslint-disable-line react-hooks/exhaustive-deps
+  // How many more "Show more" would add under the current filters.
+  const unratedHidden = useMemo(() => (showUnrated ? 0 : all.filter((p) => p.unrated && inFilters(p, { withUnrated: true })).length),
+    [all, position, sub, status, states, eligs, confs, starPicks, search, schools, showUnrated]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Counts per position under the other filters (the pills show them).
   const posCounts = useMemo(() => {
     const c = {};
     all.filter((p) => inFilters(p, { skipPos: true })).forEach((p) => { c[p.Position] = (c[p.Position] || 0) + 1; });
     return c;
-  }, [all, status, states, eligs, confs, starPicks, search, schools]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, status, states, eligs, confs, starPicks, search, schools, showUnrated]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Counts per status under the other filters (the status pills show them).
   const statusCounts = useMemo(() => {
@@ -526,7 +535,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     const c = { "": list.length, uncommitted: 0, committed: 0, withdrawn: 0 };
     list.forEach((p) => { c[p.status] += 1; });
     return c;
-  }, [all, position, sub, states, eligs, confs, starPicks, search, schools]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, position, sub, states, eligs, confs, starPicks, search, schools, showUnrated]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSort = (k) => {
     if (sortKey === k) setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
@@ -543,11 +552,13 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const title = `${SEASON} ${posLabel ? `${posLabel} ` : ""}Transfer Portal${status ? ` · ${statusLabel}` : ""}`;
 
   // Every move this cycle, newest first — the updates feed and Latest Moves.
-  const moves = useMemo(() => all.flatMap((p) => [
+  // Unrated FCS players only when they commit to an FBS school (that team's
+  // news); their other moves stay off the feed.
+  const moves = useMemo(() => all.flatMap((p) => (p.unrated && !(p.committed && teams?.[portalTeamSlug(p.to)]) ? [] : [
     p.enteredMs && { kind: "entered", ms: p.enteredMs, p },
     p.committed && p.committedMs && { kind: "committed", ms: p.committedMs, p },
     p.withdrawn && p.withdrawnMs && { kind: "withdrew", ms: p.withdrawnMs, p },
-  ].filter(Boolean)).sort((a, b) => b.ms - a.ms), [all]);
+  ].filter(Boolean))).sort((a, b) => b.ms - a.ms), [all, teams]);
 
   // ── Headers: the CFB team page's hero (TeamPage.js HeroCard) — a
   // color1 → color2 sweep under a dark overlay, drifting stripes and a
@@ -905,7 +916,15 @@ export default function TransferPortal({ view = "board", embedded = false }) {
       )}
     </div>
   );
-  const List = renderTable(shown);
+  const ShowMore = (unratedHidden > 0 || showUnrated) && (
+    <div style={{ textAlign: "center", marginTop: "12px" }}>
+      <button type="button" onClick={() => setShowUnrated((v) => !v)} style={{
+        background: "#fff", border: `2px solid ${BLUE}`, color: BLUE, borderRadius: "8px", padding: "9px 22px", cursor: "pointer",
+        fontFamily: "inherit", fontWeight: 900, fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.06em",
+      }}>{showUnrated ? "Show less" : `Show more (${unratedHidden})`}</button>
+    </div>
+  );
+  const List = <>{renderTable(shown)}{ShowMore}</>;
 
   // ── A position's Stats view: the same players and filters, last
   // season's numbers in the position's columns (utils/portalStats.js). ──

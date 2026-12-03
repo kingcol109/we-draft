@@ -167,11 +167,28 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
       ms: toMs(committed ? p.PortalCommittedAt : withdrawn ? p.PortalWithdrawnAt : p.PortalEnteredAt) || toMs(p.PortalEnteredAt), src: "wd",
     });
   });
+  // FCS players (graded ones are on "fcs-…" pool teams, attachLocks drops
+  // any unlocked since) by name|school, either the We-Draft or CFBD name.
+  const fcsByName = new Map();
+  const fcsTeams = new Map(pool.teams.filter((t) => t.fcs).map((t) => [t.slug, t]));
+  pool.players.forEach((p) => {
+    const t = fcsTeams.get(p.team);
+    if (!t) return;
+    const k = `${normName(p.name)}|${normName(t.school)}`;
+    fcsByName.set(k, fcsByName.has(k) ? null : p);
+  });
   const boardEntries = [];
   cfbdEntries.forEach((e) => {
     if (wdMatched.has(e.key)) return; // the We-Draft record speaks for him
     const fromSlug = slugOfSchool(e.originSchool);
-    const pp = fromSlug ? byNameTeam.get(`${normName(`${e.first} ${e.last}`)}|${fromSlug}`) : null;
+    const fbsOrigin = !!(fromSlug && bySlug[fromSlug] && !bySlug[fromSlug].fcs);
+    const nk = normName(`${e.first} ${e.last}`);
+    // FCS (or unmapped) origin with no transfer stars from the admin (not a
+    // graded FCS player in the pool): on the board, but flagged x — the page
+    // keeps him behind "Show more" (user, 2026-12-03).
+    const pp = fbsOrigin ? byNameTeam.get(`${nk}|${fromSlug}`)
+      : fcsByName.get(`${nk}|${normName(e.originSchool || "")}`) || fcsByName.get(`${nk}|${normName(e.origin)}`);
+    const unrated = !fbsOrigin && !pp;
     if (pp?.wdId && moves.some((m) => m.wdId === pp.wdId)) return;
     const from = e.originSchool || e.origin || "";
     const to = e.destSchool || e.dest || "";
@@ -181,6 +198,7 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
     boardEntries.push({
       k: e.key, n: mv.name, pos: mv.pos, sub: mv.sub, from, to, st: status, d: mv.ms, id: pp?.id || "",
       s: pp?.stars || null, e: pp?.elig ?? null, ht: pp?.ht || null, wt: pp?.wt || null, state: pp?.state || "",
+      ...(unrated ? { x: 1 } : {}),
     });
   });
   // The admin's manual entries (config/portalManual — the Manual Entries
