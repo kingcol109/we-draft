@@ -18,7 +18,7 @@
 //     proDays:    { s: { [school slug]: { school, date: "YYYY-MM-DD" } },
 //                   p: { [id]: Participant & { day: school slug } } },
 //   }
-//   Participant = { name, position, school, slug (player page), playerId }
+//   Participant = { name, position, school, slug (player page), playerId, addedAt (ISO) }
 //   id = the players doc id, or "m-{name}-{school}" for someone who isn't a
 //   We-Draft player.
 // Player pages read the same doc for the Career Path (PlayerEligibilityInfo).
@@ -57,6 +57,15 @@ export const EVENT_PAGES = {
     logo: null, color: "#1e8449", dark: "#013369", accent: "#3b73b9",
     calendarIds: ["pro-days-start"],
     about: "After the Combine, each school holds its own workout for NFL scouts — the last on-field look before the draft.",
+  },
+  // A tracker, not an event: no dates, no Admin → Events tab (tracker: true).
+  // Its players come straight from the players docs (fetchDeclarations) —
+  // Declared is set in Admin → Players → Offseason Manager.
+  declarations: {
+    slug: "declarations", key: "declarations", name: "NFL Draft Declarations", short: "Declarations", tracker: true,
+    logo: "/logos/nfl-draft-2027.png", color: "#013369", dark: "#001a38", accent: "#d50a0a",
+    calendarIds: [],
+    about: "Every underclassman who has declared early for the NFL Draft, plus every player headed to the draft because his college eligibility has run out.",
   },
 };
 export const EVENT_SLUGS = Object.keys(EVENT_PAGES);
@@ -157,12 +166,75 @@ export function playerEvents(data, playerId, year) {
     ].filter(Boolean).join(" · ") : "";
     out.push({
       slug, name: `${year} ${slug === "combine" ? "NFL Combine" : ev.name}`, logo: ev.logo, results,
-      span: p.team ? `${p.team} Team` : slug === "combine" ? (start && new Date() >= start ? "Participant" : "Invited") : "Participant",
+      // Before the event: "Invited" (the bowls' team, once picked, wins).
+      span: p.team ? `${p.team} Team` : start && new Date() < start ? "Invited" : "Participant",
       sub: ev.location || "", to: eventPath(slug, year), date: start,
     });
   }
   return out;
 }
+
+// A player page's In The News items for the events he's been added to in his
+// draft year (Admin → Events) — "2027 Senior Bowl: Sorsby Invited", linking
+// to the event page, dated when he was added (participant.addedAt).
+// publishedAt is Timestamp-shaped (toDate/toMillis) for the sidebar's date badge.
+export async function eventNewsItems(player) {
+  const year = Number(player?.Eligible);
+  if (!player?.id || !EVENT_YEARS.includes(year)) return [];
+  const data = await fetchEventYear(year);
+  const last = player.Last || "";
+  const out = [];
+  for (const ev of Object.values(EVENT_PAGES)) {
+    const p = data?.[ev.key]?.p?.[player.id];
+    if (!p) continue;
+    const d = p.addedAt ? new Date(p.addedAt) : null;
+    const at = d && !Number.isNaN(d.getTime()) ? { toDate: () => d, toMillis: () => d.getTime() } : null;
+    const school = ev.key === "proDays" ? data.proDays?.s?.[p.day]?.school || p.school || player.School || "" : "";
+    const title = ev.key === "proDays"
+      ? `${year} Pro Days: ${last} to Work Out at ${school ? `${school}'s` : "His"} Pro Day`
+      : `${year} ${ev.key === "combine" ? "NFL Combine" : ev.name}: ${last} Invited`;
+    out.push({ id: `event-${ev.slug}${year}`, type: "event", aboutPlayer: true, publishedAt: at, href: eventPath(ev.slug, year), title });
+  }
+  return out;
+}
+
+// ── Draft declarations (/events/declarations/{year}) ──
+// Straight from the players docs (eligibility rules: utils/eligibility.js —
+// five seasons, RecruitYear through RecruitYear + 4):
+//   early  declared (Offseason Manager's Declared) with eligibility left —
+//          recruited after {year} − 5 — newest declaration first
+//   out    out of eligibility after this season — recruited {year} − 5 or
+//          earlier — whether or not they're marked Declared; A–Z
+// Two small queries (~3 + ~255 reads for 2027), no composite index needed.
+// A hidden player (Live false) is listed without a link.
+const declCache = {};
+const yearsBetween = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i));
+const declRow = (d) => {
+  const p = d.data();
+  const at = p.DeclaredAt?.toDate ? p.DeclaredAt.toDate() : null;
+  const ry = parseInt(p.RecruitYear, 10);
+  return {
+    id: d.id, name: `${p.First || ""} ${p.Last || ""}`.trim(), position: p.Position || "", school: p.School || "",
+    slug: p.Live === false ? "" : p.Slug || "", recruitYear: Number.isFinite(ry) ? ry : null, declaredAt: at,
+  };
+};
+export function fetchDeclarations(year) {
+  const y = Number(year);
+  if (!declCache[y]) {
+    const players = collection(db, "players");
+    declCache[y] = Promise.all([
+      getDocs(query(players, where("Eligible", "==", String(y)), where("Declared", "==", true), where("RecruitYear", "in", yearsBetween(y - 4, y - 1)))),
+      getDocs(query(players, where("Eligible", "==", String(y)), where("RecruitYear", "in", yearsBetween(y - 14, y - 5)))),
+    ]).then(([e, o]) => ({
+      early: e.docs.map(declRow).sort((a, b) => (b.declaredAt || 0) - (a.declaredAt || 0) || byLastName(a, b)),
+      out: o.docs.map(declRow).sort(byLastName),
+    })).catch((err) => { delete declCache[y]; console.error("Declarations load error:", err); return { early: [], out: [] }; });
+  }
+  return declCache[y];
+}
+// Seasons an early entrant gives up: five from his recruiting class, less the
+// ones played before the {year} draft.
+export const yearsForgone = (p, year) => (p?.recruitYear ? Math.max(0, p.recruitYear + 4 - (Number(year) - 1)) : null);
 
 // ── Past Combines (utils/combineData.js) ──
 // The all-time index: { years: { [year]: { players, forty } }, averages }, or null.

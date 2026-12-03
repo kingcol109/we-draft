@@ -19,16 +19,24 @@ test("addPartTake: script order, whatever order they're recorded in", () => {
   expect(parts(e)).toEqual(["intro", "background", "strengths:Touch", "weaknesses"]);
 });
 
-test("addPartTake: a new take of a part replaces it where it sits; a re-record replaces its clip", () => {
+test("addPartTake: a new take of a part goes right after its last take; a re-record replaces its clip", () => {
   let e = { v: 1, clips: [] };
   ["intro", "background", "weaknesses"].forEach((p, i) => { e = addPartTake(e, T(i + 1, p), ORDER); });
   e = addPartTake(e, T(9, "background", 7), ORDER);
-  expect(parts(e)).toEqual(["intro", "background", "weaknesses"]);
-  expect(e.clips[1]).toMatchObject({ take: "D Portal Breakdown take 9", out: 7 });
-  const id = e.clips[2].id;
+  e = addPartTake(e, T(11, "background", 4), ORDER);
+  expect(parts(e)).toEqual(["intro", "background", "background", "background", "weaknesses"]);
+  expect(e.clips.map((c) => c.take)).toEqual(["D Portal Breakdown take 1", "D Portal Breakdown take 2", "D Portal Breakdown take 9", "D Portal Breakdown take 11", "D Portal Breakdown take 3"]);
+  const id = e.clips[4].id;
   e = addPartTake(e, T(10, "weaknesses", 5, { replace: id }), ORDER);
-  expect(e.clips[2]).toMatchObject({ take: "D Portal Breakdown take 10", part: "weaknesses" });
-  expect(e.clips).toHaveLength(3);
+  expect(e.clips[4]).toMatchObject({ take: "D Portal Breakdown take 10", part: "weaknesses" });
+  expect(e.clips).toHaveLength(5);
+});
+
+test("addPartTake: the same take twice is added once", () => {
+  let e = { v: 1, clips: [] };
+  e = addPartTake(e, T(1, "intro"), ORDER);
+  e = addPartTake(e, T(1, "intro"), ORDER);
+  expect(e.clips).toHaveLength(1);
 });
 
 test("sectionStarts: where each section's first clip starts", () => {

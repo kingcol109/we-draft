@@ -33,6 +33,8 @@ import AdminPortalPages from "../components/AdminPortalPages";
 import AdminPortalManual from "../components/AdminPortalManual";
 import AdminPortalNews from "../components/AdminPortalNews";
 import AdminEligibility from "../components/AdminEligibility";
+import AdminBoardManager from "../components/AdminBoardManager";
+import { sendVerifiedMessage, VERIFIED_MESSAGE } from "../utils/userMessages";
 import { currentDraftClass, classTag, firstClassFor } from "../utils/eligibility";
 import { enterPortal, withdrawPortal, resolvePortal, applyMove } from "../utils/portalMoves";
 import AdminGo, { useAdminMobile } from "../components/AdminGo";
@@ -62,6 +64,7 @@ import AdminCombine from "../components/AdminCombine";
 import AdminSideGraphics from "../components/AdminSideGraphics";
 import AdminDraftBreakdowns from "../components/AdminDraftBreakdowns";
 import AdminClassBreakdowns from "../components/AdminClassBreakdowns";
+import DrafthousePackage from "../components/drafthouse/DrafthousePackage";
 import AdminVideoAssets from "../components/AdminVideoAssets";
 import FilmManager from "../components/film/FilmManager";
 import AdminProDayIcons from "../components/AdminProDayIcons";
@@ -72,6 +75,7 @@ import AdminInstagram from "../components/AdminInstagram";
 import AdminInstagramAnalytics from "../components/AdminInstagramAnalytics";
 import AdminSocial from "../components/AdminSocial";
 import AdminX from "../components/AdminX";
+import AdminWeU from "../components/AdminWeU";
 import { RANKINGS_LIMIT, rankingsWeekKey, fetchWeekRankMap } from "../utils/rankings";
 import { STAT_METRICS, computePositionStats, draftedPlayersAsHistorical, findComps, toNumber, isGraded, communityTraits, readMetric } from "../utils/historicalStats";
 import { buildSiteSnapshotDocs, snapshotCommitChunks } from "../utils/snapshotBuilders";
@@ -352,6 +356,8 @@ const PLAYER_GROUPS = [
     // on an admin click.
     key: "offseason", label: "Offseason Manager", tabs: [
       { key: "eligibility", label: "Eligibility Manager" },
+      // Bulk class moves (2027 → 2028), portal players suggested (AdminBoardManager.jsx).
+      { key: "boardManager", label: "Board Manager" },
     ],
   },
   {
@@ -404,6 +410,8 @@ const SECTIONS = [
   { key: "requests", label: "Requests", icon: "📥", ready: true },
   { key: "users", label: "Users", icon: "👤", ready: true },
   { key: "sim", label: "Football Sim", icon: "🧪", ready: true },
+  // We-Draft U, the learning space at /u (components/AdminWeU.jsx).
+  { key: "weu", label: "We-Draft U", icon: "🎓", ready: true },
   { key: "streams", label: "Stream Manager", icon: "📡", ready: true },
   { key: "sync", label: "Sync / System", icon: "🔄", ready: false },
   { key: "ads", label: "Ads", icon: "🎯", ready: true },
@@ -1608,6 +1616,8 @@ function PlayerDataSection() {
       ) : playerDataTab === "portalNews" ? (
         <AdminPortalNews allPlayers={allPlayers} generateSlug={generateSlug} stateNames={STATE_NAME_BY_ABBR}
           onPlayerAdded={(p) => setAllPlayers((prev) => [...prev, p].sort((a, b) => (a.Last || "").localeCompare(b.Last || "")))} />
+      ) : playerDataTab === "boardManager" ? (
+        <AdminBoardManager allPlayers={allPlayers} setAllPlayers={setAllPlayers} />
       ) : playerDataTab === "eligibility" ? (
         <AdminEligibility allPlayers={allPlayers} setAllPlayers={setAllPlayers} />
       ) : playerDataTab === "recruits" ? (
@@ -8417,6 +8427,8 @@ const VIDEO_GROUPS = [
       { key: "icecutups", label: "Ice Cold Cut-Ups" },
       // Game Review: the package (outline + thumbnail) + RECORD (his film live, face cam + voice → Live Drop) + EDIT (user, 2026-11-30).
       { key: "gamereview", label: "Game Review" },
+      // NFL Drafthouse: the NFL team video — needs + targets (scripted, face cam), then a 7-round Draft Sim mock recorded live with the face cam (user, 2026-12-03).
+      { key: "drafthouse", label: "NFL Drafthouse" },
     ],
   },
 ];
@@ -8930,6 +8942,7 @@ function VideosSection({ initialTab }) {
     {videoTab === "classbreakdowns" && <AdminClassBreakdowns />}
     {videoTab === "icecutups" && <AdminYouTubeGraphics key="icecutups" pkg="icecold" kind="outline" />}
     {videoTab === "gamereview" && <AdminYouTubeGraphics key="gamereview" pkg="gamereview" kind="outline" />}
+    {videoTab === "drafthouse" && <DrafthousePackage />}
     {videoTab === "videoassets" && <AdminVideoAssets />}
     {videoTab === "thumbanalytics" && <AdminThumbAnalytics />}
     {videoTab === "manage" && (
@@ -9808,6 +9821,10 @@ function UsersSection() {
   // desc (newest first) to match the fetch's own initial sort; clicking the
   // already-active column flips direction instead of no-op'ing.
   const [sortKey, setSortKey] = useState("joined");
+  // Messages sent to each user ({ uid: [msg] }, newest first) and whose list is open.
+  const [msgsByUid, setMsgsByUid] = useState({});
+  const [openMsgsUid, setOpenMsgsUid] = useState(null);
+  const [sendingUid, setSendingUid] = useState(null);
   const [sortDir, setSortDir] = useState("desc");
 
   useEffect(() => {
@@ -9815,10 +9832,18 @@ function UsersSection() {
       setLoading(true);
       setFetchError("");
       try {
-        const [usersSnap, evalsRes] = await Promise.allSettled([
+        const [usersSnap, evalsRes, msgsRes] = await Promise.allSettled([
           getDocs(collection(db, "users")),
           getDocs(collectionGroup(db, "evaluations")),
+          // Everything admins have sent (utils/userMessages.js), by recipient.
+          getDocs(collection(db, "userMessages")),
         ]);
+        if (msgsRes.status === "fulfilled") {
+          const by = {};
+          msgsRes.value.docs.forEach((d) => { const m = { id: d.id, ...d.data() }; (by[m.toUid] = by[m.toUid] || []).push(m); });
+          Object.values(by).forEach((l) => l.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)));
+          setMsgsByUid(by);
+        } else console.error("Admin users messages fetch error:", msgsRes.reason);
 
         if (usersSnap.status === "fulfilled") {
           const rows = usersSnap.value.docs
@@ -9894,12 +9919,33 @@ function UsersSection() {
     try {
       await updateDoc(doc(db, "users", u.id), { verified: next });
       setUsers((prev) => prev.map((row) => (row.id === u.id ? { ...row, verified: next } : row)));
+      // Newly verified: offer the welcome message (profile hub → Messages).
+      if (next && window.confirm(`${u.username || "This user"} is verified. Send them the verification message?`)) await sendVerified(u);
     } catch (e) {
       console.error("Admin toggle verified error:", e);
       alert("Failed to update — check console.");
     } finally {
       setSavingUid(null);
     }
+  };
+
+  // ✉ — (re)send the verification message to a verified user.
+  // Sends it and adds it to the user's list here, so the row shows it right away.
+  const sendVerified = async (u) => {
+    setSendingUid(u.id);
+    try {
+      const ref = await sendVerifiedMessage(u.id);
+      const m = { id: ref.id, toUid: u.id, kind: "verified", subject: "You're Verified on We-Draft.com", message: VERIFIED_MESSAGE, createdAt: new Date(), read: false };
+      setMsgsByUid((prev) => ({ ...prev, [u.id]: [m, ...(prev[u.id] || [])] }));
+    } catch (e) { console.error("Send verified message error:", e); alert("Couldn't send — check console."); }
+    finally { setSendingUid(null); }
+  };
+  const msgMs = (m) => toMs(m.createdAt) || (m.createdAt instanceof Date ? m.createdAt.getTime() : 0);
+  const handleSendVerified = (u) => {
+    const sent = (msgsByUid[u.id] || []).find((m) => m.kind === "verified");
+    const when = sent ? new Date(msgMs(sent) || Date.now()).toLocaleString() : "";
+    if (!window.confirm(sent ? `${u.username || "This user"} already got the verification message (${when}). Send it again?` : `Send the verification message to ${u.username || "this user"}?`)) return;
+    sendVerified(u);
   };
 
   const handleToggleSimBeta = async (u) => {
@@ -9982,6 +10028,7 @@ function UsersSection() {
                   <SortableTh label="Last Active" sortKey="lastActive" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
                   <th style={thStyle}>Socials</th>
                   <th style={{ ...thStyle, textAlign: "center" }}>Sim Beta</th>
+                  <th style={{ ...thStyle, textAlign: "center" }}>Messages</th>
                   <th style={{ ...thStyle, textAlign: "right" }}>Verified</th>
                 </tr>
               </thead>
@@ -10047,7 +10094,28 @@ function UsersSection() {
                           </button>
                         )}
                       </td>
-                      <td style={{ ...tdStyle, textAlign: "right" }}>
+                      <td style={{ ...tdStyle, textAlign: "center" }}>
+                        {(msgsByUid[u.id] || []).length ? (
+                          <button onClick={() => setOpenMsgsUid((x) => (x === u.id ? null : u.id))}
+                            style={{ padding: "5px 10px", fontSize: "11px", fontWeight: 900, borderRadius: "20px", cursor: "pointer", border: "2px solid " + BLUE, background: openMsgsUid === u.id ? BLUE : "#fff", color: openMsgsUid === u.id ? "#fff" : BLUE }}>
+                            ✉ {msgsByUid[u.id].length} {openMsgsUid === u.id ? "▴" : "▾"}
+                          </button>
+                        ) : <span style={{ fontSize: "11px", color: "#bbb", fontStyle: "italic" }}>None</span>}
+                      </td>
+                      <td style={{ ...tdStyle, textAlign: "right", whiteSpace: "nowrap" }}>
+                        {u.verified && (() => {
+                          const sent = (msgsByUid[u.id] || []).find((m) => m.kind === "verified");
+                          return (
+                            <button onClick={() => handleSendVerified(u)} disabled={sendingUid === u.id}
+                              title={sent ? "Verification message sent — click to send again" : "Send the verification message"}
+                              style={{
+                                marginRight: "6px", padding: "5px 10px", fontSize: "11px", fontWeight: 900, letterSpacing: "0.03em", textTransform: "uppercase", borderRadius: "20px", cursor: "pointer",
+                                border: "2px solid " + (sent ? "#2e7d32" : GOLD), background: sent ? "#e8f5e9" : GOLD, color: sent ? "#2e7d32" : "#fff",
+                              }}>
+                              {sendingUid === u.id ? "Sending…" : sent ? `✉ Sent ${new Date(msgMs(sent) || Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "✉ Send message"}
+                            </button>
+                          );
+                        })()}
                         <button
                           onClick={() => handleToggleVerified(u)}
                           disabled={savingUid === u.id}
@@ -10064,13 +10132,38 @@ function UsersSection() {
                         </button>
                       </td>
                     </tr>
+                    {/* Everything sent to this user, newest first (the ✉ count above). */}
+                    {openMsgsUid === u.id && (
+                      <tr style={{ background: "#f5f8fc", borderBottom: "1px solid #e3e9f2" }}>
+                        <td colSpan={10} style={{ padding: "10px 12px" }}>
+                          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                            {(msgsByUid[u.id] || []).map((m) => {
+                              const kind = m.kind === "verified" ? ["Verified", "#2e7d32"] : m.kind === "announcement" ? ["Update", BLUE] : m.outcome === "declined" ? ["Closed", "#8a96a8"] : ["Reply", GOLD];
+                              const ms = msgMs(m);
+                              return (
+                                <div key={m.id} style={{ background: "#fff", border: "1px solid #e3e9f2", borderLeft: "4px solid " + kind[1], borderRadius: "8px", padding: "8px 12px" }}>
+                                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                                    <span style={{ fontSize: "10px", fontWeight: 900, color: "#fff", background: kind[1], borderRadius: "10px", padding: "2px 8px", textTransform: "uppercase", letterSpacing: "0.05em" }}>{kind[0]}</span>
+                                    <span style={{ fontWeight: 900, color: "#1d2733", fontSize: "13px", flex: 1, minWidth: 0 }}>{m.subject || "Message from We-Draft"}</span>
+                                    <span style={{ fontSize: "11px", fontWeight: 800, color: m.read ? "#8a96a8" : "#b45309" }}>{m.read ? "Read" : "Unread"}</span>
+                                    <span style={{ fontSize: "11px", fontWeight: 700, color: "#8a96a8" }}>{ms ? new Date(ms).toLocaleString() : ""}</span>
+                                  </div>
+                                  {m.original && <div style={{ marginTop: "6px", fontSize: "12px", color: "#66758a" }}><b>They wrote:</b> {m.original}</div>}
+                                  <div style={{ marginTop: "4px", fontSize: "12px", color: "#333", whiteSpace: "pre-wrap" }}>{m.message}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
                     {/* Inline social-links editor — its own full-width row
                         directly under this user's own row (via
                         startEditSocials/"Edit"/"+ Add" above), rather than a
                         separate modal. */}
                     {editingUid === u.id && (
                       <tr style={{ background: "#fffaf0", borderBottom: "1px solid #f0f0f0" }}>
-                        <td colSpan={9} style={{ padding: "12px 10px" }}>
+                        <td colSpan={10} style={{ padding: "12px 10px" }}>
                           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
                             <input
                               value={socialsForm.youtube}
@@ -15760,6 +15853,7 @@ export default function AdminPanel() {
             {activeSection === "requests" && <RequestsSection />}
             {activeSection === "users" && <UsersSection />}
             {activeSection === "sim" && <SimLabPane />}
+            {activeSection === "weu" && <AdminWeU />}
             {activeSection === "streams" && <AdminStreamManager />}
             {activeSection === "sync" &&<ComingSoonPane label="Sync / System Status" />}
             {activeSection === "ads" && <AdminAdsManager />}

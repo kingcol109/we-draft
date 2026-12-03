@@ -7,7 +7,10 @@
 // Doc shape: { toUid, kind: "requestReply", source: "playerRequests" |
 // "userReports", requestId, subject, original, message, outcome:
 // "resolved" | "declined", createdAt, read }
-import { collection, getDocs, query, where, updateDoc, doc } from "firebase/firestore";
+// kind "announcement": a site update (+ optional link/linkLabel).
+// kind "verified": the welcome to verification (sendVerifiedMessage below),
+// drawn as its own card in the Messages tab.
+import { addDoc, collection, getDocs, query, serverTimestamp, where, updateDoc, doc } from "firebase/firestore";
 import { db } from "../firebase";
 
 const toMs = (t) => (t?.toMillis ? t.toMillis() : t?.seconds ? t.seconds * 1000 : 0);
@@ -27,3 +30,10 @@ export async function countUnreadMessages(uid) {
 export const markMessagesRead = (ids) => Promise.all(ids.map((id) => updateDoc(doc(db, "userMessages", id), { read: true })));
 
 export { toMs as messageTimeMs };
+
+// The verification welcome — sent from Admin → Users (Verify, or the ✉ button).
+export const VERIFIED_MESSAGE = "Thank you for using We-Draft.com! To show our appreciation, we have verified you on our website. You can now link your social media accounts to your We-Draft profile so people can find you on other platforms. Thank you again and never hesitate to reach out with any questions, suggestions, or comments!";
+export const sendVerifiedMessage = (uid) => addDoc(collection(db, "userMessages"), {
+  toUid: uid, kind: "verified", subject: "You're Verified on We-Draft.com", message: VERIFIED_MESSAGE,
+  link: "/profile?tab=settings", linkLabel: "Link your socials", createdAt: serverTimestamp(), read: false,
+});

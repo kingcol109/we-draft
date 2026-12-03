@@ -21,6 +21,7 @@ import { SLOT_TITLE, POS_WORD, needPhrase, starLine, agreeLine, frontOfficeLine 
 import { openNeeds, currentPick, available, pickName, pickByKey, pickStance, pickInterest, counterOffer, subsOf, SIM_POSITIONS, SPECIALISTS, tradeablePicks, evaluateProposal, warRoomFor, sideOf, rngNext, needName, needGroup, needWord, NEED_LABELS } from "../../utils/draftSim/engine";
 import { davinSuggestion, otherSchools } from "../../utils/draftSim/analysts";
 import { SUB_TABS } from "../../utils/subPositions";
+import { useVideoLog } from "../../utils/draftSim/videoLog";
 import { useSchools } from "../DraftArchiveList";
 import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../../utils/coachHistory";
 import { textOn, readableOn } from "../../utils/teamColors";
@@ -2042,6 +2043,9 @@ const REACTION_MS = 10000;
 const REACTION_LEAVE_MS = 500;
 function Console({ s, data, isMobile, fill = false }) {
   const [tab, setTab] = useState(isMobile ? "desk" : "draft");
+  // Video mode: every screen flip goes in the video log (utils/draftSim/videoLog.js).
+  const vlog = useVideoLog();
+  useEffect(() => { vlog?.add("tab", { tab }); }, [tab, vlog]);
   // A pick clicked on the Draft tab, opened in Trades ({ partner, give, get, key }).
   const [tradeSeed, setTradeSeed] = useState(null);
   const tradePick = (p) => {

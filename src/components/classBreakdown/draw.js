@@ -171,6 +171,71 @@ function snow(ctx, { n = 40, seed = 7, a = 0.5, flakes = 5, drift = 0, area = { 
     flake(ctx, x, y, 9 + r() * 16, a * (0.45 + r() * 0.4));
   }
 }
+// A normal ribbon bow (user, 2026-12-03: "make the bow look normal"): two rounded
+// loops with their inside folds, a knot, two tails with notched ends. (x, y) = the knot.
+function classicBow(ctx, color, x, y, s) {
+  const dark = shade(color, 0.3);
+  const deep = shade(color, 0.5);
+  const tail = (k) => {
+    ctx.beginPath();
+    ctx.moveTo(x - k * s * 0.06, y + s * 0.05);
+    ctx.quadraticCurveTo(x + k * s * 0.22, y + s * 0.5, x + k * s * 0.5, y + s * 0.98);
+    ctx.lineTo(x + k * s * 0.34, y + s * 0.88);
+    ctx.lineTo(x + k * s * 0.26, y + s * 1.05);
+    ctx.quadraticCurveTo(x + k * s * 0.02, y + s * 0.55, x - k * s * 0.16, y + s * 0.12);
+    ctx.closePath();
+    ctx.fillStyle = dark;
+    ctx.fill();
+  };
+  tail(-1);
+  tail(1);
+  const loop = (k) => {
+    const g = ctx.createLinearGradient(x, y, x + k * s, y - s * 0.6);
+    g.addColorStop(0, dark);
+    g.addColorStop(0.55, color);
+    g.addColorStop(1, color);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.bezierCurveTo(x + k * s * 0.55, y - s * 0.95, x + k * s * 1.25, y - s * 0.55, x + k * s * 1.02, y - s * 0.02);
+    ctx.bezierCurveTo(x + k * s * 0.85, y + s * 0.36, x + k * s * 0.35, y + s * 0.22, x, y);
+    ctx.closePath();
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.5, s * 0.025);
+    ctx.strokeStyle = deep;
+    ctx.stroke();
+    // The fold inside the loop.
+    ctx.beginPath();
+    ctx.moveTo(x + k * s * 0.08, y - s * 0.02);
+    ctx.bezierCurveTo(x + k * s * 0.42, y - s * 0.42, x + k * s * 0.8, y - s * 0.28, x + k * s * 0.74, y - s * 0.02);
+    ctx.bezierCurveTo(x + k * s * 0.6, y + s * 0.12, x + k * s * 0.3, y + s * 0.08, x + k * s * 0.08, y - s * 0.02);
+    ctx.closePath();
+    ctx.fillStyle = alpha(deep, 0.75);
+    ctx.fill();
+    // A soft shine along the top of the loop.
+    ctx.beginPath();
+    ctx.moveTo(x + k * s * 0.3, y - s * 0.42);
+    ctx.quadraticCurveTo(x + k * s * 0.7, y - s * 0.66, x + k * s * 0.95, y - s * 0.36);
+    ctx.lineWidth = Math.max(2, s * 0.05);
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.stroke();
+  };
+  loop(-1);
+  loop(1);
+  // The knot.
+  const kw = s * 0.34;
+  const kh = s * 0.36;
+  rr(ctx, x - kw / 2, y - kh / 2, kw, kh, kw * 0.3);
+  const kg = ctx.createLinearGradient(x, y - kh / 2, x, y + kh / 2);
+  kg.addColorStop(0, color);
+  kg.addColorStop(1, dark);
+  ctx.fillStyle = kg;
+  ctx.fill();
+  ctx.lineWidth = Math.max(1.5, s * 0.025);
+  ctx.strokeStyle = deep;
+  ctx.stroke();
+}
 // A four-point sparkle — straight edges.
 function sparkle(ctx, x, y, r, color) {
   const q = r * 0.22;
@@ -540,7 +605,7 @@ function header(ctx, th, cb, p, a = 1, dy = 0) {
   ctx.font = body(22, 800);
   ctx.fillStyle = alpha("#ffffff", 0.8);
   ctx.textAlign = "right";
-  ctx.fillText(`${cb.side === "offense" ? "OFFENSE" : "DEFENSE"} · ${String(cb.school).toUpperCase()}`, VID.x + VID.w, 122);
+  ctx.fillText(sideTag(cb) ? `${sideTag(cb)} · ${String(cb.school).toUpperCase()}` : String(cb.school).toUpperCase(), VID.x + VID.w, 122);
   ctx.textAlign = "left";
   ctx.restore();
 }
@@ -613,7 +678,7 @@ function card(ctx, th, cb, p, i, a = 1, dx = 0) {
   });
   // His state, north up, with the pin (small, bottom right of the rows).
   const st = usStates()[p.st];
-  const box = { x: b.x + b.w - 24 - 110, y: b.y + b.h - 56 - 112, w: 110, h: 100 };
+  const box = { x: b.x + b.w - 24 - 110, y: b.y + b.h - 24 - 112, w: 110, h: 100 }; // no COMMIT i OF n band under it (user, 2026-12-03)
   if (st) {
     const [x0, y0, x1, y1] = st.bboxS;
     const k = Math.min(box.w / (x1 - x0), box.h / (y1 - y0));
@@ -639,20 +704,6 @@ function card(ctx, th, cb, p, i, a = 1, dx = 0) {
       ctx.strokeStyle = "#fff";
       ctx.stroke();
     }
-  }
-  // Bottom: which commit of the class this is.
-  ctx.fillStyle = alpha(th.INK, 0.75);
-  ctx.fillRect(b.x, b.y + b.h - 56, b.w, 56);
-  ctx.fillStyle = "#fff";
-  ctx.font = disp(30);
-  ctx.fillText(`COMMIT ${i + 1} OF ${cb.players.length}`, b.x + 24, b.y + b.h - 18);
-  const n = cb.players.length;
-  const dw = Math.min(14, (b.w - 230) / Math.max(1, n));
-  for (let j = 0; j < n; j += 1) {
-    ctx.beginPath();
-    ctx.arc(b.x + b.w - 24 - (n - 1 - j) * dw - 4, b.y + b.h - 28, j === i ? 6 : 4, 0, Math.PI * 2);
-    ctx.fillStyle = j === i ? th.GOLD : j < i ? alpha("#ffffff", 0.75) : alpha("#ffffff", 0.3);
-    ctx.fill();
   }
   ctx.restore();
   // The bow, solid, on the card's top edge — out past the panel, like a bow on a present.
@@ -722,7 +773,7 @@ export function drawFilm(ctx, cb, i) {
   const p = cb.players[i];
   ctx.clearRect(0, 0, W, H);
   frameGround(ctx, th);
-  header(ctx, th, cb, posHead(cb, p));
+  header(ctx, th, cb, p); // his name (user, 2026-12-03: not position by position any more)
   card(ctx, th, cb, p, i);
   siteLogo(ctx, cb);
   cutWindows(ctx, th);
@@ -833,7 +884,7 @@ export function drawIntro(ctx, cb, i, t) {
   vidOutline(ctx, th);
   faceWindow(ctx, th);
   // His name and card come in as he lands.
-  header(ctx, th, cb, posHead(cb, p)); // the position, up the whole time
+  header(ctx, th, cb, p); // his name, up the whole time
   const cA = easeOut(seg(t, T_CARD + 0.1, T_CARD + 0.6));
   card(ctx, th, cb, p, i, cA, (1 - cA) * 460);
 }
@@ -843,7 +894,7 @@ export function drawTitle(ctx, cb) {
   const th = cb.theme;
   ctx.clearRect(0, 0, W, H);
   const campus = pt(cb);
-  const homes = cb.players.map(pt);
+  const homes = classOf(cb).map(pt);
   // The map, framed on the class (campus + hometowns), to the right.
   const xs = [campus[0], ...homes.map((h) => h[0])];
   const ys = [campus[1], ...homes.map((h) => h[1])];
@@ -898,7 +949,7 @@ export function drawTitle(ctx, cb) {
   ctx.font = disp(88);
   ctx.fillText("RECRUITING WRAP-UP", x, 780);
   ctx.font = disp(60);
-  const tag = cb.side === "offense" ? "OFFENSE" : "DEFENSE";
+  const tag = sideTag(cb) || `${cb.year} CLASS`;
   const tw = ctx.measureText(tag).width + 50;
   rr(ctx, x, 812, tw, 80, 12);
   ctx.fillStyle = th.GOLD;
@@ -907,16 +958,26 @@ export function drawTitle(ctx, cb) {
   ctx.fillText(tag, x + 25, 872);
   bow(ctx, "#ffffff", x + tw - 6, 816, 22);
   // The class in numbers.
-  const n4 = cb.players.filter((p) => p.stars >= 4).length;
-  const states = new Set(cb.players.map((p) => p.st)).size;
+  const n4 = classOf(cb).filter((p) => p.stars >= 4).length;
+  const states = new Set(classOf(cb).map((p) => p.st)).size;
   ctx.font = body(34, 800);
   ctx.fillStyle = alpha("#ffffff", 0.9);
-  ctx.fillText([`${cb.players.length} COMMITS`, n4 ? `${n4} FOUR-STAR${n4 > 1 ? "S" : ""}` : "", `${states} STATE${states > 1 ? "S" : ""}`].filter(Boolean).join("   ·   "), x, 950);
+  ctx.fillText([`${classOf(cb).length} SIGNEE${classOf(cb).length === 1 ? "" : "S"}`, n4 ? `${n4} FOUR-STAR${n4 > 1 ? "S" : ""}` : "", `${states} STATE${states > 1 ? "S" : ""}`].filter(Boolean).join("   ·   "), x, 950);
   if (cb.siteLogo) {
     const img = cb.siteLogo;
     const k = 80 / img.height;
     ctx.drawImage(img, W - 60 - img.width * k, H - 60 - 80, img.width * k, 80);
   }
+}
+
+// ── The class, closing the video (user, 2026-12-03): ONE section in the
+// usual frame — the class map fit INTO the film window's outline, held
+// CLASS_MAP_SECONDS, then the window cross-fades to By the Numbers
+// (CLASS_SWAP_SECONDS). t: seconds into the section.
+export const CLASS_MAP_SECONDS = 10;
+export const CLASS_SWAP_SECONDS = 1;
+export function drawClassSection(ctx, cb, t) {
+  drawNumbers(ctx, cb, 1 - easeIO(seg(t, CLASS_MAP_SECONDS, CLASS_MAP_SECONDS + CLASS_SWAP_SECONDS)));
 }
 
 // ── By the Numbers (user, 2026-11-27): the whole class — how many at each
@@ -932,12 +993,8 @@ export const GROUP_LABELS = {
 };
 // The group's rank in a video (QB … DB, then the rest).
 export const groupRank = (pos) => { const g = groupOf(pos); const i = POS_GROUPS.indexOf(g); return i < 0 ? POS_GROUPS.length + (g === "ATH" ? 0 : 1) : i; };
-function posHead(cb, p) {
-  const g = groupOf(p.pos);
-  const n = cb.players.filter((q) => groupOf(q.pos) === g).length;
-  return { name: GROUP_LABELS[g] || g, sub: `${n} COMMIT${n === 1 ? "" : "S"}  ·  ${String(cb.school).toUpperCase()} ${cb.year} CLASS` };
-}
-export function drawNumbers(ctx, cb) {
+// mapA (0–1): the class map over the numbers in the window (the closing section's first 10 s).
+export function drawNumbers(ctx, cb, mapA = 0) {
   // In the film window (user, 2026-11-27), on a plain team color — no
   // wrapping paper behind the numbers; the frame around it as on his film
   // frames, a class summary in the side card's place.
@@ -1053,9 +1110,20 @@ export function drawNumbers(ctx, cb) {
   siteLogo(ctx, cb);
   vidShadow(ctx);
   ctx.drawImage(m, VID.x, VID.y, VID.w, VID.h);
+  if (mapA > 0) {
+    // The class map, fit into the window (no We-Draft.com logo inside it).
+    const mc = document.createElement("canvas");
+    mc.width = W;
+    mc.height = H;
+    drawTitle(mc.getContext("2d"), { ...cb, siteLogo: null });
+    ctx.save();
+    ctx.globalAlpha = mapA;
+    ctx.drawImage(mc, VID.x, VID.y, VID.w, VID.h);
+    ctx.restore();
+  }
   vidOutline(ctx, th);
   faceWindow(ctx, th);
-  header(ctx, th, cb, { name: "By the Numbers", sub: `${String(cb.school).toUpperCase()}  ·  ${cb.year} RECRUITING CLASS` });
+  header(ctx, th, cb, { name: mapA >= 0.5 ? "The Class Map" : "By the Numbers", sub: `${String(cb.school).toUpperCase()}  ·  ${cb.year} RECRUITING CLASS` });
   classCard(ctx, th, cb, all);
 }
 
@@ -1087,7 +1155,7 @@ function classCard(ctx, th, cb, all) {
   ctx.fillText(String(all.length), cx, b.y + 210);
   ctx.fillStyle = th.GOLD;
   ctx.font = disp(44);
-  ctx.fillText("COMMITS", cx, b.y + 256);
+  ctx.fillText("SIGNEES", cx, b.y + 256); // (user, 2026-12-03: "signees", not "commits")
   ctx.textAlign = "left";
   const n4 = all.filter((p) => p.stars >= 4).length;
   const nSt = new Set(all.map((p) => p.st).filter(Boolean)).size;
@@ -1124,12 +1192,96 @@ function classCard(ctx, th, cb, all) {
   ctx.restore();
 }
 
-// ── The montage intro (user, 2026-11-27): like the Draft Breakdowns' cold
-// open — his top plays FULL SCREEN, nothing on them but a soft vignette, the
-// face cam small in the top-right corner (a thin Color 2 ring), a small
-// series chip top left, and a gift tag bottom left: his name, position, stars.
+// ── The intro: the cold open (user, 2026-11-27 montage; 2026-12-03 "an intro
+// edit the same way the other videos do", recruiting / light Christmas) — like
+// the Draft Breakdowns' cold open: the clips FULL SCREEN, a soft vignette, the
+// face cam small top right (a thin ring), light snow falling, the opening
+// words (hook) flashed over the first ~2.2 s — the last line set on a gold
+// ribbon like the thumbnail's WRAP-UP — then a gift tag on each clip (his
+// name, position, stars). The series chip sits top left after the hook.
 export const FACE_MONTAGE = { x: W - 36 - 320, y: 36, w: 320, h: 180 };
-export function drawMontage(ctx, cb, p, { tagIn = 1 } = {}) {
+export const HOOK_SECONDS = 2.2;
+export const hookDefaults = (cb) => [String(cb.school || "").toUpperCase(), `${cb.year} RECRUITING`, "WRAP-UP"];
+const pop = (t, a, b) => easeBack(clamp01((t - a) / (b - a)));
+function hookWords(ctx, th, lines, t) {
+  const [l1, l2, l3] = lines;
+  const inP = (k) => clamp01(pop(t, 0.05 + k * 0.12, 0.4 + k * 0.12));
+  const out = 1 - easeIO(seg(t, HOOK_SECONDS - 0.35, HOOK_SECONDS));
+  if (out <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = out;
+  ctx.textAlign = "center";
+  ctx.shadowColor = "rgba(0,0,0,0.65)";
+  ctx.shadowBlur = 40;
+  ctx.shadowOffsetY = 10;
+  const cx = W / 2;
+  // Line 1: the school, gold, smaller.
+  if (l1) {
+    const p = inP(0);
+    ctx.save();
+    ctx.globalAlpha *= clamp01(p * 2);
+    ctx.translate(cx, 330);
+    ctx.scale(0.85 + 0.15 * p, 0.85 + 0.15 * p);
+    ctx.fillStyle = th.GOLD;
+    ctx.font = MONT(84);
+    let sz = 84;
+    while (sz > 40 && ctx.measureText(l1).width > 1500) { sz -= 4; ctx.font = MONT(sz); }
+    ctx.fillText(l1, 0, 0);
+    ctx.restore();
+  }
+  // Line 2: big white.
+  if (l2) {
+    const p = inP(1);
+    ctx.save();
+    ctx.globalAlpha *= clamp01(p * 2);
+    ctx.translate(cx, 530);
+    ctx.scale(0.85 + 0.15 * p, 0.85 + 0.15 * p);
+    ctx.fillStyle = "#fff";
+    let sz = 190;
+    ctx.font = MONT(sz);
+    while (sz > 60 && ctx.measureText(l2).width > 1700) { sz -= 6; ctx.font = MONT(sz); }
+    ctx.fillText(l2, 0, 0);
+    ctx.restore();
+  }
+  // Line 3: INK on a slanted gold ribbon, its ends notched — sliding in.
+  if (l3) {
+    const p = inP(2);
+    ctx.save();
+    ctx.globalAlpha *= clamp01(p * 2);
+    let sz = 170;
+    ctx.font = MONT(sz);
+    while (sz > 60 && ctx.measureText(l3).width > 1400) { sz -= 6; ctx.font = MONT(sz); }
+    const tw = ctx.measureText(l3).width;
+    const bw = tw + 160;
+    const bh = sz * 1.05;
+    const by = 600;
+    ctx.translate(cx + (1 - p) * -260, by + bh / 2);
+    ctx.rotate(-0.035);
+    const x0 = -bw / 2;
+    const y0 = -bh / 2;
+    ctx.beginPath();
+    ctx.moveTo(x0 - 30, y0);
+    ctx.lineTo(x0 + bw + 30, y0);
+    ctx.lineTo(x0 + bw, y0 + bh / 2);
+    ctx.lineTo(x0 + bw + 30, y0 + bh);
+    ctx.lineTo(x0 - 30, y0 + bh);
+    ctx.lineTo(x0, y0 + bh / 2);
+    ctx.closePath();
+    ctx.fillStyle = th.GOLD;
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = alpha("#ffffff", 0.22);
+    ctx.fillRect(x0 - 10, y0, bw + 20, 6);
+    ctx.fillStyle = th.INK;
+    ctx.textBaseline = "middle";
+    ctx.fillText(l3, 0, bh * 0.04);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+// opts: tagIn (0 → 1, the gift tag sliding in), t (seconds into the intro: the
+// snow falls, the hook flashes; undefined = a still), hook (the lines, [] = none).
+export function drawMontage(ctx, cb, p, { tagIn = 1, t, hook } = {}) {
   const th = cb.theme;
   ctx.clearRect(0, 0, W, H);
   // A soft vignette (the film shows through the middle).
@@ -1138,6 +1290,14 @@ export function drawMontage(ctx, cb, p, { tagIn = 1 } = {}) {
   v.addColorStop(1, "rgba(0,0,0,0.55)");
   ctx.fillStyle = v;
   ctx.fillRect(0, 0, W, H);
+  // Light snow, falling.
+  snow(ctx, { n: 34, seed: 41, a: 0.38, flakes: 5, drift: (t || 0) * 110 });
+  const hk = t != null && t < HOOK_SECONDS ? (hook || hookDefaults(cb)).filter((x) => String(x || "").trim()) : [];
+  if (hk.length) {
+    // The hook darkens the film a little more so the words read.
+    ctx.fillStyle = `rgba(0,0,0,${0.35 * (1 - easeIO(seg(t, HOOK_SECONDS - 0.35, HOOK_SECONDS)))})`;
+    ctx.fillRect(0, 0, W, H);
+  }
   // The face cam: small, top right, a thin ring.
   const f = FACE_MONTAGE;
   ctx.save();
@@ -1149,33 +1309,92 @@ export function drawMontage(ctx, cb, p, { tagIn = 1 } = {}) {
   ctx.fillStyle = "#000";
   ctx.fill();
   ctx.restore();
-  // The series chip, top left.
-  let cx = 40;
-  if (cb.logoImg) {
-    const s0 = 66;
-    const k = Math.min(s0 / cb.logoImg.width, s0 / cb.logoImg.height);
+  if (hk.length) hookWords(ctx, th, (hook || hookDefaults(cb)).map((x) => String(x || "").trim().toUpperCase()), t);
+  // The series chip, top left (after the hook).
+  const chipA = t == null ? 1 : seg(t, HOOK_SECONDS - 0.2, HOOK_SECONDS + 0.3);
+  if (chipA > 0) {
     ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.6)";
-    ctx.shadowBlur = 14;
-    ctx.drawImage(cb.logoImg, cx, 36 + (s0 - cb.logoImg.height * k) / 2, cb.logoImg.width * k, cb.logoImg.height * k);
+    ctx.globalAlpha = chipA;
+    let cx = 40;
+    if (cb.logoImg) {
+      const s0 = 66;
+      const k = Math.min(s0 / cb.logoImg.width, s0 / cb.logoImg.height);
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.6)";
+      ctx.shadowBlur = 14;
+      ctx.drawImage(cb.logoImg, cx, 36 + (s0 - cb.logoImg.height * k) / 2, cb.logoImg.width * k, cb.logoImg.height * k);
+      ctx.restore();
+      cx += cb.logoImg.width * k + 14;
+    }
+    ctx.font = disp(34);
+    const chip = `${cb.year} RECRUITING WRAP-UP`;
+    const cw = ctx.measureText(chip).width + 32;
+    rr(ctx, cx, 47, cw, 46, 8);
+    ctx.fillStyle = alpha(th.INK, 0.8);
+    ctx.fill();
+    ctx.fillStyle = th.GOLD;
+    ctx.fillText(chip, cx + 16, 82);
     ctx.restore();
-    cx += cb.logoImg.width * k + 14;
   }
-  ctx.font = disp(34);
-  const chip = `${cb.year} RECRUITING WRAP-UP`;
-  const cw = ctx.measureText(chip).width + 32;
-  rr(ctx, cx, 47, cw, 46, 8);
-  ctx.fillStyle = alpha(th.INK, 0.8);
-  ctx.fill();
-  ctx.fillStyle = th.GOLD;
-  ctx.fillText(chip, cx + 16, 82);
   // The gift tag, bottom left (slides in: tagIn 0 → 1).
-  if (tagIn > 0) {
+  if (p && tagIn > 0) {
     const e = easeBack(clamp01(tagIn));
     ctx.save();
     ctx.globalAlpha = clamp01(tagIn * 2);
     ctx.translate((1 - e) * -420, 0);
     giftTag(ctx, th, p, 40, H - 40 - 160);
+    ctx.restore();
+  }
+}
+// The zoom out of the cold open into the first player's frame (like the Draft
+// Breakdowns' zoom out of theirs): the full-screen window shrinks into the
+// film window (z 0 → 1) as his frame comes in around it, the face cam easing
+// into its spot; his map fades in over the held last clip at the end.
+export const ZOOM_SECONDS = 0.8;
+const lerpBox = (a, b, z) => ({ x: lerp(a.x, b.x, z), y: lerp(a.y, b.y, z), w: lerp(a.w, b.w, z), h: lerp(a.h, b.h, z) });
+export const zoomBoxes = (z) => ({ VID: lerpBox({ x: 0, y: 0, w: W, h: H }, VID, z), FACE: lerpBox(FACE_MONTAGE, FACE, z) });
+export function drawIntroZoom(ctx, cb, i, t, z) {
+  const th = cb.theme;
+  const full = document.createElement("canvas");
+  full.width = W;
+  full.height = H;
+  drawIntro(full.getContext("2d"), cb, i, t);
+  const { VID: vb, FACE: fb } = zoomBoxes(z);
+  ctx.clearRect(0, 0, W, H);
+  ctx.drawImage(full, 0, 0);
+  // The face cam's spot: the ground, then the shrinking-in window.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(FACE.x - 6, FACE.y - 6, FACE.w + 12, FACE.h + 12);
+  ctx.clip();
+  frameGround(ctx, th);
+  ctx.restore();
+  ctx.save();
+  rr(ctx, fb.x - 5, fb.y - 5, fb.w + 10, fb.h + 10, 18);
+  ctx.fillStyle = th.GOLD;
+  ctx.fill();
+  ctx.globalCompositeOperation = "destination-out";
+  rr(ctx, fb.x, fb.y, fb.w, fb.h, 14);
+  ctx.fill();
+  ctx.restore();
+  // The film window, still bigger than its spot: cut out, ringed.
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.fillRect(vb.x, vb.y, vb.w, vb.h);
+  ctx.restore();
+  ctx.save();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = th.C2 || th.GOLD;
+  ctx.globalAlpha = z;
+  ctx.strokeRect(vb.x - 3, vb.y - 3, vb.w + 6, vb.h + 6);
+  ctx.restore();
+  // His map coming up in the window over the held clip.
+  // (in the shrinking window itself, so nothing shows outside it).
+  const a = easeIO(seg(z, 0.6, 1));
+  if (a > 0) {
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.drawImage(full, VID.x, VID.y, VID.w, VID.h, vb.x, vb.y, vb.w, vb.h);
     ctx.restore();
   }
 }
@@ -1258,7 +1477,11 @@ function giftTag(ctx, th, p, x, y) {
   ctx.textAlign = "left";
 }
 
-export const fileBase = (cb) => `${String(cb.school).replace(/[^A-Za-z0-9]+/g, "-")}-${cb.year}-Recruiting-Wrap-Up-${cb.side === "offense" ? "Offense" : "Defense"}`;
+// One video for the whole class (user, 2026-12-03 — no more offense /
+// defense videos): cb.side is unset; an old side still reads as before.
+function sideTag(cb) { return cb.side === "offense" ? "OFFENSE" : cb.side === "defense" ? "DEFENSE" : ""; }
+const classOf = (cb) => (cb.side ? cb.players : cb.classAll || cb.players);
+export const fileBase = (cb) => `${String(cb.school).replace(/[^A-Za-z0-9]+/g, "-")}-${cb.year}-Recruiting-Wrap-Up${sideTag(cb) ? `-${sideTag(cb) === "OFFENSE" ? "Offense" : "Defense"}` : ""}`;
 
 // A cut-out photo trimmed to the player (its see-through margin dropped) —
 // so every shot sizes by the player, not the file. → a canvas, or the image
@@ -1298,16 +1521,15 @@ const MONT = (sz) => `900 ${sz}px "Montserrat", Impact, sans-serif`;
 //   outline / glow  the cutout's white sticker outline / gold glow
 // drawThumb returns where each piece landed ({ k, x, y, w, h }, the player
 // last) so the preview can drag them.
-export const THUMB_PIECES = { school: "School", title: "Recruiting Wrap-Up", tag: "Class tag", count: "Commits count", site: "We-Draft.com logo", label: "Player name tag" };
+export const THUMB_PIECES = { school: "School", title: "Recruiting Wrap-Up", tag: "Class tag", count: "Present", site: "We-Draft.com logo", label: "Player name tag" };
 export const THUMB_TEXT = [
   ["school", "School"], ["title1", "Line 1"], ["title2", "Line 2 (the ribbon)"], ["tag", "Class tag"],
-  ["countN", "Count"], ["count1", "Count words 1"], ["count2", "Count words 2"],
 ];
 export const DEFAULT_CUT_POS = { x: 1590, y: -70, s: 1 };
 export const thumbDefaults = (cb) => ({
   school: String(cb.school || "").toUpperCase(), title1: "RECRUITING", title2: "WRAP-UP",
-  tag: `${cb.year} CLASS · ${cb.side === "offense" ? "OFFENSE" : "DEFENSE"}`,
-  countN: String(cb.players?.length || 0), count1: "COMMITS", count2: "UNWRAPPED",
+  tag: sideTag(cb) ? `${cb.year} CLASS · ${sideTag(cb)}` : `${cb.year} CLASS`,
+  countN: String(classOf(cb)?.length || 0), count1: "SIGNEES", count2: "UNWRAPPED",
 });
 function silhouette(img, w, h, color, pad) {
   const c = document.createElement("canvas");
@@ -1349,7 +1571,8 @@ export function drawThumb(ctx, cb) {
   bg.addColorStop(1, darken(th.BLUE, 0.15));
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
-  wrapPaper(ctx, th, { fade: (x) => Math.min(1, Math.max(0, (x - 700) / 700)) }); // stronger toward the bow
+  // Visible all the way across (user, 2026-12-03: "the wrapping paper … not visible at all"), a little stronger to the right.
+  wrapPaper(ctx, th, { strength: 2.4, fade: (x) => 0.6 + 0.4 * Math.min(1, Math.max(0, (x - 500) / 900)) });
   // Wrapped: a band down, a band across, the bow where they cross. With a
   // player cut out (user, 2026-11-27: "fit player way bigger … fade bow into
   // background, viewable over shoulder in top right") he fills the right
@@ -1361,10 +1584,10 @@ export function drawThumb(ctx, cb) {
   const bs = cut ? 220 : 440;
   const knot = { r: cut ? 76 : 132, ring: cut ? 8 : 12, fill: th.INK, logo: cb.logoImg };
   const wrapA = cut ? 0.5 : 1; // faded into the background behind him
-  if (!hide.bow) {
+  if (!hide.bow && !cut) { // with a player: no ribbon or bow at all (user, 2026-12-03)
     ctx.save();
     ctx.globalAlpha = wrapA;
-    ribbon(ctx, th.GOLD, bx, -10, bx, H + 10, cut ? 110 : 128);
+    if (!cut) ribbon(ctx, th.GOLD, bx, -10, bx, H + 10, 128); // with a player: no band down the right (user, 2026-12-03)
     // The cross band runs LEFT from the bow (user), behind the words — faded
     // there so they read.
     const band = document.createElement("canvas");
@@ -1388,8 +1611,8 @@ export function drawThumb(ctx, cb) {
       bow(ctx, th.GOLD, bx, by, bs, knot);
       ctx.restore();
     }
-    // The bow (the logo crisp over the shadowed pass).
-    bow(ctx, th.GOLD, bx, by, bs, knot);
+    // The bow (the logo crisp over the shadowed pass) — not with a player (user, 2026-12-03: no bow top right).
+    if (!cut) bow(ctx, th.GOLD, bx, by, bs, knot);
     ctx.restore();
   }
   // Sparkles, straight-edged.
@@ -1534,45 +1757,223 @@ export function drawThumb(ctx, cb) {
       ctx.letterSpacing = "0px";
       ctx.restore();
     });
-    // The tag: 2027 CLASS · DEFENSE.
-    const ty = Math.max(698, y1 + 38);
-    const tagH = 104;
-    ctx.font = MONT(62);
-    const tag = word("tag");
-    const tw = ctx.measureText(tag).width + 76;
-    piece("tag", { x: tx, y: ty, w: tw, h: tagH }, () => {
+    // The class as a PRESENT (user, 2026-12-03: "make this a graphic — a present";
+    // then "make it look better, the box should say '27"): a 3D box (front, side, the
+    // open top glowing), a gold ribbon wrapped round it, the lid floating off tilted
+    // with the bow on it, light + sparkles out of the box. Then (user): a normal bow,
+    // the school's logo on the front (’27 without one), no commit count (not every
+    // commit is covered), the class tag back as a white gift tag on a string. (Pieces
+    // "count" = the present, "tag" = the gift tag.)
+    const fw = 320; // the front face
+    const fh = 214;
+    const dx = 74; // the box's depth, drawn up and to the right
+    const dy = 46;
+    const bx = tx + 6;
+    const by = 980 - fh; // the front's top edge (clear of the logo at the bottom)
+    const yr = `’${String(cb.year).slice(-2)}`;
+    const poly = (pts, fill) => { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); };
+    const G = th.GOLD;
+    const Gd = shade(G, 0.28);
+    const Gdd = shade(G, 0.45);
+    piece("count", { x: bx - 30, y: by - 250, w: fw + dx + 60, h: fh + 250 }, () => {
+      // Shadow on the ground.
+      ctx.save();
+      const sg = ctx.createRadialGradient(bx + fw / 2 + 30, by + fh + 4, 10, bx + fw / 2 + 30, by + fh + 4, fw * 0.8);
+      sg.addColorStop(0, "rgba(0,0,0,0.5)");
+      sg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = sg;
+      ctx.fillRect(bx - fw * 0.4, by + fh - 30, fw * 1.8, 60);
+      ctx.restore();
+      // The light out of the open top: soft glow + rays fanning up.
+      const ox = bx + (fw + dx) / 2;
+      const oy = by - dy / 2;
+      ctx.save();
+      const glow = ctx.createRadialGradient(ox, oy - 30, 10, ox, oy - 30, 200);
+      glow.addColorStop(0, alpha(G, 0.5));
+      glow.addColorStop(1, alpha(G, 0));
+      ctx.fillStyle = glow;
+      ctx.fillRect(ox - 280, oy - 320, 560, 340);
+      ctx.globalCompositeOperation = "lighter";
+      [-0.55, -0.28, 0, 0.26, 0.52].forEach((ang, i) => {
+        const len = 200 + (i % 2) * 40;
+        const w0 = 0.07 + (i % 2) * 0.03;
+        const rg = ctx.createLinearGradient(ox, oy, ox + Math.sin(ang) * len, oy - Math.cos(ang) * len);
+        rg.addColorStop(0, "rgba(255,255,255,0.55)");
+        rg.addColorStop(0.3, alpha(G, 0.4));
+        rg.addColorStop(1, alpha(G, 0));
+        ctx.beginPath();
+        ctx.moveTo(ox + Math.sin(ang - w0 * 0.3) * 20, oy - Math.cos(ang - w0 * 0.3) * 20);
+        ctx.lineTo(ox + Math.sin(ang - w0) * len, oy - Math.cos(ang - w0) * len);
+        ctx.lineTo(ox + Math.sin(ang + w0) * len, oy - Math.cos(ang + w0) * len);
+        ctx.closePath();
+        ctx.fillStyle = rg;
+        ctx.fill();
+      });
+      ctx.restore();
+      // The open top: the box's inside, lit.
+      const top = [[bx, by], [bx + fw, by], [bx + fw + dx, by - dy], [bx + dx, by - dy]];
+      poly(top, shade(th.BLUE, 0.72));
+      ctx.save();
       ctx.beginPath();
-      ctx.moveTo(tx, ty);
-      ctx.lineTo(tx + tw, ty);
-      ctx.lineTo(tx + tw - 24, ty + tagH);
-      ctx.lineTo(tx, ty + tagH);
+      top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+      ctx.clip();
+      const inG = ctx.createRadialGradient(ox, oy, 4, ox, oy, fw * 0.6);
+      inG.addColorStop(0, "rgba(255,255,255,0.9)");
+      inG.addColorStop(0.35, alpha(G, 0.75));
+      inG.addColorStop(1, alpha(G, 0));
+      ctx.fillStyle = inG;
+      ctx.fillRect(bx, by - dy, fw + dx, dy);
+      ctx.restore();
+      // The side face, then the front.
+      poly([[bx + fw, by], [bx + fw + dx, by - dy], [bx + fw + dx, by + fh - dy], [bx + fw, by + fh]], shade(th.BLUE, 0.42));
+      const fg = ctx.createLinearGradient(bx, by, bx + fw, by + fh);
+      fg.addColorStop(0, th.BLUE);
+      fg.addColorStop(1, shade(th.BLUE, 0.22));
+      poly([[bx, by], [bx + fw, by], [bx + fw, by + fh], [bx, by + fh]], fg);
+      // A flat facet on the front, like the wrapping paper.
+      poly([[bx, by], [bx + fw * 0.46, by], [bx, by + fh * 0.58]], alpha("#ffffff", 0.07));
+      // The ribbon: round the bottom of the front and the side, and up the side.
+      const rb = by + fh - 64; // the band's top on the front
+      const rh = 34;
+      poly([[bx, rb], [bx + fw, rb], [bx + fw, rb + rh], [bx, rb + rh]], G);
+      poly([[bx, rb + rh - 7], [bx + fw, rb + rh - 7], [bx + fw, rb + rh], [bx, rb + rh]], Gd);
+      poly([[bx + fw, rb], [bx + fw + dx, rb - dy], [bx + fw + dx, rb - dy + rh], [bx + fw, rb + rh]], Gd);
+      const sx0 = bx + fw + dx * 0.36;
+      const sx1 = bx + fw + dx * 0.64;
+      const sy = (x) => by - ((x - bx - fw) / dx) * dy;
+      poly([[sx0, sy(sx0)], [sx1, sy(sx1)], [sx1, sy(sx1) + fh], [sx0, sy(sx0) + fh]], Gd);
+      // Edges: a gold rim on the box's top edges, a thin line down the near corner.
+      ctx.save();
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = G;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + fw, by);
+      ctx.lineTo(bx + fw + dx, by - dy);
+      ctx.stroke();
+      ctx.strokeStyle = alpha(G, 0.55);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(bx + fw, by);
+      ctx.lineTo(bx + fw, by + fh);
+      ctx.stroke();
+      ctx.restore();
+      // The school's logo on the front, above the ribbon (’27 without one).
+      ctx.save();
+      if (cb.logoImg) {
+        const aw = fw - 70;
+        const ah = rb - by - 36;
+        const k = Math.min(aw / cb.logoImg.width, ah / cb.logoImg.height);
+        const lw0 = cb.logoImg.width * k;
+        const lh0 = cb.logoImg.height * k;
+        ctx.shadowColor = "rgba(0,0,0,0.45)";
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 5;
+        ctx.drawImage(cb.logoImg, bx + (fw - lw0) / 2, by + 18 + (ah - lh0) / 2, lw0, lh0);
+        ctx.restore();
+      } else {
+      let ys = 150;
+      ctx.font = MONT(ys);
+      while (ys > 60 && ctx.measureText(yr).width > fw - 80) { ys -= 6; ctx.font = MONT(ys); }
+      ctx.textAlign = "center";
+      ctx.letterSpacing = "-4px";
+      ctx.shadowColor = "rgba(0,0,0,0.4)";
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 5;
+      ctx.fillStyle = "#fff";
+      ctx.fillText(yr, bx + fw / 2, rb - 26);
+      ctx.restore();
+      }
+      // The lid, floating off: a slab (front + side + top), tilted, with the bow.
+      ctx.save();
+      ctx.translate(bx - 30, by - 62);
+      ctx.rotate(-0.13);
+      const lw = fw + 24;
+      const lh = 44;
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 14;
+      poly([[0, 0], [lw, 0], [lw, lh], [0, lh]], th.BLUE);
+      ctx.restore();
+      poly([[0, 0], [lw, 0], [lw + dx, -dy], [dx, -dy]], shade(th.BLUE, 0.12));
+      poly([[lw, 0], [lw + dx, -dy], [lw + dx, lh - dy], [lw, lh]], shade(th.BLUE, 0.42));
+      poly([[0, 0], [lw, 0], [lw, lh], [0, lh]], th.BLUE);
+      // The ribbon over the lid: across the top (front to back) and down its front + side.
+      const lx0 = lw * 0.46;
+      const lx1 = lx0 + 40;
+      poly([[lx0, 0], [lx1, 0], [lx1 + dx, -dy], [lx0 + dx, -dy]], G);
+      poly([[lx0, 0], [lx1, 0], [lx1, lh], [lx0, lh]], Gd);
+      poly([[lw, lh * 0.32], [lw + dx, lh * 0.32 - dy], [lw + dx, lh * 0.32 - dy + 18], [lw, lh * 0.32 + 18]], Gdd);
+      ctx.strokeStyle = G;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(lw, 0);
+      ctx.lineTo(lw + dx, -dy);
+      ctx.stroke();
+      // The bow, sitting on the middle of the lid's top.
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.4)";
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 5;
+      classicBow(ctx, G, lx0 + 20 + dx / 2, -dy / 2 - 2, 78);
+      ctx.restore();
+      ctx.restore();
+      // Sparkles round the box.
+      [[bx - 34, by - 150, 16], [bx + fw + dx + 10, by - 170, 22], [bx + fw + 30, by - 60, 11], [bx + 40, by - 220, 10], [bx + fw / 2 + 60, by - 250, 13]].forEach(([x, y, r]) => sparkle(ctx, x, y, r, "#fff"));
+    });
+    // The class tag: a white gift tag on a gold string from the box's top corner —
+    // bigger, the words stacked (user, 2026-12-03): "2027" over "CLASS".
+    const tagWords = word("tag").split(/\s+/).filter(Boolean);
+    const tagLines = tagWords.length > 1 ? [tagWords.slice(0, -1).join(" "), tagWords[tagWords.length - 1]] : tagWords;
+    const tfs = 66;
+    ctx.font = MONT(tfs);
+    const tgw = Math.max(...tagLines.map((l) => ctx.measureText(l).width), 60) + 108;
+    const tgh = tagLines.length > 1 ? 168 : 100;
+    const tgx = bx + fw + dx + 46;
+    const tgy = by - 40;
+    piece("tag", { x: tgx - 30, y: tgy - 50, w: tgw + 30, h: tgh + 60 }, () => {
+      ctx.save();
+      ctx.strokeStyle = G;
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(bx + fw + dx - 4, by - dy + 14);
+      ctx.bezierCurveTo(tgx - 30, tgy - 30, tgx - 10, tgy + tgh / 2 + 20, tgx + 32, tgy + tgh / 2);
+      ctx.stroke();
+      ctx.translate(tgx, tgy + tgh / 2);
+      ctx.rotate(0.05);
+      ctx.shadowColor = "rgba(0,0,0,0.5)";
+      ctx.shadowBlur = 20;
+      ctx.shadowOffsetY = 7;
+      ctx.beginPath();
+      ctx.moveTo(0, -tgh / 2 + 34);
+      ctx.lineTo(34, -tgh / 2);
+      ctx.lineTo(tgw, -tgh / 2);
+      ctx.lineTo(tgw, tgh / 2);
+      ctx.lineTo(34, tgh / 2);
+      ctx.lineTo(0, tgh / 2 - 34);
       ctx.closePath();
       ctx.fillStyle = "#fff";
       ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.beginPath();
+      ctx.arc(32, 0, 11, 0, Math.PI * 2);
       ctx.fillStyle = th.INK;
-      ctx.font = MONT(62);
-      ctx.fillText(tag, tx + 38, ty + tagH * 0.72);
-    });
-    // The count: a big gold number, the words stacked beside it.
-    const cy0 = ty + tagH + 132;
-    ctx.font = MONT(140);
-    const n = word("countN");
-    const nw = ctx.measureText(n).width;
-    ctx.font = body(56, 800);
-    const cw = Math.max(ctx.measureText(word("count1")).width, ctx.measureText(word("count2")).width);
-    piece("count", { x: tx - 4, y: cy0 - 112, w: nw + 26 + cw, h: 128 }, () => {
-      ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.6)";
-      ctx.shadowBlur = 16;
-      ctx.fillStyle = th.GOLD;
-      ctx.font = MONT(140);
-      ctx.fillText(n, tx - 4, cy0);
-      const nx = tx + nw + 22;
-      ctx.fillStyle = "#fff";
-      ctx.font = body(56, 800);
-      ctx.fillText(word("count1"), nx, cy0 - 54);
-      ctx.fillStyle = alpha("#ffffff", 0.85);
-      ctx.fillText(word("count2"), nx, cy0 - 2);
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = G;
+      ctx.stroke();
+      ctx.fillStyle = th.INK;
+      ctx.font = MONT(tfs);
+      const lx = 70;
+      if (tagLines.length > 1) {
+        ctx.fillText(tagLines[0], lx, -8);
+        ctx.fillText(tagLines[1], lx, tfs - 4);
+      } else ctx.fillText(tagLines[0] || "", lx, tfs * 0.36);
       ctx.restore();
     });
   } else {
@@ -1617,17 +2018,7 @@ export function drawThumb(ctx, cb) {
       ctx.font = MONT(52);
       ctx.fillText(tag, tx + 35, ty + th0 * 0.71);
     });
-    const line = `${word("countN")} ${word("count1")} ${word("count2")}`;
-    ctx.font = body(46, 800);
-    piece("count", { x: tx + 4, y: ty + th0 + 30, w: ctx.measureText(line).width, h: 52 }, () => {
-      ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.6)";
-      ctx.shadowBlur = 14;
-      ctx.fillStyle = alpha("#ffffff", 0.92);
-      ctx.font = body(46, 800);
-      ctx.fillText(line, tx + 4, ty + th0 + 72);
-      ctx.restore();
-    });
+    // (no commit count — not every commit is covered; user, 2026-12-03)
   }
   if (cb.siteLogo && !hide.site) {
     const img = cb.siteLogo;

@@ -49,6 +49,8 @@ import { useIsMobile, BLUE, GOLD } from "../components/MockDraftKit";
 import useDraftSim, { SPEEDS, DEFAULT_SPEED } from "../components/draftSim/useDraftSim";
 import SimBroadcast, { SIM_CSS, introHeadline } from "../components/draftSim/SimBroadcast";
 import SimResults, { DoubleResults, CarryInterlude } from "../components/draftSim/SimResults";
+import VideoStage, { VIDEO_FRAME, readVideoPref, writeVideoPref } from "../components/draftSim/VideoMode";
+import { createVideoLog } from "../utils/draftSim/videoLog";
 import SavedSims from "../components/draftSim/SavedSims";
 import SimProfile from "../components/draftSim/SimProfile";
 import SimCommunity, { SubTabs } from "../components/draftSim/SimCommunity";
@@ -477,7 +479,11 @@ class SimErrorBoundary extends Component {
 // config.double (the setup screen's 2027 + 2028), first year done: the
 // screen in between instead of results — prepareCarry(leg) readies the
 // next year, onBegin(cfg) starts it.
-export function LiveSim({ data: communityData, config, myGrades, isMobile, contentRef, onRerun, onSettings, onPickTeam, onDone, tabs, onCarry, carryYear, carrying, prepareCarry, onBegin }) {
+// embed: { onSim(s, data) } — the sim inside another screen (NFL Drafthouse's
+// Record Mock, components/drafthouse/MockRecorder.jsx): just the broadcast
+// (the results once it's done) filling its box, nothing counted or saved,
+// and every change of the sim handed to onSim.
+export function LiveSim({ data: communityData, config, myGrades, isMobile, contentRef, onRerun, onSettings, onPickTeam, onDone, tabs, onCarry, carryYear, carrying, prepareCarry, onBegin, embed = null }) {
   // My Board: their grades over the community's (fixed for this run — the
   // sim remounts on every start).
   // A random order (config.order) over the real one.
@@ -507,22 +513,24 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // A re-draft counts for nothing: no usage stats, streak, Sim Profile or badges.
   // (A dynasty draft too — utils/dynastySim: nothing counted, saved or badged.)
   const redraft = isRedraft(data.year) || !!data.dynasty;
-  const uid = redraft ? null : user?.uid || null;
-  const onUserPick = useCallback((event) => countUserPick(uid, data.year, event), [uid, data.year]);
+  // (Embedded — a video being recorded: counted nowhere either.)
+  const quiet = redraft || !!embed;
+  const uid = quiet ? null : user?.uid || null;
+  const onUserPick = useCallback((event) => { if (!quiet) countUserPick(uid, data.year, event); }, [uid, data.year, quiet]);
   const s = useDraftSim(data, { userTeams: config.teams, rounds, speed: config.speed, chatter: config.chatter, seed: config.seed, cpuTrades: config.cpuTrades, variance: config.variance, quick: mock, onUserPick });
   const started = s.phase !== "intro";
-  useEffect(() => { if (started && !redraft) { countSim(uid, "sims"); if (config.carry) countSim(uid, "combos"); countTeams(uid, data.year, config.teams); } }, [started]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (started && !quiet) { countSim(uid, "sims"); if (config.carry) countSim(uid, "combos"); countTeams(uid, data.year, config.teams); } }, [started]); // eslint-disable-line react-hooks/exhaustive-deps
   const finished = s.phase === "done";
   // A 2027-only run the user chose to carry over from its results: the
   // screen in between, as a "2027 + 2028" run gets on its own.
   const [rolling, setRolling] = useState(false);
-  useEffect(() => { if (finished && !redraft) { countSim(uid, "completed"); if (config.carry) countSim(uid, "combosDone"); onDone?.(); } }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (finished && !quiet) { countSim(uid, "completed"); if (config.carry) countSim(uid, "combosDone"); } if (finished && !redraft) onDone?.(); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
   // The signed-in user's Sim Profile (utils/draftSim/simProfile.js), once
   // the draft's finished: any sim keeps their streak going; only a
   // single-team sim on the default settings (speed and chatter aside)
   // goes on the profile. Once a run — and a run finished signed out counts
   // when they sign in from the end screen (its sign-in prompt).
-  const counted = !redraft && onDefaults(config, { maxRounds: classRounds(data.year, data.board), defaultRounds: DEFAULT_ROUNDS, defaultExpanded: EXPANDED_YEARS.includes(data.year) });
+  const counted = !quiet && onDefaults(config, { maxRounds: classRounds(data.year, data.board), defaultRounds: DEFAULT_ROUNDS, defaultExpanded: EXPANDED_YEARS.includes(data.year) });
   const profiled = useRef(false);
   useEffect(() => {
     if (!finished || !uid || profiled.current) return;
@@ -532,8 +540,20 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   }, [finished, uid]); // eslint-disable-line react-hooks/exhaustive-deps
   // Badges (components/draftSim/useSimBadges.js): popped up as they're
   // earned, saved at the end. My Board's ranks don't count for the value ones.
-  const badges = useSimBadges({ sim: s.sim, year: data.year, valueBoard: config.board !== "mine", uid, admin: profile?.role === "admin", off: mock || redraft, double: !!config.carry });
+  const badges = useSimBadges({ sim: s.sim, year: data.year, valueBoard: config.board !== "mine", uid, admin: profile?.role === "admin", off: mock || quiet, double: !!config.carry });
   const toasts = <BadgeToasts queue={badges.queue} onDone={badges.dismiss} isMobile={isMobile} />;
+  // Video mode (admins, desktop — components/draftSim/VideoMode.jsx, the
+  // NFL Drafthouse videos): the run in a camera-ready frame over the team's
+  // colors, with REC logging what happens (utils/draftSim/videoLog.js). Set
+  // on the setup screen (or ?video=1); Exit drops back to the normal layout
+  // mid-run. One log a run, kept through the results.
+  const [video, setVideo] = useState(() => !embed && !isMobile && profile?.role === "admin" && readVideoPref());
+  // Embedded: the sim's every change to the screen around it.
+  useEffect(() => { embed?.onSim?.(s, data); }, [s.sim, s.phase, s.paused]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [vlog] = useState(() => createVideoLog({
+    config: { year: data.year, teams: config.teams, rounds, seed: config.seed, speed: config.speed, cpuTrades: config.cpuTrades, variance: config.variance, board: config.board, mode: config.mode || "sim" },
+    frame: VIDEO_FRAME,
+  }));
   // Mobile, mid-draft: one anchored screen pinned to the viewport — the
   // stage never moves, and only the console's tab scrolls (SimBroadcast).
   // The page itself doesn't scroll (wd-sim-lock), the site footer is
@@ -585,6 +605,25 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
     );
   }
   const interlude = finished && (config.double || rolling) && !config.carry && !!carryYear;
+  if (embed) {
+    return (
+      <div style={{ height: "100%", fontFamily: FONT }}>
+        {finished
+          ? <div className="wd-sim-scroll" style={{ height: "100%", overflowY: "auto" }}>{doneView()}</div>
+          : <div style={{ height: "100%" }}><SimBroadcast s={s} data={data} isMobile={false} onSettings={onSettings} onPickTeam={onPickTeam} fill /></div>}
+      </div>
+    );
+  }
+  if (video) {
+    return (
+      <VideoStage log={vlog} s={s} data={data} team={config.teams[0] || ""} year={data.year} onExit={() => { writeVideoPref(false); setVideo(false); }}>
+        {finished
+          ? <div className="wd-sim-scroll" style={{ height: "100%", overflowY: "auto" }}>{doneView()}</div>
+          : <div style={{ height: "100%" }}><SimBroadcast s={s} data={data} isMobile={false} onSettings={onSettings} onPickTeam={onPickTeam} fill /></div>}
+        {toasts}
+      </VideoStage>
+    );
+  }
   if (finished && !interlude) return <FinalResults>{doneView()}</FinalResults>;
   if (interlude && !isMobile) {
     // Desktop: the screen in between sits in the sim's own frame — the
@@ -714,6 +753,8 @@ const chipStyle = (on) => ({
 function Setup({ admin = false, setup, year, rounds: maxRoundsForYear, onYear, initialTeams, initialBoard, initialOpts, signedIn, myCount, isMobile, names, onStart, starting, onTeams }) {
   const navigate = useNavigate();
   const [teams, setTeams] = useState(() => initialTeams.filter((t) => NFL_TEAMS[t]));
+  // Video mode (admins, desktop): the run in a camera-ready frame with REC (components/draftSim/VideoMode.jsx).
+  const [videoOn, setVideoOn] = useState(() => admin && readVideoPref());
   // "sim" or "mock" (Mock Draft: the same sim with no pause between picks,
   // all 32 by default, exports as a mock draft post). Switching to Mock
   // Draft picks all 32 and back restores the teams from before.
@@ -940,6 +981,15 @@ function Setup({ admin = false, setup, year, rounds: maxRoundsForYear, onYear, i
           </div>
         )}
 
+        {admin && !isMobile && (
+          <div style={{ marginTop: 18, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <button onClick={() => { writeVideoPref(!videoOn); setVideoOn(!videoOn); }} aria-pressed={videoOn} style={chipStyle(videoOn)}>🎬 Video Mode</button>
+            <span style={{ color: "#8b9bb4", fontSize: 12, fontFamily: BODY }}>
+              {videoOn ? `On — the draft opens in a camera-ready frame for ${teams[0] ? NFL_TEAMS[teams[0]] : "your team"}, with REC to log it for the NFL Drafthouse studio (Admin → Videos → Packages).` : "Admins: record an NFL Drafthouse video."}
+            </span>
+          </div>
+        )}
+
         <button onClick={() => onStart({ mode, teams, baseRounds: rounds, speed, chatter, board, expanded, orderMode, orderMap: orderMode === "custom" ? orderMap : null, cpuTrades: mode === "mock" || redraft ? "off" : cpuTrades, variance, double: double && !!doubleYear })} disabled={starting} style={{
           marginTop: 20, width: "100%", border: "none", borderRadius: 14, padding: isMobile ? "15px 18px" : "18px 22px", cursor: starting ? "wait" : "pointer",
           background: `linear-gradient(90deg, ${GOLD}, #ffcc66)`, color: "#fff", fontFamily: FONT, fontWeight: 900, fontSize: isMobile ? 16 : 20, letterSpacing: "0.08em",
@@ -1047,5 +1097,36 @@ function SimHero({ isMobile, year }) {
         </p>
       </div>
     </div>
+  );
+}
+
+
+// NFL Drafthouse's Record Mock (components/drafthouse/MockRecorder.jsx): the
+// Draft Sim for one team on the default settings, inside the recorder's
+// film window. A new runKey = a new run (a fresh seed). onSim(s, data) on
+// every change. Admin only — nothing counted, saved or badged.
+export function EmbeddedSim({ team, year = SIM_YEAR, runKey = 0, onSim }) {
+  const [setup, setSetup] = useState(null);
+  const [data, setData] = useState(null);
+  const [expanded, setExpanded] = useState(null);
+  const [error, setError] = useState("");
+  const wantExpanded = EXPANDED_YEARS.includes(year);
+  useEffect(() => {
+    let live = true;
+    Promise.all([loadSimSetup(year), loadSimData(year), wantExpanded ? loadExpandedBoard(year) : null])
+      .then(([st, d, ex]) => { if (!live) return; if (d.headshots) setHeadshotOverrides(d.headshots); setSetup(st); setData(d); setExpanded(ex); })
+      .catch((e) => { console.error("Embedded sim error:", e); if (live) setError(e.message || "Couldn't load the sim."); });
+    return () => { live = false; };
+  }, [year, wantExpanded]);
+  const config = useMemo(() => (setup && team ? {
+    teams: [team], baseRounds: DEFAULT_ROUNDS, rounds: roundsFor(setup.order, [team], DEFAULT_ROUNDS),
+    speed: DEFAULT_SPEED, chatter: DEFAULT_CHATTER, board: defaultBoard(year), seed: newSeed(), expanded: wantExpanded,
+    ...(isRedraft(year) ? { cpuTrades: "off" } : {}),
+  } : null), [setup, team, year, wantExpanded, runKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (error) return <div style={{ color: "#ff8a9a", padding: 20, fontFamily: FONT }}>{error}</div>;
+  if (!config || !data) return <div style={{ color: "#8b9bb4", padding: 20, fontFamily: FONT }}>Loading the Draft Sim…</div>;
+  return (
+    <LiveSim key={config.seed} data={expanded ? { ...data, board: expanded } : data} config={config} myGrades={null} isMobile={false}
+      onRerun={() => {}} onSettings={() => {}} onPickTeam={() => {}} embed={{ onSim }} />
   );
 }

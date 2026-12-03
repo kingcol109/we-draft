@@ -329,6 +329,9 @@ for (const doc of allTeams) {
       { path: `/events/${ev}/2027/participants`, priority: 0.6, lastmod: today },
     ]),
     { path: "/events/combine/2027/results", priority: 0.65, lastmod: today },
+    // Draft declarations: the early-entrant tracker + the out-of-eligibility list.
+    { path: "/events/declarations/2027", priority: 0.7, lastmod: today },
+    { path: "/events/declarations/2027/out-of-eligibility", priority: 0.6, lastmod: today },
     // Senior Bowl Top Performers (WX content) — the latest only; editions are noindex.
     { path: "/events/senior-bowl/2027/performances", priority: 0.65, lastmod: today },
     ...["qb", "rb", "wr", "te", "ol", "edge", "dl", "lb", "db"].map((pos) => ({ path: `/events/combine/2027/results/${pos}`, priority: 0.5, lastmod: today })),

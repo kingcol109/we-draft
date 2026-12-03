@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, lazy, Suspense } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from "react";
 import { useAuth } from "../context/AuthContext";
 import { Link, useSearchParams } from "react-router-dom";
 import { wePickHref } from "../utils/wePickRoutes";
@@ -142,6 +142,17 @@ export default function UserProfile() {
     .concat(hasBeta ? [["beta", "Beta"]] : [], [HUB_TABS[HUB_TABS.length - 1]])
     .concat(role === "writer" ? [["articles", "My Articles"]] : []);
   const tab = tabs.some(([k]) => k === params.get("tab")) ? params.get("tab") : "feed";
+  // Phones: the tab strip scrolls sideways — keep the open tab in view (a
+  // link to ?tab=messages lands with Messages showing, not off to the right).
+  const tabsEl = useRef(null);
+  const showTab = useCallback((el, k) => {
+    const b = el?.querySelector(`[data-tab="${k}"]`);
+    if (!b) return;
+    const left = b.offsetLeft; // the strip is position: relative
+    if (left < el.scrollLeft || left + b.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.max(0, left - 16);
+  }, []);
+  const tabsRef = useCallback((el) => { tabsEl.current = el; if (el) showTab(el, tab); }, [tab, showTab]);
+  useEffect(() => { showTab(tabsEl.current, tab); }, [tab, showTab]);
   const openTab = (k) => setParams(k === "feed" ? {} : { tab: k }, { replace: true });
   const [simView, setSimView] = useState("profile");
   const [branding, setBranding] = useState({});
@@ -486,21 +497,22 @@ export default function UserProfile() {
         <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 16 }}>
           <div style={{ width: isMobile ? 54 : 64, height: isMobile ? 54 : 64, borderRadius: "50%", background: GOLD, color: "#0b2545", fontSize: isMobile ? 24 : 28, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", border: "3px solid #fff", flexShrink: 0 }}>{initial}</div>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: isMobile ? 22 : 26, fontWeight: 900, lineHeight: 1.1, overflowWrap: "anywhere" }}>
-              {displayedUsername || user.email}
-              {verified && <img src={verifiedBadge} alt="Verified" style={{ width: 20, height: 20 }} />}
+            {/* One line: a long name gets a smaller size on phones, then an ellipsis — never broken mid-word. */}
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: isMobile ? ((displayedUsername || user.email || "").length > 14 ? 18 : 22) : 26, fontWeight: 900, lineHeight: 1.15 }}>
+              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayedUsername || user.email}</span>
+              {verified && <img src={verifiedBadge} alt="Verified" style={{ width: 20, height: 20, flexShrink: 0 }} />}
             </div>
-            <div style={{ marginTop: 4, fontSize: 13, fontWeight: 700, color: "rgba(255,255,255,.75)", fontFamily: "Arial, sans-serif" }}>{user.email}</div>
+            <div style={{ marginTop: 4, fontSize: 13, fontWeight: 700, color: "rgba(255,255,255,.75)", fontFamily: "Arial, sans-serif", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user.email}</div>
           </div>
           {role === "admin" && (
             <button onClick={() => { window.location.href = "/admin"; }} style={{ flexShrink: 0, background: GOLD, color: "#0b2545", border: "none", borderRadius: 999, padding: "8px 14px", fontWeight: 900, fontSize: 11, letterSpacing: "0.08em", cursor: "pointer" }}>ADMIN</button>
           )}
         </div>
-        <div role="tablist" className="wd-hub-tabs" style={{ position: "relative", display: "flex", gap: isMobile ? 20 : 26, marginTop: 18, overflowX: "auto", scrollbarWidth: "none" }}>
+        <div role="tablist" ref={tabsRef} className="wd-hub-tabs" style={{ position: "relative", display: "flex", gap: isMobile ? 20 : 26, marginTop: 18, overflowX: "auto", scrollbarWidth: "none" }}>
           {tabs.map(([k, label]) => {
             const on = tab === k;
             return (
-              <button key={k} role="tab" aria-selected={on} onClick={() => openTab(k)} style={{ flexShrink: 0, background: "none", border: "none", borderBottom: `3px solid ${on ? GOLD : "transparent"}`, padding: "10px 0 9px", color: on ? "#fff" : "rgba(255,255,255,.65)", fontSize: 13, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit" }}>
+              <button key={k} role="tab" data-tab={k} aria-selected={on} onClick={() => openTab(k)} style={{ flexShrink: 0, background: "none", border: "none", borderBottom: `3px solid ${on ? GOLD : "transparent"}`, padding: "10px 0 9px", color: on ? "#fff" : "rgba(255,255,255,.65)", fontSize: 13, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit" }}>
                 {label}
                 {k === "feed" && badge(feedNew)}
                 {k === "friends" && badge(pendingFriendRequests)}

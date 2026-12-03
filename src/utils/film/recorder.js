@@ -70,12 +70,18 @@ export async function listDevices() {
   return { cams: all.filter((d) => d.kind === "videoinput"), mics: all.filter((d) => d.kind === "audioinput") };
 }
 
-/** The webcam + mic, one stream. A voice, not a call: no echo cancelling (it
- *  dulls the voice), noise suppression on. */
+/** The webcam + mic, one stream. The mic is raw, like OBS (user, 2026-12-01:
+ *  "copy OBS" — its mic sources have no filters): Chrome's call processing is
+ *  all off. Auto gain made the room noise swell in every pause and the voice
+ *  level ride up and down; noise suppression gated the background in and out. */
 export function openCamera({ camId = "", micId = "" } = {}) {
   return navigator.mediaDevices.getUserMedia({
     video: { ...(camId ? { deviceId: { exact: camId } } : {}), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
-    audio: { ...(micId ? { deviceId: { exact: micId } } : {}), echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    audio: {
+      ...(micId ? { deviceId: { exact: micId } } : {}),
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false, voiceIsolation: false,
+      channelCount: 1, sampleRate: { ideal: 48000 },
+    },
   });
 }
 export const stopStream = (s) => s?.getTracks().forEach((t) => t.stop());

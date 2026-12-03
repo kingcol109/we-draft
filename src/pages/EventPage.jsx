@@ -14,6 +14,10 @@
 //                  team for the all-star games, by school for pro days.
 //   results        Combine only: every player's measurements and testing,
 //                  sortable, by position (/results/qb).
+// Declarations (/events/declarations/{year}) is a tracker, not an event: the
+// early entrants (no tab) and the players out of eligibility
+// (/out-of-eligibility), straight from the players docs (utils/events.js
+// fetchDeclarations).
 // Participants and results: events/{year} (Admin → Events). Dates:
 // utils/draftCalendar.js. Each player links to his page, each school to its.
 import { useRef, useState, useEffect, useLayoutEffect } from "react";
@@ -28,8 +32,9 @@ import { portalTeamSlug } from "../utils/portalTeams";
 import SeniorBowlPerformances from "../components/events/SeniorBowlPerformances";
 import {
   EVENT_PAGES, EVENT_YEARS, EVENT_POSITIONS, eventPath, eventDates, proDaySchedule, participantsOf, byLastName, playerHref, schoolHref, useEventYear,
-  fetchCombineIndex, fetchCombineYear, isPastCombineYear, useAsync,
+  fetchCombineIndex, fetchCombineYear, isPastCombineYear, useAsync, fetchDeclarations, yearsForgone,
 } from "../utils/events";
+import { ELIGIBILITY_DISCLAIMER } from "../utils/eligibility";
 import { formatCombine, COMBINE_EVENT_YEAR, COMBINE_FIRST_YEAR } from "../utils/combineData";
 import { PositionTabs, CombineAllPositions, CombinePositionProfile, useCombineProfiles, PROFILE_POSITIONS, POSITION_NAMES, combinePosPath, combineDrillPath, combineHeadline, drillFromSlug, DRILL_PAGES } from "../components/events/CombineProfiles";
 import {
@@ -46,6 +51,7 @@ const TABS = {
   "senior-bowl": [["", "Overview"], ["participants", "Participants"], ["performances", "Top Performers"]],
   "east-west-bowl": [["", "Overview"], ["participants", "Participants"]],
   "pro-days": [["", "Schedule"], ["participants", "Participants"]],
+  declarations: [["", "Early Entrants"], ["out-of-eligibility", "Out of Eligibility"]],
 };
 // The results table's columns (historicalStats STAT_METRICS, by key).
 const RESULT_COLS = ["height", "weight", "arm", "hand", "forty", "vertical", "broad", "bench", "threeCone", "shuttle"]
@@ -73,7 +79,9 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
   const past = isCombine && !hub && year >= COMBINE_FIRST_YEAR && year < COMBINE_EVENT_YEAR;
   const combineIndex = useAsync(() => (isCombine ? fetchCombineIndex() : null), isCombine ? "index" : "none");
   const pastRows = useAsync(() => (past ? fetchCombineYear(year) : null), past ? `y${year}` : "none");
-  const data = useEventYear(EVENT_YEARS.includes(year) ? year : null);
+  const isDecl = event === "declarations";
+  const decl = useAsync(() => (isDecl && EVENT_YEARS.includes(year) ? fetchDeclarations(year) : null), isDecl ? `d${year}` : "none");
+  const data = useEventYear(EVENT_YEARS.includes(year) && !isDecl ? year : null);
   const contentRef = useRef(null);
   const badgeFor = useProDayBadges(event === "pro-days");
 
@@ -83,11 +91,11 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
   // (Top Performers takes an edition date where the others take a position.)
   const perfEdition = tab === "performances" ? String(posParam || "") : "";
   if (perfEdition && !/^\d{4}-\d{2}-\d{2}$/.test(perfEdition)) return <Navigate to={eventPath(event, year, tab)} replace />;
-  if (!tabs.some(([k]) => k === tab) || (pos && !perfEdition && (!tab || !EVENT_POSITIONS.includes(pos)))) return <Navigate to={eventPath(event, year)} replace />;
+  if (!tabs.some(([k]) => k === tab) || (pos && !perfEdition && (!tab || isDecl || !EVENT_POSITIONS.includes(pos)))) return <Navigate to={eventPath(event, year, isDecl ? tab : "")} replace />;
 
   // A–Z by last name, past years too (their rows come sorted by full name).
-  const people = past ? [...(pastRows || [])].sort(byLastName) : participantsOf(data, event);
-  const loading = past ? pastRows === undefined : data === null;
+  const people = past ? [...(pastRows || [])].sort(byLastName) : isDecl ? (tab ? decl?.out : decl?.early) || [] : participantsOf(data, event);
+  const loading = past ? pastRows === undefined : isDecl ? !decl : data === null;
   const schedule = event === "pro-days" ? proDaySchedule(data) : [];
   const dates = past ? { entries: [], start: null, end: null } : eventDates(event);
   // Pro days start with the first school's (or the "Pro Days Start" day).
@@ -99,7 +107,16 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
   const base = `${year} ${past ? "NFL Combine" : ev.name}`;
   // The current Combine and the all-star games: "{what} | {year} {event} Updates".
   const updates = `${base} Updates`;
-  const seo = isCombine && !past ? {
+  // Declarations (user, 2026-12-03): "{year} NFL Draft Declarations | Early
+  // Entrants", no site suffix; the count joins the description once loaded.
+  const declCount = decl ? (tab ? decl.out : decl.early).length : 0;
+  const seo = isDecl ? (tab ? {
+    title: `${year} NFL Draft Declarations | Out of Eligibility`,
+    description: `${declCount ? `${declCount} players` : "Every player"} headed to the ${year} NFL Draft with no college eligibility left after the ${year - 1} season, by position and school, with We-Draft.com scouting profiles.`,
+  } : {
+    title: `${year} NFL Draft Declarations | Early Entrants`,
+    description: `Tracking every underclassman declaring early for the ${year} NFL Draft${declCount ? ` (${declCount} so far)` : ""}: who's in, when they declared, their school, position and the eligibility they're giving up.`,
+  }) : isCombine && !past ? {
     title: tab === "results" ? `${pos ? `${posName} Results` : "40 Times and Testing Results"} | ${updates}`
       : tab === "participants" ? `${pos ? `${posName} Invites` : "Invite List"} | ${updates}`
         : `${base} Schedule and Draft Updates`,
@@ -129,7 +146,21 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
       : past ? `The ${base}: every player's 40-yard dash, vertical, broad jump, bench, 3-cone, shuttle and measurements — drafted and undrafted — plus the top performers in each drill.`
         : `${ev.about} ${start ? `${rangeLabel({ start, finish: end || start })}${ev.location ? ` · ${ev.location}` : ""}.` : ""}`;
   const url = `${SITE}${eventPath(event, year, tab, pos)}`;
-  const jsonLd = !tab && start && event !== "pro-days" ? {
+  // Declarations: the list itself, plus breadcrumbs.
+  const jsonLd = isDecl ? [
+    {
+      "@context": "https://schema.org", "@type": "ItemList", name: title, description, url, numberOfItems: people.length,
+      itemListElement: people.map((p, i) => ({
+        "@type": "ListItem", position: i + 1,
+        item: { "@type": "Person", name: p.name, ...(p.slug ? { url: `${SITE}/player/${p.slug}` } : {}), ...(p.position ? { jobTitle: p.position } : {}), ...(p.school ? { affiliation: { "@type": "CollegeOrUniversity", name: p.school } } : {}) },
+      })),
+    },
+    {
+      "@context": "https://schema.org", "@type": "BreadcrumbList",
+      itemListElement: [["Events", "/events"], [`${year} Draft Declarations`, eventPath(event, year)], ...(tab ? [["Out of Eligibility", eventPath(event, year, tab)]] : [])]
+        .map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: `${SITE}${path}` })),
+    },
+  ] : !tab && start && event !== "pro-days" ? {
     "@context": "https://schema.org", "@type": "SportsEvent", name: base, description: ev.about,
     startDate: start.toISOString().slice(0, 10), endDate: (end || start).toISOString().slice(0, 10), url,
     eventStatus: "https://schema.org/EventScheduled", eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
@@ -166,7 +197,11 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
           {tab && <><span>›</span><span style={{ color: "#5a6475" }}>{tabs.find(([k]) => k === tab)?.[1]}{pos ? ` · ${pos}` : ""}</span></>}
         </nav>
 
-        <Hero ev={ev} year={year} start={start} end={end} now={now} isMobile={isMobile} count={people.length} schools={schedule.length} past={past} />
+        {isDecl ? (
+          <Hero ev={ev} year={year} now={now} isMobile={isMobile} kicker={`Road to the ${year} NFL Draft`} title={`${year} Draft Declarations`}
+            note="Early entrants and players out of eligibility"
+            pills={decl ? [`${decl.early.length} declared early`, `${decl.out.length} out of eligibility`] : []} />
+        ) : <Hero ev={ev} year={year} start={start} end={end} now={now} isMobile={isMobile} count={people.length} schools={schedule.length} past={past} />}
 
         {/* Tabs */}
         {/* Phones: the tabs share the width (three fit — Senior Bowl's Top Performers used to run off). */}
@@ -178,7 +213,7 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
                 padding: isMobile ? "9px 6px" : "10px 18px", fontSize: isMobile ? 11.5 : 13, fontWeight: 900, letterSpacing: isMobile ? "0.02em" : "0.06em", textTransform: "uppercase",
                 ...(isMobile ? { flex: "1 0 auto", textAlign: "center" } : {}),
                 textDecoration: "none", whiteSpace: "nowrap", color: on ? ev.color : "#5a6475", borderBottom: `3px solid ${on ? ev.color : "transparent"}`,
-              }}>{label}{k === "participants" && people.length ? ` (${people.length})` : ""}</Link>
+              }}>{label}{k === "participants" && people.length ? ` (${people.length})` : ""}{isDecl && decl ? ` (${(k ? decl.out : decl.early).length})` : ""}</Link>
             );
           })}
         </div>
@@ -187,6 +222,8 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
 
         {loading ? (
           <div style={{ padding: 30, textAlign: "center", color: "#8a94a6", fontWeight: 800 }}>Loading…</div>
+        ) : isDecl ? (
+          <Declarations key={tab} ev={ev} year={year} tab={tab} people={people} isMobile={isMobile} />
         ) : tab === "results" ? (
           <Results ev={ev} year={year} people={people} pos={pos} isMobile={isMobile} past={past} />
         ) : tab === "performances" ? (
@@ -208,7 +245,7 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
 }
 
 // ── Hero: logo, name, dates, countdown to the first day ──
-function Hero({ ev, year, start, end, now, isMobile, count, schools, past, title, kicker, note, titleAs = "h1" }) {
+function Hero({ ev, year, start, end, now, isMobile, count, schools, past, title, kicker, note, pills = [], titleAs = "h1" }) {
   const today = startOfToday();
   const over = end && today > end;
   const live = start && !over && now >= start;
@@ -231,6 +268,7 @@ function Hero({ ev, year, start, end, now, isMobile, count, schools, past, title
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, justifyContent: isMobile ? "center" : "flex-start" }}>
             {count > 0 && <Pill>{count} {ev.slug === "combine" && !past ? "invited" : "players"}</Pill>}
             {schools > 0 && <Pill>{schools} schools</Pill>}
+            {pills.map((t) => <Pill key={t}>{t}</Pill>)}
           </div>
         </div>
       </div>
@@ -555,6 +593,70 @@ function PlayerList({ people }) {
                 {p.school ? <Link to={schoolHref(p.school)} style={{ color: "inherit", textDecoration: "none" }}>{p.school}</Link> : "—"}
               </span>
             </span>
+            <span style={{ fontSize: 11, fontWeight: 900, color: "#3a4352", background: "#eef2f7", borderRadius: 6, padding: "3px 7px" }}>{p.position || "—"}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Declarations: early entrants (no tab) / out of eligibility ──
+function Declarations({ ev, year, tab, people, isMobile }) {
+  const [pos, setPos] = useState("");
+  const early = !tab;
+  const shown = pos ? people.filter((p) => p.position === pos) : people;
+  const intro = early
+    ? `Underclassmen who have declared for the ${year} NFL Draft, newest first. Each one still had college eligibility left. The years shown are the seasons he's giving up.`
+    : `Players in the ${year} draft class whose college eligibility runs out after the ${year - 1} season. They're headed to the draft whether they announce it or not.`;
+  return (
+    <>
+      <p style={{ margin: "0 0 14px", fontSize: isMobile ? 14 : 15, fontWeight: 600, color: "#3a4352", lineHeight: 1.6, fontFamily: BODY_FONT }}>{intro}</p>
+      {people.length ? (
+        <>
+          <PosChips ev={ev} year={year} tab={tab} pos={pos} people={people} onPick={setPos} />
+          <div style={{ background: "#fff", border: "1px solid #e2e7ef", borderRadius: 14, overflow: "hidden" }}>
+            <DeclarationList people={shown} year={year} early={early} />
+          </div>
+          {!shown.length && <Empty ev={ev}>No {POS_NAMES[pos]?.toLowerCase() || pos}s yet.</Empty>}
+        </>
+      ) : (
+        <Empty ev={ev}>{early ? "No underclassmen have declared yet. Players show up here as they announce." : "No players listed yet."}</Empty>
+      )}
+      <p style={{ margin: "12px 2px 0", fontSize: 12, fontWeight: 600, color: "#8a94a6", lineHeight: 1.5, fontFamily: BODY_FONT }}>{ELIGIBILITY_DISCLAIMER}</p>
+    </>
+  );
+}
+
+// PlayerList's rows, plus (early entrants) the day he declared and the
+// seasons he's giving up.
+function DeclarationList({ people, year, early }) {
+  const brands = useSchools(people.map((p) => p.school));
+  return (
+    <div>
+      {people.map((p, i) => {
+        const href = playerHref(p);
+        const logo = brands[p.school]?.Logo1;
+        const forgone = early ? yearsForgone(p, year) : null;
+        return (
+          <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: i ? "1px solid #eef1f5" : "none" }}>
+            <span style={{ width: 28, height: 28, flexShrink: 0, display: "grid", placeItems: "center" }}>
+              {logo ? <img src={logo} alt="" loading="lazy" style={{ width: 28, height: 28, objectFit: "contain" }} /> : null}
+            </span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: "block", fontSize: 14, fontWeight: 900, color: "#1c2330", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {href ? <Link to={href} style={{ color: "inherit", textDecoration: "none" }}>{p.name}</Link> : p.name}
+              </span>
+              <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#6b7685", fontFamily: BODY_FONT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {p.school ? <Link to={schoolHref(p.school)} style={{ color: "inherit", textDecoration: "none" }}>{p.school}</Link> : "—"}
+                {early && p.declaredAt ? ` · Declared ${MON(p.declaredAt)} ${p.declaredAt.getDate()}` : ""}
+              </span>
+            </span>
+            {forgone > 0 && (
+              <span title={`Giving up ${forgone} season${forgone === 1 ? "" : "s"} of college eligibility`} style={{ fontSize: 11, fontWeight: 900, color: "#8a5a00", background: "#fff4d6", borderRadius: 6, padding: "3px 7px", whiteSpace: "nowrap" }}>
+                {forgone} yr{forgone === 1 ? "" : "s"} left
+              </span>
+            )}
             <span style={{ fontSize: 11, fontWeight: 900, color: "#3a4352", background: "#eef2f7", borderRadius: 6, padding: "3px 7px" }}>{p.position || "—"}</span>
           </div>
         );

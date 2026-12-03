@@ -504,6 +504,7 @@ export default function Navbar() {
                   <NavMenuItem to="/events" icon="calendar" title="Draft Calendar" note="Bowls, the Combine, pro days and more" featured onClick={close} />
                   <NavMenuItem to="/events/combine" icon="stopwatch" title="NFL Combine" note="Results, drill rankings, all-time bests" onClick={close} />
                   <NavMenuItem to="/events/pro-days" icon="shield" title="Pro Days" note="Every school's pro day date and results" onClick={close} />
+                  <NavMenuItem to="/events/declarations" icon="doc" title="Draft Declarations" note="Underclassmen who've declared, and who's out of eligibility" onClick={close} />
                   <NavMenuItem to="/risers" icon="trend" title="Draft Risers" note="Who's climbing boards this week" onClick={close} />
                 </>
               )}
@@ -567,13 +568,15 @@ export default function Navbar() {
             {/* Kept deliberately short — just the primary destinations. The
                 draft-year/position filtering lives on the Community Board
                 page itself now (its own mobile dropdowns), not here. */}
-            {/* Five items only (user call, 2026-11-22): these four sections
-                plus Profile below; each section page links to its sub-pages. */}
+            {/* Short on purpose (user call, 2026-11-22): the main sections plus
+                Profile below; each section page links to its sub-pages.
+                Mock Drafts added 2026-12-03 (user). */}
             {[
               { path: "/community", label: "Community Board" },
               { path: "/cfb", label: "CFB" },
               { path: "/nfl", label: "NFL" },
               { path: "/events", label: "Draft" },
+              { path: "/mocks", label: "Mock Drafts" },
             ].map((l) => (
               <Link key={l.path} to={l.path} className="mobile-nav-link" onClick={() => setMenuOpen(false)}>
                 {l.label}

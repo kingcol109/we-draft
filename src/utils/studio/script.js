@@ -23,8 +23,11 @@ export const mmss = (sec) => {
 
 // The parts of a section's script: the section's own box (its open / lead-in),
 // then one per trait for strengths and weaknesses. → [{ id, label, key? }]
+// A section can bring its own parts (seg.parts: [{ id, label }] — NFL
+// Drafthouse's targets, a box per player).
 export function scriptParts(seg, bd) {
   const parts = [{ id: seg.key, label: null }];
+  if (Array.isArray(seg.parts)) seg.parts.forEach((x) => parts.push({ id: x.id, label: x.label, key: !!x.key }));
   if (seg.key === "strengths" || seg.key === "weaknesses") {
     (bd?.[seg.key] || []).forEach((tr) => parts.push({ id: `${seg.key}:${tr.title}`, label: tr.title, key: !!tr.key }));
   }

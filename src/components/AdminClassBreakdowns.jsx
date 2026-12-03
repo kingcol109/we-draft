@@ -2,23 +2,26 @@
 //
 // Admin → Videos → Graphics → Recruiting Wrap-Up (user, 2026-11-27; built
 // as "Class Breakdowns"): the graphics package for videos breaking down a
-// college team's 2027 recruiting class — one side of the ball per video
-// (10–15 players), in the team's colors with a very light Christmas touch
+// college team's 2027 recruiting class — one video a school about the
+// players picked (user, 2026-12-03; it was one side of the ball per video),
+// in the team's colors with a very light Christmas touch
 // (components/classBreakdown/draw.js):
 //
 //   Thumbnail         the class as a gift — its own download (PNG)
-//   01 Class map      every commit flying in to campus (PNG)
-//   then per player   his intro — the map opens on the school's home city
+//   (the video opens on a 15 s montage — built in the EDIT studio)
+//   per player        his intro — the map opens on the school's home city
 //                     and flies to his hometown — ending on his film frame
 //                     (a transparent ProRes 4444 .mov), and that film frame
 //                     (PNG, the film and face cam windows cut out).
+//   then Class map    every commit flying in to campus (PNG) and
+//   By the Numbers    the whole class — both at the END (user, 2026-12-03).
 //
 // The class: the team's 2027 commits from its recruiting map snapshot
 // (compSnapshots/_mapRecruits_{slug} — CFBD, with hometown coordinates),
-// heights / weights from the recruits. Each player is on offense or
-// defense by position (an ATH or a specialist is set by hand); the order
-// is stars, then national rank, and can be moved. Order / sides are kept
-// in this browser per school.
+// heights / weights from the recruits. ONE video a school (user,
+// 2026-12-03 — no more offense / defense videos) about the players ticked
+// "In the video" (NO ONE until ticked — user, 2026-12-03: the players to talk about get added), in the ↑↓ order
+// here (ticked players join at the bottom; not position by position any more). Kept in this browser per school.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { db } from "../firebase";
@@ -30,7 +33,7 @@ import { encodeMov } from "../utils/movEncoder";
 import WeDraftLogo from "../assets/Logo2.png";
 import ClassStudio from "./classBreakdown/ClassStudio";
 import { getCutout, saveCutout } from "../utils/cutoutStore";
-import { DEFAULT_CUT_POS, THUMB_PIECES, THUMB_TEXT, thumbDefaults, drawFilm, drawIntro, drawNumbers, drawThumb, drawTitle, trimImage, fileBase, groupOf, groupRank, GROUP_LABELS, H, HOLD_SECONDS, INTRO_SECONDS, miles, DEFENSE, OFFENSE, POS_NAMES, teamTheme, VID, W } from "./classBreakdown/draw";
+import { DEFAULT_CUT_POS, THUMB_PIECES, THUMB_TEXT, thumbDefaults, drawFilm, drawIntro, drawNumbers, drawThumb, trimImage, fileBase, groupRank, H, HOLD_SECONDS, INTRO_SECONDS, miles, POS_NAMES, teamTheme, VID, W } from "./classBreakdown/draw";
 
 const YEAR = 2027;
 const FPS = 30;
@@ -44,14 +47,12 @@ const lbl = { fontSize: 11, fontWeight: 900, textTransform: "uppercase", letterS
 const NO_EDITS = {};
 const box = { display: "grid", gap: 8, padding: 12, border: "1px solid #e3e8ef", borderRadius: 10, background: "#fff" };
 const norm = (s) => String(s || "").toLowerCase().replace(/\b(jr|sr|ii|iii|iv)\b\.?/g, "").replace(/[^a-z]/g, "");
-const sideOf = (pos) => (OFFENSE.includes(pos) ? "offense" : DEFENSE.includes(pos) ? "defense" : pos === "ATH" ? "offense" : "skip");
 const prefsKey = (school) => `wd.classbd.${portalTeamSlug(school)}`;
 const loadPrefs = (school) => { try { return JSON.parse(localStorage.getItem(prefsKey(school)) || "{}"); } catch { return {}; } };
 
 export default function AdminClassBreakdowns() {
   const [schools, setSchools] = useState([]);
   const [school, setSchool] = useState("Florida State");
-  const [side, setSide] = useState("defense");
   const [rows, setRows] = useState(null);
   const [extra, setExtra] = useState({}); // norm name → { ht, wt }
   const [prefs, setPrefs] = useState(() => loadPrefs("Florida State")); // { sides: { name: side }, order: [names] }
@@ -85,7 +86,7 @@ export default function AdminClassBreakdowns() {
       .then((d) => { if (!c) setRows((d.exists() ? d.data().rows || [] : []).filter((r) => r.y === YEAR && r.la != null && r.lo != null)); })
       .catch((e) => { if (!c) { setRows([]); setMsg(e.message); } });
     getDocs(query(collection(db, "recruits"), where("RecruitClass", "==", String(YEAR)), where("Commitment", "==", school)))
-      .then((s) => { if (!c) setExtra(Object.fromEntries(s.docs.map((x) => { const r = x.data(); return [norm(`${r.First}${r.Last}`), { ht: r.Height || "", wt: r.Weight || "" }]; }))); })
+      .then((s) => { if (!c) setExtra(Object.fromEntries(s.docs.map((x) => { const r = x.data(); return [norm(`${r.First}${r.Last}`), { ht: r.Height || "", wt: r.Weight || "", pid: r.promotedPlayerId || "" }]; }))); })
       .catch(() => {});
     return () => { c = true; };
   }, [school]);
@@ -110,11 +111,13 @@ export default function AdminClassBreakdowns() {
   // player (a roster player's action shot, an uploaded PNG, or a pasted
   // link), where he sits and how big, outline / glow, his name tag, the
   // words, each piece moved / sized, pieces shown or hidden.
-  const T = prefs.thumb?.[side] || NO_EDITS;
+  // (an old offense / defense thumbnail's edits carry over until this one is changed)
+  const thumbOf = (p) => p.thumb?.all || p.thumb?.defense || p.thumb?.offense || null;
+  const T = thumbOf(prefs) || NO_EDITS;
   const setThumb = (patch) => setPrefs((p) => {
-    const cur0 = p.thumb?.[side] || {};
+    const cur0 = thumbOf(p) || {};
     const next = typeof patch === "function" ? patch(cur0) : patch;
-    return { ...p, thumb: { ...(p.thumb || {}), [side]: { ...cur0, ...next } } };
+    return { ...p, thumb: { ...(p.thumb || {}), all: { ...cur0, ...next } } };
   });
   const cutPref = T.cut || prefs.cut || null; // prefs.cut: the school-wide pick from before
   const cutSource = cutPref?.upload ? "upload" : cutPref?.link ? "link" : "roster";
@@ -151,11 +154,7 @@ export default function AdminClassBreakdowns() {
     else if (shot?.url) loadImage(shot.url).then(use);
     return () => { c = true; };
   }, [cutSource, cutPref?.upload, cutPref?.link, shot?.url]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The small label on the thumbnail: #32 OUSMANE KROMAH · RB — typed over in the editor.
-  const rosterHit = roster.find((r) => r.id === cutId);
-  const cutName = cutSource !== "roster" ? cutPref?.name || "" : cutMeta?.name || rosterHit?.name || (cutId === "row_196" ? "Ousmane Kromah" : "");
-  const autoLabel = cutSource !== "roster" ? cutName : cutName ? [cutMeta?.jersey ? `#${cutMeta.jersey}` : "", cutName, rosterHit?.pos ? `· ${rosterHit.pos}` : ""].filter(Boolean).join(" ") : "";
-  const cutLabel = String(T.text?.label ?? "").trim() || autoLabel;
+  const cutRecruit = cutPref?.recruit || ""; // a 2027 commit picked for the thumbnail (user, 2026-12-03)
   const setCut = (patch) => setThumb({ cut: { id: cutId, url: shot?.url || "", flip, ...(cutPref || {}), ...patch } });
   // Upload a cutout PNG (kept in this browser) / use a pasted link.
   const fileRef = useRef(null);
@@ -165,15 +164,15 @@ export default function AdminClassBreakdowns() {
     try {
       const key = await saveCutout(f);
       const name = f.name.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").trim();
-      setThumb({ cut: { id: "", upload: key, flip: false, name } });
-      setMsg(`Using ${f.name} — kept in this browser. Type his name in "Name tag".`);
+      setThumb({ cut: { id: "", upload: key, flip: false, name: cutRecruit || name, ...(cutRecruit ? { recruit: cutRecruit } : {}) } });
+      setMsg(`Using ${f.name} — kept in this browser.${cutRecruit ? "" : ` Type his name in "Name tag".`}`);
       pick({ kind: "thumb" });
     } catch (e) { setMsg(`Couldn't keep that image: ${e.message}`); }
   };
   const applyLink = () => {
     const u = linkIn.trim();
     if (!/^https:\/\//i.test(u)) { setMsg("Paste an https:// image link."); return; }
-    setThumb({ cut: { id: "", link: u, flip: false, name: cutPref?.name || "" } });
+    setThumb({ cut: { id: "", link: u, flip: false, name: cutRecruit || cutPref?.name || "", ...(cutRecruit ? { recruit: cutRecruit } : {}) } });
     setLinkIn("");
     pick({ kind: "thumb" });
   };
@@ -192,24 +191,40 @@ export default function AdminClassBreakdowns() {
       return {
         name: r.n, pos: r.p || "", stars: r.s || 0, rank: r.rk || null, rating: r.r || null, hs: r.h || "", city: r.c || "", st: r.st || "",
         lat: r.la, lng: r.lo, ht: x.ht || "", wt: x.wt || "", miles: miles(campus, { lat: r.la, lng: r.lo }),
-        side: prefs.sides?.[r.n] || sideOf(r.p),
       };
     });
     const order = prefs.order || [];
     const rankOf = (p) => { const i = order.indexOf(p.name); return i < 0 ? 1e6 : i; };
-    // Position by position (QB … DB), then the order set here, stars, rank.
-    return list.sort((a, b) => groupRank(a.pos) - groupRank(b.pos) || rankOf(a) - rankOf(b) || b.stars - a.stars || (a.rank || 1e5) - (b.rank || 1e5) || a.name.localeCompare(b.name));
+    // The order set here first (user, 2026-12-03: not position by position any more — rearrange freely),
+    // then position group, stars, rank for anyone not placed yet.
+    return list.sort((a, b) => rankOf(a) - rankOf(b) || groupRank(a.pos) - groupRank(b.pos) || b.stars - a.stars || (a.rank || 1e5) - (b.rank || 1e5) || a.name.localeCompare(b.name));
   }, [rows, extra, sch, prefs]);
-  const players = all.filter((p) => p.side === side);
+  // Who's in the video: prefs.picks (names) — no one until players are ticked
+  // (user, 2026-12-03: not every player by default; the ones to talk about get added).
+  const picked = (p) => (prefs.picks || []).includes(p.name);
+  // The small label on the thumbnail: #32 OUSMANE KROMAH · RB — typed over in the editor.
+  const rosterHit = roster.find((r) => r.id === cutId);
+  // A 2027 commit picked for the thumbnail (user, 2026-12-03): his name tag; his page's action shots if any, else an upload / link.
+  const recruitHit = cutRecruit ? all.find((p) => p.name === cutRecruit) : null;
+  const cutName = cutRecruit ? cutRecruit : cutSource !== "roster" ? cutPref?.name || "" : cutMeta?.name || rosterHit?.name || (cutId === "row_196" ? "Ousmane Kromah" : "");
+  const autoLabel = cutRecruit ? [cutRecruit, recruitHit?.pos ? `· ${recruitHit.pos}` : ""].filter(Boolean).join(" ") : cutSource !== "roster" ? cutName : cutName ? [cutMeta?.jersey ? `#${cutMeta.jersey}` : "", cutName, rosterHit?.pos ? `· ${rosterHit.pos}` : ""].filter(Boolean).join(" ") : "";
+  const cutLabel = String(T.text?.label ?? "").trim() || autoLabel;
+  const players = useMemo(() => all.filter(picked), [all, prefs.picks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setPicked = (name, on) => setPrefs((p) => {
+    const cur0 = p.picks || [];
+    // A newly ticked player goes to the bottom of the video's order.
+    const names = players.map((x) => x.name).filter((n) => n !== name);
+    const order = on ? [...names, name, ...(p.order || []).filter((n) => n !== name && !names.includes(n))] : p.order;
+    return { ...p, order, picks: on ? [...new Set([...cur0, name])] : cur0.filter((n) => n !== name) };
+  });
   const cb = useMemo(() => (sch ? {
-    school: sch.School, city: sch.City || "", st: sch.State || "", lat: Number(sch.Latitude), lng: Number(sch.Longitude), year: YEAR, side,
+    school: sch.School, city: sch.City || "", st: sch.State || "", lat: Number(sch.Latitude), lng: Number(sch.Longitude), year: YEAR,
     theme: teamTheme(sch), logoImg: imgs.logo, siteLogo: imgs.site, players,
     cutout: cutImg ? { img: cutImg, flip, label: cutLabel } : null,
     thumb: T,
     classAll: all, // By the Numbers covers the whole class
-  } : null), [sch, side, imgs, players, all, cutImg, flip, cutLabel, T]); // eslint-disable-line react-hooks/exhaustive-deps
+  } : null), [sch, imgs, players, all, cutImg, flip, cutLabel, T]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const setSideOf = (name, v) => setPrefs((p) => ({ ...p, sides: { ...(p.sides || {}), [name]: v } }));
   const moveP = (name, d) => {
     const names = players.map((p) => p.name);
     const i = names.indexOf(name);
@@ -225,7 +240,7 @@ export default function AdminClassBreakdowns() {
   const render = (c, v, tt) => {
     const ctx = c.getContext("2d");
     if (v.kind === "thumb") { const hits = drawThumb(ctx, cb); if (c === offRef.current) hitsRef.current = hits; }
-    else if (v.kind === "title") drawTitle(ctx, cb);
+    else if (v.kind === "title") drawNumbers(ctx, cb, 1); // the class map, fit into the film window (user, 2026-12-03)
     else if (v.kind === "numbers") drawNumbers(ctx, cb);
     else if (v.kind === "intro") drawIntro(ctx, cb, v.i, tt);
     else drawFilm(ctx, cb, v.i);
@@ -302,20 +317,20 @@ export default function AdminClassBreakdowns() {
   const setText = (k, v) => { toThumb(); setThumb((cur0) => ({ text: { ...(cur0.text || {}), [k]: v } })); };
   const setHide = (k, off) => { toThumb(); setThumb((cur0) => ({ hide: { ...(cur0.hide || {}), [k]: off } })); };
 
-  // ── Files: the thumbnail, 01 Class map, then per player NN Intro (.mov) + NN Film (.png) ──
+  // ── Files: the thumbnail, per player NN Intro (.mov) + NN Film (.png), then the Class map + By the Numbers (the end) ──
   const entries = useMemo(() => {
     if (!cb) return [];
-    const out = [
-      { v: { kind: "thumb" }, name: `${fileBase(cb)}-Thumbnail.png` },
-      { v: { kind: "title" }, name: `${fileBase(cb)}-01-Class-Map.png` },
-      { v: { kind: "numbers" }, name: `${fileBase(cb)}-02-By-The-Numbers.png` },
-    ];
+    const out = [{ v: { kind: "thumb" }, name: `${fileBase(cb)}-Thumbnail.png` }];
+    const nn = (n) => String(n).padStart(2, "0");
     cb.players.forEach((p, i) => {
       const nm = p.name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
-      const n = 3 + i * 2;
-      out.push({ v: { kind: "intro", i }, name: `${fileBase(cb)}-${String(n).padStart(2, "0")}-${nm}-Intro.mov` });
-      out.push({ v: { kind: "film", i }, name: `${fileBase(cb)}-${String(n + 1).padStart(2, "0")}-${nm}-Film.png` });
+      const n = 1 + i * 2;
+      out.push({ v: { kind: "intro", i }, name: `${fileBase(cb)}-${nn(n)}-${nm}-Intro.mov` });
+      out.push({ v: { kind: "film", i }, name: `${fileBase(cb)}-${nn(n + 1)}-${nm}-Film.png` });
     });
+    const n = 1 + cb.players.length * 2;
+    out.push({ v: { kind: "title" }, name: `${fileBase(cb)}-${nn(n)}-Class-Map.png` });
+    out.push({ v: { kind: "numbers" }, name: `${fileBase(cb)}-${nn(n + 1)}-By-The-Numbers.png` });
     return out;
   }, [cb]);
   const save$ = (blob, name) => {
@@ -355,8 +370,6 @@ export default function AdminClassBreakdowns() {
   };
 
   const cur = ["intro", "film"].includes(view.kind) ? players[view.i] : null;
-  const nOff = all.filter((p) => p.side === "offense").length;
-  const nDef = all.filter((p) => p.side === "defense").length;
 
   if (editing && cb) return <ClassStudio cb={cb} onClose={() => setEditing(false)} />;
 
@@ -367,10 +380,9 @@ export default function AdminClassBreakdowns() {
         <select value={school} onChange={(e) => { setSchool(e.target.value); pick({ kind: "thumb" }); }} style={field}>
           {(schools.length ? schools : [{ School: school }]).map((s) => <option key={s.School} value={s.School}>{s.School}</option>)}
         </select>
-        <button type="button" style={btn(side === "defense")} onClick={() => { setSide("defense"); pick({ kind: "thumb" }); }}>Defense · {nDef}</button>
-        <button type="button" style={btn(side === "offense")} onClick={() => { setSide("offense"); pick({ kind: "thumb" }); }}>Offense · {nOff}</button>
+        <span style={{ fontSize: 13, fontWeight: 800, color: "#5b6b84" }}>{players.length} of {all.length} commits in the video</span>
         <span style={{ flex: 1 }} />
-        <button type="button" style={{ ...btn(true), background: "#15803d", borderColor: "#15803d" }} onClick={() => setEditing(true)} disabled={!players.length}>EDIT</button>
+        <button type="button" style={{ ...btn(true), background: "#15803d", borderColor: "#15803d" }} onClick={() => setEditing(true)} disabled={!cb} title={players.length ? "Script, record and edit the video" : "Opens with no players yet — the intro, class map and By the Numbers; tick players under “In the video” to add them"}>EDIT</button>
         <button type="button" style={btn(false)} onClick={downloadOne} disabled={!!busy || !cb}>{view.kind === "intro" ? "Download clip (.mov)" : "Download PNG"}</button>
         <button type="button" style={{ ...btn(true), background: UI_GOLD, borderColor: UI_GOLD, color: "#00264d" }} onClick={downloadAll} disabled={!!busy || !players.length}>Download all ({entries.length})</button>
       </div>
@@ -387,7 +399,7 @@ export default function AdminClassBreakdowns() {
             </div>
           )}
           <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
-            {view.kind === "numbers" ? "By the Numbers — the whole class: how many at each position (QB … DB) and where they're from, most first." : view.kind === "thumb" ? "The thumbnail — the class as a gift (its own download). Drag the player or any of the words to move them; sizes, words and what shows are in Thumbnail on the right." : view.kind === "title" ? "The class map — every commit on this side flying in to campus (in the video)." : view.kind === "intro"
+            {view.kind === "numbers" ? "By the Numbers — the whole class: how many at each position (QB … DB) and where they're from, most first." : view.kind === "thumb" ? "The thumbnail — the class as a gift (its own download). Drag the player or any of the words to move them; sizes, words and what shows are in Thumbnail on the right." : view.kind === "title" ? "The class map — every commit flying in to campus, in the film window. In the video it holds 10 s, then cross-fades to By the Numbers (one closing section)." : view.kind === "intro"
               ? `${cur?.name}'s intro: ${String(sch?.City || "").toUpperCase()} → ${String(cur?.city || "").toUpperCase()}, ${cur?.st} (${Math.round(cur?.miles || 0)} mi). It ends exactly on his film frame — the film and face cam windows open up (transparent in the .mov) so his film plays right there.`
               : `${cur?.name}'s film frame — the film and face cam windows are cut out (the grey here stands in for them).`}
           </div>
@@ -395,20 +407,38 @@ export default function AdminClassBreakdowns() {
         </div>
 
         <div style={{ display: "grid", gap: 10 }}>
-          {/* The thumbnail (this side's): the player, the words, what shows. */}
+          {/* The thumbnail: the player, the words, what shows. */}
           <div style={box}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <div style={{ ...head, flex: 1 }}>Thumbnail · {side}</div>
-              <button type="button" style={mini} onClick={() => { setPrefs((p) => { const th = { ...(p.thumb || {}) }; delete th[side]; return { ...p, thumb: th }; }); toThumb(); }}>Reset all</button>
+              <div style={{ ...head, flex: 1 }}>Thumbnail</div>
+              <button type="button" style={mini} onClick={() => { setPrefs((p) => ({ ...p, thumb: {} })); toThumb(); }}>Reset all</button>
             </div>
 
             <div style={lbl}>Player</div>
-            <select value={cutSource === "roster" ? cutId : `_${cutSource}`} onChange={(e) => { if (e.target.value.startsWith("_")) return; setThumb({ cut: { id: e.target.value, url: "", flip: undefined } }); toThumb(); }} style={{ ...field, fontSize: 12 }}>
+            <select value={cutRecruit ? `rec:${cutRecruit}` : cutSource === "roster" ? cutId : `_${cutSource}`} onChange={(e) => {
+              const v = e.target.value;
+              if (v.startsWith("_")) return;
+              if (v.startsWith("rec:")) {
+                const nm = v.slice(4);
+                const pid = extra[norm(nm)]?.pid || "";
+                setThumb({ cut: { id: pid, url: "", flip: undefined, recruit: nm, name: nm } });
+              } else setThumb({ cut: { id: v, url: "", flip: undefined } });
+              toThumb();
+            }} style={{ ...field, fontSize: 12 }}>
               <option value="">None — the bow only</option>
-              {cutSource === "upload" && <option value="_upload">Uploaded cutout</option>}
-              {cutSource === "link" && <option value="_link">Cutout from a link</option>}
-              {cutSource === "roster" && cutId && !roster.some((r) => r.id === cutId) && <option value={cutId}>{cutId === "row_196" ? "Ousmane Kromah" : cutId}</option>}
-              {roster.map((r) => <option key={r.id} value={r.id}>{r.name}{r.pos ? ` · ${r.pos}` : ""}{r.cls ? ` · ${r.cls}` : ""}</option>)}
+              {!cutRecruit && cutSource === "upload" && <option value="_upload">Uploaded cutout</option>}
+              {!cutRecruit && cutSource === "link" && <option value="_link">Cutout from a link</option>}
+              {all.length > 0 && (
+                <optgroup label={`${YEAR} commits (recruits)`}>
+                  {[...all].sort((a, b) => (picked(b) - picked(a)) || b.stars - a.stars || a.name.localeCompare(b.name)).map((p) => (
+                    <option key={p.name} value={`rec:${p.name}`}>{p.name}{p.pos ? ` · ${p.pos}` : ""}{p.stars ? ` · ${p.stars}★` : ""}{picked(p) ? " · in the video" : ""}{extra[norm(p.name)]?.pid ? "" : " · no page"}</option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Roster (current players)">
+                {!cutRecruit && cutSource === "roster" && cutId && !roster.some((r) => r.id === cutId) && <option value={cutId}>{cutId === "row_196" ? "Ousmane Kromah" : cutId}</option>}
+                {roster.map((r) => <option key={r.id} value={r.id}>{r.name}{r.pos ? ` · ${r.pos}` : ""}{r.cls ? ` · ${r.cls}` : ""}</option>)}
+              </optgroup>
             </select>
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
               <button type="button" style={mini} onClick={() => fileRef.current?.click()}>⬆ Upload cutout</button>
@@ -418,6 +448,8 @@ export default function AdminClassBreakdowns() {
             </div>
             {cutSource === "roster" && cutId && shots === null && <div style={{ fontSize: 12, fontWeight: 700, color: "#7a8597" }}>Loading his action shots…</div>}
             {cutSource === "roster" && cutId && shots && !shots.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#b45309" }}>No action shots for him — upload a cutout, or add some in Content → Photos.</div>}
+            {cutRecruit && cutSource === "roster" && !cutId && <div style={{ fontSize: 12, fontWeight: 700, color: "#b45309" }}>{cutRecruit} has no player page / photos yet — upload a cutout or paste an image link for him (his name tag is set).</div>}
+            {cutRecruit && cutSource !== "roster" && <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>{cutRecruit} · {cutSource === "upload" ? "uploaded cutout" : "cutout from a link"}</div>}
             {cutSource === "roster" && shots && shots.length > 0 && (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {shots.map((a) => (
@@ -486,19 +518,18 @@ export default function AdminClassBreakdowns() {
           </div>
 
           <div style={box}>
-            <div style={head}>{sch?.School || school} · {side} · {players.length} players</div>
+            <div style={head}>{sch?.School || school} · {players.length} players in the video</div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button type="button" style={btn(view.kind === "thumb")} onClick={() => pick({ kind: "thumb" })}>★ Thumbnail</button>
-              <button type="button" style={btn(view.kind === "title")} onClick={() => pick({ kind: "title" })}>01 · Class map</button>
-              <button type="button" style={btn(view.kind === "numbers")} onClick={() => pick({ kind: "numbers" })}>02 · By the Numbers</button>
+              {/* They close the video (user, 2026-12-03) — after the players. */}
+              <button type="button" style={btn(view.kind === "title")} onClick={() => pick({ kind: "title" })}>Class map (end)</button>
+              <button type="button" style={btn(view.kind === "numbers")} onClick={() => pick({ kind: "numbers" })}>By the Numbers (end)</button>
             </div>
             {rows === null && <div style={{ fontSize: 12, fontWeight: 700, color: "#7a8597" }}>Loading the class…</div>}
-            {rows && !players.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#7a8597" }}>No {YEAR} commits on this side (from the recruiting map snapshot).</div>}
+            {rows && !all.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#7a8597" }}>No {YEAR} commits (from the recruiting map snapshot).</div>}
+            {rows && all.length > 0 && !players.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#7a8597" }}>No one picked — tick players under “In the video”.</div>}
             {players.map((p, i) => (
               <Fragment key={p.name}>
-              {(i === 0 || groupOf(players[i - 1].pos) !== groupOf(p.pos)) && (
-                <div style={{ ...head, color: UI_BLUE, paddingTop: i ? 6 : 0 }}>{GROUP_LABELS[groupOf(p.pos)] || groupOf(p.pos)}</div>
-              )}
               <div style={{ display: "grid", gap: 4, padding: 8, borderRadius: 8, background: view.i === i && ["intro", "film"].includes(view.kind) ? "#eef4fc" : "#f6f8fb" }}>
                 <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800 }}>
                   <span style={{ width: 22, color: "#7a8597", fontVariantNumeric: "tabular-nums" }}>{i + 1}</span>
@@ -517,19 +548,20 @@ export default function AdminClassBreakdowns() {
               </Fragment>
             ))}
           </div>
-          {/* Who's on which side (an ATH or a specialist by hand). */}
+          {/* Who's in the video (user, 2026-12-03: one video, "talking about some players"). */}
           <div style={box}>
-            <div style={head}>Sides · the whole class ({all.length})</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ ...head, flex: 1 }}>In the video · the whole class ({all.length})</div>
+              <button type="button" style={mini} onClick={() => setPrefs((p) => ({ ...p, picks: all.map((x) => x.name) }))}>All</button>
+              <button type="button" style={mini} onClick={() => { setPrefs((p) => ({ ...p, picks: [] })); pick({ kind: "thumb" }); }}>None</button>
+            </div>
             {all.map((p) => (
-              <div key={p.name} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 700 }}>
+              <label key={p.name} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+                <input type="checkbox" checked={picked(p)} onChange={(e) => { setPicked(p.name, e.target.checked); pick({ kind: "thumb" }); }} />
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
-                <span style={{ color: "#7a8597", width: 92, textAlign: "right" }}>{POS_NAMES[p.pos] ? p.pos : p.pos || "?"}</span>
-                <select value={p.side} onChange={(e) => setSideOf(p.name, e.target.value)} style={{ ...field, padding: "2px 5px", fontSize: 11 }}>
-                  <option value="offense">Offense</option>
-                  <option value="defense">Defense</option>
-                  <option value="skip">Leave out</option>
-                </select>
-              </div>
+                <span style={{ color: UI_GOLD }}>{"★".repeat(p.stars || 0)}</span>
+                <span style={{ color: "#7a8597", width: 48, textAlign: "right" }}>{POS_NAMES[p.pos] ? p.pos : p.pos || "?"}</span>
+              </label>
             ))}
           </div>
         </div>

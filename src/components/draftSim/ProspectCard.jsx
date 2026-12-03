@@ -23,7 +23,8 @@
 // ProspectCardProvider holds which card is open; PlayerLink is the name —
 // a button that opens the card inside a provider, his page's link outside
 // one (or for a player who isn't on this sim's board).
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useVideoLog } from "../../utils/draftSim/videoLog";
 import { Link } from "react-router-dom";
 import { gradeLabel, gradeLook } from "../../utils/communityGrades";
 import { useSchools } from "../DraftArchiveList";
@@ -125,6 +126,14 @@ export function ProspectCardProvider({ sim, data, isMobile, onDraft = null, chil
   const [id, setId] = useState(null);
   const value = useMemo(() => ({ open: setId, has: (pid) => !!sim?.byId?.[pid] }), [sim]);
   const p = id ? sim?.byId?.[id] : null;
+  // Video mode: cards opened and closed go in the video log.
+  const vlog = useVideoLog();
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (p) vlog?.add("card", { pid: p.id, name: `${p.First || ""} ${p.Last || ""}`.trim() });
+    else if (wasOpen.current) vlog?.add("cardClose");
+    wasOpen.current = !!p;
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <CardCtx.Provider value={value}>
       {children}

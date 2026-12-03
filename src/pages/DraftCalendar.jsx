@@ -475,7 +475,7 @@ function EventPagesGrid({ isMobile, today, proDayCount }) {
     ...Object.values(EVENT_PAGES).map((ev) => {
       const { start, end } = eventDates(ev.slug);
       return { key: ev.slug, to: eventPath(ev.slug), name: ev.name, logo: ev.logo, color: ev.color, start, end,
-        note: ev.slug === "pro-days" ? (proDayCount ? `${proDayCount} pro day${proDayCount === 1 ? "" : "s"} scheduled` : "Schedule coming soon") : ev.location || "" };
+        note: ev.slug === "pro-days" ? (proDayCount ? `${proDayCount} pro day${proDayCount === 1 ? "" : "s"} scheduled` : "Schedule coming soon") : ev.tracker ? "Early entrants tracker" : ev.location || "" };
     }),
     { key: "portal", to: "/portal", name: "Transfer Portal", logo: "/logos/transfer-portal.svg", color: EVENT_TYPES.championship.color, ...portalWindow(), note: "Transfer window" },
   ].sort((a, b) => (a.start || 0) - (b.start || 0));

@@ -792,6 +792,11 @@ service cloud.firestore {
     // show script — public read (the stream page and /draftsim/live play
     // it), admins write it (Admin → Stream Manager → On the Clock). Vote
     // tallies are written only by api/on-the-clock.js.
+    // Draft Sim video logs (components/draftSim/VideoMode.jsx) — what
+    // happened when in an admin's recorded sim, for the NFL Drafthouse studio.
+    match /simVideoLogs/{id} {
+      allow read, write: if isAdmin();
+    }
     match /simShows/{id} {
       allow read: if true;
       allow write: if isAdmin();

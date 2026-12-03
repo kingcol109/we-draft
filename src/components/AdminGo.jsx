@@ -22,6 +22,9 @@
 //              generic one saved ahead gets his new school when he commits
 //              (redrawn, its film videos re-branded), then review, caption,
 //              publish — components/GoPosts.jsx
+//   Events     (user, 2026-12-03) Combine / Senior Bowl / East-West / Pro
+//              Days invites — invite, all-star team, pro day, remove —
+//              components/GoEvents.jsx (same writes as Admin → Events)
 //   Instagram  (desktop only — user, 2026-11-24) players' Instagram
 //              usernames: the same save as Admin → Social (api/instagram.js
 //              contact-save → a Pending account there), which keeps one
@@ -47,6 +50,7 @@ import { loadTakes, saveTakes, withLine, linesOf, takeCount, unknownVars } from 
 import { lineText, TAKE_KEY } from "../utils/draftSim/analysts";
 import { SIM_YEARS } from "../utils/draftSim/years";
 import GoPosts from "./GoPosts";
+import GoEvents from "./GoEvents";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -172,6 +176,7 @@ export default function AdminGo() {
     { key: "portal", icon: "🔁", label: "Portal", n: inPortal, sub: "in portal" },
     { key: "bdays", icon: "🎂", label: "Birthdays", n: bdaysMissing, sub: "missing" },
     { key: "posts", icon: "🖼️", label: "Posts", n: genericPosts, sub: "need a school" },
+    { key: "events", icon: "🏟️", label: "Events", sub: "invites" },
     // Desktop only.
     ...(isMobile ? [] : [{ key: "ig", icon: "📸", label: "Instagram", n: igMissing, sub: "missing" }]),
   ];
@@ -186,7 +191,7 @@ export default function AdminGo() {
           }}>
             <span style={{ fontSize: 22 }}>{t.icon}</span>
             <span style={{ fontSize: 14, fontWeight: 900 }}>{t.label}</span>
-            <span style={{ fontSize: 11, fontWeight: 800, opacity: 0.8 }}>{t.n == null ? "…" : `${t.n} ${t.sub}`}</span>
+            <span style={{ fontSize: 11, fontWeight: 800, opacity: 0.8 }}>{t.n === undefined ? t.sub : t.n == null ? "…" : `${t.n} ${t.sub}`}</span>
           </button>
         ))}
       </div>
@@ -197,6 +202,7 @@ export default function AdminGo() {
           : task === "bios" ? <BiosTask players={live} grades={grades} update={update} flash={flash} />
           : task === "portal" ? <PortalTask players={players} update={update} flash={flash} />
           : task === "posts" ? <GoPosts flash={flash} />
+          : task === "events" ? <GoEvents players={players} grades={grades} flash={flash} />
           : task === "desk" && !isMobile ? <PlayerDesk players={live} grades={grades} listed={listed} lists={lists} blurbs={blurbs} setBlurbs={setBlurbs}
             takes={takes} setTakes={setTakes} simIds={simIds} needsOf={needsOf} update={update} flash={flash} />
           : task === "ig" && !isMobile ? <InstagramTask players={live} grades={grades} contacts={igContacts} setContacts={setIgContacts} flash={flash} />

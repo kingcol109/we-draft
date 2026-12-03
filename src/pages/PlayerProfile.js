@@ -28,6 +28,7 @@ import { portalNewsItem } from "../utils/portalNews";
 import { fetchPortalBoard, fetchPortalLocks, fetchPortalManual, starsWithLocks } from "../utils/portalData";
 import TransferStars from "../components/TransferStars";
 import { perfNewsItem } from "../utils/seniorBowlPerf";
+import { eventNewsItems } from "../utils/events";
 import { classIntroNewsItem } from "../utils/classIntro";
 import { NflTeamPicker, useMarginAdFit } from "../components/MarginAds";
 import AdBanner, { MobileAdCard, MOBILE_AD_HEIGHT } from "../components/AdBanner";
@@ -65,6 +66,8 @@ import { readableOn, textOn } from "../utils/teamColors";
 import { communityAverage, gradeCounts } from "../utils/gradeWindow";
 import { eligibilityInfo } from "../utils/eligibility";
 import PlayerEligibilityInfo, { playerAnswers } from "../components/PlayerEligibilityInfo";
+import { MobileHero, MobileStatStrip, MobileTabBar, SwipePanel, MobileScouting, MobileSection, MobileDock, MobileSheet, mobileRoundBtn } from "../components/player/PlayerMobileLayout";
+import { readMobileV2 } from "../utils/mobileV2";
 import { usePreviewMode } from "../utils/previewLinks";
 import { PUBLIC_PROSPECT_YEARS } from "../utils/prospectYears";
 import { PITCH_STRENGTHS } from "../components/PitchGraphic";
@@ -2265,6 +2268,13 @@ export default function PlayerProfile() {
   const cfbLogoRef = useRef("");
   const schoolSlugRef = useRef("");
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth < 768);
+  // The phone-first layout (components/player/PlayerMobileLayout.jsx) — on
+  // for everyone (utils/mobileV2.js; ?mobile=old switches a device back).
+  // Never on preview links.
+  const [mobileV2Pref] = useState(() => readMobileV2());
+  // The phone layout's class list (a bottom sheet) — closed on every new player.
+  const [classSheet, setClassSheet] = useState(false);
+  useEffect(() => { setClassSheet(false); }, [slug]);
   // Phones: his team's in-progress game, while there is one — the hero
   // toolbar swaps Watch for Follow Live (and drops Evaluate) then.
   const mobileLiveGame = usePlayerLiveGame(isMobile ? player : null);
@@ -2348,7 +2358,6 @@ export default function PlayerProfile() {
   // (MyFeed.js) can list a user's own follows without a collection-group scan.
   const [following, setFollowing] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
-  const [showBreakoutAnim, setShowBreakoutAnim] = useState(false);
   // Trending Up / Breakout / On Fire tag tooltips each manage their own
   // show/hide + position state internally now (see TrendTag) — they used
   // to live here as three separate booleans this component threaded
@@ -2749,8 +2758,10 @@ export default function PlayerProfile() {
     if (player?.id) perfNewsItem(player).then((it) => live && it && setPortalItems((l) => [...l, it])).catch(() => {});
     // …and "Meet the Class of 2030", once it's released (utils/classIntro.js).
     if (player?.id) classIntroNewsItem(player).then((it) => live && it && setPortalItems((l) => [...l, it])).catch(() => {});
+    // …and his draft-season events — Combine, Senior Bowl, Shrine Bowl, pro day (utils/events.js).
+    if (player?.id) eventNewsItems(player).then((its) => live && its.length && setPortalItems((l) => [...l, ...its])).catch(() => {});
     return () => { live = false; };
-  }, [player?.id, player?.Last]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [player?.id, player?.Last, player?.Eligible]); // eslint-disable-line react-hooks/exhaustive-deps
   // In The News: everything about him (articles, news, the weekly mocks,
   // the risers board, Portal News) newest first, then his school's, newest first.
   const newsItems = [...weeklyMockItems, ...riserItems, ...portalItems, ...playerNews].sort((a, b) =>
@@ -2989,9 +3000,8 @@ export default function PlayerProfile() {
   const teamSlug = branding?.slug || toTeamSlug(player?.School);
   // In the Transfer Portal (user, 2026-12-01): the hero leaves his old
   // school's colors for the portal's site blue/gold (the /portal popups'
-  // look), the Transfer Portal mark takes the jersey number's side, the
-  // school line reads "Minnesota → ?", and a Transfer Portal card sits
-  // under the hero.
+  // look), his old logo fades, the school line reads "Minnesota → ?" with
+  // his transfer stars, and a Transfer Portal card sits under the hero.
   const inPortal = !!player?.InPortal && !draftedBy;
   const heroC1 = inPortal ? SITE_BLUE : color1;
   const heroC2 = inPortal ? SITE_GOLD : color2;
@@ -3078,13 +3088,6 @@ useEffect(() => {
     fetch();
   }, [player]);
 
-  // ── Fires the full-screen breakout animation once when a player whose
-  // Trend is "Breakout" is loaded. Purely cosmetic, never blocks anything. ──
-  const triggerBreakoutAnimation = () => {
-    setShowBreakoutAnim(true);
-    setTimeout(() => setShowBreakoutAnim(false), 2400);
-  };
-
   // ── Trend (Google Sheet "Trends" tab synced to the `trends` collection,
   // keyed by player Slug). Purely cosmetic — never blocks page render. ──
   useEffect(() => {
@@ -3093,10 +3096,8 @@ useEffect(() => {
       try {
         const snap = await getDoc(doc(db,"trends",player.Slug));
         if (snap.exists()) {
-          const data = snap.data();
-          setTrend(data);
-          const trendVal = (data.Trend || "").toString().trim().toLowerCase();
-          if (trendVal === "breakout") triggerBreakoutAnimation();
+          // (No full-screen Breakout animation on load — removed, user 2026-11-24.)
+          setTrend(snap.data());
         } else {
           setTrend(null);
         }
@@ -3478,18 +3479,19 @@ useEffect(() => {
   // schedule26 game that's gone Final with this player's School on either
   // side, so "available" naturally includes both teams in a matchup the
   // moment it's final, for anyone evaluating a player from either side.
-  // Fetches the whole schedule26 collection and filters client-side rather
-  // than composing an OR query (Home==School || Away==School) — same
-  // "just fetch and filter" approach StandingsSection already uses for
-  // this same collection. ──
+  // Two small queries — his school's home games and its away games — not
+  // the whole schedule26 collection (~900 reads → ~15; 2026-11-25). ──
   const handleToggleGameNotes = async () => {
     const opening = !showGameNotes;
     setShowGameNotes(opening);
     if (opening && availableGames === null && player?.School) {
       setGamesLoading(true);
       try {
-        const snap = await getDocs(collection(db, "schedule26"));
-        const games = snap.docs
+        const [home, away] = await Promise.all([
+          getDocs(query(collection(db, "schedule26"), where("Home", "==", player.School))),
+          getDocs(query(collection(db, "schedule26"), where("Away", "==", player.School))),
+        ]);
+        const games = [...home.docs, ...away.docs]
           .map((d) => d.data())
           .filter((g) => g.Final && g.HomeScore != null && g.AwayScore != null && (g.Home === player.School || g.Away === player.School))
           .map((g) => ({
@@ -4325,29 +4327,6 @@ useEffect(() => {
   // background mark in the wordmark's place.
   // A preview link carries the number typed for its pitch graphic.
   const heroNumber = preview?.number ? preview.number : !draftedBy && jersey ? jersey.replace(/^#/, "") : "";
-  // The Transfer Portal card under the hero (inPortal only): where he's
-  // coming from → undecided and his transfer stars.
-  const portalCard = inPortal ? (
-    <div style={{ background: "#f3f7fd", borderBottom: "1px solid #dde6f2", padding: isMobile ? "10px 12px" : "14px 24px",
-      display: "flex", alignItems: "center", gap: isMobile ? "10px" : "18px", flexWrap: "wrap" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 6 : 10 }}>
-        {heroLogo ? <img src={sanitizeUrl(heroLogo)} alt={portalFrom} style={{ width: isMobile ? 30 : 40, height: isMobile ? 30 : 40, objectFit: "contain",
-          background: color1 || SITE_BLUE, borderRadius: 8, padding: 4 }} /> : null}
-        <span style={{ color: SITE_GOLD, fontWeight: 900, fontSize: isMobile ? 16 : 22 }}>→</span>
-        <span style={{ width: isMobile ? 30 : 40, height: isMobile ? 30 : 40, borderRadius: 8, border: `2px dashed ${SITE_BLUE}`, color: SITE_BLUE,
-          display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: isMobile ? 15 : 20 }}>?</span>
-      </div>
-      <div style={{ flex: 1, minWidth: isMobile ? 150 : 220 }}>
-        <div style={{ color: SITE_BLUE, fontWeight: 900, fontSize: isMobile ? 13 : 16, textTransform: "uppercase", letterSpacing: "0.08em" }}>In the Transfer Portal</div>
-      </div>
-      {portalStars ? (
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-          <TransferStars stars={portalStars} size={isMobile ? "sm" : "md"} />
-          <span style={{ fontSize: 10, fontWeight: 900, color: "#8a97ab", textTransform: "uppercase", letterSpacing: "0.1em" }}>Transfer grade</span>
-        </div>
-      ) : null}
-    </div>
-  ) : null;
 
   // Find Comparison — a compact pill beside the Community Scouting Report
   // heading (null when the feature is off or the player has no slug).
@@ -4761,6 +4740,771 @@ useEffect(() => {
           </div>
   );
 
+  // Shared by the desktop/classic layout and the new mobile layout
+  // (components/player/PlayerMobileLayout.jsx): the open scouting tab's
+  // body, the Homage ad, the archived evaluation and the public feed.
+  const scoutTabContent = (
+            scoutTab === "info" && showInfoTab ? (
+              <PlayerEligibilityInfo player={player} text={eligibilityText} espnId={espnId} draft={draftedBy ? { team: draftedBy, round: draftInfo?.round, pick: draftInfo?.pick } : null} color1={siteC1} isMobile={isMobile} />
+            ) : scoutTab === "stats" && showStatsTab ? (
+              preview ? (
+                // Preview link: blank stats, their freshman season loaded.
+                <PlayerEspnStats color1={siteC1} color2={siteC2} isMobile={isMobile}
+                  sample={{
+                    year: Number(player.RecruitYear) || (Number(player.Eligible) ? Number(player.Eligible) - 3 : new Date().getFullYear()),
+                    position: player.Position,
+                    team: { name: player.School || "", logo: sanitizeUrl(branding?.logo1 || "") },
+                  }} />
+              ) : (
+                <PlayerEspnStats espnId={espnId} color1={siteC1} color2={siteC2} isMobile={isMobile} onEmpty={() => { setEspnEmpty(true); setScoutTab("community"); }} />
+              )
+            ) : scoutTab === "mine" ? (
+          <div className="bg-white rounded-lg overflow-hidden wdm-card wdm-form" style={{ border:`2px solid ${siteC1}` }}>
+            <div className="flex items-center justify-between wdm-cardhead" style={{ backgroundColor:siteC1, padding:isMobile?"8px 12px":"10px 20px" }}>
+              <div className="font-black uppercase text-white tracking-wide" style={{ fontSize:isMobile?"13px":"18px" }}>
+                {`${player.First||""} ${player.Last||""}`.toUpperCase()}
+              </div>
+              <img src={Logo1} alt="We-Draft.com Logo" className="w-auto object-contain opacity-90" style={{ height:isMobile?"20px":"28px", filter:"brightness(0) invert(1)" }} loading="lazy" />
+            </div>
+
+            {!user ? (
+              <div style={{ padding: isMobile ? "24px 16px" : "36px 32px", textAlign: "center", background: "#fafafa" }}>
+                <div style={{ fontSize: isMobile ? "20px" : "26px", fontWeight: 900, color: siteC1, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "12px" }}>
+                  Create Your Scouting Report
+                </div>
+                <div style={{ fontSize: isMobile ? "14px" : "15px", fontWeight: 700, color: "#666", lineHeight: 1.65, maxWidth: "360px", margin: "0 auto 24px" }}>
+                  Grade players, evaluate strengths and weaknesses, and find an NFL fit.
+                </div>
+                <button
+                  onClick={login}
+                  className="wdm-btn-primary"
+                  style={{
+                    backgroundColor: siteC1, color: "#fff",
+                    border: `3px solid ${siteC2}`,
+                    borderRadius: "10px",
+                    padding: isMobile ? "14px 28px" : "16px 40px",
+                    fontWeight: 900, fontSize: isMobile ? "15px" : "17px",
+                    textTransform: "uppercase", letterSpacing: "0.08em",
+                    cursor: "pointer", width: "100%", maxWidth: "360px",
+                    boxShadow: `0 4px 20px ${siteC1}33`,
+                  }}
+                >
+                  Sign In to Evaluate →
+                </button>
+                <div style={{ fontSize: "12px", color: "#aaa", marginTop: "12px", fontWeight: 700 }}>
+                  Free · Sign in with Google
+                </div>
+              </div>
+            ) : (
+              <div style={{ padding:isMobile?"12px":"24px" }}>
+                {gradeIsLocked && (
+                  <div style={{ display:"flex", alignItems:"center", gap:"10px", background:"#fff8e1", border:`2px solid ${SITE_GOLD}`, borderRadius:"8px", padding:"10px 14px", marginBottom:"16px" }}>
+                    <span style={{ fontSize:"18px" }}>🔒</span>
+                    <div>
+                      <div style={{ fontWeight:900, fontSize:"13px", color:"#7a5c00", textTransform:"uppercase", letterSpacing:"0.06em" }}>Grade Locked</div>
+                      <div style={{ fontWeight:700, fontSize:"12px", color:"#9a7a00", marginTop:"2px" }}>
+                        2026 draft grades were locked at 8PM ET on April 23rd. You can still edit your scouting notes, strengths, weaknesses, and NFL fit.
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className={isMobile?"flex flex-col gap-4 mb-4":"grid grid-cols-2 gap-6 mb-6"}>
+                  <div>
+                    <div className="wdm-h text-sm font-black uppercase pb-2 mb-3" style={{ color:siteC1, borderBottom:`3px solid ${siteC1}`, letterSpacing:"0.14em" }}>
+                      Grade {gradeIsLocked && <span style={{ fontSize:"11px", color:"#aaa", fontWeight:700, textTransform:"none", letterSpacing:0 }}>— locked</span>}
+                    </div>
+                    {gradeIsLocked ? (
+                      <div style={{ width:"100%", borderRadius:"6px", padding:"10px 12px", border:`2px solid #ddd`, background:"#f9f9f9", fontWeight:700, fontSize:"14px", color:"#888", display:"flex", alignItems:"center", gap:"8px" }}>
+                        <span>🔒</span><span>{grade || "No grade set"}</span>
+                      </div>
+                    ) : (
+                      <select value={grade} onChange={(e)=>setGrade(e.target.value)} className="w-full rounded px-3 py-2 border-2 font-bold" style={{ borderColor:siteC1, color:grade?"#111":"#999" }}>
+                        <option value="">Select a grade</option>
+                        {["Watchlist","Early First Round","Middle First Round","Late First Round","Second Round","Third Round","Fourth Round","Fifth Round","Sixth Round","Seventh Round","UDFA"].map((g)=><option key={g} value={g}>{g}</option>)}
+                      </select>
+                    )}
+                  </div>
+                  <div>
+                    <div className="wdm-h text-sm font-black uppercase pb-2 mb-3" style={{ color:siteC1, borderBottom:`3px solid ${siteC1}`, letterSpacing:"0.14em" }}>Visibility</div>
+                    <select value={visibility} onChange={(e)=>setVisibility(e.target.value)} className="w-full rounded px-3 py-2 border-2 font-bold" style={{ borderColor:siteC1 }}>
+                      <option value="public">🌍 Public</option>
+                      <option value="private">🔒 Private</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className={isMobile?"flex flex-col gap-4 mb-4":"grid grid-cols-2 gap-6 mb-6"}>
+                  {[
+                    { label:"Strengths (max 5)", state:strengths, setState:setStrengths, other:weaknesses },
+                    { label:"Weaknesses (max 5)", state:weaknesses, setState:setWeaknesses, other:strengths },
+                  ].map(({ label, state, setState, other }) => (
+                    <div key={label}>
+                      <div className="wdm-h text-sm font-black uppercase pb-2 mb-3" style={{ color:siteC1, borderBottom:`3px solid ${siteC1}`, letterSpacing:"0.14em" }}>{label}</div>
+                      <details className="w-full rounded border-2" style={{ borderColor:siteC1 }}>
+                        <summary className="cursor-pointer px-3 py-2 bg-white font-bold text-sm" style={{ color:state.length>0?"#111":"#999" }}>
+                          {state.length>0 ? state.join(", ") : `Select ${label.split(" ")[0].toLowerCase()}`}
+                        </summary>
+                        <div className="px-3 py-2 bg-white">
+                          {Object.entries(traits).map(([lbl, options]) => (
+                            <div key={lbl} className="mb-2">
+                              <p className="font-black text-xs uppercase tracking-wider mb-1" style={{ color:siteC1 }}>{lbl}</p>
+                              {options.map((trait) => (
+                                <label key={trait} className="block text-sm py-1 cursor-pointer">
+                                  <input type="checkbox" checked={state.includes(trait)} disabled={(!state.includes(trait)&&state.length>=5)||other.includes(trait)}
+                                    onChange={()=>setState(state.includes(trait)?state.filter((x)=>x!==trait):[...state,trait])} className="mr-2" />
+                                  {trait}
+                                </label>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mb-4">
+                  <div className="wdm-h text-sm font-black uppercase pb-2 mb-3" style={{ color:siteC1, borderBottom:`3px solid ${siteC1}`, letterSpacing:"0.14em" }}>NFL Fit</div>
+                  <select value={nflFit} onChange={(e)=>setNflFit(e.target.value)} className="w-full rounded px-3 py-2 border-2 font-bold" style={{ borderColor:siteC1, color:nflFit?"#111":"#999" }}>
+                    <option value="">Select an NFL team</option>
+                    {["Arizona Cardinals","Atlanta Falcons","Baltimore Ravens","Buffalo Bills","Carolina Panthers","Chicago Bears","Cincinnati Bengals","Cleveland Browns","Dallas Cowboys","Denver Broncos","Detroit Lions","Green Bay Packers","Houston Texans","Indianapolis Colts","Jacksonville Jaguars","Kansas City Chiefs","Las Vegas Raiders","Los Angeles Chargers","Los Angeles Rams","Miami Dolphins","Minnesota Vikings","New England Patriots","New Orleans Saints","New York Giants","New York Jets","Philadelphia Eagles","Pittsburgh Steelers","San Francisco 49ers","Seattle Seahawks","Tampa Bay Buccaneers","Tennessee Titans","Washington Commanders"].map((team)=><option key={team} value={team}>{team}</option>)}
+                  </select>
+                </div>
+
+                <div className="mb-4">
+                  <div className="wdm-h flex items-center justify-between pb-2 mb-3" style={{ borderBottom:`3px solid ${siteC1}` }}>
+                    <div className="wdm-h text-sm font-black uppercase" style={{ color:siteC1, letterSpacing:"0.14em" }}>Evaluation</div>
+                    <button
+                      type="button"
+                      onClick={handleInsertBullet}
+                      style={{
+                        display: "flex", alignItems: "center", gap: "5px",
+                        background: "#fff", border: `1.5px solid ${siteC1}`, color: siteC1,
+                        borderRadius: "6px", padding: "4px 10px", fontSize: "11px", fontWeight: 800,
+                        textTransform: "uppercase", letterSpacing: "0.04em", cursor: "pointer",
+                      }}
+                    >
+                      • Add Bullet
+                    </button>
+                  </div>
+                  <textarea
+                    ref={evaluationTextareaRef}
+                    value={evaluation}
+                    onChange={(e)=>setEvaluation(e.target.value)}
+                    placeholder="Write your evaluation... start a line with • or - for bullet points"
+                    className="w-full rounded px-3 py-2 h-32 border-2 font-medium"
+                    style={{ borderColor:siteC1 }}
+                  />
+                  <div style={{ fontSize: "11px", color: "#999", marginTop: "4px" }}>
+                    Tip: start any line with • or - to make it a bullet point.
+                  </div>
+                </div>
+
+                {/* Game Notes — one tag+note per final game this player's
+                    team has played (see handleToggleGameNotes above; the
+                    same final game is offered to anyone evaluating a
+                    player on either team). Starts collapsed behind a
+                    button; games already noted drop out of the picker.
+                    2026 is the completed/archived draft class (same class
+                    Grade gets locked for, see gradeIsLocked) — there's no
+                    ongoing season to take game-by-game notes on, so the
+                    whole feature drops out rather than showing an empty,
+                    permanently-unusable picker. */}
+                {player.Eligible !== "2026" && (
+                <div className="mb-4">
+                  <button
+                    type="button"
+                    onClick={handleToggleGameNotes}
+                    style={{
+                      display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%",
+                      background: showGameNotes ? siteC1 : "#fff", color: showGameNotes ? "#fff" : siteC1,
+                      border: `2px solid ${siteC1}`, borderRadius: showGameNotes ? "6px 6px 0 0" : "6px", padding: "10px 14px",
+                      fontWeight: 900, fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.06em", cursor: "pointer",
+                    }}
+                  >
+                    <span>🏈 Game Notes{gameNotes.length > 0 ? ` (${gameNotes.length})` : ""}</span>
+                    <span>{showGameNotes ? "▲" : "▼"}</span>
+                  </button>
+
+                  {showGameNotes && (
+                    <div style={{ border: `2px solid ${siteC1}`, borderTop: "none", borderRadius: "0 0 6px 6px", padding: "12px 14px" }}>
+                      {/* A note with actual text keeps the full tag+note card
+                          below; a note that's just a grade with no written
+                          note (added without ever filling in the textarea —
+                          see handleAddGameNote) is just a "watched" marker,
+                          so it drops into the plainer Games Watched list
+                          instead and never surfaces its grade. */}
+                      {gameNotesWithText.length > 0 && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginBottom: "14px" }}>
+                          {gameNotesWithText.map((n) => {
+                            const tagInfo = GAME_NOTE_TAGS.find((t) => t.key === n.tag);
+                            return (
+                              <div key={n.gameId} style={{ border: "1px solid #eee", borderRadius: "6px", padding: "8px 10px" }}>
+                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                                  <div style={{ fontSize: "12px", fontWeight: 900, color: "#333" }}>
+                                    vs {n.opponent}{n.dateMs ? ` (${new Date(n.dateMs).toLocaleDateString("en-US", { timeZone: "UTC" })})` : ""}
+                                  </div>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                    {n.tag && (
+                                      <span style={{ fontSize: "9px", fontWeight: 900, color: "#fff", background: tagInfo?.color || "#999", borderRadius: "10px", padding: "2px 8px", textTransform: "uppercase" }}>
+                                        {n.tag}
+                                      </span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveGameNote(n.gameId)}
+                                      disabled={saving}
+                                      style={{ background: "none", border: "none", color: "#c0392b", fontSize: "11px", fontWeight: 800, textDecoration: "underline", cursor: saving ? "default" : "pointer", padding: 0, opacity: saving ? 0.5 : 1 }}
+                                    >
+                                      {saving ? "…" : "Remove"}
+                                    </button>
+                                  </div>
+                                </div>
+                                <div style={{ fontSize: "12.5px", color: "#555", marginTop: "4px", lineHeight: 1.4 }}>{n.note}</div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {gameNotesWatchedOnly.length > 0 && (
+                        <div style={{ marginBottom: "14px" }}>
+                          <div style={{ fontSize: "10px", fontWeight: 900, color: "#999", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "6px" }}>
+                            Games Watched
+                          </div>
+                          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                            {gameNotesWatchedOnly.map((n) => (
+                              <div key={n.gameId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", border: "1px solid #eee", borderRadius: "6px", padding: "6px 10px" }}>
+                                <div style={{ fontSize: "12px", fontWeight: 900, color: "#333" }}>
+                                  vs {n.opponent}{n.dateMs ? ` (${new Date(n.dateMs).toLocaleDateString("en-US", { timeZone: "UTC" })})` : ""}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveGameNote(n.gameId)}
+                                  disabled={saving}
+                                  style={{ background: "none", border: "none", color: "#c0392b", fontSize: "11px", fontWeight: 800, textDecoration: "underline", cursor: saving ? "default" : "pointer", padding: 0, opacity: saving ? 0.5 : 1 }}
+                                >
+                                  {saving ? "…" : "Remove"}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {gamesLoading ? (
+                        <LoadingSpinner label="Loading games" size={20} minHeight="40px" />
+                      ) : pickableGames.length === 0 ? (
+                        <div style={{ fontSize: "12px", fontWeight: 700, color: "#999", fontStyle: "italic" }}>
+                          {availableGames && availableGames.length === 0
+                            ? "No final games for this player's team yet."
+                            : "No more games available to note — every final game already has one."}
+                        </div>
+                      ) : (
+                        <div>
+                          <select
+                            value={selectedGameId}
+                            onChange={(e) => { setSelectedGameId(e.target.value); setNoteTag(""); setNoteText(""); }}
+                            className="w-full rounded px-3 py-2 border-2 font-bold"
+                            style={{ borderColor: siteC1, marginBottom: "8px" }}
+                          >
+                            <option value="">Select a game...</option>
+                            {pickableGames.map((g) => (
+                              <option key={g.id} value={g.id}>
+                                vs {g.opponent}{g.dateMs ? ` (${new Date(g.dateMs).toLocaleDateString("en-US", { timeZone: "UTC" })})` : ""}
+                              </option>
+                            ))}
+                          </select>
+
+                          {selectedGameId && (() => {
+                            const noteWordCount = noteText.trim() ? noteText.trim().split(/\s+/).filter(Boolean).length : 0;
+                            const overLimit = noteWordCount > GAME_NOTE_MAX_WORDS;
+                            return (
+                              <>
+                                <select
+                                  value={noteTag}
+                                  onChange={(e) => setNoteTag(e.target.value)}
+                                  className="w-full rounded px-3 py-2 border-2 font-bold"
+                                  style={{ borderColor: siteC1, marginBottom: "8px" }}
+                                >
+                                  <option value="">Grade this game (optional)...</option>
+                                  {GAME_NOTE_TAGS.map((t) => <option key={t.key} value={t.key}>{t.key}</option>)}
+                                </select>
+                                <textarea
+                                  value={noteText}
+                                  onChange={(e) => setNoteText(e.target.value)}
+                                  placeholder={`Optional — a short note on this game (up to ${GAME_NOTE_MAX_WORDS} words)...`}
+                                  className="w-full rounded px-3 py-2 border-2 font-medium"
+                                  style={{ borderColor: overLimit ? "#c0392b" : siteC1, height: "70px" }}
+                                />
+                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "4px" }}>
+                                  <span style={{ fontSize: "11px", fontWeight: 700, color: overLimit ? "#c0392b" : "#999" }}>
+                                    {noteWordCount}/{GAME_NOTE_MAX_WORDS} words
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAddGameNote()}
+                                    disabled={overLimit || saving}
+                                    style={{
+                                      background: siteC1, color: "#fff", border: `2px solid ${siteC2}`, borderRadius: "6px",
+                                      padding: "7px 16px", fontWeight: 900, fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.04em",
+                                      cursor: (overLimit || saving) ? "default" : "pointer",
+                                      opacity: (overLimit || saving) ? 0.5 : 1,
+                                    }}
+                                  >
+                                    {saving ? "Saving..." : noteText.trim() ? "Add Note" : "Mark Watched"}
+                                  </button>
+                                </div>
+                              </>
+                            );
+                          })()}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+                )}
+
+                <div className="flex flex-col gap-2">
+                  {/* () => handleSaveEvaluation() — not onClick={handleSaveEvaluation}
+                      directly, which would pass the click event itself as
+                      overrideGameNotes (now that handleSaveEvaluation takes
+                      that param for the add/remove-note auto-save above). */}
+                  <button onClick={() => handleSaveEvaluation()} disabled={saving} className="wdm-btn-primary w-full font-black uppercase py-3 rounded transition hover:opacity-90" style={{ backgroundColor:siteC1, border:`2px solid ${siteC2}`, color:"#fff", letterSpacing:"0.08em" }}>
+                    {saving?"Saving...":"Save Evaluation"}
+                  </button>
+                  <ShareTextButton text={evalShare.text} preview={shareCard(evalShare)} graphic={evalGraphic} openSignal={evalSharePrompt} promptTitle="Evaluation saved, do you want to share it?" subject={`My scouting report: ${player.First} ${player.Last}`} color={siteC1}
+                    className="wdm-btn-ghost w-full font-black uppercase py-3 rounded transition hover:opacity-90" style={{ backgroundColor:"#fff", border:`2px solid ${siteC1}`, color:siteC1, letterSpacing:"0.08em" }}>
+                    Share Evaluation
+                  </ShareTextButton>
+                  {(lastUpdated || archivedEval) && (
+                    <button onClick={handleArchiveEvaluation} disabled={archiving || !lastUpdated} className="w-full font-black uppercase py-3 rounded transition hover:opacity-90"
+                      style={{ backgroundColor:"#fff", border:`2px solid ${SITE_GOLD}`, color: lastUpdated ? "#7a5c00" : "#bbb", letterSpacing:"0.08em", cursor: lastUpdated ? "pointer" : "default" }}>
+                      {archiving ? "Archiving..." : archivedEval ? "📦 Update Archive" : "📦 Archive This Evaluation"}
+                    </button>
+                  )}
+                  {lastUpdated && <button onClick={handleRemoveEvaluation} className="w-full text-xs text-gray-400 hover:text-red-500 font-medium underline transition pt-1">Remove from Board</button>}
+                  {lastUpdated && <p style={{ textAlign:"center", fontSize:"13px", fontWeight:700, color:"#888", marginTop:"4px" }}>Saved: {renderDate(lastUpdated)}</p>}
+                  {lastUpdated && firstEvaluated && <p style={{ textAlign:"center", fontSize:"13px", fontWeight:700, color:"#888", marginTop:"0" }}>First Evaluated: {renderDay(firstEvaluated)}</p>}
+                </div>
+              </div>
+            )}
+          </div>
+            ) : communityScoutingSection
+  );
+  const adSection = (<>
+        {/* ===== Homage ad — same ad the margin rails are showing. Desktop:
+            the wordmark banner. Phones (no rails): MobileAdCard, with the
+            product shot and its own team dropdown. ===== */}
+        {preview ? null : adData ? (
+          <div className="mb-8">
+            {isMobile ? (
+              <MobileAdCard
+                ad={adData}
+                branding={adTeamBranding}
+                label={isCfbAd(adData) ? adData.School : teamNameFromAbbr(adData.Team) || adData.Team}
+                allAds={allAds}
+                onPick={setAdData}
+                visible={adVisible && adTeamBranding?._for === (adData.Team || adData.School)}
+              />
+            ) : (
+              <AdBanner
+                ad={adData}
+                branding={adTeamBranding}
+                label={isCfbAd(adData) ? adData.School : teamNameFromAbbr(adData.Team) || adData.Team}
+                isMobile={false}
+                visible={adVisible && adTeamBranding?._for === (adData.Team || adData.School)}
+              />
+            )}
+          </div>
+        ) : !adsResolved && (
+          // Holds the ad's height (+ its "Sponsored" label) until it loads.
+          <div className="mb-8" aria-hidden="true" style={{ height: isMobile ? `${MOBILE_AD_HEIGHT + 17}px` : "131px" }} />
+        )}
+  </>);
+  const archivedEvalSection = (<>
+        {/* ===== Archived Evaluation ===== */}
+        {user && archivedEval && (
+          <div className="mb-8">
+            <SectionTitle>My Archived Evaluation</SectionTitle>
+            <div className="bg-white rounded-lg overflow-hidden" style={{ border:`2px solid ${SITE_GOLD}`, opacity: 0.95 }}>
+              <div style={{ background:`linear-gradient(135deg, #7a5c00 0%, #b8860b 100%)`, padding:isMobile?"8px 12px":"10px 20px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+                <div style={{ display:"flex", alignItems:"center", gap:"8px" }}>
+                  <span style={{ fontSize:"14px" }}>📦</span>
+                  <span style={{ fontWeight:900, color:"#fff", fontSize:isMobile?"12px":"14px", textTransform:"uppercase", letterSpacing:"0.06em" }}>Archived Snapshot</span>
+                  <span style={{ background:"rgba(255,255,255,0.2)", color:"#fff", fontSize:"9px", fontWeight:800, padding:"2px 8px", borderRadius:"20px", letterSpacing:"0.08em" }}>READ ONLY</span>
+                </div>
+                <div style={{ display:"flex", alignItems:"center", gap:"10px" }}>
+                  {(archivedEval.archivedAt || archivedEval.archivedAtISO) && (
+                    <span style={{ color:"#fff", fontSize:"14px", fontWeight:900 }}>
+                      {archivedEval.archivedAt?.toDate?.()?.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})
+                        || (archivedEval.archivedAtISO ? new Date(archivedEval.archivedAtISO).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}) : "")}
+                    </span>
+                  )}
+                  <button
+                    onClick={async () => {
+                      if (!window.confirm("Delete your archived evaluation? This cannot be undone.")) return;
+                      try {
+                        const { deleteDoc, doc:fDoc } = await import("firebase/firestore");
+                        await deleteDoc(fDoc(db,"users",user.uid,"archivedEvaluations",player.id));
+                        setArchivedEval(null);
+                      } catch(e) { alert("❌ Failed to delete archive. Try again."); }
+                    }}
+                    style={{ background:"rgba(255,255,255,0.15)", border:"1px solid rgba(255,255,255,0.4)", color:"#fff", borderRadius:"6px", padding:"4px 10px", fontSize:"11px", fontWeight:900, cursor:"pointer", letterSpacing:"0.04em" }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(200,0,0,0.4)"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.15)"; }}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+              <div style={{ height:"3px", background:SITE_GOLD }} />
+              <div style={{ padding:isMobile?"12px":"20px", display:"flex", flexDirection:"column", gap:"16px" }}>
+                {archivedEval.grade && (() => {
+                  const gd = gradeDisplay(archivedEval.grade);
+                  if (!gd) return null;
+                  const isFirstRound = ["Early First Round","Middle First Round","Late First Round"].includes(archivedEval.grade);
+                  const qualifier = isFirstRound ? archivedEval.grade.replace(" First Round","").toUpperCase() : null;
+                  return (
+                    <div style={{ display:"flex", alignItems:"center", gap:"12px" }}>
+                      <div style={{ display:"inline-flex", flexDirection:"column", alignItems:"center", justifyContent:"center", backgroundColor:gd.bg, border:`2px solid ${gd.border}`, borderRadius:"5px", width:"56px", height:"46px", flexShrink:0, gap:"1px" }}>
+                        {qualifier && <span style={{ fontSize:"7px", fontWeight:900, color:"rgba(255,255,255,0.9)", textTransform:"uppercase", letterSpacing:"0.06em", lineHeight:1 }}>{qualifier}</span>}
+                        <span style={{ fontSize:"16px", fontWeight:900, color:"#fff", lineHeight:1, letterSpacing:"-0.02em" }}>{gd.short}</span>
+                        <span style={{ fontSize:"6px", fontWeight:800, color:"rgba(255,255,255,0.85)", textTransform:"uppercase", letterSpacing:"0.05em", lineHeight:1.1 }}>
+                          {archivedEval.grade === "Watchlist" ? "WATCHLIST" : "ROUND"}
+                        </span>
+                      </div>
+                      <div style={{ fontSize:isMobile?"13px":"15px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.04em" }}>{archivedEval.grade}</div>
+                    </div>
+                  );
+                })()}
+                {(archivedEval.strengths?.length > 0 || archivedEval.weaknesses?.length > 0) && (
+                  <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"1fr 1fr", gap:"12px" }}>
+                    {archivedEval.strengths?.length > 0 && (
+                      <div>
+                        <div className="wdm-h" style={{ fontSize:"10px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`2px solid ${siteC1}`, paddingBottom:"4px", marginBottom:"8px" }}>Strengths</div>
+                        {archivedEval.strengths.map((s,i) => (
+                          <div key={i} className="wdm-item sm" style={{ fontSize:isMobile?"12px":"13px", fontWeight:800, color:"#222", textTransform:"uppercase", letterSpacing:"0.04em", padding:"3px 0", borderBottom:i<archivedEval.strengths.length-1?"1px solid #f0f0f0":"none" }}>{s}</div>
+                        ))}
+                      </div>
+                    )}
+                    {archivedEval.weaknesses?.length > 0 && (
+                      <div>
+                        <div className="wdm-h" style={{ fontSize:"10px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`2px solid ${siteC1}`, paddingBottom:"4px", marginBottom:"8px" }}>Weaknesses</div>
+                        {archivedEval.weaknesses.map((w,i) => (
+                          <div key={i} className="wdm-item sm" style={{ fontSize:isMobile?"12px":"13px", fontWeight:800, color:"#222", textTransform:"uppercase", letterSpacing:"0.04em", padding:"3px 0", borderBottom:i<archivedEval.weaknesses.length-1?"1px solid #f0f0f0":"none" }}>{w}</div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {archivedEval.nflFit && (
+                  <div>
+                    <div className="wdm-h" style={{ fontSize:"10px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`2px solid ${siteC1}`, paddingBottom:"4px", marginBottom:"8px" }}>NFL Fit</div>
+                    <div style={{ fontSize:isMobile?"13px":"14px", fontWeight:800, color:"#333" }}>{archivedEval.nflFit}</div>
+                  </div>
+                )}
+                {archivedEval.evaluation && (
+                  <div>
+                    <div className="wdm-h" style={{ fontSize:"10px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`2px solid ${siteC1}`, paddingBottom:"4px", marginBottom:"8px" }}>Scout's Take</div>
+                    <div style={{ fontStyle:"italic", fontSize:isMobile?"13px":"15px", color:"#222", lineHeight:1.6 }}>
+                      {renderEvaluationText(archivedEval.evaluation, "archived")}
+                    </div>
+                  </div>
+                )}
+                <div style={{ fontSize:"11px", fontWeight:700, color:"#bbb", textAlign:"center", fontStyle:"italic" }}>
+                  This evaluation is locked and cannot be edited. Use "Archive This Evaluation" on your current eval to update it.
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+  </>);
+  const publicFeedSection = (<>
+        {/* ===== Public Feed ===== */}
+        <div className="mb-10">
+          <SectionTitle>Public Evaluations</SectionTitle>
+          {publicFeed.length > 0 ? (
+            <>
+              {/* Every public eval renders; ones past visibleCount are only
+                  hidden with CSS so crawlers still get the full feed. */}
+              {publicFeed.map((ev, feedIdx) => (
+                <div key={ev.uid} className="bg-white rounded-lg overflow-hidden mb-4 wdm-card wdm-feed" style={{ border:`2px solid ${siteC1}`, ...(feedIdx >= visibleCount ? { display:"none" } : {}) }}>
+                  <div className="flex items-center justify-between px-3 py-2 wdm-cardhead" style={{ backgroundColor:siteC1 }}>
+                    <div className="flex items-center gap-2">
+                      <span className="font-black text-white uppercase tracking-wide" style={{ fontSize:isMobile?"13px":"17px" }}>
+                        <VerifiedNameBadge uid={ev.uid} name={ev.username} verified={!!ev.verified} size={16} />
+                      </span>
+                    </div>
+                    {(ev.updatedAt || ev.firstEvaluatedAt) && (
+                      <div className="wdm-cardhead-d" style={{ textAlign:"right", lineHeight:1.25 }}>
+                        {ev.updatedAt && <div style={{ color:"rgba(255,255,255,0.85)", fontSize:"13px", fontWeight:700 }}>{renderDate(ev.updatedAt)}</div>}
+                        {ev.firstEvaluatedAt && <div style={{ color:"rgba(255,255,255,0.7)", fontSize:isMobile?"10px":"11px", fontWeight:700, textTransform:"uppercase", letterSpacing:"0.04em" }}>First Evaluated {renderDay(ev.firstEvaluatedAt)}</div>}
+                      </div>
+                    )}
+                  </div>
+                  {isMobile ? (
+                    <div>
+                      {ev.grade && (() => { const { short, bg, border } = gradeDisplay(ev.grade); return (
+                        <div className="flex items-center gap-3 px-3 py-3" style={{ borderBottom:"1px solid #e5e7eb" }}>
+                          {/* Same left-number/right-label reformat as the
+                              Community Grade box above — same footprint
+                              (padding + minWidth unchanged), number bigger
+                              and on the left instead of stacked above the
+                              written grade. */}
+                          <div className="rounded flex-shrink-0 wdm-grade" style={{ backgroundColor:bg, border:`2px solid ${border}`, padding:"6px 10px", minWidth:"60px", display:"flex", alignItems:"center", gap:"6px" }}>
+                            <div style={{ fontSize:"28px", fontWeight:900, color:"#fff", lineHeight:1, flexShrink:0 }}>{short}</div>
+                            <div style={{ fontSize:"7px", fontWeight:800, color:"rgba(255,255,255,0.85)", textTransform:"uppercase", lineHeight:1.3 }}>{ev.grade}</div>
+                          </div>
+                          {ev.nflFit && (
+                            <div className="flex flex-col items-center">
+                              <div style={{ fontSize:"8px", fontWeight:800, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:"3px" }}>NFL Fit</div>
+                              {feedLogoCache[ev.nflFit] ? <img src={sanitizeUrl(feedLogoCache[ev.nflFit])} alt={ev.nflFit} title={ev.nflFit} style={{ width:"36px", height:"36px", objectFit:"contain" }} loading="lazy" referrerPolicy="no-referrer" onError={(e)=>{e.currentTarget.style.display="none";}} />
+                                : <div style={{ fontSize:"10px", fontWeight:800, color:siteC1, textAlign:"center" }}>{ev.nflFit}</div>}
+                            </div>
+                          )}
+                        </div>
+                      ); })()}
+                      {(ev.strengths?.length > 0 || ev.weaknesses?.length > 0) && (
+                        <div className="flex" style={{ borderBottom:ev.evaluation?"1px solid #e5e7eb":"none" }}>
+                          {ev.strengths?.length > 0 && <div className="flex-1 px-3 py-2" style={{ borderRight:ev.weaknesses?.length>0?"1px solid #e5e7eb":"none" }}>
+                            <div className="wdm-h" style={{ fontSize:"8px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`1px solid ${siteC1}`, paddingBottom:"3px", marginBottom:"4px" }}>Strengths</div>
+                            {ev.strengths.map((s,i) => <div key={i} className="wdm-item sm" style={{ fontSize:"10px", fontWeight:900, textTransform:"uppercase", color:"#222", letterSpacing:"0.04em", padding:"2px 0" }}>{s}</div>)}
+                          </div>}
+                          {ev.weaknesses?.length > 0 && <div className="flex-1 px-3 py-2">
+                            <div className="wdm-h" style={{ fontSize:"8px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`1px solid ${siteC1}`, paddingBottom:"3px", marginBottom:"4px" }}>Weaknesses</div>
+                            {ev.weaknesses.map((w,i) => <div key={i} className="wdm-item sm" style={{ fontSize:"10px", fontWeight:900, textTransform:"uppercase", color:"#222", letterSpacing:"0.04em", padding:"2px 0" }}>{w}</div>)}
+                          </div>}
+                        </div>
+                      )}
+                      {ev.evaluation && <div className="px-3 py-3" style={{ borderLeft: `3px solid ${siteC1}`, margin: "0 8px 8px", borderRadius: "0 4px 4px 0", background: "#fafafa" }}>
+                        <div className="wdm-h" style={{ fontSize:"8px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:"6px" }}>Scout's Take</div>
+                        <div style={{ fontSize:"13px", fontWeight:600, color:"#111", lineHeight:1.65 }}>
+                          <TruncatedEvaluationText text={ev.evaluation} keyPrefix={`feed-m-${ev.uid}`} color={siteC1} />
+                        </div>
+                      </div>}
+                      <GameNotesFeedSection gameNotes={ev.gameNotes} color={siteC1} mobile />
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="flex gap-0">
+                        {ev.grade && (() => { const { short, bg, border } = gradeDisplay(ev.grade); return (
+                          <div className="flex flex-col items-center justify-center text-center px-4 py-4" style={{ flex:"0 0 130px", borderRight:"1px solid #e5e7eb" }}>
+                            <div className="wdm-h font-black uppercase pb-1 mb-3 w-full text-center" style={{ fontSize:"14px", color:siteC1, borderBottom:`2px solid ${siteC1}`, letterSpacing:"0.12em" }}>Grade</div>
+                            <div className="rounded w-full text-center wdm-grade" style={{ backgroundColor:bg, border:`3px solid ${border}`, padding:"8px 10px" }}>
+                              <div style={{ fontSize:"36px", fontWeight:900, color:"#fff", lineHeight:1, letterSpacing:"-0.02em" }}>{short}</div>
+                              <div style={{ fontSize:"8px", fontWeight:800, color:"rgba(255,255,255,0.8)", textTransform:"uppercase", letterSpacing:"0.07em", marginTop:"3px" }}>{ev.grade}</div>
+                            </div>
+                          </div>
+                        ); })()}
+                        {ev.strengths?.length > 0 && <div className="flex-1 px-4 py-4" style={{ borderRight:"1px solid #e5e7eb" }}>
+                          <div className="wdm-h font-black uppercase pb-1 mb-3" style={{ fontSize:"14px", color:siteC1, borderBottom:`2px solid ${siteC1}`, letterSpacing:"0.12em" }}>Strengths</div>
+                          {ev.strengths.map((s,i) => <div key={i} className="wdm-item font-black uppercase py-1" style={{ fontSize:"14px", color:"#222", letterSpacing:"0.06em", borderBottom:i<ev.strengths.length-1?"1px solid #f0f0f0":"none" }}>{s}</div>)}
+                        </div>}
+                        {ev.weaknesses?.length > 0 && <div className="flex-1 px-4 py-4" style={{ borderRight:ev.nflFit||ev.evaluation?"1px solid #e5e7eb":"none" }}>
+                          <div className="wdm-h font-black uppercase pb-1 mb-3" style={{ fontSize:"14px", color:siteC1, borderBottom:`2px solid ${siteC1}`, letterSpacing:"0.12em" }}>Weaknesses</div>
+                          {ev.weaknesses.map((w,i) => <div key={i} className="wdm-item font-black uppercase py-1" style={{ fontSize:"14px", color:"#222", letterSpacing:"0.06em", borderBottom:i<ev.weaknesses.length-1?"1px solid #f0f0f0":"none" }}>{w}</div>)}
+                        </div>}
+                        {ev.nflFit && <div className="flex flex-col items-center justify-center px-4 py-4" style={{ flex:"0 0 120px", borderRight:ev.evaluation?"1px solid #e5e7eb":"none" }}>
+                          <div className="wdm-h font-black uppercase pb-1 mb-3 w-full text-center" style={{ fontSize:"14px", color:siteC1, borderBottom:`2px solid ${siteC1}`, letterSpacing:"0.12em" }}>NFL Fit</div>
+                          {feedLogoCache[ev.nflFit] ? <img src={sanitizeUrl(feedLogoCache[ev.nflFit])} alt={ev.nflFit} title={ev.nflFit} className="object-contain" style={{ width:"52px", height:"52px" }} loading="lazy" referrerPolicy="no-referrer" onError={(e)=>{e.currentTarget.style.display="none";}} />
+                            : <div className="font-black uppercase text-center" style={{ fontSize:"13px", color:siteC1, letterSpacing:"0.04em", lineHeight:1.4 }}>{ev.nflFit}</div>}
+                        </div>}
+                      </div>
+                      {ev.evaluation && <>
+                        <div style={{ height:"1px", backgroundColor:"#e5e7eb", margin:"0 16px" }} />
+                        <div className="px-4 py-4">
+                          <div className="wdm-h font-black uppercase pb-1 mb-3" style={{ fontSize:"14px", color:siteC1, borderBottom:`2px solid ${siteC1}`, letterSpacing:"0.12em" }}>Scout's Take</div>
+                          <div style={{ borderLeft:`3px solid ${siteC1}`, paddingLeft:"14px", background:"#fafafa", borderRadius:"0 4px 4px 0", padding:"10px 14px" }}>
+                            <div style={{ fontSize:"16px", fontWeight:600, color:"#111", lineHeight:1.7 }}>
+                              <TruncatedEvaluationText text={ev.evaluation} keyPrefix={`feed-d-${ev.uid}`} color={siteC1} />
+                            </div>
+                          </div>
+                        </div>
+                      </>}
+                      {Array.isArray(ev.gameNotes) && ev.gameNotes.length > 0 && <div style={{ height:"1px", backgroundColor:"#e5e7eb", margin:"0 16px" }} />}
+                      <GameNotesFeedSection gameNotes={ev.gameNotes} color={siteC1} />
+                    </div>
+                  )}
+                </div>
+              ))}
+              {visibleCount < publicFeed.length && (
+                <button onClick={()=>setVisibleCount((prev)=>prev+3)} className="wdm-btn-ghost w-full font-black uppercase py-3 rounded transition hover:opacity-90" style={{ backgroundColor:siteC1, border:`2px solid ${siteC2}`, color:"#fff", letterSpacing:"0.08em" }}>
+                  Show More
+                </button>
+              )}
+            </>
+          ) : (
+            <p className="italic text-gray-400 text-sm">No public evaluations yet.</p>
+          )}
+        </div>
+  </>);
+
+  // ── The phone-first layout (mobileV2) — the same pieces as the classic
+  // page, arranged for a phone. See components/player/PlayerMobileLayout.jsx. ──
+  const mobileTabs = [
+    ...(showInfoTab ? [["info", "Info"]] : []),
+    ["community", "Scouting"],
+    ["mine", "My Eval"],
+    ...(showStatsTab ? [["stats", "Stats"]] : []),
+  ];
+  const mobileGrade = (() => {
+    const label = community.avgGrade != null ? gradeLabels[Math.round(community.avgGrade)] : "Watchlist";
+    return { ...gradeDisplay(label), label };
+  })();
+  const mobileRanks = [
+    rankSelf >= 0 && { rank: positionRank ?? rankSelf + 1, of: posOf, label: `${classYear} ${pluralPos(player.Position)}` },
+    classRank && { rank: classRank, of: classSize, label: `${classYear} Class` },
+  ].filter(Boolean);
+  const mobileFits = [
+    ...wdFitsShown.map(({ t }) => ({ key: `wd-${t}`, to: `/nfl/${t.toLowerCase()}`, logo: wdFitLogos[t] ? sanitizeUrl(wdFitLogos[t]) : "", title: teamNameFromAbbr(t), wd: true })),
+    ...(fitLogos.length > 0
+      ? fitLogos.filter((x) => x.logo).map(({ teamName, logo }) => ({ key: `c-${teamName}`, logo: sanitizeUrl(logo), title: teamName }))
+      : community.topFits.map((t) => ({ key: `c-${t}`, logo: "", title: t }))),
+  ];
+  const mobileTrendTags = [
+    isTrendingUp && <TrendTag key="up" icon="▲" iconClassName="wd-trendup-icon" label="Up" tagClassName="wd-trendup-tag"
+      tagGradient="linear-gradient(135deg, #14532d, #16a34a)" tagBorder="#4ade80" tagColor="#eafff0"
+      tooltipGradient="linear-gradient(135deg, #0f2b1a, #1e4028)" tooltipBorder="rgba(74,222,128,0.55)"
+      tooltipGlow="rgba(74,222,128,0.08)" tooltipDivider="rgba(74,222,128,0.6)" tooltipTextColor="#eafff0" headerIcon="▲"
+      headerText={`${player.First || ""} ${player.Last || ""}`.trim() + " Trending Up"} notes={trendNotesList} notesColor="#d4f5df" isMobile />,
+    isBreakoutTrend && <TrendTag key="bo" iconImg={BreakoutIcon} iconClassName="wd-breakout-icon" headerIconImg={BreakoutIcon} label="Breakout" tagClassName="wd-breakout-tag"
+      tagGradient="linear-gradient(135deg, #2c333b, #4a535e)" tagBorder="#8fd8ff" tagColor="#eaf6ff"
+      tooltipGradient="linear-gradient(135deg, #1c2128, #2f3742)" tooltipBorder="rgba(143,216,255,0.55)"
+      tooltipGlow="rgba(143,216,255,0.08)" tooltipDivider="rgba(143,216,255,0.6)" tooltipTextColor="#eaf6ff"
+      headerText={`${player.First || ""} ${player.Last || ""}`.trim() + " Breakout Performance"} notes={breakoutStats} notesColor="#cfe9ff" isMobile />,
+    isOnFireTrend && <TrendTag key="fire" iconImg={OnFireIcon} iconClassName="wd-onfire-icon" headerIconImg={OnFireIcon} label="On Fire" tagClassName="wd-onfire-tag"
+      tagGradient="linear-gradient(135deg, #4d0000, #ff0000)" tagBorder="#ff6666" tagColor="#ffe6e6"
+      tooltipGradient="linear-gradient(135deg, #2b0000, #5c0000)" tooltipBorder="rgba(255,102,102,0.55)"
+      tooltipGlow="rgba(255,0,0,0.08)" tooltipDivider="rgba(255,102,102,0.6)" tooltipTextColor="#ffe6e6"
+      headerText={`${player.First || ""} ${player.Last || ""}`.trim() + " On Fire"} notes={trendNotesList} notesColor="#ffcccc" isMobile />,
+  ].filter(Boolean);
+  const mobileCompare = comparisonEnabled && player.Slug ? (
+    <Link to={`/comparison/${player.Slug}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "13px", borderRadius: 14,
+      background: "#fff", border: `2px solid ${siteC1}`, color: siteC1, fontWeight: 900, fontSize: 14, letterSpacing: "0.08em", textTransform: "uppercase", textDecoration: "none" }}>
+      🔎 Find Comparison
+    </Link>
+  ) : null;
+  const shareIcon = (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" /><path d="M16 6l-4-4-4 4" /><path d="M12 2v13" />
+    </svg>
+  );
+  const mobileV2 = isMobile && mobileV2Pref && !preview;
+  // The Transfer Portal card under the hero (inPortal only): where he's
+  // coming from → undecided and his transfer stars. Never a projection of where he'll land.
+  const portalCard = inPortal ? (
+    <div style={{ background: "#f3f7fd", borderBottom: "1px solid #dde6f2", padding: isMobile ? "10px 12px" : "14px 24px",
+      display: "flex", alignItems: "center", gap: isMobile ? "10px" : "18px", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 6 : 10 }}>
+        {heroLogo ? <img src={sanitizeUrl(heroLogo)} alt={portalFrom} style={{ width: isMobile ? 30 : 40, height: isMobile ? 30 : 40, objectFit: "contain",
+          background: color1 || SITE_BLUE, borderRadius: 8, padding: 4 }} /> : null}
+        <span style={{ color: SITE_GOLD, fontWeight: 900, fontSize: isMobile ? 16 : 22 }}>→</span>
+        <span style={{ width: isMobile ? 30 : 40, height: isMobile ? 30 : 40, borderRadius: 8, border: `2px dashed ${SITE_BLUE}`, color: SITE_BLUE,
+          display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: isMobile ? 15 : 20 }}>?</span>
+      </div>
+      <div style={{ flex: 1, minWidth: isMobile ? 150 : 220 }}>
+        <div style={{ color: SITE_BLUE, fontWeight: 900, fontSize: isMobile ? 13 : 16, textTransform: "uppercase", letterSpacing: "0.08em" }}>In the Transfer Portal</div>
+      </div>
+      {portalStars ? (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+          <TransferStars stars={portalStars} size={isMobile ? "sm" : "md"} />
+          <span style={{ fontSize: 10, fontWeight: 900, color: "#8a97ab", textTransform: "uppercase", letterSpacing: "0.1em" }}>Transfer grade</span>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
+  const mobileLayout = mobileV2 && (
+    <div className={modern ? "wdm" : ""} style={{ "--c1": siteC1, "--c2": siteC2, margin: "-8px 0 0", paddingBottom: 96, background: "#f4f6f9" }}>
+      <MobileHero
+        first={player.First} last={player.Last} color1={heroC1 || SITE_BLUE} color2={heroC2 || SITE_GOLD}
+        headshot={headshot ? sanitizeUrl(headshot) : ""} logo={heroLogo ? sanitizeUrl(heroLogo) : ""} number={heroNumber}
+        position={player.Position} school={player.School} schoolHref={draftedBy ? `/nfl/${draftedBy.toLowerCase()}` : `/team/${teamSlug}`}
+        classLabel={formatEligible(player.Eligible)} onBack={() => navigate(-1)}
+        topRight={
+          <ShareTextButton text={pageShare.text} preview={shareCard(pageShare)} graphic={pageGraphic}
+            subject={`${player.First} ${player.Last} — We-Draft.com`} color={siteC1} title="Share this player" style={mobileRoundBtn}>
+            {shareIcon}
+          </ShareTextButton>
+        }
+        banners={null}
+        draftLine={<>
+          {!player.InPortal && player.PriorSchool && (
+            <div style={{ marginTop: 6, color: "rgba(255,255,255,0.75)", fontWeight: 700, fontSize: 12 }}>
+              Transferred from {player.PriorSchool}{player.PriorSchoolYear ? ` (${player.PriorSchoolYear})` : ""}
+            </div>
+          )}
+          {draftedBy && draftInfo && (
+            <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ background: color2, border: "1.5px solid #fff", color: "#fff", borderRadius: 999, fontWeight: 900, fontSize: 11,
+                letterSpacing: "0.05em", textTransform: "uppercase", padding: "3px 10px" }}>Round {draftInfo.round} · Pick {draftInfo.pick}</span>
+              <Link to={`/nfl/${draftedBy.toLowerCase()}`} style={{ color: "#fff", fontWeight: 900, fontSize: 13, textTransform: "uppercase", textDecoration: "none" }}>
+                {teamNameFromAbbr(draftedBy)}
+              </Link>
+            </div>
+          )}
+        </>}
+        trendTags={mobileTrendTags.length ? mobileTrendTags : null}
+      />
+      <MobileSheet open={classSheet} onClose={() => setClassSheet(false)} title={`${draftClassLabel} Class`} color={siteC1}>
+        {renderDraftClassListContent(true)}
+      </MobileSheet>
+      <div ref={evaluationFormRef} style={{ scrollMarginTop: 66, marginTop: 4 }}>
+        <MobileTabBar tabs={mobileTabs} active={scoutTab} onChange={setScoutTab} color={siteC1} />
+        <div style={{ padding: "4px 12px 0" }}>
+          <SwipePanel keys={mobileTabs.map(([k]) => k)} active={scoutTab} onChange={setScoutTab}>
+            {scoutTab === "community" ? (
+              <MobileScouting
+                summary={<MobileStatStrip grade={mobileGrade} ranks={mobileRanks} color={siteC1} />}
+                strengths={community.topStrengths} weaknesses={community.topWeaknesses} showBars={evalCount >= 5} barPct={barPct}
+                fits={mobileFits} pills={[...physicalMeasurements.map(renderStatPill), ...(hasAthletic ? athleticMeasurements.map(renderStatPill) : [])]}
+                bio={player.Bio ? renderEvaluationText(player.Bio, "bio-m") : null} bioOpen={bioOpen} onBio={() => setBioOpen((o) => !o)}
+                updated={pageLastUpdatedMs > 0 ? `Last updated ${new Date(pageLastUpdatedMs).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : ""}
+                compare={mobileCompare} color={siteC1}
+              />
+            ) : scoutTabContent}
+          </SwipePanel>
+        </div>
+      </div>
+
+      <div style={{ padding: "22px 12px 0", display: "flex", flexDirection: "column", gap: 22 }}>
+        {adSection}
+        {archivedEvalSection}
+        {publicFeedSection}
+        <MobileSection color={siteC1}>{DraftClassDropdown}</MobileSection>
+        <SimAdCard player={player} />
+        {ownVideos && playerVideos.length > 0 && VideosSidebar}
+        {NewsSidebar}
+        {!ownVideos && playerVideos.length > 0 && VideosSidebar}
+        <PlayerStatsCard player={player} color1={SITE_BLUE} color2={SITE_GOLD} espnId={showStatsTab ? espnId : ""} />
+        <a href="?mobile=old" style={{ textAlign: "center", fontSize: 12, fontWeight: 800, color: "#9aa5b4", textDecoration: "underline" }}>
+          Switch to the classic layout
+        </a>
+      </div>
+
+      <MobileDock color1={color1 || SITE_BLUE} color2={color2 || SITE_GOLD}>
+        {mobileLiveGame ? <LivePill game={mobileLiveGame} size="toolbar" /> : (
+          <WatchButton clips={watchClips} color1={color1} color2={color2} isMobile
+            originPlayer={{ id: player.id, name: `${player.First || ""} ${player.Last || ""}`.trim(), slug: player.Slug || slug, position: player.Position || "", school: player.School || "", eligible: player.Eligible || "" }} />
+        )}
+        {/* The class list (a bottom sheet) — the way on to his classmates.
+            Evaluating lives in the My Eval tab. */}
+        <button type="button" onClick={() => setClassSheet(true)}
+          style={{ flex: 1, border: "none", borderRadius: 999, background: "#fff", color: color1 || SITE_BLUE, fontWeight: 900, fontSize: 14,
+            letterSpacing: "0.08em", textTransform: "uppercase", padding: "11px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>
+          {draftClassLabel} Class
+        </button>
+        {comparisonEnabled && player.Slug && (
+          <Link to={`/comparison/${player.Slug}`} aria-label="Find Comparison" title="Find Comparison"
+            style={{ ...mobileRoundBtn, background: "rgba(255,255,255,0.14)", border: "1.5px solid #fff", textDecoration: "none", fontSize: 16 }}>🔎</Link>
+        )}
+      </MobileDock>
+    </div>
+  );
+
+
   return (
     <>
       <Helmet>
@@ -5031,92 +5775,7 @@ useEffect(() => {
         }
       `}</style>
 
-      {showBreakoutAnim && (
-        <>
-          <style>{`
-            @keyframes wdVoltOverlayFade {
-              0%   { opacity: 0; }
-              8%   { opacity: 1; }
-              82%  { opacity: 1; }
-              100% { opacity: 0; }
-            }
-            @keyframes wdVoltTextFlicker {
-              0%   { opacity: 0; filter: brightness(3) blur(3px); transform: scale(0.92); }
-              4%   { opacity: 1; }
-              7%   { opacity: 0.15; }
-              10%  { opacity: 1; }
-              13%  { opacity: 0.25; }
-              16%  { opacity: 1; filter: brightness(1.7) blur(0px); transform: scale(1.02); }
-              20%  { transform: scale(1); filter: brightness(1); }
-              82%  { opacity: 1; }
-              100% { opacity: 0; }
-            }
-            @keyframes wdBoltFlashA {
-              0%, 100% { opacity: 0; }
-              5% { opacity: 1; }
-              9% { opacity: 0; }
-              13% { opacity: 0.8; }
-              17% { opacity: 0; }
-            }
-            @keyframes wdBoltFlashB {
-              0%, 100% { opacity: 0; }
-              7% { opacity: 0.9; }
-              11% { opacity: 0; }
-              15% { opacity: 1; }
-              19% { opacity: 0; }
-            }
-          `}</style>
-          <div
-            style={{
-              position:"fixed", inset:0, zIndex:200,
-              display:"flex", alignItems:"center", justifyContent:"center",
-              pointerEvents:"none", overflow:"hidden",
-              background:"radial-gradient(circle at center, rgba(35,42,50,0.78), rgba(4,6,8,0.9))",
-              animation:"wdVoltOverlayFade 2.4s ease forwards",
-            }}
-          >
-            {/* electric bolt streaks */}
-            <div
-              style={{
-                position:"absolute", top:"20%", left:"-10%", width:"120%", height:"3px",
-                background:"linear-gradient(90deg, transparent, #bfe8ff, #ffffff, #7fd0ff, transparent)",
-                boxShadow:"0 0 14px 2px rgba(140,220,255,0.9)",
-                transform:"rotate(-8deg)",
-                animation:"wdBoltFlashA 2.4s ease forwards",
-              }}
-            />
-            <div
-              style={{
-                position:"absolute", bottom:"24%", left:"-10%", width:"120%", height:"2px",
-                background:"linear-gradient(90deg, transparent, #9fdcff, #ffffff, #6fc4ff, transparent)",
-                boxShadow:"0 0 12px 2px rgba(120,200,255,0.85)",
-                transform:"rotate(6deg)",
-                animation:"wdBoltFlashB 2.4s ease forwards",
-              }}
-            />
-            <div
-              style={{
-                position:"relative",
-                fontSize:"clamp(38px,10vw,110px)",
-                fontWeight:900,
-                textTransform:"uppercase",
-                letterSpacing:"0.1em",
-                textAlign:"center",
-                backgroundImage:"linear-gradient(180deg, #ffffff 0%, #d6dee6 30%, #8b97a3 52%, #c7d1da 70%, #ffffff 100%)",
-                WebkitBackgroundClip:"text",
-                backgroundClip:"text",
-                color:"transparent",
-                WebkitTextFillColor:"transparent",
-                textShadow:"0 0 18px rgba(130,205,255,0.85), 0 0 46px rgba(90,170,255,0.55)",
-                animation:"wdVoltTextFlicker 2.4s ease forwards",
-              }}
-            >
-              Breakout
-            </div>
-          </div>
-        </>
-      )}
-
+      {mobileV2 ? mobileLayout : (
       <div
         ref={mainGridRef}
         className={"mx-auto pb-40" + (modern ? " wdm" : "")}
@@ -5148,7 +5807,7 @@ useEffect(() => {
 
         {/* ===== HERO CARD ===== */}
         <div className="mb-6 rounded-lg overflow-hidden wdm-hero" style={{ border: `3px solid ${heroC1}` }}>
-          {/* Toolbar — kept as its own flat heroC1 bar, formatted exactly as
+          {/* Toolbar — kept as its own flat color1 bar, formatted exactly as
               before (not part of the gradient hero below it); only the
               up/down vote arrows were dropped, Like stays on its own. */}
           {/* A 3-column grid (not justify-content:space-between, which only
@@ -5253,12 +5912,12 @@ useEffect(() => {
           </div>
 
           {/* Same DNA as TeamPage.js's HeroCard and GamePage.js's matchup
-              hero: a color1→heroC2 gradient with a dark overlay, a drifting
+              hero: a color1→color2 gradient (heroC1/heroC2: site blue/gold in the portal) with a dark overlay, a drifting
               stripe texture + breathing spotlight (PLAYER_HERO_STYLE above),
               a giant faded wordmark bleeding off the edge, and each team
               color's own soft corner glow — instead of the old plain white
               card. Just wraps the headshot/logo/name band; the toolbar above
-              stays its own flat heroC1 bar. */}
+              stays its own flat color1 bar. */}
           <div style={{
             position: "relative", overflow: "hidden",
             background: [
@@ -5627,388 +6286,14 @@ useEffect(() => {
               below the ad. */}
           <div ref={evaluationFormRef} className="bg-white" style={{ padding: isMobile ? "10px 10px 8px" : "16px 24px 10px", scrollMarginTop: "80px" }}>
             {scoutTabs}
-            {scoutTab === "info" && showInfoTab ? (
-              <PlayerEligibilityInfo player={player} text={eligibilityText} espnId={espnId} draft={draftedBy ? { team: draftedBy, round: draftInfo?.round, pick: draftInfo?.pick } : null} color1={siteC1} isMobile={isMobile} />
-            ) : scoutTab === "stats" && showStatsTab ? (
-              preview ? (
-                // Preview link: blank stats, their freshman season loaded.
-                <PlayerEspnStats color1={siteC1} color2={siteC2} isMobile={isMobile}
-                  sample={{
-                    year: Number(player.RecruitYear) || (Number(player.Eligible) ? Number(player.Eligible) - 3 : new Date().getFullYear()),
-                    position: player.Position,
-                    team: { name: player.School || "", logo: sanitizeUrl(branding?.logo1 || "") },
-                  }} />
-              ) : (
-                <PlayerEspnStats espnId={espnId} color1={siteC1} color2={siteC2} isMobile={isMobile} onEmpty={() => { setEspnEmpty(true); setScoutTab("community"); }} />
-              )
-            ) : scoutTab === "mine" ? (
-          <div className="bg-white rounded-lg overflow-hidden wdm-card wdm-form" style={{ border:`2px solid ${siteC1}` }}>
-            <div className="flex items-center justify-between wdm-cardhead" style={{ backgroundColor:siteC1, padding:isMobile?"8px 12px":"10px 20px" }}>
-              <div className="font-black uppercase text-white tracking-wide" style={{ fontSize:isMobile?"13px":"18px" }}>
-                {`${player.First||""} ${player.Last||""}`.toUpperCase()}
-              </div>
-              <img src={Logo1} alt="We-Draft.com Logo" className="w-auto object-contain opacity-90" style={{ height:isMobile?"20px":"28px", filter:"brightness(0) invert(1)" }} loading="lazy" />
-            </div>
-
-            {!user ? (
-              <div style={{ padding: isMobile ? "24px 16px" : "36px 32px", textAlign: "center", background: "#fafafa" }}>
-                <div style={{ fontSize: isMobile ? "20px" : "26px", fontWeight: 900, color: siteC1, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "12px" }}>
-                  Create Your Scouting Report
-                </div>
-                <div style={{ fontSize: isMobile ? "14px" : "15px", fontWeight: 700, color: "#666", lineHeight: 1.65, maxWidth: "360px", margin: "0 auto 24px" }}>
-                  Grade players, evaluate strengths and weaknesses, and find an NFL fit.
-                </div>
-                <button
-                  onClick={login}
-                  className="wdm-btn-primary"
-                  style={{
-                    backgroundColor: siteC1, color: "#fff",
-                    border: `3px solid ${siteC2}`,
-                    borderRadius: "10px",
-                    padding: isMobile ? "14px 28px" : "16px 40px",
-                    fontWeight: 900, fontSize: isMobile ? "15px" : "17px",
-                    textTransform: "uppercase", letterSpacing: "0.08em",
-                    cursor: "pointer", width: "100%", maxWidth: "360px",
-                    boxShadow: `0 4px 20px ${siteC1}33`,
-                  }}
-                >
-                  Sign In to Evaluate →
-                </button>
-                <div style={{ fontSize: "12px", color: "#aaa", marginTop: "12px", fontWeight: 700 }}>
-                  Free · Sign in with Google
-                </div>
-              </div>
-            ) : (
-              <div style={{ padding:isMobile?"12px":"24px" }}>
-                {gradeIsLocked && (
-                  <div style={{ display:"flex", alignItems:"center", gap:"10px", background:"#fff8e1", border:`2px solid ${SITE_GOLD}`, borderRadius:"8px", padding:"10px 14px", marginBottom:"16px" }}>
-                    <span style={{ fontSize:"18px" }}>🔒</span>
-                    <div>
-                      <div style={{ fontWeight:900, fontSize:"13px", color:"#7a5c00", textTransform:"uppercase", letterSpacing:"0.06em" }}>Grade Locked</div>
-                      <div style={{ fontWeight:700, fontSize:"12px", color:"#9a7a00", marginTop:"2px" }}>
-                        2026 draft grades were locked at 8PM ET on April 23rd. You can still edit your scouting notes, strengths, weaknesses, and NFL fit.
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div className={isMobile?"flex flex-col gap-4 mb-4":"grid grid-cols-2 gap-6 mb-6"}>
-                  <div>
-                    <div className="wdm-h text-sm font-black uppercase pb-2 mb-3" style={{ color:siteC1, borderBottom:`3px solid ${siteC1}`, letterSpacing:"0.14em" }}>
-                      Grade {gradeIsLocked && <span style={{ fontSize:"11px", color:"#aaa", fontWeight:700, textTransform:"none", letterSpacing:0 }}>— locked</span>}
-                    </div>
-                    {gradeIsLocked ? (
-                      <div style={{ width:"100%", borderRadius:"6px", padding:"10px 12px", border:`2px solid #ddd`, background:"#f9f9f9", fontWeight:700, fontSize:"14px", color:"#888", display:"flex", alignItems:"center", gap:"8px" }}>
-                        <span>🔒</span><span>{grade || "No grade set"}</span>
-                      </div>
-                    ) : (
-                      <select value={grade} onChange={(e)=>setGrade(e.target.value)} className="w-full rounded px-3 py-2 border-2 font-bold" style={{ borderColor:siteC1, color:grade?"#111":"#999" }}>
-                        <option value="">Select a grade</option>
-                        {["Watchlist","Early First Round","Middle First Round","Late First Round","Second Round","Third Round","Fourth Round","Fifth Round","Sixth Round","Seventh Round","UDFA"].map((g)=><option key={g} value={g}>{g}</option>)}
-                      </select>
-                    )}
-                  </div>
-                  <div>
-                    <div className="wdm-h text-sm font-black uppercase pb-2 mb-3" style={{ color:siteC1, borderBottom:`3px solid ${siteC1}`, letterSpacing:"0.14em" }}>Visibility</div>
-                    <select value={visibility} onChange={(e)=>setVisibility(e.target.value)} className="w-full rounded px-3 py-2 border-2 font-bold" style={{ borderColor:siteC1 }}>
-                      <option value="public">🌍 Public</option>
-                      <option value="private">🔒 Private</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className={isMobile?"flex flex-col gap-4 mb-4":"grid grid-cols-2 gap-6 mb-6"}>
-                  {[
-                    { label:"Strengths (max 5)", state:strengths, setState:setStrengths, other:weaknesses },
-                    { label:"Weaknesses (max 5)", state:weaknesses, setState:setWeaknesses, other:strengths },
-                  ].map(({ label, state, setState, other }) => (
-                    <div key={label}>
-                      <div className="wdm-h text-sm font-black uppercase pb-2 mb-3" style={{ color:siteC1, borderBottom:`3px solid ${siteC1}`, letterSpacing:"0.14em" }}>{label}</div>
-                      <details className="w-full rounded border-2" style={{ borderColor:siteC1 }}>
-                        <summary className="cursor-pointer px-3 py-2 bg-white font-bold text-sm" style={{ color:state.length>0?"#111":"#999" }}>
-                          {state.length>0 ? state.join(", ") : `Select ${label.split(" ")[0].toLowerCase()}`}
-                        </summary>
-                        <div className="px-3 py-2 bg-white">
-                          {Object.entries(traits).map(([lbl, options]) => (
-                            <div key={lbl} className="mb-2">
-                              <p className="font-black text-xs uppercase tracking-wider mb-1" style={{ color:siteC1 }}>{lbl}</p>
-                              {options.map((trait) => (
-                                <label key={trait} className="block text-sm py-1 cursor-pointer">
-                                  <input type="checkbox" checked={state.includes(trait)} disabled={(!state.includes(trait)&&state.length>=5)||other.includes(trait)}
-                                    onChange={()=>setState(state.includes(trait)?state.filter((x)=>x!==trait):[...state,trait])} className="mr-2" />
-                                  {trait}
-                                </label>
-                              ))}
-                            </div>
-                          ))}
-                        </div>
-                      </details>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mb-4">
-                  <div className="wdm-h text-sm font-black uppercase pb-2 mb-3" style={{ color:siteC1, borderBottom:`3px solid ${siteC1}`, letterSpacing:"0.14em" }}>NFL Fit</div>
-                  <select value={nflFit} onChange={(e)=>setNflFit(e.target.value)} className="w-full rounded px-3 py-2 border-2 font-bold" style={{ borderColor:siteC1, color:nflFit?"#111":"#999" }}>
-                    <option value="">Select an NFL team</option>
-                    {["Arizona Cardinals","Atlanta Falcons","Baltimore Ravens","Buffalo Bills","Carolina Panthers","Chicago Bears","Cincinnati Bengals","Cleveland Browns","Dallas Cowboys","Denver Broncos","Detroit Lions","Green Bay Packers","Houston Texans","Indianapolis Colts","Jacksonville Jaguars","Kansas City Chiefs","Las Vegas Raiders","Los Angeles Chargers","Los Angeles Rams","Miami Dolphins","Minnesota Vikings","New England Patriots","New Orleans Saints","New York Giants","New York Jets","Philadelphia Eagles","Pittsburgh Steelers","San Francisco 49ers","Seattle Seahawks","Tampa Bay Buccaneers","Tennessee Titans","Washington Commanders"].map((team)=><option key={team} value={team}>{team}</option>)}
-                  </select>
-                </div>
-
-                <div className="mb-4">
-                  <div className="wdm-h flex items-center justify-between pb-2 mb-3" style={{ borderBottom:`3px solid ${siteC1}` }}>
-                    <div className="wdm-h text-sm font-black uppercase" style={{ color:siteC1, letterSpacing:"0.14em" }}>Evaluation</div>
-                    <button
-                      type="button"
-                      onClick={handleInsertBullet}
-                      style={{
-                        display: "flex", alignItems: "center", gap: "5px",
-                        background: "#fff", border: `1.5px solid ${siteC1}`, color: siteC1,
-                        borderRadius: "6px", padding: "4px 10px", fontSize: "11px", fontWeight: 800,
-                        textTransform: "uppercase", letterSpacing: "0.04em", cursor: "pointer",
-                      }}
-                    >
-                      • Add Bullet
-                    </button>
-                  </div>
-                  <textarea
-                    ref={evaluationTextareaRef}
-                    value={evaluation}
-                    onChange={(e)=>setEvaluation(e.target.value)}
-                    placeholder="Write your evaluation... start a line with • or - for bullet points"
-                    className="w-full rounded px-3 py-2 h-32 border-2 font-medium"
-                    style={{ borderColor:siteC1 }}
-                  />
-                  <div style={{ fontSize: "11px", color: "#999", marginTop: "4px" }}>
-                    Tip: start any line with • or - to make it a bullet point.
-                  </div>
-                </div>
-
-                {/* Game Notes — one tag+note per final game this player's
-                    team has played (see handleToggleGameNotes above; the
-                    same final game is offered to anyone evaluating a
-                    player on either team). Starts collapsed behind a
-                    button; games already noted drop out of the picker.
-                    2026 is the completed/archived draft class (same class
-                    Grade gets locked for, see gradeIsLocked) — there's no
-                    ongoing season to take game-by-game notes on, so the
-                    whole feature drops out rather than showing an empty,
-                    permanently-unusable picker. */}
-                {player.Eligible !== "2026" && (
-                <div className="mb-4">
-                  <button
-                    type="button"
-                    onClick={handleToggleGameNotes}
-                    style={{
-                      display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%",
-                      background: showGameNotes ? siteC1 : "#fff", color: showGameNotes ? "#fff" : siteC1,
-                      border: `2px solid ${siteC1}`, borderRadius: showGameNotes ? "6px 6px 0 0" : "6px", padding: "10px 14px",
-                      fontWeight: 900, fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.06em", cursor: "pointer",
-                    }}
-                  >
-                    <span>🏈 Game Notes{gameNotes.length > 0 ? ` (${gameNotes.length})` : ""}</span>
-                    <span>{showGameNotes ? "▲" : "▼"}</span>
-                  </button>
-
-                  {showGameNotes && (
-                    <div style={{ border: `2px solid ${siteC1}`, borderTop: "none", borderRadius: "0 0 6px 6px", padding: "12px 14px" }}>
-                      {/* A note with actual text keeps the full tag+note card
-                          below; a note that's just a grade with no written
-                          note (added without ever filling in the textarea —
-                          see handleAddGameNote) is just a "watched" marker,
-                          so it drops into the plainer Games Watched list
-                          instead and never surfaces its grade. */}
-                      {gameNotesWithText.length > 0 && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginBottom: "14px" }}>
-                          {gameNotesWithText.map((n) => {
-                            const tagInfo = GAME_NOTE_TAGS.find((t) => t.key === n.tag);
-                            return (
-                              <div key={n.gameId} style={{ border: "1px solid #eee", borderRadius: "6px", padding: "8px 10px" }}>
-                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
-                                  <div style={{ fontSize: "12px", fontWeight: 900, color: "#333" }}>
-                                    vs {n.opponent}{n.dateMs ? ` (${new Date(n.dateMs).toLocaleDateString("en-US", { timeZone: "UTC" })})` : ""}
-                                  </div>
-                                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                    {n.tag && (
-                                      <span style={{ fontSize: "9px", fontWeight: 900, color: "#fff", background: tagInfo?.color || "#999", borderRadius: "10px", padding: "2px 8px", textTransform: "uppercase" }}>
-                                        {n.tag}
-                                      </span>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoveGameNote(n.gameId)}
-                                      disabled={saving}
-                                      style={{ background: "none", border: "none", color: "#c0392b", fontSize: "11px", fontWeight: 800, textDecoration: "underline", cursor: saving ? "default" : "pointer", padding: 0, opacity: saving ? 0.5 : 1 }}
-                                    >
-                                      {saving ? "…" : "Remove"}
-                                    </button>
-                                  </div>
-                                </div>
-                                <div style={{ fontSize: "12.5px", color: "#555", marginTop: "4px", lineHeight: 1.4 }}>{n.note}</div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {gameNotesWatchedOnly.length > 0 && (
-                        <div style={{ marginBottom: "14px" }}>
-                          <div style={{ fontSize: "10px", fontWeight: 900, color: "#999", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "6px" }}>
-                            Games Watched
-                          </div>
-                          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                            {gameNotesWatchedOnly.map((n) => (
-                              <div key={n.gameId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", border: "1px solid #eee", borderRadius: "6px", padding: "6px 10px" }}>
-                                <div style={{ fontSize: "12px", fontWeight: 900, color: "#333" }}>
-                                  vs {n.opponent}{n.dateMs ? ` (${new Date(n.dateMs).toLocaleDateString("en-US", { timeZone: "UTC" })})` : ""}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveGameNote(n.gameId)}
-                                  disabled={saving}
-                                  style={{ background: "none", border: "none", color: "#c0392b", fontSize: "11px", fontWeight: 800, textDecoration: "underline", cursor: saving ? "default" : "pointer", padding: 0, opacity: saving ? 0.5 : 1 }}
-                                >
-                                  {saving ? "…" : "Remove"}
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {gamesLoading ? (
-                        <LoadingSpinner label="Loading games" size={20} minHeight="40px" />
-                      ) : pickableGames.length === 0 ? (
-                        <div style={{ fontSize: "12px", fontWeight: 700, color: "#999", fontStyle: "italic" }}>
-                          {availableGames && availableGames.length === 0
-                            ? "No final games for this player's team yet."
-                            : "No more games available to note — every final game already has one."}
-                        </div>
-                      ) : (
-                        <div>
-                          <select
-                            value={selectedGameId}
-                            onChange={(e) => { setSelectedGameId(e.target.value); setNoteTag(""); setNoteText(""); }}
-                            className="w-full rounded px-3 py-2 border-2 font-bold"
-                            style={{ borderColor: siteC1, marginBottom: "8px" }}
-                          >
-                            <option value="">Select a game...</option>
-                            {pickableGames.map((g) => (
-                              <option key={g.id} value={g.id}>
-                                vs {g.opponent}{g.dateMs ? ` (${new Date(g.dateMs).toLocaleDateString("en-US", { timeZone: "UTC" })})` : ""}
-                              </option>
-                            ))}
-                          </select>
-
-                          {selectedGameId && (() => {
-                            const noteWordCount = noteText.trim() ? noteText.trim().split(/\s+/).filter(Boolean).length : 0;
-                            const overLimit = noteWordCount > GAME_NOTE_MAX_WORDS;
-                            return (
-                              <>
-                                <select
-                                  value={noteTag}
-                                  onChange={(e) => setNoteTag(e.target.value)}
-                                  className="w-full rounded px-3 py-2 border-2 font-bold"
-                                  style={{ borderColor: siteC1, marginBottom: "8px" }}
-                                >
-                                  <option value="">Grade this game (optional)...</option>
-                                  {GAME_NOTE_TAGS.map((t) => <option key={t.key} value={t.key}>{t.key}</option>)}
-                                </select>
-                                <textarea
-                                  value={noteText}
-                                  onChange={(e) => setNoteText(e.target.value)}
-                                  placeholder={`Optional — a short note on this game (up to ${GAME_NOTE_MAX_WORDS} words)...`}
-                                  className="w-full rounded px-3 py-2 border-2 font-medium"
-                                  style={{ borderColor: overLimit ? "#c0392b" : siteC1, height: "70px" }}
-                                />
-                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "4px" }}>
-                                  <span style={{ fontSize: "11px", fontWeight: 700, color: overLimit ? "#c0392b" : "#999" }}>
-                                    {noteWordCount}/{GAME_NOTE_MAX_WORDS} words
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAddGameNote()}
-                                    disabled={overLimit || saving}
-                                    style={{
-                                      background: siteC1, color: "#fff", border: `2px solid ${siteC2}`, borderRadius: "6px",
-                                      padding: "7px 16px", fontWeight: 900, fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.04em",
-                                      cursor: (overLimit || saving) ? "default" : "pointer",
-                                      opacity: (overLimit || saving) ? 0.5 : 1,
-                                    }}
-                                  >
-                                    {saving ? "Saving..." : noteText.trim() ? "Add Note" : "Mark Watched"}
-                                  </button>
-                                </div>
-                              </>
-                            );
-                          })()}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-                )}
-
-                <div className="flex flex-col gap-2">
-                  {/* () => handleSaveEvaluation() — not onClick={handleSaveEvaluation}
-                      directly, which would pass the click event itself as
-                      overrideGameNotes (now that handleSaveEvaluation takes
-                      that param for the add/remove-note auto-save above). */}
-                  <button onClick={() => handleSaveEvaluation()} disabled={saving} className="wdm-btn-primary w-full font-black uppercase py-3 rounded transition hover:opacity-90" style={{ backgroundColor:siteC1, border:`2px solid ${siteC2}`, color:"#fff", letterSpacing:"0.08em" }}>
-                    {saving?"Saving...":"Save Evaluation"}
-                  </button>
-                  <ShareTextButton text={evalShare.text} preview={shareCard(evalShare)} graphic={evalGraphic} openSignal={evalSharePrompt} promptTitle="Evaluation saved, do you want to share it?" subject={`My scouting report: ${player.First} ${player.Last}`} color={siteC1}
-                    className="wdm-btn-ghost w-full font-black uppercase py-3 rounded transition hover:opacity-90" style={{ backgroundColor:"#fff", border:`2px solid ${siteC1}`, color:siteC1, letterSpacing:"0.08em" }}>
-                    Share Evaluation
-                  </ShareTextButton>
-                  {(lastUpdated || archivedEval) && (
-                    <button onClick={handleArchiveEvaluation} disabled={archiving || !lastUpdated} className="w-full font-black uppercase py-3 rounded transition hover:opacity-90"
-                      style={{ backgroundColor:"#fff", border:`2px solid ${SITE_GOLD}`, color: lastUpdated ? "#7a5c00" : "#bbb", letterSpacing:"0.08em", cursor: lastUpdated ? "pointer" : "default" }}>
-                      {archiving ? "Archiving..." : archivedEval ? "📦 Update Archive" : "📦 Archive This Evaluation"}
-                    </button>
-                  )}
-                  {lastUpdated && <button onClick={handleRemoveEvaluation} className="w-full text-xs text-gray-400 hover:text-red-500 font-medium underline transition pt-1">Remove from Board</button>}
-                  {lastUpdated && <p style={{ textAlign:"center", fontSize:"13px", fontWeight:700, color:"#888", marginTop:"4px" }}>Saved: {renderDate(lastUpdated)}</p>}
-                  {lastUpdated && firstEvaluated && <p style={{ textAlign:"center", fontSize:"13px", fontWeight:700, color:"#888", marginTop:"0" }}>First Evaluated: {renderDay(firstEvaluated)}</p>}
-                </div>
-              </div>
-            )}
-          </div>
-            ) : communityScoutingSection}
+            {scoutTabContent}
           </div>
 
 
           <div className="wdm-stripe" style={{ height:"5px", backgroundColor:siteC2 }} />
         </div>
 
-        {/* ===== Homage ad — same ad the margin rails are showing. Desktop:
-            the wordmark banner. Phones (no rails): MobileAdCard, with the
-            product shot and its own team dropdown. ===== */}
-        {preview ? null : adData ? (
-          <div className="mb-8">
-            {isMobile ? (
-              <MobileAdCard
-                ad={adData}
-                branding={adTeamBranding}
-                label={isCfbAd(adData) ? adData.School : teamNameFromAbbr(adData.Team) || adData.Team}
-                allAds={allAds}
-                onPick={setAdData}
-                visible={adVisible && adTeamBranding?._for === (adData.Team || adData.School)}
-              />
-            ) : (
-              <AdBanner
-                ad={adData}
-                branding={adTeamBranding}
-                label={isCfbAd(adData) ? adData.School : teamNameFromAbbr(adData.Team) || adData.Team}
-                isMobile={false}
-                visible={adVisible && adTeamBranding?._for === (adData.Team || adData.School)}
-              />
-            )}
-          </div>
-        ) : !adsResolved && (
-          // Holds the ad's height (+ its "Sponsored" label) until it loads.
-          <div className="mb-8" aria-hidden="true" style={{ height: isMobile ? `${MOBILE_AD_HEIGHT + 17}px` : "131px" }} />
-        )}
+        {adSection}
 
         {/* PC only, where My Evaluation used to be: opens its tab up top.
             Not on preview links (no My Evaluation there). */}
@@ -6022,220 +6307,9 @@ useEffect(() => {
           </div>
         )}
 
-        {/* ===== Archived Evaluation ===== */}
-        {user && archivedEval && (
-          <div className="mb-8">
-            <SectionTitle>My Archived Evaluation</SectionTitle>
-            <div className="bg-white rounded-lg overflow-hidden" style={{ border:`2px solid ${SITE_GOLD}`, opacity: 0.95 }}>
-              <div style={{ background:`linear-gradient(135deg, #7a5c00 0%, #b8860b 100%)`, padding:isMobile?"8px 12px":"10px 20px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
-                <div style={{ display:"flex", alignItems:"center", gap:"8px" }}>
-                  <span style={{ fontSize:"14px" }}>📦</span>
-                  <span style={{ fontWeight:900, color:"#fff", fontSize:isMobile?"12px":"14px", textTransform:"uppercase", letterSpacing:"0.06em" }}>Archived Snapshot</span>
-                  <span style={{ background:"rgba(255,255,255,0.2)", color:"#fff", fontSize:"9px", fontWeight:800, padding:"2px 8px", borderRadius:"20px", letterSpacing:"0.08em" }}>READ ONLY</span>
-                </div>
-                <div style={{ display:"flex", alignItems:"center", gap:"10px" }}>
-                  {(archivedEval.archivedAt || archivedEval.archivedAtISO) && (
-                    <span style={{ color:"#fff", fontSize:"14px", fontWeight:900 }}>
-                      {archivedEval.archivedAt?.toDate?.()?.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})
-                        || (archivedEval.archivedAtISO ? new Date(archivedEval.archivedAtISO).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}) : "")}
-                    </span>
-                  )}
-                  <button
-                    onClick={async () => {
-                      if (!window.confirm("Delete your archived evaluation? This cannot be undone.")) return;
-                      try {
-                        const { deleteDoc, doc:fDoc } = await import("firebase/firestore");
-                        await deleteDoc(fDoc(db,"users",user.uid,"archivedEvaluations",player.id));
-                        setArchivedEval(null);
-                      } catch(e) { alert("❌ Failed to delete archive. Try again."); }
-                    }}
-                    style={{ background:"rgba(255,255,255,0.15)", border:"1px solid rgba(255,255,255,0.4)", color:"#fff", borderRadius:"6px", padding:"4px 10px", fontSize:"11px", fontWeight:900, cursor:"pointer", letterSpacing:"0.04em" }}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(200,0,0,0.4)"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.15)"; }}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-              <div style={{ height:"3px", background:SITE_GOLD }} />
-              <div style={{ padding:isMobile?"12px":"20px", display:"flex", flexDirection:"column", gap:"16px" }}>
-                {archivedEval.grade && (() => {
-                  const gd = gradeDisplay(archivedEval.grade);
-                  if (!gd) return null;
-                  const isFirstRound = ["Early First Round","Middle First Round","Late First Round"].includes(archivedEval.grade);
-                  const qualifier = isFirstRound ? archivedEval.grade.replace(" First Round","").toUpperCase() : null;
-                  return (
-                    <div style={{ display:"flex", alignItems:"center", gap:"12px" }}>
-                      <div style={{ display:"inline-flex", flexDirection:"column", alignItems:"center", justifyContent:"center", backgroundColor:gd.bg, border:`2px solid ${gd.border}`, borderRadius:"5px", width:"56px", height:"46px", flexShrink:0, gap:"1px" }}>
-                        {qualifier && <span style={{ fontSize:"7px", fontWeight:900, color:"rgba(255,255,255,0.9)", textTransform:"uppercase", letterSpacing:"0.06em", lineHeight:1 }}>{qualifier}</span>}
-                        <span style={{ fontSize:"16px", fontWeight:900, color:"#fff", lineHeight:1, letterSpacing:"-0.02em" }}>{gd.short}</span>
-                        <span style={{ fontSize:"6px", fontWeight:800, color:"rgba(255,255,255,0.85)", textTransform:"uppercase", letterSpacing:"0.05em", lineHeight:1.1 }}>
-                          {archivedEval.grade === "Watchlist" ? "WATCHLIST" : "ROUND"}
-                        </span>
-                      </div>
-                      <div style={{ fontSize:isMobile?"13px":"15px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.04em" }}>{archivedEval.grade}</div>
-                    </div>
-                  );
-                })()}
-                {(archivedEval.strengths?.length > 0 || archivedEval.weaknesses?.length > 0) && (
-                  <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"1fr 1fr", gap:"12px" }}>
-                    {archivedEval.strengths?.length > 0 && (
-                      <div>
-                        <div className="wdm-h" style={{ fontSize:"10px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`2px solid ${siteC1}`, paddingBottom:"4px", marginBottom:"8px" }}>Strengths</div>
-                        {archivedEval.strengths.map((s,i) => (
-                          <div key={i} className="wdm-item sm" style={{ fontSize:isMobile?"12px":"13px", fontWeight:800, color:"#222", textTransform:"uppercase", letterSpacing:"0.04em", padding:"3px 0", borderBottom:i<archivedEval.strengths.length-1?"1px solid #f0f0f0":"none" }}>{s}</div>
-                        ))}
-                      </div>
-                    )}
-                    {archivedEval.weaknesses?.length > 0 && (
-                      <div>
-                        <div className="wdm-h" style={{ fontSize:"10px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`2px solid ${siteC1}`, paddingBottom:"4px", marginBottom:"8px" }}>Weaknesses</div>
-                        {archivedEval.weaknesses.map((w,i) => (
-                          <div key={i} className="wdm-item sm" style={{ fontSize:isMobile?"12px":"13px", fontWeight:800, color:"#222", textTransform:"uppercase", letterSpacing:"0.04em", padding:"3px 0", borderBottom:i<archivedEval.weaknesses.length-1?"1px solid #f0f0f0":"none" }}>{w}</div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {archivedEval.nflFit && (
-                  <div>
-                    <div className="wdm-h" style={{ fontSize:"10px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`2px solid ${siteC1}`, paddingBottom:"4px", marginBottom:"8px" }}>NFL Fit</div>
-                    <div style={{ fontSize:isMobile?"13px":"14px", fontWeight:800, color:"#333" }}>{archivedEval.nflFit}</div>
-                  </div>
-                )}
-                {archivedEval.evaluation && (
-                  <div>
-                    <div className="wdm-h" style={{ fontSize:"10px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`2px solid ${siteC1}`, paddingBottom:"4px", marginBottom:"8px" }}>Scout's Take</div>
-                    <div style={{ fontStyle:"italic", fontSize:isMobile?"13px":"15px", color:"#222", lineHeight:1.6 }}>
-                      {renderEvaluationText(archivedEval.evaluation, "archived")}
-                    </div>
-                  </div>
-                )}
-                <div style={{ fontSize:"11px", fontWeight:700, color:"#bbb", textAlign:"center", fontStyle:"italic" }}>
-                  This evaluation is locked and cannot be edited. Use "Archive This Evaluation" on your current eval to update it.
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+        {archivedEvalSection}
 
-        {/* ===== Public Feed ===== */}
-        <div className="mb-10">
-          <SectionTitle>Public Evaluations</SectionTitle>
-          {publicFeed.length > 0 ? (
-            <>
-              {/* Every public eval renders; ones past visibleCount are only
-                  hidden with CSS so crawlers still get the full feed. */}
-              {publicFeed.map((ev, feedIdx) => (
-                <div key={ev.uid} className="bg-white rounded-lg overflow-hidden mb-4 wdm-card wdm-feed" style={{ border:`2px solid ${siteC1}`, ...(feedIdx >= visibleCount ? { display:"none" } : {}) }}>
-                  <div className="flex items-center justify-between px-3 py-2 wdm-cardhead" style={{ backgroundColor:siteC1 }}>
-                    <div className="flex items-center gap-2">
-                      <span className="font-black text-white uppercase tracking-wide" style={{ fontSize:isMobile?"13px":"17px" }}>
-                        <VerifiedNameBadge uid={ev.uid} name={ev.username} verified={!!ev.verified} size={16} />
-                      </span>
-                    </div>
-                    {(ev.updatedAt || ev.firstEvaluatedAt) && (
-                      <div className="wdm-cardhead-d" style={{ textAlign:"right", lineHeight:1.25 }}>
-                        {ev.updatedAt && <div style={{ color:"rgba(255,255,255,0.85)", fontSize:"13px", fontWeight:700 }}>{renderDate(ev.updatedAt)}</div>}
-                        {ev.firstEvaluatedAt && <div style={{ color:"rgba(255,255,255,0.7)", fontSize:isMobile?"10px":"11px", fontWeight:700, textTransform:"uppercase", letterSpacing:"0.04em" }}>First Evaluated {renderDay(ev.firstEvaluatedAt)}</div>}
-                      </div>
-                    )}
-                  </div>
-                  {isMobile ? (
-                    <div>
-                      {ev.grade && (() => { const { short, bg, border } = gradeDisplay(ev.grade); return (
-                        <div className="flex items-center gap-3 px-3 py-3" style={{ borderBottom:"1px solid #e5e7eb" }}>
-                          {/* Same left-number/right-label reformat as the
-                              Community Grade box above — same footprint
-                              (padding + minWidth unchanged), number bigger
-                              and on the left instead of stacked above the
-                              written grade. */}
-                          <div className="rounded flex-shrink-0 wdm-grade" style={{ backgroundColor:bg, border:`2px solid ${border}`, padding:"6px 10px", minWidth:"60px", display:"flex", alignItems:"center", gap:"6px" }}>
-                            <div style={{ fontSize:"28px", fontWeight:900, color:"#fff", lineHeight:1, flexShrink:0 }}>{short}</div>
-                            <div style={{ fontSize:"7px", fontWeight:800, color:"rgba(255,255,255,0.85)", textTransform:"uppercase", lineHeight:1.3 }}>{ev.grade}</div>
-                          </div>
-                          {ev.nflFit && (
-                            <div className="flex flex-col items-center">
-                              <div style={{ fontSize:"8px", fontWeight:800, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:"3px" }}>NFL Fit</div>
-                              {feedLogoCache[ev.nflFit] ? <img src={sanitizeUrl(feedLogoCache[ev.nflFit])} alt={ev.nflFit} title={ev.nflFit} style={{ width:"36px", height:"36px", objectFit:"contain" }} loading="lazy" referrerPolicy="no-referrer" onError={(e)=>{e.currentTarget.style.display="none";}} />
-                                : <div style={{ fontSize:"10px", fontWeight:800, color:siteC1, textAlign:"center" }}>{ev.nflFit}</div>}
-                            </div>
-                          )}
-                        </div>
-                      ); })()}
-                      {(ev.strengths?.length > 0 || ev.weaknesses?.length > 0) && (
-                        <div className="flex" style={{ borderBottom:ev.evaluation?"1px solid #e5e7eb":"none" }}>
-                          {ev.strengths?.length > 0 && <div className="flex-1 px-3 py-2" style={{ borderRight:ev.weaknesses?.length>0?"1px solid #e5e7eb":"none" }}>
-                            <div className="wdm-h" style={{ fontSize:"8px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`1px solid ${siteC1}`, paddingBottom:"3px", marginBottom:"4px" }}>Strengths</div>
-                            {ev.strengths.map((s,i) => <div key={i} className="wdm-item sm" style={{ fontSize:"10px", fontWeight:900, textTransform:"uppercase", color:"#222", letterSpacing:"0.04em", padding:"2px 0" }}>{s}</div>)}
-                          </div>}
-                          {ev.weaknesses?.length > 0 && <div className="flex-1 px-3 py-2">
-                            <div className="wdm-h" style={{ fontSize:"8px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", borderBottom:`1px solid ${siteC1}`, paddingBottom:"3px", marginBottom:"4px" }}>Weaknesses</div>
-                            {ev.weaknesses.map((w,i) => <div key={i} className="wdm-item sm" style={{ fontSize:"10px", fontWeight:900, textTransform:"uppercase", color:"#222", letterSpacing:"0.04em", padding:"2px 0" }}>{w}</div>)}
-                          </div>}
-                        </div>
-                      )}
-                      {ev.evaluation && <div className="px-3 py-3" style={{ borderLeft: `3px solid ${siteC1}`, margin: "0 8px 8px", borderRadius: "0 4px 4px 0", background: "#fafafa" }}>
-                        <div className="wdm-h" style={{ fontSize:"8px", fontWeight:900, color:siteC1, textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:"6px" }}>Scout's Take</div>
-                        <div style={{ fontSize:"13px", fontWeight:600, color:"#111", lineHeight:1.65 }}>
-                          <TruncatedEvaluationText text={ev.evaluation} keyPrefix={`feed-m-${ev.uid}`} color={siteC1} />
-                        </div>
-                      </div>}
-                      <GameNotesFeedSection gameNotes={ev.gameNotes} color={siteC1} mobile />
-                    </div>
-                  ) : (
-                    <div>
-                      <div className="flex gap-0">
-                        {ev.grade && (() => { const { short, bg, border } = gradeDisplay(ev.grade); return (
-                          <div className="flex flex-col items-center justify-center text-center px-4 py-4" style={{ flex:"0 0 130px", borderRight:"1px solid #e5e7eb" }}>
-                            <div className="wdm-h font-black uppercase pb-1 mb-3 w-full text-center" style={{ fontSize:"14px", color:siteC1, borderBottom:`2px solid ${siteC1}`, letterSpacing:"0.12em" }}>Grade</div>
-                            <div className="rounded w-full text-center wdm-grade" style={{ backgroundColor:bg, border:`3px solid ${border}`, padding:"8px 10px" }}>
-                              <div style={{ fontSize:"36px", fontWeight:900, color:"#fff", lineHeight:1, letterSpacing:"-0.02em" }}>{short}</div>
-                              <div style={{ fontSize:"8px", fontWeight:800, color:"rgba(255,255,255,0.8)", textTransform:"uppercase", letterSpacing:"0.07em", marginTop:"3px" }}>{ev.grade}</div>
-                            </div>
-                          </div>
-                        ); })()}
-                        {ev.strengths?.length > 0 && <div className="flex-1 px-4 py-4" style={{ borderRight:"1px solid #e5e7eb" }}>
-                          <div className="wdm-h font-black uppercase pb-1 mb-3" style={{ fontSize:"14px", color:siteC1, borderBottom:`2px solid ${siteC1}`, letterSpacing:"0.12em" }}>Strengths</div>
-                          {ev.strengths.map((s,i) => <div key={i} className="wdm-item font-black uppercase py-1" style={{ fontSize:"14px", color:"#222", letterSpacing:"0.06em", borderBottom:i<ev.strengths.length-1?"1px solid #f0f0f0":"none" }}>{s}</div>)}
-                        </div>}
-                        {ev.weaknesses?.length > 0 && <div className="flex-1 px-4 py-4" style={{ borderRight:ev.nflFit||ev.evaluation?"1px solid #e5e7eb":"none" }}>
-                          <div className="wdm-h font-black uppercase pb-1 mb-3" style={{ fontSize:"14px", color:siteC1, borderBottom:`2px solid ${siteC1}`, letterSpacing:"0.12em" }}>Weaknesses</div>
-                          {ev.weaknesses.map((w,i) => <div key={i} className="wdm-item font-black uppercase py-1" style={{ fontSize:"14px", color:"#222", letterSpacing:"0.06em", borderBottom:i<ev.weaknesses.length-1?"1px solid #f0f0f0":"none" }}>{w}</div>)}
-                        </div>}
-                        {ev.nflFit && <div className="flex flex-col items-center justify-center px-4 py-4" style={{ flex:"0 0 120px", borderRight:ev.evaluation?"1px solid #e5e7eb":"none" }}>
-                          <div className="wdm-h font-black uppercase pb-1 mb-3 w-full text-center" style={{ fontSize:"14px", color:siteC1, borderBottom:`2px solid ${siteC1}`, letterSpacing:"0.12em" }}>NFL Fit</div>
-                          {feedLogoCache[ev.nflFit] ? <img src={sanitizeUrl(feedLogoCache[ev.nflFit])} alt={ev.nflFit} title={ev.nflFit} className="object-contain" style={{ width:"52px", height:"52px" }} loading="lazy" referrerPolicy="no-referrer" onError={(e)=>{e.currentTarget.style.display="none";}} />
-                            : <div className="font-black uppercase text-center" style={{ fontSize:"13px", color:siteC1, letterSpacing:"0.04em", lineHeight:1.4 }}>{ev.nflFit}</div>}
-                        </div>}
-                      </div>
-                      {ev.evaluation && <>
-                        <div style={{ height:"1px", backgroundColor:"#e5e7eb", margin:"0 16px" }} />
-                        <div className="px-4 py-4">
-                          <div className="wdm-h font-black uppercase pb-1 mb-3" style={{ fontSize:"14px", color:siteC1, borderBottom:`2px solid ${siteC1}`, letterSpacing:"0.12em" }}>Scout's Take</div>
-                          <div style={{ borderLeft:`3px solid ${siteC1}`, paddingLeft:"14px", background:"#fafafa", borderRadius:"0 4px 4px 0", padding:"10px 14px" }}>
-                            <div style={{ fontSize:"16px", fontWeight:600, color:"#111", lineHeight:1.7 }}>
-                              <TruncatedEvaluationText text={ev.evaluation} keyPrefix={`feed-d-${ev.uid}`} color={siteC1} />
-                            </div>
-                          </div>
-                        </div>
-                      </>}
-                      {Array.isArray(ev.gameNotes) && ev.gameNotes.length > 0 && <div style={{ height:"1px", backgroundColor:"#e5e7eb", margin:"0 16px" }} />}
-                      <GameNotesFeedSection gameNotes={ev.gameNotes} color={siteC1} />
-                    </div>
-                  )}
-                </div>
-              ))}
-              {visibleCount < publicFeed.length && (
-                <button onClick={()=>setVisibleCount((prev)=>prev+3)} className="wdm-btn-ghost w-full font-black uppercase py-3 rounded transition hover:opacity-90" style={{ backgroundColor:siteC1, border:`2px solid ${siteC2}`, color:"#fff", letterSpacing:"0.08em" }}>
-                  Show More
-                </button>
-              )}
-            </>
-          ) : (
-            <p className="italic text-gray-400 text-sm">No public evaluations yet.</p>
-          )}
-        </div>
+        {publicFeedSection}
 
         </div>
         {/* ===== END MAIN COLUMN ===== */}
@@ -6263,6 +6337,7 @@ useEffect(() => {
         )}
 
       </div>
+      )}
 
       {showMarginAds && !isMobile && adData && (
         <>

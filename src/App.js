@@ -14,6 +14,7 @@ import DynastySimMeta from "./components/draftSim/DynastySimMeta";
 import PortalSimMeta from "./components/portalSim/PortalSimMeta";
 import { useStuckSpinnerWatchdog } from "./hooks/useStuckSpinnerWatchdog";
 import Navbar from "./components/Navbar";
+import ScrollToTop from "./components/ScrollToTop";
 import Footer from "./components/Footer";
 import LoadingSpinner from "./components/LoadingSpinner";
 import PlayerHeaderShell from "./components/PlayerHeaderShell";
@@ -138,6 +139,8 @@ const MapPage = lazy(() => import("./pages/MapPage"));
 const VoicePage = lazy(() => import("./pages/Voice"));
 // /film/remote — the Film Manager Viewer's iPad remote (admin-only, no navbar).
 const FilmRemote = lazy(() => import("./pages/FilmRemote"));
+// We-Draft U (/u): the learning space, admin-only for now.
+const WeDraftU = lazy(() => import("./pages/WeDraftU"));
 
 // Articles
 const ArticlePage = lazy(() => import("./pages/ArticlePage"));
@@ -236,6 +239,7 @@ function App() {
 function MainLayout() {
   return (
     <>
+      <ScrollToTop />
       <Navbar />
       <AuthModal />
       <div className="wd-main">
@@ -255,6 +259,8 @@ function MainLayout() {
             <Route path="/draftorder" element={<DraftOrderPage />} />
             <Route path="/events" element={<DraftCalendar />} />
             {/* Admin-only until released (user, 2026-11-18): no sitemap, no links. */}
+            {/* We-Draft U, the learning space — admin-only until released. */}
+            <Route path="/u/*" element={<AdminRoute><WeDraftU /></AdminRoute>} />
             {/* Voice: ask by voice or typing — General / Admin (data entry); admin-only for now. */}
             <Route path="/voice" element={<AdminRoute><VoicePage /></AdminRoute>} />
             <Route path="/voice/admin" element={<AdminRoute><VoicePage /></AdminRoute>} />

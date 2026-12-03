@@ -11,12 +11,14 @@
 //   Senior Bowl / East-West: each player's team.
 //   Pro Days: schools + dates, then each player's pro day.
 import { useEffect, useMemo, useState } from "react";
-import { collection, deleteField, doc, FieldPath, getDoc, getDocs, query, setDoc, updateDoc, where } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { db } from "../firebase";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { portalTeamSlug } from "../utils/portalTeams";
 import { STAT_METRICS } from "../utils/historicalStats";
-import { EVENT_PAGES, EVENT_YEARS, EVENT_POSITIONS, CURRENT_EVENT_YEAR, eventPath, proDaySchedule, participantsOf, forgetEventYear } from "../utils/events";
+import { EVENT_PAGES, EVENT_YEARS, EVENT_POSITIONS, CURRENT_EVENT_YEAR, eventPath, proDaySchedule, participantsOf } from "../utils/events";
+// Writes shared with Admin → Go → Events (components/GoEvents.jsx).
+import { participantEntry, saveEventPatch, removeEventPath, mergeLocal, removeLocal, manualId } from "../utils/eventInvites";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -26,7 +28,6 @@ const btn = (primary, color = BLUE) => ({ border: primary ? "none" : "1px solid 
 const RESULT_KEYS = ["height", "weight", "arm", "hand", "forty", "vertical", "broad", "bench", "threeCone", "shuttle"];
 const RESULT_LABEL = Object.fromEntries(STAT_METRICS.map((m) => [m.key, m.label]));
 const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-const slugify = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const fullName = (p) => `${p.First || ""} ${p.Last || ""}`.trim();
 
 export default function AdminEvents() {
@@ -36,7 +37,6 @@ export default function AdminEvents() {
   const [players, setPlayers] = useState(null);
   const [schools, setSchools] = useState([]);
   const ev = EVENT_PAGES[slug];
-  const ref = doc(db, "events", String(year));
 
   useEffect(() => {
     setData(null);
@@ -51,41 +51,12 @@ export default function AdminEvents() {
   }, []);
 
   // Writes: merged into the doc, then the same change made locally.
-  const merge = async (patch, local) => {
-    await setDoc(ref, patch, { merge: true });
-    forgetEventYear(year);
-    setData(local);
-  };
-  const deepMerge = (a, b) => {
-    const out = { ...(a || {}) };
-    Object.entries(b).forEach(([k, v]) => { out[k] = v && typeof v === "object" && !Array.isArray(v) ? deepMerge(out[k], v) : v; });
-    return out;
-  };
-  const save = (patch) => merge(patch, deepMerge(data, patch)).catch((e) => alert(`Couldn't save: ${e.message || e}`));
-  const removeAt = async (path) => {
-    try {
-      await updateDoc(ref, new FieldPath(...path), deleteField());
-      forgetEventYear(year);
-      setData((d) => {
-        const copy = JSON.parse(JSON.stringify(d));
-        let o = copy;
-        path.slice(0, -1).forEach((k) => { o = o?.[k]; });
-        if (o) delete o[path[path.length - 1]];
-        return copy;
-      });
-    } catch (e) { alert(`Couldn't remove: ${e.message || e}`); }
-  };
+  const save = (patch) => saveEventPatch(year, patch).then(() => setData((d) => mergeLocal(d, patch))).catch((e) => alert(`Couldn't save: ${e.message || e}`));
+  const removeAt = (path) => removeEventPath(year, path).then(() => setData((d) => removeLocal(d, path))).catch((e) => alert(`Couldn't remove: ${e.message || e}`));
 
   const people = useMemo(() => participantsOf(data, slug), [data, slug]);
   const schedule = useMemo(() => proDaySchedule(data), [data]);
-  const addPlayer = (p, extra = {}) => {
-    const entry = { name: fullName(p), position: p.Position || "", school: p.School || "", slug: p.Slug || "", playerId: p.id, ...extra };
-    if (slug === "pro-days" && !entry.day) {
-      const k = portalTeamSlug(p.School);
-      if (data?.proDays?.s?.[k]) entry.day = k;
-    }
-    return save({ [ev.key]: { p: { [p.id]: entry } } });
-  };
+  const addPlayer = (p, extra = {}) => save({ [ev.key]: { p: { [p.id]: participantEntry(p, ev.key, data, extra) } } });
 
   if (!data || !players) return <div style={{ padding: 20, fontWeight: 800, color: "#7a8597" }}>Loading…</div>;
 
@@ -95,7 +66,7 @@ export default function AdminEvents() {
         <select style={field} value={year} onChange={(e) => setYear(Number(e.target.value))}>
           {EVENT_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
-        {Object.values(EVENT_PAGES).map((e) => (
+        {Object.values(EVENT_PAGES).filter((e) => !e.tracker).map((e) => (
           <button key={e.slug} type="button" onClick={() => setSlug(e.slug)} style={{
             padding: "8px 16px", fontWeight: 900, fontSize: 13, textTransform: "uppercase", letterSpacing: "0.05em", borderRadius: 8, cursor: "pointer",
             border: `2px solid ${e.color}`, background: slug === e.slug ? e.color : "#fff", color: slug === e.slug ? "#fff" : e.color,
@@ -106,7 +77,7 @@ export default function AdminEvents() {
 
       {slug === "pro-days" && <ProDaySchools schedule={schedule} schools={schools} people={people} onSave={save} onRemove={(k) => removeAt(["proDays", "s", k])} />}
 
-      <AddPlayers ev={ev} players={players} people={people} onAdd={addPlayer} onManual={(entry) => save({ [ev.key]: { p: { [`m-${slugify(entry.name)}-${slugify(entry.school)}`]: entry } } })} />
+      <AddPlayers ev={ev} players={players} people={people} onAdd={addPlayer} onManual={(entry) => save({ [ev.key]: { p: { [manualId(entry.name, entry.school)]: entry } } })} />
 
       <ParticipantTable ev={ev} people={people} schedule={schedule}
         onPatch={(id, patch) => save({ [ev.key]: { p: { [id]: patch } } })}

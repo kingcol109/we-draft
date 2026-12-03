@@ -18,6 +18,7 @@ import { db } from "../firebase";
 import EvaluationPage from "./print/EvaluationPage";
 import PrintRoot, { printAs } from "./print/PrintRoot";
 import AdminCards from "./AdminCards";
+import AdminCalendar from "./AdminCalendar";
 import LayoutControls, { Seg, miniBtn } from "./print/LayoutControls";
 import { FORMATS, fmtClass, loadLayout, loadPrintPlayer, normalizeLayout, saveLayout } from "../utils/printLayouts";
 
@@ -43,7 +44,7 @@ const SPREAD_GAP = 28;
 // Admin → Print: its tabs — the evaluation pages and the trading cards
 // (components/AdminCards.jsx). Only the open tab is mounted, so only its
 // pages are in the print.
-const PRINT_TABS = [["evaluation", "Evaluation Pages"], ["cards", "Trading Cards"]];
+const PRINT_TABS = [["evaluation", "Evaluation Pages"], ["cards", "Trading Cards"], ["calendar", "Calendar"]];
 export default function AdminPrint() {
   const [tab, setTab] = useState("evaluation");
   return (
@@ -56,7 +57,7 @@ export default function AdminPrint() {
           }}>{l}</button>
         ))}
       </div>
-      {tab === "evaluation" ? <EvaluationDesigner /> : <AdminCards />}
+      {tab === "evaluation" ? <EvaluationDesigner /> : tab === "cards" ? <AdminCards /> : <AdminCalendar />}
     </>
   );
 }

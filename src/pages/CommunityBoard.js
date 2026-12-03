@@ -16,6 +16,8 @@ import { BOARD_MODERN_STYLE, RANK_CHIP, rankSlotWidth, POS_COL_W, LOGO_COL_W, Ra
 import { SUB_TABS, inSubTab } from "../utils/subPositions";
 import { isSiteUpdate } from "../utils/siteUpdates";
 import { PROSPECT_YEARS, useVisibleProspectYears } from "../utils/prospectYears";
+import { readMobileV2 } from "../utils/mobileV2";
+import { BoardHero, BoardToolbar, BoardSubChips, BoardRow, BoardFilterSheet, sheetChip } from "../components/board/BoardMobile";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -416,6 +418,10 @@ export default function CommunityBoard() {
   // fire while the slower grade hydration is still running.
   const [gradesReady, setGradesReady] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth < 768);
+  // The phone-first board (components/board/BoardMobile.jsx), opt-in with
+  // ?mobile=new (utils/mobileV2.js). sheet: "" | "sort" | "filters".
+  const [mobileV2] = useState(() => typeof window !== "undefined" && readMobileV2());
+  const [sheet, setSheet] = useState("");
   const [boardDropdownOpen, setBoardDropdownOpen] = useState(false);
   const boardDropdownRef = useRef(null);
 
@@ -1544,6 +1550,87 @@ export default function CommunityBoard() {
     </div>
   );
 
+  // ── The phone-first board (?mobile=new) ──
+  const mobileSorts = MOBILE_SORTS.filter((s) => !s.only || s.only(is2026));
+  const sortValue = effectiveSortKey + ":" + sortOrder;
+  const sortLabel = (mobileSorts.find((s) => s.value === sortValue) || mobileSorts[0]).label;
+  const boardTitle = selectedPositions.length === 1 ? (POSITION_LABELS[selectedPositions[0]] || selectedPositions[0]) + "s" : selectedPositions.length ? selectedPositions.join(" / ") : "Draft Class";
+  const heroYears = [...yearTabs.map((y) => [y, y]), ...ARCHIVE_YEARS.map((y) => [y, y + " Archive"])];
+  const MobileMain = (
+    <div style={{ fontFamily: "'Arial Black', Arial, sans-serif" }}>
+      <BoardHero
+        kicker="Community Board" title={eligibleYear} accent={boardTitle}
+        sub={listLoading ? "Ranked by community grades" : sortedPlayers.length + " players · ranked by community grades"}
+        years={heroYears} year={eligibleYear} yearHref={(y) => yearPath(y)}
+      />
+      {is2029Empty ? (
+        <div style={{ margin: "16px 0", padding: "36px 20px", textAlign: "center", background: "#fff", borderRadius: 16, border: "1px solid #e3e8ef" }}>
+          <div style={{ fontSize: 18, fontWeight: 900, color: BLUE, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>{eligibleYear} Players Coming Soon</div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: "#888", lineHeight: 1.6 }}>
+            {eligibleYear === "2030"
+              ? "The 2030 draft class (the high school class of 2027) is coming soon."
+              : "The 2029 draft class will be added once the 2026 college football season kicks off."}
+          </div>
+        </div>
+      ) : (
+        <>
+          <BoardToolbar
+            positions={mobilePositions} selected={selectedPositions.length === 1 ? selectedPositions[0] : ""}
+            onPosition={(pos) => setSelectedPositions(pos ? [pos] : [])} posHref={(pos) => yearPath(eligibleYear, pos)}
+            subChips={subPosition ? <BoardSubChips tabs={SUB_TABS[subPosition].map(([k]) => [k, k])} selected={selectedSub} onSelect={setSelectedSub} /> : null}
+            search={searchQuery} onSearch={setSearchQuery} sortLabel={sortLabel} onSort={() => setSheet("sort")}
+            filterCount={activeFilterCount} onFilters={() => setSheet("filters")}
+          />
+          <div style={{ margin: "10px -10px 0", background: "#fff", borderTop: "1px solid #e3e8ef", borderBottom: "1px solid #e3e8ef" }}>
+            {listLoading ? ListSpinner : sortedPlayers.length === 0 ? (
+              <div style={{ padding: 28, textAlign: "center", color: "#8a97ab", fontWeight: 800, fontSize: 14 }}>
+                No players match.{" "}
+                <button type="button" onClick={resetFilters} style={{ background: "none", border: "none", color: BLUE, fontWeight: 900, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit", fontSize: 14 }}>Reset filters</button>
+              </div>
+            ) : sortedPlayers.map((p, i) => (
+              <React.Fragment key={p.id}>
+                <BoardRow
+                  p={{ ...p, _commGrade: displayCommGrade(p.CommunityGrade) }} href={"/player/" + p.Slug}
+                  rank={showRanks ? p.ClassRank : i + 1} logo={p.SchoolLogo ? sanitizeUrl(p.SchoolLogo) : ""}
+                  myGrade={boardMap.get(p.id)} adding={addingId === p.id}
+                  onAdd={() => (user ? handleAddToBoard(p) : login())} draft={is2026 ? draftMap[p.Slug] : null}
+                />
+                {/* The Draft Sim, in the list after the top 10. */}
+                {i === 9 && <div style={{ padding: 10, background: "#f4f6f9" }}><SimAdCard year={eligibleYear} compact /></div>}
+              </React.Fragment>
+            ))}
+          </div>
+          {!listLoading && (inactiveHiddenCount > 0 || showInactive) && (
+            <div style={{ textAlign: "center", marginTop: 12 }}>
+              <button type="button" onClick={() => setShowInactive((v) => !v)} style={{ ...sheetChip(false), padding: "8px 16px" }}>
+                {showInactive ? "Hide inactive players" : "Show " + inactiveHiddenCount + " more players"}
+              </button>
+            </div>
+          )}
+          {!user && (
+            <p style={{ textAlign: "center", marginTop: 14, fontSize: 13, color: "#8a97ab", fontWeight: 700 }}>
+              <span onClick={login} style={{ color: BLUE, fontWeight: 900, cursor: "pointer", textDecoration: "underline" }}>Sign in</span> to add players to your board
+            </p>
+          )}
+          <BoardFilterSheet
+            open={!!sheet} onClose={() => setSheet("")} focus={sheet}
+            sorts={mobileSorts} sortValue={sortValue} onSort={(v) => { const [k, o] = v.split(":"); setSortKey(k); setSortOrder(o); }}
+            schools={allSchools} selectedSchools={selectedSchools} setSelectedSchools={setSelectedSchools}
+            myGrades={gradeOrder} selectedMyGrades={selectedMyGrades} setSelectedMyGrades={setSelectedMyGrades}
+            commGrades={commGradeOrder} selectedCommGrades={selectedCommGrades} setSelectedCommGrades={setSelectedCommGrades}
+            onReset={resetFilters} resultCount={sortedPlayers.length}
+            extras={<>
+              {statsGroup && <Link to={`/cfb/stats/${statsGroup}?class=${eligibleYear}`} style={sheetChip(false)}>📊 {selectedPositions[0]} Stats</Link>}
+              <Link to="/boards" style={sheetChip(false)}>My Boards</Link>
+              <Link to="/whiteboard" style={sheetChip(false)}>Whiteboard</Link>
+              {is2026 && <button type="button" onClick={() => setShowAvailableOnly((v) => !v)} aria-pressed={showAvailableOnly} style={sheetChip(showAvailableOnly)}>Available only</button>}
+            </>}
+          />
+        </>
+      )}
+    </div>
+  );
+
   // Modern look (BOARD_MODERN_STYLE) — on by default; ?modern=0 shows the
   // old look for comparison.
   const modern = typeof window === "undefined" || new URLSearchParams(window.location.search).get("modern") !== "0";
@@ -1580,7 +1667,7 @@ export default function CommunityBoard() {
 
       {isMobile ? (
         <div className={modern ? "wdb" : undefined} style={{ padding: "4px 10px 60px", display: "flex", flexDirection: "column", gap: "24px" }}>
-          <div style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}>{MainContent}</div>
+          <div style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}>{mobileV2 ? MobileMain : MainContent}</div>
           {sidebarNews.length > 0 && <div style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}>{NewsSidebar}</div>}
           {sidebarVideos.length > 0 && <div style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}>{VideosSidebar}</div>}
         </div>

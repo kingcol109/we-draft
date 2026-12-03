@@ -857,12 +857,15 @@ export default function TransferPortal({ view = "board", embedded = false }) {
 
   // A player table (the board's): rows, its title, and which date shows in
   // the last column.
-  const renderTable = (rows, { title: tt = title, emptyNode = empty } = {}) => (
+  const renderTable = (rows, { title: tt = title, emptyNode = empty, more = null } = {}) => (
     <div className="wdb-card" style={{ borderRadius: "14px", overflow: "hidden", background: "#fff" }}>
       <div className="wdb-cardhead" style={{ background: BLUE, padding: "10px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
         <div style={{ color: GOLD, fontWeight: 900, fontSize: "12px", letterSpacing: "0.1em", textTransform: "uppercase" }}>{tt}</div>
-        <div style={{ color: "rgba(255,255,255,0.75)", fontSize: "11px", fontWeight: 700, whiteSpace: "nowrap" }}>
-          {loading ? "" : `${rows.length} player${rows.length === 1 ? "" : "s"}`}
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <div style={{ color: "rgba(255,255,255,0.75)", fontSize: "11px", fontWeight: 700, whiteSpace: "nowrap" }}>
+            {loading ? "" : `${rows.length} player${rows.length === 1 ? "" : "s"}`}
+          </div>
+          {!loading && more}
         </div>
       </div>
       {loading ? <LoadingSpinner label="Loading" size={32} minHeight="240px" /> : isMobile ? (
@@ -916,15 +919,15 @@ export default function TransferPortal({ view = "board", embedded = false }) {
       )}
     </div>
   );
+  // In the board's header bar, small like the Community Board's "View All".
   const ShowMore = (unratedHidden > 0 || showUnrated) && (
-    <div style={{ textAlign: "center", marginTop: "12px" }}>
-      <button type="button" onClick={() => setShowUnrated((v) => !v)} style={{
-        background: "#fff", border: `2px solid ${BLUE}`, color: BLUE, borderRadius: "8px", padding: "9px 22px", cursor: "pointer",
-        fontFamily: "inherit", fontWeight: 900, fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.06em",
-      }}>{showUnrated ? "Show less" : `Show more (${unratedHidden})`}</button>
-    </div>
+    <button type="button" onClick={() => setShowUnrated((v) => !v)} style={{
+      background: "none", border: "none", cursor: "pointer", padding: 0, fontFamily: "inherit",
+      color: showUnrated ? GOLD : "rgba(255,255,255,0.55)", fontSize: "10px", fontWeight: 800,
+      textTransform: "uppercase", letterSpacing: "0.05em", textDecoration: "underline", whiteSpace: "nowrap",
+    }}>{showUnrated ? "Show less" : `Show more (+${unratedHidden})`}</button>
   );
-  const List = <>{renderTable(shown)}{ShowMore}</>;
+  const List = renderTable(shown, { more: ShowMore });
 
   // ── A position's Stats view: the same players and filters, last
   // season's numbers in the position's columns (utils/portalStats.js). ──

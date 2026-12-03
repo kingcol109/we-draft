@@ -53,7 +53,7 @@ const Time = ({ sec, words, strong }) => (
  * recorded ({ segKey: seconds } from the face cam's sections, or null),
  * gradeText (the grade's label)
  */
-export default function ScriptEditor({ bd, segs, times = {}, recorded = null, gradeText = "", onPopout, popoutOpen = false }) {
+export default function ScriptEditor({ bd, segs, times = {}, recorded = null, gradeText = "", onPopout, popoutOpen = false, reference = null }) {
   const [text, setText] = useState(null);
   const [state, setState] = useState(""); // "" | saving | cloud | local
   const [focus, setFocus] = useState(null);
@@ -166,7 +166,8 @@ export default function ScriptEditor({ bd, segs, times = {}, recorded = null, gr
 
       {/* For reference: his stats and background. */}
       <div style={{ position: "sticky", top: 8, maxHeight: "calc(100vh - 16px)", overflowY: "auto" }}>
-        <Reference bd={bd} hot={hot} gradeText={gradeText} />
+        {/* reference: a package's own column (the Recruiting Wrap-Up's class) in place of his. */}
+        {reference || <Reference bd={bd} hot={hot} gradeText={gradeText} />}
       </div>
     </div>
   );

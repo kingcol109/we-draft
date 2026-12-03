@@ -19,9 +19,20 @@
 //               brings you back here on that part, and the new take takes
 //               that clip's place.
 //
-// The teleprompter scrolls on its own while recording, at the read speed
-// (150 wpm by default — the Script tab's estimate).
-import { useEffect, useMemo, useRef, useState } from "react";
+// The teleprompter scrolls while recording — by default it FOLLOWS THE VOICE
+// (user, 2026-12-03): Chrome's speech recognition hears the last few words,
+// utils/studio/followScript lines them up with the script near where he is, and
+// the line he's on is brought to the top (the words already said dimmed). Off
+// script it waits; back on script it picks up (a skip ahead too). Click a word
+// to put it there by hand — and, between takes, that's where the NEXT take
+// starts (user, 2026-12-03); after Stop the next take picks up where the last
+// one left off. A part can take several takes: each new one goes in the video
+// right after that part's others (scriptTakes.addPartTake); only ↻ Redo /
+// Re-record replaces one. "Steady" is the old way: the read speed (150 wpm by
+// default — the Script tab's estimate).
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import useSpeech from "../film/useSpeech";
+import { follow, heardTail, scriptTokens } from "../../utils/studio/followScript";
 import { listDevices, openCamera, recordSupport, startTake, stopStream } from "../../utils/film/recorder";
 import { deleteTake } from "../../utils/film/liveDrop";
 import { noteId, WPM, wordCount } from "../../utils/studio/script";
@@ -37,10 +48,12 @@ const mini = { border: "1px solid #cfd7e3", background: "#fff", color: "#1d2433"
 const sel = { border: "1px solid #cfd7e3", borderRadius: 6, padding: "4px 6px", fontSize: 12, fontWeight: 700, maxWidth: 200 };
 const partName = (p) => (p ? `${p.segLabel}${p.label ? ` · ${p.label}` : ""}` : "");
 
-function CamPreview({ stream }) {
+// The preview shows the camera as it records (user, 2026-12-03: "camera is showing reversed");
+// Mirror flips it like a selfie view — the recording itself is never flipped.
+function CamPreview({ stream, mirror = false }) {
   const ref = useRef(null);
   useEffect(() => { const v = ref.current; if (v) { v.srcObject = stream; v.play?.().catch(() => {}); } }, [stream]);
-  return <video ref={ref} muted playsInline autoPlay style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scaleX(-1)" }} />;
+  return <video ref={ref} muted playsInline autoPlay style={{ width: "100%", height: "100%", objectFit: "cover", transform: mirror ? "scaleX(-1)" : "none" }} />;
 }
 
 /** props: bd, drop (useScriptDrop), access (the film folder's), onAllowFolder,
@@ -51,14 +64,18 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
   const who = useMemo(() => ({ key: `wd_${bd.playerId}`, name: `${bd.first || ""} ${bd.last || ""}`.trim() || "Player" }), [bd.playerId, bd.first, bd.last]);
   const sup = useMemo(() => recordSupport(), []);
   const prefs = useMemo(readPrefs, []);
-  const usedByPart = useMemo(() => { const o = {}; (drop.edit?.clips || []).forEach((c) => { const p = c.part ?? c.playId; if (p && !o[p]) o[p] = c.take; }); return o; }, [drop.edit]);
+  // Each part's takes in the video (a part can have several — user, 2026-12-03).
+  const usedByPart = useMemo(() => { const o = {}; (drop.edit?.clips || []).forEach((c) => { const p = c.part ?? c.playId; if (p) (o[p] = o[p] || new Set()).add(c.take); }); return o; }, [drop.edit]);
   const [partId, setPartId] = useState(() => parts.find((p) => wordCount(text?.[p.id]))?.id || parts[0]?.id || "");
   const pi = Math.max(0, parts.findIndex((p) => p.id === partId));
   const part = parts[pi];
   const [autoNext, setAutoNext] = useState(prefs.autoNext !== false);
   const [wpm, setWpm] = useState(prefs.wpm || WPM);
   const [font, setFont] = useState(prefs.font || 44);
-  const [scroll, setScroll] = useState(prefs.scroll !== false);
+  // How the prompter scrolls: "voice" (follows him), "steady" (the read speed) or "off".
+  const [scrollMode, setScrollMode] = useState(prefs.scrollMode || (prefs.scroll === false ? "off" : "voice"));
+  const scroll = scrollMode === "steady";
+  const [mirror, setMirror] = useState(prefs.mirror === true);
   const [redo, setRedo] = useState(null); // { clipId, part } — the next take replaces that Live Editor clip
 
   // ── Camera + mic (on while this page is open) ──
@@ -69,7 +86,7 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
   const [camId, setCamId] = useState(prefs.camId || "");
   const [micId, setMicId] = useState(prefs.micId || "");
   const [msg, setMsg] = useState("");
-  useEffect(() => { try { localStorage.setItem(PREF_KEY, JSON.stringify({ camId, micId, autoNext, wpm, font, scroll })); } catch { /* private window */ } }, [camId, micId, autoNext, wpm, font, scroll]);
+  useEffect(() => { try { localStorage.setItem(PREF_KEY, JSON.stringify({ camId, micId, autoNext, wpm, font, scrollMode, mirror })); } catch { /* private window */ } }, [camId, micId, autoNext, wpm, font, scrollMode, mirror]);
   const startCam = async (cid = camId, mid = micId) => {
     try {
       const st = await openCamera({ camId: cid, micId: mid });
@@ -113,7 +130,7 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
       setRec({ n: take.n, on: true, paused: false, t0: Date.now(), el: 0, part: forPart.id });
       setRedo(null);
       setMsg("");
-      if (promptRef.current) promptRef.current.scrollTop = 0;
+      finalsRef.current = ""; // (the spot stays: a new take picks up where the last left off, or where he clicked)
     } catch (e) { setMsg(`Couldn't start recording: ${e.message}`); }
   }
   const recPause = () => { const t = takeRef.current; if (!t || t.paused) return; t.pause(); setRec((r) => ({ ...r, paused: true, el: t.elapsed() })); };
@@ -126,7 +143,10 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
     const done = t.stop();
     drop.addPending(t.final); // in the Live Editor now; the file finishes behind it
     const forPart = t.part;
-    if (autoNext) {
+    // Following the voice: on to the next part only when he got to the end of this one's script
+    // (a part takes several takes — user, 2026-12-03 — so a take that stops mid-script stays put).
+    const finished = scrollMode !== "voice" || !followRef.current.n || followRef.current.pos >= followRef.current.n - 3;
+    if (autoNext && finished) {
       const j = parts.findIndex((p) => p.id === forPart.id);
       const next = parts.slice(j + 1).find((p) => wordCount(text?.[p.id])) || parts[j + 1];
       if (next) setPartId(next.id);
@@ -183,6 +203,74 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
     return () => cancelAnimationFrame(raf);
   }, [rec?.on, rec?.paused, scroll, words, wpm, part?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (promptRef.current && !rec?.on) promptRef.current.scrollTop = 0; }, [part?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Following the voice ──
+  const bodyText = String(text?.[part?.id] || "").trim();
+  const tokens = useMemo(() => scriptTokens(bodyText), [bodyText]);
+  const [fpos, setFpos] = useState(0); // the next word to say
+  const finalsRef = useRef("");
+  function resetFollow() { finalsRef.current = ""; setFpos(0); }
+  const followRef = useRef({ pos: 0, n: 0 });
+  followRef.current = { pos: fpos, n: tokens.length };
+  useEffect(() => { resetFollow(); }, [part?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const voiceOn = active && scrollMode === "voice" && !!rec?.on && !rec.paused && tokens.length > 0;
+  const hear = (live) => {
+    const h = heardTail(finalsRef.current, live);
+    setFpos((p) => follow(tokens, p, h));
+  };
+  const { listening } = useSpeech(voiceOn, {
+    onFinal: (t) => { finalsRef.current = `${finalsRef.current} ${t}`.split(/\s+/).slice(-30).join(" "); hear(""); },
+    onInterim: (t) => { if (t) hear(t); },
+    onBlocked: (m) => setMsg(`${m} The prompter can't follow your voice — switch Scroll to Steady.`),
+  });
+  // The line he's on, brought to the top (eased).
+  const followAnim = useRef(0);
+  useEffect(() => {
+    if (scrollMode !== "voice" && rec?.on) return undefined; // steady scrolls itself while recording
+    const el = promptRef.current;
+    if (!el || !tokens.length) return undefined;
+    const w = el.querySelector(`[data-w="${Math.min(fpos, tokens.length - 1)}"]`);
+    if (!w) return undefined;
+    const target = Math.max(0, w.offsetTop - 70); // just under the part's name
+    const from = el.scrollTop;
+    if (Math.abs(target - from) < 2) return undefined;
+    const t0 = performance.now();
+    const dur = 450;
+    cancelAnimationFrame(followAnim.current);
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / dur);
+      el.scrollTop = from + (target - from) * (1 - (1 - k) ** 3);
+      if (k < 1) followAnim.current = requestAnimationFrame(step);
+    };
+    followAnim.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(followAnim.current);
+  }, [fpos, scrollMode, tokens, font, rec?.on]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The script, a span a word (data-w = its index) so the line can be found; said words dimmed; a click puts it there.
+  const scriptView = useMemo(() => {
+    if (!bodyText) return null;
+    const paras = [];
+    const re = /[\s\S]+?(?:\n{2,}|$)/g;
+    let m;
+    let ti = 0;
+    while ((m = re.exec(bodyText)) && m[0]) {
+      const ps = m.index;
+      const raw = m[0].replace(/\n{2,}$/, "");
+      const pe = ps + raw.length;
+      const bits = [];
+      let at = ps;
+      while (ti < tokens.length && tokens[ti].start < pe) {
+        const tk = tokens[ti];
+        if (tk.start > at) bits.push({ t: bodyText.slice(at, tk.start) });
+        bits.push({ t: bodyText.slice(tk.start, tk.end), i: ti });
+        at = tk.end;
+        ti += 1;
+      }
+      if (at < pe) bits.push({ t: bodyText.slice(at, pe) });
+      paras.push(bits);
+      if (re.lastIndex >= bodyText.length) break;
+    }
+    return paras;
+  }, [bodyText, tokens]);
 
   // Keys (only while this page shows): Enter REC / Stop · Page Up / Down part (a clicker works).
   useEffect(() => {
@@ -294,24 +382,46 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
               <span style={{ fontSize: 12, fontWeight: 800, color: "#7f93b3" }}>{words} words · ~{Math.round((words / wpm) * 60)} s</span>
             </div>
             <div ref={promptRef} style={{ position: "absolute", inset: 0, overflowY: "auto", padding: "64px 34% 45% 44px", boxSizing: "border-box", scrollbarWidth: "thin" }}>
-              {body ? body.split(/\n{2,}/).map((para, i) => (
-                <p key={i} style={{ margin: "0 0 0.7em", fontSize: font, lineHeight: 1.35, fontWeight: 700, color: "#f4f7fb", whiteSpace: "pre-wrap" }}>{para}</p>
+              {body && scriptView ? scriptView.map((bits, i) => (
+                <p key={i} style={{ margin: "0 0 0.7em", fontSize: font, lineHeight: 1.35, fontWeight: 700, color: "#f4f7fb", whiteSpace: "pre-wrap" }}>
+                  {bits.map((b, j) => (b.i == null ? <Fragment key={j}>{b.t}</Fragment> : (
+                    <span key={j} data-w={b.i} onClick={() => { if (!recording || scrollMode === "voice") setFpos(b.i); }}
+                      title={recording ? undefined : "Start the next take here"}
+                      style={{ color: b.i < fpos ? "#5d7192" : undefined, transition: "color 0.25s, background 0.25s", cursor: !recording || scrollMode === "voice" ? "pointer" : undefined,
+                        ...(!recording && fpos > 0 && b.i === fpos ? { background: "rgba(246,162,29,0.28)", boxShadow: `inset 3px 0 0 ${GOLD}`, borderRadius: 4 } : {}) }}>{b.t}</span>
+                  )))}
+                </p>
               )) : <p style={{ fontSize: 24, fontWeight: 800, color: "#7f93b3" }}>No script for this part yet — write it in the Script tab, or just talk.</p>}
               {note && <div style={{ marginTop: 14, padding: "8px 14px", borderLeft: `4px solid ${GOLD}`, fontSize: Math.max(16, font * 0.5), fontWeight: 700, color: "#f6c66b", whiteSpace: "pre-wrap" }}>{note}</div>}
               {nextPart && <div style={{ marginTop: 30, fontSize: 15, fontWeight: 800, color: "#5d7192", textTransform: "uppercase" }}>Next: {partName(nextPart)}</div>}
+              <div style={{ height: "70vh" }} />
             </div>
             <div style={{ position: "absolute", right: 16, top: 16, width: "28%", maxWidth: 420, aspectRatio: "16 / 9", borderRadius: 10, overflow: "hidden", background: "#000", border: `2px solid ${GOLD}`, zIndex: 3 }}>
-              {cam ? <CamPreview stream={cam} /> : <div style={{ display: "grid", placeItems: "center", height: "100%", color: "#7f93b3", fontSize: 12, fontWeight: 800 }}>Camera off</div>}
+              {cam ? <CamPreview stream={cam} mirror={mirror} /> : <div style={{ display: "grid", placeItems: "center", height: "100%", color: "#7f93b3", fontSize: 12, fontWeight: 800 }}>Camera off</div>}
             </div>
           </div>
 
           <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", fontSize: 12, fontWeight: 800, color: "#33415a" }}>
             <button type="button" style={mini} disabled={recording || pi === 0} onClick={() => setPartId(parts[pi - 1].id)} title="Page Up">◀ Last part</button>
             <button type="button" style={mini} disabled={recording || pi >= parts.length - 1} onClick={() => setPartId(parts[pi + 1].id)} title="Page Down">Next part ▶</button>
-            <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={scroll} onChange={(e) => setScroll(e.target.checked)} /> Scroll while recording</label>
+            <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }} title="Follow my voice: the line you're on comes to the top as you read (Chrome's speech recognition; ad-libs are fine — it waits, then picks up). Click a word to put it there.">Scroll
+              <select value={scrollMode} onChange={(e) => setScrollMode(e.target.value)} style={sel}>
+                <option value="voice">Follow my voice</option>
+                <option value="steady">Steady (speed)</option>
+                <option value="off">Off</option>
+              </select>
+              {scrollMode === "voice" && recording && <span style={{ color: listening ? "#15803d" : "#b7791f" }}>{listening ? "● listening" : "starting…"}</span>}
+            </label>
+            {!recording && fpos > 0 && (
+              <span style={{ display: "inline-flex", gap: 6, alignItems: "center", color: "#b7791f" }}>
+                Next take starts at the highlighted word
+                <button type="button" style={mini} onClick={() => setFpos(0)} title="Start the next take from the top of this part">⟲ From the top</button>
+              </span>
+            )}
+            <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }} title="Flip the camera preview like a selfie (the recording isn't flipped)"><input type="checkbox" checked={mirror} onChange={(e) => setMirror(e.target.checked)} /> Mirror</label>
             <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>Speed <input type="range" min={100} max={210} step={5} value={wpm} onChange={(e) => setWpm(Number(e.target.value))} /> {wpm} wpm</label>
             <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>Text size <input type="range" min={24} max={80} step={2} value={font} onChange={(e) => setFont(Number(e.target.value))} /></label>
-            <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} /> Next part after Stop</label>
+            <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} /> Next part after Stop{scrollMode === "voice" ? " (once you reach its end)" : ""}</label>
             <span style={{ color: "#7a8597", fontWeight: 700 }}>Enter REC / Stop · Page Up / Down part</span>
           </div>
 
@@ -320,12 +430,12 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", padding: "8px 10px", border: "1px solid #e3e8ef", borderRadius: 10, background: "#fff" }}>
               <span style={{ fontSize: 11, fontWeight: 900, textTransform: "uppercase", letterSpacing: 0.5, color: "#5b6b84" }}>This part&apos;s takes</span>
               {partTakes.slice().reverse().map((tk) => {
-                const inVideo = usedByPart[part.id] === tk.stem;
+                const inVideo = !!usedByPart[part.id]?.has(tk.stem);
                 return (
                   <span key={tk.stem} style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800, padding: "3px 8px", borderRadius: 999, background: inVideo ? "#effaf2" : "#f6f8fb", border: `1px solid ${inVideo ? "#15803d" : "#e3e8ef"}` }}>
                     Take {tk.n} · {longClock(tk.dur * 1000)}
-                    {inVideo ? <b style={{ color: "#15803d" }}>✓ used</b>
-                      : <button type="button" style={{ ...mini, background: UI_BLUE, borderColor: UI_BLUE, color: "#fff" }} onClick={() => drop.useForPart(tk)} disabled={recording}>Use</button>}
+                    {inVideo ? <b style={{ color: "#15803d" }}>✓ in the video</b>
+                      : <button type="button" style={{ ...mini, background: UI_BLUE, borderColor: UI_BLUE, color: "#fff" }} onClick={() => drop.useForPart(tk)} disabled={recording} title="Put this take back in the video, after this part's other takes">+ Add</button>}
                     <button type="button" style={{ ...mini, color: RED }} onClick={() => { if (window.confirm(`Delete take ${tk.n} (its files in Live Drop)?`)) drop.removeTake(tk); }} disabled={recording} title="Delete its files">✕</button>
                   </span>
                 );

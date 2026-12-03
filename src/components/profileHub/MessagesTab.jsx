@@ -7,8 +7,10 @@ import { deleteDoc, doc } from "firebase/firestore";
 import { db } from "../../firebase";
 import LoadingSpinner from "../LoadingSpinner";
 import { fetchUserMessages, markMessagesRead, messageTimeMs } from "../../utils/userMessages";
+import verifiedBadge from "../../assets/verified.png";
 
 const BLUE = "#0055a5";
+const GOLD = "#f6a21d";
 
 export default function MessagesTab({ uid, isMobile, onSeen }) {
   const [rows, setRows] = useState(null);
@@ -49,6 +51,7 @@ export default function MessagesTab({ uid, isMobile, onSeen }) {
       )}
       {rows.map((m) => {
         const ms = messageTimeMs(m.createdAt);
+        if (m.kind === "verified") return <VerifiedCard key={m.id} m={m} ms={ms} isMobile={isMobile} card={card} onDelete={() => remove(m.id)} />;
         const declined = m.outcome === "declined";
         // kind "announcement": a site update sent to a group of users
         // (e.g. scripts/sendWePickMovedNotice.js), with an optional link.
@@ -81,6 +84,44 @@ export default function MessagesTab({ uid, isMobile, onSeen }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+// kind "verified" (utils/userMessages.js sendVerifiedMessage): the welcome
+// to verification — a blue band with the badge, like an acceptance letter,
+// then the message and a button to the socials in Settings.
+function VerifiedCard({ m, ms, isMobile, card, onDelete }) {
+  return (
+    <div style={{ ...card, overflow: "hidden", border: `1px solid ${GOLD}55` }}>
+      <div style={{
+        position: "relative", padding: isMobile ? "18px 16px" : "22px 24px", display: "flex", alignItems: "center", gap: isMobile ? 12 : 16,
+        background: `radial-gradient(120% 140% at 0% 0%, #1a6fc4 0%, ${BLUE} 45%, #003a73 100%)`, borderBottom: `3px solid ${GOLD}`,
+      }}>
+        <div style={{ flexShrink: 0, width: isMobile ? 48 : 58, height: isMobile ? 48 : 58, borderRadius: "50%", background: "#fff", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 0 0 3px ${GOLD}, 0 6px 18px rgba(0,0,0,.25)` }}>
+          <img src={verifiedBadge} alt="Verified" style={{ width: "62%", height: "62%" }} />
+        </div>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: GOLD }}>Congratulations</div>
+          <div style={{ fontSize: isMobile ? 20 : 24, fontWeight: 900, color: "#fff", lineHeight: 1.1, marginTop: 2 }}>You&apos;re Verified</div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: "rgba(255,255,255,.75)", marginTop: 3, fontFamily: "Arial, sans-serif" }}>
+            We-Draft.com{isMobile && ms > 0 ? ` · ${new Date(ms).toLocaleDateString()}` : ""}
+          </div>
+        </div>
+        {!isMobile && ms > 0 && <span style={{ alignSelf: "flex-start", fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,.7)", fontFamily: "Arial, sans-serif" }}>{new Date(ms).toLocaleDateString()}</span>}
+      </div>
+      <div style={{ padding: isMobile ? 14 : "18px 24px" }}>
+        <div style={{ fontSize: 14, color: "#1f2a3a", fontFamily: "Arial, sans-serif", lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{m.message}</div>
+        {m.link && typeof m.link === "string" && m.link.startsWith("/") && (
+          <Link to={m.link} style={{ display: "inline-block", marginTop: 14, padding: "9px 16px", borderRadius: 999, background: GOLD, color: "#1d2733", fontSize: 12, fontWeight: 900, letterSpacing: "0.04em", textDecoration: "none" }}>
+            {m.linkLabel || "Open"} →
+          </Link>
+        )}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12 }}>
+          <span style={{ fontSize: 11, fontWeight: 900, color: "#8a96a8", letterSpacing: "0.04em" }}>— We-Draft</span>
+          <button onClick={onDelete} style={{ background: "none", border: "none", color: "#8a96a8", fontSize: 11, fontWeight: 800, cursor: "pointer", textTransform: "uppercase", letterSpacing: "0.04em" }}>Delete</button>
+        </div>
+      </div>
     </div>
   );
 }
