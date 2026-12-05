@@ -198,8 +198,18 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
  * segs (segsOf), entries (sequenceOf), animSec(anim), boxes(view) → { VID, FACE, hold? }
  * (the windows for a view — the intro's and the zoom out of it are their own;
  * hold: keep the last film frame up), times (DEFAULT_TIMES)
+ *
+ * A video about several players (Draft Lottery, user 2026-12-04): owners =
+ * { segKey: { key: "wd_{id}", playerId, first, last, pos, school, logo, headshot, height, weight, cls } }
+ * — whose film each section shows. The plays bin then holds every owner's
+ * plays (a filter per player, defaulting to the "Add to" section's), and a
+ * play's trim / wash / marks / Player ID are its owner's. Without owners it's
+ * the one player of bd, as before. Section flags: seg.sub (folded into the
+ * chapter before it — chapters + progress bar), seg.film (always listed under
+ * plays), seg.noFilm (a card covers the film window: not offered for plays).
+ * scriptReference: the Script tab's reference column; fileBase: the MP4's name.
  */
-export default function BreakdownStudio({ bd, branding = null, barLook = null, draw, segs, entries, animSec, boxes, times, onClose, startTab = "facecam", gradeText = "", statOpts = [], players = [] }) {
+export default function BreakdownStudio({ bd, branding = null, barLook = null, draw, segs, entries, animSec, boxes, times, onClose, startTab = "facecam", gradeText = "", statOpts = [], players = [], owners = null, scriptReference = null, fileBase = "" }) {
   const [tab, setTab] = useState(startTab); // script | facecam | plays
   // The reference pop-out window (Player / Team), open or not.
   const [refOpen, setRefOpen] = useState(false);
@@ -268,6 +278,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
   const [addTo0, setAddTo] = useState("intro");
   const addTo = segKeys.includes(addTo0) ? addTo0 : segKeys[0];
   const [binF, setBinF] = useState("all"); // all | washed | unwashed
+  // A several-player video: whose plays the bin shows — "auto" (the Add to section's player, else all), "all", or an owner key.
+  const [ownF, setOwnF] = useState("auto");
   // Washing a play: { id, seg } — the preview shows that play in that section's film window.
   const [washing, setWashing] = useState(null);
   const [washT, setWashT] = useState(0);
@@ -338,29 +350,41 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
     return () => { c = true; };
   }, [tab, bd.playerId, bd.mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── His plays ──
+  // ── His plays (every owner's, a several-player video) ──
+  // The players whose film this video uses: key → { name, school, … } (one: bd's).
+  const ownerByKey = useMemo(() => {
+    if (!owners) return { [key]: { key, playerId: bd.playerId, first: bd.first, last: bd.last, school: bd.school } };
+    const o = {};
+    Object.values(owners).forEach((x) => { if (x?.key && !o[x.key]) o[x.key] = x; });
+    return o;
+  }, [owners, key, bd.playerId, bd.first, bd.last, bd.school]);
+  const ownerKeys = Object.keys(ownerByKey).join("|");
   useEffect(() => {
     let c = false;
-    playsForPlayer(key).then(async (ps) => {
+    const keys = ownerKeys.split("|").filter(Boolean);
+    Promise.all(keys.map((k) => playsForPlayer(k).then((ps) => ps.map((p) => ({ ...p, _owner: k }))))).then(async (lists) => {
+      const ps = lists.flat();
       const gs = await gamesByIds([...new Set(ps.map((p) => p.gameId))]).catch(() => []);
       if (c) return;
       setGames(Object.fromEntries(gs.map((g) => [g.id, g])));
       setRaw(ps);
-    }).catch((e) => { if (!c) { setRaw([]); setMsg(`Couldn't load his plays: ${e.message}`); } });
+    }).catch((e) => { if (!c) { setRaw([]); setMsg(`Couldn't load the plays: ${e.message}`); } });
     savedRoot().then(async (h) => { if (h && !c) { setRoot(h); setAccess(await rootAccess(h)); } });
     return () => { c = true; };
-  }, [key]);
-  const plays = useMemo(() => (raw || []).map((p) => {
-    const tg = p.players?.[key] || {};
+  }, [ownerKeys]);
+  // (A play tagged on two of the video's players is in the bin once a player — same id: the first wins.)
+  const plays = useMemo(() => [...new Map((raw || []).map((p) => [p.id, p])).values()].map((p) => {
+    const ok = p._owner || key;
+    const tg = p.players?.[ok] || {};
     const g = games[p.gameId];
     return {
       // path: where its film comes from — the full game, or (the game not on
       // this computer: a condensed season) its clip.
       id: p.id, gameId: p.gameId, path: files[p.gameId] === null && p.clip?.path ? `clip:${p.clip.path}` : p.gameId, file: g?.file || p.file || p.gameId, name: g ? filmName(g) : p.gameId, date: g?.date || String(g?.season || ""),
-      in: tg.trim?.in ?? p.in, out: tg.trim?.out ?? p.out, label: tg.label || "", keys: tg.wash?.keys || [], traits: tg.traits || [], raw: p,
+      in: tg.trim?.in ?? p.in, out: tg.trim?.out ?? p.out, label: tg.label || "", keys: tg.wash?.keys || [], traits: tg.traits || [], raw: p, owner: ok,
       // The other team: the side of the film that isn't his.
       ...(() => {
-        const mine = String(cfbdTeam(tg.team || bd.school || "")).toLowerCase();
+        const mine = String(cfbdTeam(tg.team || ownerByKey[ok]?.school || bd.school || "")).toLowerCase();
         const off = g?.offense || "";
         const def = g?.defense || "";
         const opp = cfbdTeam(String(cfbdTeam(off)).toLowerCase() === mine ? def : String(cfbdTeam(def)).toLowerCase() === mine ? off : (g?.home && String(cfbdTeam(g.home)).toLowerCase() === mine ? g.away : g?.away && String(cfbdTeam(g.away)).toLowerCase() === mine ? g.home : def || off));
@@ -368,7 +392,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
         return { opp, oppLogo: b.Logo1 || "", oppLogoDark: b.LogoDark || "", year: g?.season || String(g?.date || "").slice(0, 4) };
       })(),
     };
-  }).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.gameId).localeCompare(String(b.gameId)) || a.in - b.in), [raw, games, key, files, bd.brands, bd.school]);
+  }).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.gameId).localeCompare(String(b.gameId)) || a.in - b.in), [raw, games, key, files, bd.brands, bd.school, ownerByKey]);
   const byId = useMemo(() => Object.fromEntries(plays.map((p) => [p.id, p])), [plays]);
   // A mark saved on a play in the Film Manager → a circle edit for this video:
   // the same look (circle / arrow), spot and size (through the play's wash), shown
@@ -388,7 +412,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
   // A play's edits before any are made here: his Film Manager mark, if he has one on it (user, 2026-11-28 — it shows up already).
   const defaultFx = (it) => {
     const pl = byId[it.play];
-    const tg = pl?.raw.players?.[key];
+    const tg = pl?.raw.players?.[pl.owner || key];
     return pl && tg?.spot ? [fmFx(pl, it, tg, null)] : [];
   };
   const withFx = (it) => (it && it.fx === undefined ? { ...it, fx: defaultFx(it) } : it);
@@ -906,8 +930,9 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
   const saveWash = async (p, keys) => {
     // Only a zoomed framing is a wash (user, 2026-11-29).
     const wash = cleanWash(keys.length ? { keys } : null);
-    setRaw((rs) => (rs || []).map((r) => (r.id === p.id ? { ...r, players: { ...r.players, [key]: { ...(r.players?.[key] || {}), wash } } } : r)));
-    try { await editTag(p.raw, key, { wash }); } catch (e) { setMsg(`Couldn't save the wash: ${e.message}`); }
+    const k = p.owner || key;
+    setRaw((rs) => (rs || []).map((r) => (r.id === p.id ? { ...r, players: { ...r.players, [k]: { ...(r.players?.[k] || {}), wash } } } : r)));
+    try { await editTag(p.raw, k, { wash }); } catch (e) { setMsg(`Couldn't save the wash: ${e.message}`); }
   };
   const viewNow = () => {
     const fv = filmRef.current;
@@ -1048,13 +1073,23 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
     height: bd.facts?.height || "", weight: String(bd.facts?.weight || "").replace(/\s*lbs?\.?$/i, ""),
     headshot: bd.headshot || "", schoolLogo: bd.logo || "", stats: [], rank: null, recruit: null,
   }), [bd]);
+  // A several-player video: the play's owner (else its section's) is "him" on its graphics.
+  const assetFor = (item) => {
+    if (!owners || !item) return assetBase;
+    const o = ownerByKey[byId[item.play]?.owner] || owners[item.seg];
+    if (!o) return assetBase;
+    return {
+      ...assetBase, playerId: o.playerId || "", first: o.first || "", last: o.last || "", pos: o.pos || "", school: o.school || "", cls: o.cls || "",
+      height: o.height || "", weight: String(o.weight || "").replace(/\s*lbs?\.?$/i, ""), headshot: o.headshot || "", schoolLogo: o.logo || "",
+    };
+  };
   // Player ID circles (Video Assets' Player Identification) on a play: the
   // named player (who), else the video's player; the We-Draft look.
-  const pidBase = (who) => (who ? {
+  const pidBase = (who, item) => (who ? {
     ...assetBase, playerId: who.id || "", first: who.first || "", last: who.last || "", pos: who.pos || "", school: who.school || "", cls: "", height: "", weight: "",
     headshot: "", schoolLogo: (bd.brands?.[who.school]?.LogoDark || bd.brands?.[who.school]?.Logo1 || ""), stats: [], rank: null, recruit: null,
-  } : assetBase);
-  const drawPids = async (out, list, box) => {
+  } : assetFor(item));
+  const drawPids = async (out, list, box, item = null) => {
     if (!av) return false;
     const tmp = document.createElement("canvas");
     tmp.width = W;
@@ -1068,7 +1103,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
       const look = av.lookOf(teamish ? "team" : "wd", teamish ? teamLook(f) : null, "");
       const secs = Math.max(0.5, m.p > 0 ? m.age / m.p : Number(f.dur) || 2);
       // eslint-disable-next-line no-await-in-loop
-      await av.drawPlayerId(one, { ...pidBase(f.who), look, seconds: secs, place: { cx: box.x + f.x * box.w, cy: box.y + f.y * box.h, size: Math.max(20, (f.r || 0.12) * box.h), tag: "auto", dx: f.tagDx || 0, dy: f.tagDy || 0 }, fadeOut: true }, Math.min(0.999, m.p));
+      await av.drawPlayerId(one, { ...pidBase(f.who, item), look, seconds: secs, place: { cx: box.x + f.x * box.w, cy: box.y + f.y * box.h, size: Math.max(20, (f.r || 0.12) * box.h), tag: "auto", dx: f.tagDx || 0, dy: f.tagDy || 0 }, fadeOut: true }, Math.min(0.999, m.p));
       if (one.tagBox) pidBoxes.current[f.id] = one.tagBox;
       tmp.getContext("2d").drawImage(one, 0, 0);
     }
@@ -1106,7 +1141,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
     const { VID } = boxes({ seg: hit.item.seg });
     const spot = ov.spot || { x: VID.x + VID.w / 2, y: VID.y + VID.h / 2 };
     const look = av.lookOf("wd", null, "");
-    const base = { ...assetBase, look, seconds: hit.seconds };
+    const base = { ...assetFor(hit.item), look, seconds: hit.seconds };
     if (hit.kind === "scoutcard") await drawScoutCard(canvas, { ...base, card: { ...DEFAULT_CARD, cx: spot.x, cy: spot.y } }, hit.p);
     else if (hit.kind === "playerid") await av.drawPlayerId(canvas, { ...base, place: { cx: spot.x, cy: spot.y, size: 100, tag: "auto", dx: 0, dy: 0 }, fadeOut: true }, hit.p);
     else if (hit.kind === "result") await drawPlayResult(canvas, { ...base, result: { ...DEFAULT_RESULT, preset: ov.preset || "TOUCHDOWN", x: VID.x + VID.w / 2, y: VID.y + VID.h - 130, s: 0.8 } }, hit.p);
@@ -1156,12 +1191,12 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
   const live = useRef({});
   // ── The progress bar (user, 2026-12-01: utils/video/progressBar.js) ──
   // Its chapters: the pinned sections (Intro from 0), named as the tracker names them.
-  const barChapters = useMemo(() => (marks && duration ? segs.filter((s, i) => i === 0 || pins[s.key] != null).map((s, i) => ({ t: i === 0 ? 0 : marks[s.key] ?? 0, id: s.key, label: s.label })) : []), [segs, pins, marks, duration]);
+  const barChapters = useMemo(() => (marks && duration ? segs.filter((s, i) => i === 0 || (pins[s.key] != null && !s.sub)).map((s, i) => ({ t: i === 0 ? 0 : marks[s.key] ?? 0, id: s.key, label: s.label })) : []), [segs, pins, marks, duration]);
   // Each section's icon by default (the same as the package's own frames — barLook.defaults).
   const defIcon = (k) => barLook?.defaults?.[k] || "";
   const barIconMap = Object.fromEntries(segs.map((s) => [s.key, barIcons[s.key] ?? defIcon(s.key)]).filter(([, v]) => v));
   const barImgs = useIconImages(barIconMap);
-  const featured = barChapters.some((c) => c.id === featuredPick) ? featuredPick : defaultFeatured(barChapters, ["verdict", "pickgrade"]);
+  const featured = barChapters.some((c) => c.id === featuredPick) ? featuredPick : defaultFeatured(barChapters, barLook?.featured || ["verdict", "pickgrade"]);
   // Only on the frames with the film window in its place (not the title / the cold open / a zoom).
   const barShows = (view) => {
     if (!view || view.seg === "title") return false;
@@ -1193,12 +1228,12 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
     pidC.height = H;
     let pidBusy = false;
     let pidOn = false;
-    const pidLayer = (ctx, ms, box, L) => {
+    const pidLayer = (ctx, ms, box, L, item = null) => {
       const list = ms.filter(isPid);
       if (!list.length) { pidOn = false; return; }
       if (!pidBusy) {
         pidBusy = true;
-        L.drawPids(pidC, list, box).then((ok) => { pidOn = ok; }).catch(() => {}).finally(() => { pidBusy = false; });
+        L.drawPids(pidC, list, box, item).then((ok) => { pidOn = ok; }).catch(() => {}).finally(() => { pidBusy = false; });
       }
       if (pidOn) ctx.drawImage(pidC, 0, 0);
     };
@@ -1275,7 +1310,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
           }
           const msFx = marksAt(it, C.t);
           drawMarks(ctx, bx.VID, msFx, { drawFm: drawMark });
-          pidLayer(ctx, msFx, bx.VID, L);
+          pidLayer(ctx, msFx, bx.VID, L, it);
           // Grab handles: drag a circle (or its name tag) to move it, scroll to size it.
           if (!C.playing) {
             msFx.filter((m) => m.fx.kind === "circle").forEach((m) => {
@@ -1335,7 +1370,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
           if (fv && !hit && !fv.paused) fv.pause();
           const fr = fv && fv.dataset.src && (hit ? L.urls[hit.item.src.path] : bx.hold) ? grab(fv) : null;
           if (fr) L.drawFilm(ctx, fr, bx.VID, hit?.item.src.keys, hit ? hit.srcTime : ft(fv), null);
-          if (hit) { const msMain = marksAt(hit.item, hit.local); drawMarks(ctx, bx.VID, msMain, { drawFm: drawMark }); pidLayer(ctx, msMain, bx.VID, L); }
+          if (hit) { const msMain = marksAt(hit.item, hit.local); drawMarks(ctx, bx.VID, msMain, { drawFm: drawMark }); pidLayer(ctx, msMain, bx.VID, L, hit.item); }
           if (v && v.readyState >= 2) drawCover(ctx, v.video, bx.FACE);
           a = assetAt(L.layout, now);
           const tagNow = tagAt(L.layout, now);
@@ -1459,6 +1494,19 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
   const autoFill = () => {
     if (!marks || !plays.length) return;
     if (Object.values(assign).some((l) => l?.length) && !window.confirm("Replace the plays already placed?")) return;
+    if (owners) {
+      // Each film section its player's plays (newest first); the intro one of each player's.
+      const item = (p) => ({ play: p.id, in: p.in, out: p.out, overlay: { kind: "none" } });
+      const next = {};
+      segs.forEach((sg) => {
+        const o = owners[sg.key];
+        if (!sg.film || !o) return;
+        next[sg.key] = plays.filter((p) => p.owner === o.key).map(item);
+      });
+      if (segKeys.includes("intro")) next.intro = Object.keys(ownerByKey).map((k) => plays.find((p) => p.owner === k)).filter(Boolean).map(item);
+      setAssign(next);
+      return;
+    }
     setAssign(autoAssign(segKeys, marks, duration, plays));
   };
   const jumpToItem = (seg, index) => {
@@ -1515,7 +1563,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
   // The marks saved on this play in the Film Manager (his, and anyone else tagged on it) — to bring in.
   const fmMarks = fxPlay ? Object.entries(fxPlay.raw.players || {}).filter(([, tg]) => tg?.spot).map(([k, tg]) => {
     const [first, ...rest] = String(tg.name || "").split(" ");
-    return { key: k, tg, mine: k === key, who: k === key ? null : { id: tg.wd || "", first, last: rest.join(" "), pos: tg.pos || "", school: tg.team || "" } };
+    const me = fxPlay.owner || key;
+    return { key: k, tg, mine: k === me, who: k === me ? null : { id: tg.wd || "", first, last: rest.join(" "), pos: tg.pos || "", school: tg.team || "" } };
   }) : [];
   const addFmMark = (m) => setFx((list) => [...list.filter((f) => f.id !== fmFx(fxPlay, fxItem, m.tg, m.who).id), fmFx(fxPlay, fxItem, m.tg, m.who)]);
   // (The wheel handler reads these — set after the play editor's helpers exist.)
@@ -1672,7 +1721,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
     if (!window.showSaveFilePicker) { setMsg("Export needs Chrome or Edge."); return; }
     let handle;
     try {
-      handle = await window.showSaveFilePicker({ suggestedName: `${bd.first}-${bd.last}-Breakdown.mp4`.replace(/\s+/g, "-"), types: [{ description: "MP4 video", accept: { "video/mp4": [".mp4"] } }] });
+      handle = await window.showSaveFilePicker({ suggestedName: (fileBase ? `${fileBase}.mp4` : `${bd.first}-${bd.last}-Breakdown.mp4`).replace(/\s+/g, "-"), types: [{ description: "MP4 video", accept: { "video/mp4": [".mp4"] } }] });
     } catch { return; }
     faceRef.current?.pause();
     setPlaying(false);
@@ -1713,7 +1762,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
           const ms = marksAt(item, local);
           drawMarks(ctx2, box2, ms, { drawFm: drawMark });
           const pids = ms.filter(isPid);
-          if (pids.length && (await drawPids(pidC, pids, box2))) ctx2.drawImage(pidC, 0, 0);
+          if (pids.length && (await drawPids(pidC, pids, box2, item))) ctx2.drawImage(pidC, 0, 0);
         },
         onProgress: (p) => setProg(p),
         isCancelled: () => cancelRef.current,
@@ -1725,10 +1774,13 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
     setProg(null);
   };
 
-  const filmSegs = segKeys.filter((k, i) => i === 0 || P[k] != null || (assign[k] || []).length || ["intro", "strengths", "weaknesses"].includes(k));
+  const segOf = (k) => segs.find((s) => s.key === k) || {};
+  const filmSegs = segKeys.filter((k, i) => !segOf(k).noFilm && (i === 0 || P[k] != null || (assign[k] || []).length || segOf(k).film || ["intro", "strengths", "weaknesses"].includes(k)));
   const cur = marks && duration ? segmentAt(segKeys, marks, duration, t) : null;
   const washedCount = plays.filter((p) => p.keys.length).length;
-  const bin = plays.filter((p) => binF === "all" || (binF === "washed" ? p.keys.length : !p.keys.length));
+  const ownSel = !owners ? "all" : ownF === "auto" ? owners[addTo]?.key || "all" : ownF;
+  const ownPlays = ownSel === "all" ? plays : plays.filter((p) => p.owner === ownSel);
+  const bin = ownPlays.filter((p) => binF === "all" || (binF === "washed" ? p.keys.length : !p.keys.length));
   const playLine = (p) => `${p.name.replace(/^\d{4} · /, "")}`;
   const segLabel = (k) => segs.find((s) => s.key === k)?.label || k;
 
@@ -1749,7 +1801,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
         {refOpen && <ReferencePopout bd={bd} statOpts={statOpts} players={players} onClose={(why) => { setRefOpen(false); if (why === "blocked") setMsg("The browser blocked the pop-out — allow pop-ups for this site."); }} />}
       </div>
 
-      {tab === "script" && <ScriptEditor onPopout={() => setRefOpen(true)} popoutOpen={refOpen} bd={bd} segs={segs} times={{ ...times, ...(bd.times || {}) }} recorded={clips.length ? recorded : null} gradeText={gradeText} />}
+      {tab === "script" && <ScriptEditor onPopout={() => setRefOpen(true)} popoutOpen={refOpen} bd={bd} segs={segs} times={{ ...times, ...(bd.times || {}) }} recorded={clips.length ? recorded : null} gradeText={gradeText} reference={scriptReference} />}
 
       {/* Record: its own page (kept mounted once opened — the camera stays warm, a take keeps going). */}
       {recSeen && (
@@ -2256,7 +2308,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
                   </div>
                 ))}
                 <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Nothing is placed for you: play it and tap M (or 📍 Pin here) where each section begins — the graphic changes right there. Drag a pin on the timeline to move it, or start a section at a take (Starts… on the take). Unpinned sections aren't in the video.</div>
-                <button type="button" style={{ ...mini, justifySelf: "start" }} onClick={() => navigator.clipboard?.writeText(chaptersText(segs.filter((x, i) => i === 0 || pins[x.key] != null), marks)).then(() => setMsg("YouTube chapters copied."))}>Copy YouTube chapters</button>
+                <button type="button" style={{ ...mini, justifySelf: "start" }} onClick={() => navigator.clipboard?.writeText(chaptersText(segs.filter((x, i) => i === 0 || (pins[x.key] != null && !x.sub)), marks)).then(() => setMsg("YouTube chapters copied."))}>Copy YouTube chapters</button>
               </>
             )}
           </div>
@@ -2380,22 +2432,33 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
             })}
             <select value="" style={{ ...field, fontSize: 11 }} onChange={(e) => { if (e.target.value) setAssign((a) => ({ ...a, [e.target.value]: a[e.target.value] || [] })); }}>
               <option value="">Film in another section…</option>
-              {segKeys.filter((k) => !filmSegs.includes(k)).map((k) => <option key={k} value={k}>{segLabel(k)}</option>)}
+              {segKeys.filter((k) => !filmSegs.includes(k) && !segOf(k).noFilm).map((k) => <option key={k} value={k}>{segLabel(k)}</option>)}
             </select>
           </div>
 
           {/* Every play of his — washed or not, at a glance. */}
           <div style={box}>
-            <div style={head}>His plays · {plays.length}</div>
+            <div style={head}>{owners ? "Their plays" : "His plays"} · {plays.length}</div>
+            {owners && (
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                {[["auto", `${segLabel(addTo)}'s`], ["all", "Everyone"], ...Object.values(ownerByKey).map((o) => [o.key, `${o.first || ""} ${o.last || ""}`.trim() || o.key])].map(([k, l]) => {
+                  const n = k === "auto" ? null : k === "all" ? plays.length : plays.filter((p) => p.owner === k).length;
+                  const on = ownF === k;
+                  if (k === "auto" && !owners[addTo]) return null;
+                  return <button key={k} type="button" onClick={() => setOwnF(k)} title={k === "auto" ? "Follows the Add to section's player" : undefined}
+                    style={{ ...mini, ...(on ? { background: "#1d2433", borderColor: "transparent", color: "#fff" } : {}) }}>{l}{n != null ? ` ${n}` : ""}</button>;
+                })}
+              </div>
+            )}
             <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
-              {[["all", `All ${plays.length}`], ["washed", `Washed ${washedCount}`], ["unwashed", `Not washed ${plays.length - washedCount}`]].map(([k, l]) => (
+              {[["all", `All ${ownPlays.length}`], ["washed", `Washed ${ownPlays.filter((p) => p.keys.length).length}`], ["unwashed", `Not washed ${ownPlays.filter((p) => !p.keys.length).length}`]].map(([k, l]) => (
                 <button key={k} type="button" onClick={() => setBinF(k)}
                   style={{ ...mini, ...(binF === k ? { background: k === "unwashed" ? UNWASHED : k === "washed" ? WASHED : "#1d2433", borderColor: "transparent", color: "#fff" } : {}) }}>{l}</button>
               ))}
               <span style={{ flex: 1 }} />
               <span style={{ fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>Add to</span>
               <select value={addTo} onChange={(e) => setAddTo(e.target.value)} style={{ ...field, padding: "2px 5px", fontSize: 11 }}>
-                {segKeys.map((k) => <option key={k} value={k}>{segLabel(k)}</option>)}
+                {segKeys.filter((k) => !segOf(k).noFilm).map((k) => <option key={k} value={k}>{segLabel(k)}</option>)}
               </select>
             </div>
             <div style={{ display: "grid", gap: 4, maxHeight: 420, overflowY: "auto" }}>

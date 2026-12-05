@@ -66,6 +66,7 @@ import { readableOn, textOn } from "../utils/teamColors";
 import { communityAverage, gradeCounts } from "../utils/gradeWindow";
 import { eligibilityInfo } from "../utils/eligibility";
 import PlayerEligibilityInfo, { playerAnswers } from "../components/PlayerEligibilityInfo";
+import PlayerTalk from "../components/player/PlayerTalk";
 import { MobileHero, MobileStatStrip, MobileTabBar, SwipePanel, MobileScouting, MobileSection, MobileDock, MobileSheet, mobileRoundBtn } from "../components/player/PlayerMobileLayout";
 import { readMobileV2 } from "../utils/mobileV2";
 import { usePreviewMode } from "../utils/previewLinks";
@@ -2220,8 +2221,10 @@ export default function PlayerProfile() {
   const evaluationFormRef = useRef(null);
   // Scouting tabs under the hero — "community" (Scouting Report,
   // the default on every player) or "mine" (My Evaluation).
-  const [scoutTab, setScoutTab] = useState("community");
-  useEffect(() => { setScoutTab("community"); }, [slug]);
+  // ?tab=talk opens the Talk tab (links from /talk's player search).
+  const urlTab = () => (new URLSearchParams(window.location.search).get("tab") === "talk" ? "talk" : "community");
+  const [scoutTab, setScoutTab] = useState(urlTab);
+  useEffect(() => { setScoutTab(urlTab()); }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps
   // Bio starts collapsed behind a "Show Bio" button so it doesn't push the
   // rest of the page down for visitors who don't want the long writeup.
   const [bioOpen, setBioOpen] = useState(false);
@@ -4507,9 +4510,9 @@ useEffect(() => {
       {/* One row, never wrapping — on phones the labels and the Find
           Comparison pill shorten to fit. */}
       <div className="flex items-center justify-between mb-2" style={{ gap: "10px", flexWrap: "nowrap" }}>
-        <div role="tablist" style={{ display: "flex", alignItems: "flex-end", gap: isMobile ? "10px" : "24px", minWidth: 0 }}>
+        <div role="tablist" style={{ display: "flex", alignItems: "flex-end", gap: isMobile ? "8px" : "24px", minWidth: 0, ...(isMobile ? { flex: 1, overflowX: "auto", scrollbarWidth: "none" } : {}) }}>
           {/* Info sits first (leftmost); Scouting Report stays the tab a page opens on. */}
-          {[...(showInfoTab ? [["info", "Info"]] : []), ["community", isMobile ? "Scouting" : "Scouting Report"], ...(preview ? [] : [["mine", isMobile && showStatsTab ? "My Eval" : "My Evaluation"]]), ...(showStatsTab ? [["stats", "Stats"]] : [])].map(([key, label]) => {
+          {[...(showInfoTab ? [["info", "Info"]] : []), ["community", isMobile ? "Scouting" : "Scouting Report"], ...(preview ? [] : [["mine", isMobile && showStatsTab ? "My Eval" : "My Evaluation"]]), ...(showStatsTab ? [["stats", "Stats"]] : []), ...(preview ? [] : [["talk", "Talk"]])].map(([key, label]) => {
             const on = scoutTab === key;
             return (
               <button
@@ -4517,7 +4520,7 @@ useEffect(() => {
                 className="font-black uppercase"
                 style={{
                   background: "none", border: "none", margin: 0, padding: "0 0 5px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap",
-                  color: on ? siteC1 : "#9aa5b4", fontSize: isMobile ? "12px" : modern ? "14px" : "22px", letterSpacing: isMobile ? "0.06em" : modern ? "0.1em" : "0.08em",
+                  color: on ? siteC1 : "#9aa5b4", fontSize: isMobile ? "11.5px" : modern ? "14px" : "22px", letterSpacing: isMobile ? "0.06em" : modern ? "0.1em" : "0.08em",
                   borderBottom: `3px solid ${on ? siteC2 : "transparent"}`, transition: "color 0.15s ease",
                 }}
               >
@@ -4743,8 +4746,15 @@ useEffect(() => {
   // Shared by the desktop/classic layout and the new mobile layout
   // (components/player/PlayerMobileLayout.jsx): the open scouting tab's
   // body, the Homage ad, the archived evaluation and the public feed.
+  // Talk (components/player/PlayerTalk.jsx) — the casual side, its own tab
+  // next to Stats on every layout. Not on preview links.
+  const playerTalk = !preview && (
+    <PlayerTalk player={player} headshot={headshot ? sanitizeUrl(headshot) : ""} logo={heroLogo ? sanitizeUrl(heroLogo) : ""}
+      color1={siteC1} color2={siteC2} isMobile={isMobile} />
+  );
   const scoutTabContent = (
-            scoutTab === "info" && showInfoTab ? (
+            scoutTab === "talk" && playerTalk ? playerTalk
+            : scoutTab === "info" && showInfoTab ? (
               <PlayerEligibilityInfo player={player} text={eligibilityText} espnId={espnId} draft={draftedBy ? { team: draftedBy, round: draftInfo?.round, pick: draftInfo?.pick } : null} color1={siteC1} isMobile={isMobile} />
             ) : scoutTab === "stats" && showStatsTab ? (
               preview ? (
@@ -5348,6 +5358,7 @@ useEffect(() => {
     ["community", "Scouting"],
     ["mine", "My Eval"],
     ...(showStatsTab ? [["stats", "Stats"]] : []),
+    ["talk", "Talk"],
   ];
   const mobileGrade = (() => {
     const label = community.avgGrade != null ? gradeLabels[Math.round(community.avgGrade)] : "Watchlist";

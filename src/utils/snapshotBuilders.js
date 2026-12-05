@@ -90,7 +90,7 @@
 //   _staffRail              Current coaches { id, Name, Current } for the
 //                           staff pages' side rail.
 //   _nflBranding            teams { [abbr]: { City, Team, Color1, Color2,
-//                           Logo1, LogoDark, Wordmark, WordmarkDark } }.
+//                           Logo1, LogoDark, Wordmark, WordmarkDark, LogoAlt, Logo2 } }.
 //   _meta                   Summary for the admin panel.
 // _grades and _top are also rebuilt on their own, more often, by
 // scripts/buildGradeSnapshots.mjs (buildGradeSnapshotDocs below) so
@@ -459,6 +459,7 @@ export function buildSiteSnapshotDocs({ historical, players, draftOrder, evalsBy
     docs.push({ id: "_nflBranding", data: { version, teams: Object.fromEntries(nflTeams.map((t) => [t.id, {
       City: t.City || "", Team: t.Team || "", Color1: t.Color1 || "", Color2: t.Color2 || "", Logo1: t.Logo1 || "", LogoDark: t.LogoDark || "",
       Wordmark: t.Wordmark || "", WordmarkDark: t.WordmarkDark || "", LogoAlt: t.LogoAlt || "",
+      Logo2: t.Logo2 || "", // alternate logo (profile pictures — components/UserAvatar.jsx)
     }])) } });
 
     // The next class only (activeYears[0]) — the one a staff is drafting from.

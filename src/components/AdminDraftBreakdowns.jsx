@@ -38,6 +38,7 @@
 // Comps come from the draft history (utils/draftSim/draftHistory.json,
 // 2000–2026): a pick's name, year, round, pick and team.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { collection, deleteField, doc, FieldPath, getDoc, getDocs, limit, query, setDoc, updateDoc, where } from "firebase/firestore";
 import { db } from "../firebase";
 import { NFL_TEAM_ABBRS, teamNameFromAbbr } from "./MarginAds";
@@ -505,7 +506,9 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   const tileLogo = portalOn && bd.toSchool ? toLogoDark || logo : reaction ? pickLogo || logo : logo;
   // New Team Fit: his new school's room (Transfer Portal team page data).
   const teamFit = portalOn && view.seg === "verdict" ? await teamFitOf(bd).catch(() => null) : null;
-  const img = { teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
+  // The Scouting Card element sits on cream: the school's light-background logo.
+  const logoLight = view.seg === "title" && bd.thumbEl === "card" ? await loadImage(bd.logoLight || bd.logo).catch(() => null) : null;
+  const img = { teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo, logoLight };
   // Everything loaded — from here the drawing is synchronous, so the theme
   // can't leak into another frame being drawn at the same time.
   // A reaction's thumbnail is in the NFL team's colors.
@@ -1707,11 +1710,190 @@ const hookLines = (text) => {
 // admin — dragged on the preview, sized in the editor (bd.thumbLayout).
 // By default they all fit the left half: he takes up the right.
 export const THUMB_PIECES = {
-  name: "Player name", info: "School logo + position", eyebrow: "Name eyebrow", hook: "Hook words", graphic: "Draft Breakdown graphic", draft: "NFL Draft logo",
+  name: "Player name", info: "School logo + position", element: "Second element", eyebrow: "Name eyebrow", hook: "Hook words", graphic: "Draft Breakdown graphic", draft: "NFL Draft logo",
   oldLogo: "Old school logo", school: "New school", wd: "We-Draft.com logo", swap: "Logo swap", from: "From line", arrow: "Arrow + TRANSFER", newLogo: "New school logo",
 };
 const TEXT_W = 860;
-function drawTitle(ctx, bd, { logo, cutout, draft, wd }) {
+
+// ── The thumbnail's second element (user, 2026-12-04) ──
+// Under the hook (or his name), in place of the logo | position line: one
+// piece that sells after the hook — school, position, the NFL Draft — in one
+// of two looks (bd.thumbEl). Each draws at (x, y) and returns { w, h }.
+export const THUMB_ELEMENTS = [
+  { key: "", label: "None", tip: "The base thumbnail: school logo | position under the words" },
+  { key: "plate", label: "ID Plate", tip: "A PROSPECT BREAKDOWN plate: school logo, position (rank) + school, the NFL Draft logo" },
+  { key: "card", label: "Scouting Card", tip: "A PROSPECT BREAKDOWN index card: the NFL Draft logo in a circle, position and school logo side by side" },
+];
+const hexOr = (c, fb) => (isHex(c) ? `#${String(c).trim().replace("#", "")}` : fb);
+// "WR4" when he's on the community board, else "WR".
+const posRankText = (bd) => `${String(bd.pos || "").toUpperCase()}${bd.boardRank?.pr ? bd.boardRank.pr : ""}`;
+const schoolColor = (bd) => {
+  const c1 = hexOr(bd.c1, BLUE);
+  const c2 = hexOr(bd.c2, NAVY);
+  // The darker of the two, so the dark logo shows on it.
+  return lum(c1) <= lum(c2) ? c1 : c2;
+};
+const dropShadow = (ctx, blur = 30, y = 12, a = 0.5) => { ctx.shadowColor = `rgba(0,10,30,${a})`; ctx.shadowBlur = blur; ctx.shadowOffsetY = y; };
+
+// The header both elements carry.
+const EL_HEADER = "PROSPECT BREAKDOWN";
+// The school's logo in a round chip of its color, a gold ring around it.
+function logoChip(ctx, bd, logo, cx, cy, r) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = schoolColor(bd);
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = GOLD;
+  ctx.stroke();
+  ctx.restore();
+  if (logo) contain(ctx, logo, cx - r * 0.68, cy - r * 0.68, r * 1.36, r * 1.36);
+}
+
+// 1. ID Plate: a gold PROSPECT BREAKDOWN strip over one navy row — his
+// school's logo chip, position (rank) in gold and the school beside it, the
+// NFL Draft logo at the end.
+function drawIdPlate(ctx, bd, x, y, { logo, draft }) {
+  const w = 840;
+  const hh = 46;
+  const bh = 128;
+  const h = hh + bh;
+  ctx.save();
+  dropShadow(ctx);
+  rr(ctx, x, y, w, h, 16);
+  ctx.fillStyle = NAVY;
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  rr(ctx, x, y, w, h, 16);
+  ctx.clip();
+  const g = ctx.createLinearGradient(0, y + hh, 0, y + h);
+  g.addColorStop(0, BLUE);
+  g.addColorStop(1, DEEP);
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y + hh, w, bh);
+  ctx.fillStyle = GOLD;
+  ctx.fillRect(x, y, w, hh);
+  ctx.restore();
+  ctx.fillStyle = lum(GOLD) > 0.5 ? NAVY : "#ffffff";
+  ctx.letterSpacing = "6px";
+  fit(ctx, EL_HEADER, x + 28, y + hh - 10, w - 56, 34, 18, "left", disp);
+  ctx.letterSpacing = "0px";
+  // The row.
+  const midY = y + hh + bh / 2;
+  const r = 44;
+  logoChip(ctx, bd, logo, x + 28 + r, midY, r);
+  const dw = draft ? 150 : 0;
+  if (draft) {
+    ctx.save();
+    dropShadow(ctx, 14, 5, 0.4);
+    contain(ctx, draft, x + w - dw - 18, y + hh + 10, dw, bh - 20);
+    ctx.restore();
+  }
+  const tx = x + 28 + r * 2 + 26;
+  const right = x + w - dw - 34;
+  const pr = posRankText(bd) || "POS";
+  ctx.fillStyle = highlight();
+  const s = heavyFit(ctx, pr, tx, midY + 28, Math.min(300, right - tx), 78, 40);
+  ctx.font = heavy(s);
+  const pw = ctx.measureText(pr).width;
+  // A thin divider, then the school.
+  const sx = tx + pw + 22;
+  ctx.fillStyle = alpha("#ffffff", 0.35);
+  ctx.fillRect(sx, midY - 30, 4, 60);
+  ctx.fillStyle = "#ffffff";
+  fit(ctx, String(bd.school || "").toUpperCase(), sx + 24, midY + 24, Math.max(60, right - sx - 24), 68, 28, "left", disp);
+  // A thin gold edge.
+  ctx.save();
+  rr(ctx, x, y, w, h, 16);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = GOLD;
+  ctx.stroke();
+  ctx.restore();
+  return { w, h };
+}
+
+// 2. Scouting Card: a clean index card, tipped a touch — a navy PROSPECT
+// BREAKDOWN header; the NFL Draft logo in a round chip; then position and
+// school side by side (user, 2026-12-04): POSITION over "WR", SCHOOL over
+// his school's logo (its light-background version — the card is cream).
+function drawScoutCardEl(ctx, bd, x, y, { draft, logoLight, logo }) {
+  const w = 760;
+  const hh = 60;
+  const h = 236;
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.rotate(-0.03);
+  ctx.translate(-w / 2, -h / 2);
+  // The card navy underneath (its tilted top edge stays navy — no cream
+  // flecks along it), the cream body laid over below the header.
+  ctx.save();
+  dropShadow(ctx, 34, 14, 0.5);
+  rr(ctx, 0, 0, w, h, 12);
+  ctx.fillStyle = NAVY;
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  rr(ctx, 0, 0, w, h, 12);
+  ctx.clip();
+  ctx.fillStyle = "#fbf8f1";
+  ctx.fillRect(-2, hh + 6, w + 4, h);
+  ctx.fillStyle = GOLD;
+  ctx.fillRect(-2, hh, w + 4, 6);
+  ctx.restore();
+  ctx.fillStyle = "#ffffff";
+  ctx.letterSpacing = "6px";
+  fit(ctx, EL_HEADER, 28, 45, w - 56, 40, 22, "left", disp);
+  ctx.letterSpacing = "0px";
+  // The NFL Draft logo in a round navy chip, a gold ring.
+  const r = 66;
+  const bodyTop = hh + 6;
+  const cy = bodyTop + (h - bodyTop) / 2;
+  const cx = 28 + r;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = NAVY;
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = GOLD;
+  ctx.stroke();
+  ctx.restore();
+  if (draft) contain(ctx, draft, cx - r * 0.72, cy - r * 0.72, r * 1.44, r * 1.44);
+  // Position | school logo, side by side, no labels — each centered in its
+  // half and as big as the half allows (user, 2026-12-04).
+  const left = cx + r + 24;
+  const half = (w - 24 - left) / 2;
+  const bodyH = h - bodyTop;
+  const pcx = left + half / 2;
+  ctx.fillStyle = "#0b1f3a";
+  ctx.textAlign = "center";
+  let ps = 120;
+  const pos = String(bd.pos || "—").toUpperCase();
+  ctx.font = heavy(ps);
+  while (ps > 40 && ctx.measureText(pos).width > half - 36) { ps -= 2; ctx.font = heavy(ps); }
+  ctx.fillText(pos, pcx, cy + ps * 0.36);
+  ctx.textAlign = "left";
+  // The divider.
+  ctx.fillStyle = "rgba(11,31,58,0.14)";
+  ctx.fillRect(left + half - 1, cy - bodyH * 0.32, 3, bodyH * 0.64);
+  // The school's logo, centered in the right half.
+  const sl = logoLight || logo;
+  const lx = left + half + 22;
+  const lw = half - 44;
+  const lh = bodyH - 44;
+  if (sl) contain(ctx, sl, lx, cy - lh / 2, lw, lh);
+  else { ctx.textAlign = "center"; heavyFit(ctx, String(bd.school || "—").toUpperCase(), left + half * 1.5, cy + 14, lw, 40, 18); ctx.textAlign = "left"; }
+  ctx.restore();
+  return { w, h };
+}
+const ELEMENT_DRAW = { plate: drawIdPlate, card: drawScoutCardEl };
+const ELEMENT_H = { plate: 174, card: 236 };
+// The corner NFL Draft logo: hidden while an element carries it, unless asked for.
+const cornerDraftOn = (bd) => (bd.thumbCorner != null ? bd.thumbCorner : !ELEMENT_DRAW[bd.thumbEl]);
+
+function drawTitle(ctx, bd, { logo, logoLight, cutout, draft, wd }) {
   const g = ctx.createLinearGradient(0, 0, W * 0.7, H);
   g.addColorStop(0, BLUE);
   g.addColorStop(1, DEEP);
@@ -1773,6 +1955,13 @@ function drawTitle(ctx, bd, { logo, cutout, draft, wd }) {
     }
     return ix - x;
   });
+  // The second element (bd.thumbEl), when there is one, in the info line's place.
+  const el = ELEMENT_DRAW[bd.thumbEl];
+  const under = (iy, ih) => {
+    if (!el) { info(iy, ih); return; }
+    const ey = iy + 10;
+    piece("element", { x, y: ey, h: ELEMENT_H[bd.thumbEl] }, () => el(ctx, bd, x, ey, { logo, logoLight, draft }).w);
+  };
   const hook = bd.thumbMode === "hook" ? hookLines(bd.thumbHook) : [];
   if (hook.length) {
     // The eyebrow: his name, gold.
@@ -1800,7 +1989,7 @@ function drawTitle(ctx, bd, { logo, cutout, draft, wd }) {
     });
     const iy = top + hook.length * lh + 26;
     const ih = 100;
-    info(iy, ih);
+    under(iy, ih);
   } else {
     // His name, big and tight: the last name right under the first (cap
     // heights, not font boxes, set the gap), a touch of negative tracking.
@@ -1833,11 +2022,11 @@ function drawTitle(ctx, bd, { logo, cutout, draft, wd }) {
     });
     const iy = b2 + 34;
     const ih = 120;
-    info(iy, ih);
+    under(iy, ih);
   }
   // The class's NFL Draft logo, in the top-right corner (movable and sizable
   // like the words).
-  if (draft) {
+  if (draft && cornerDraftOn(bd)) {
     const dh = 230;
     const dw = Math.min((draft.width / draft.height) * dh, 380);
     const dx = W - 44 - dw;
@@ -3566,6 +3755,15 @@ const measuresOf = (p) => [
   ["3-Cone", plain(p["3-Cone"])], ["Shuttle", plain(p.Shuttle)], ["Bench", plain(p.Bench)],
 ].filter(([, v]) => v).map(([label, value]) => ({ label, value }));
 
+// His place on the class's community board (compSnapshots/class_{class}_{pos}):
+// { pr (position rank), cr (overall) } — or null when he isn't on it.
+async function boardRankOf(p) {
+  if (!p?.Eligible || !p?.Position) return null;
+  const sd = await getSiteSnapshot(`class_${p.Eligible}_${p.Position}`).catch(() => null);
+  const i = (sd?.rows || []).findIndex((r) => r.i === p.id);
+  return i >= 0 ? { pr: i + 1, cr: sd.rows[i].cr ?? null } : null;
+}
+
 // The community's evaluations, as the player page counts them.
 async function communityOf(p) {
   const snap = await getDocs(collection(db, "players", p.id, "evaluations")).catch(() => null);
@@ -3606,7 +3804,7 @@ const DEFAULTS = {
 };
 // What edits may set outright (the rest: facts, verdict merge; lists by title).
 const EDIT_KEYS = ["mode", "fromSchool", "toSchool", "first", "last", "pos", "school", "cls", "photo", "bgPhoto", "thumbPos", "bgPos", "statsTitle", "stats", "measures", "careerCat", "grade", "comp", "compNote", "fits",
-  "lowerThirds", "traitChapters", "times", "subTitle", "subLine", "cta", "celebrateTitle", "thumbMode", "thumbHook", "thumbLayout", "thumbGlow", "thumbOutline", "portalThumbPos", "portalThumbPosBy", "portalThumbStyle", "thumbFlip", "nflTeam", "round", "pick", "pickGrade", "pickNote", "fitPos"];
+  "lowerThirds", "traitChapters", "times", "subTitle", "subLine", "cta", "celebrateTitle", "thumbMode", "thumbHook", "thumbEl", "thumbCorner", "thumbLayout", "thumbGlow", "thumbOutline", "portalThumbPos", "portalThumbPosBy", "portalThumbStyle", "thumbFlip", "nflTeam", "round", "pick", "pickGrade", "pickNote", "fitPos"];
 
 // The breakdown: live data, then the edits on top. A trait list is its
 // titles (the edited list, else the live one), each with its note and key
@@ -3846,13 +4044,14 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
         // Reaction: where he went (pickRecordOf).
         nflTeam: drafted?.team || "", round: drafted?.round || "", pick: drafted?.pick || "", pickSrc: drafted?.src || "",
         playerId: p.id, slug: p.Slug || "", first: p.First, last: p.Last, pos: p.Position || "", school: p.School || "", cls: String(p.Eligible || ""),
-        c1: s.Color1 || UI_BLUE, c2: s.Color2 || UI_GOLD, logo: s.LogoDark || s.Logo1 || "", headshot: photo?.headshot?.url || ath?.headshot || "",
+        c1: s.Color1 || UI_BLUE, c2: s.Color2 || UI_GOLD, logo: s.LogoDark || s.Logo1 || "", logoLight: s.Logo1 || s.LogoDark || "", headshot: photo?.headshot?.url || ath?.headshot || "",
         actions, photo: actions[0] || "",
         facts: {
           height: heightText(p.Height), weight: p.Weight ? `${plain(p.Weight)} lbs` : "", hometown: p.Hometown || "",
           hs: p.HighSchool || "", stars: Number(p.RecruitStars) || 0, rank: p.RecruitRank || "",
         },
         measures: measuresOf(p),
+        boardRank: await boardRankOf(p),
         statsTitle: season ? `${season} SEASON` : "THE SEASON",
         stats: defaultStats(options, p.Position).slice(0, STAT_COUNT).map(({ label, value, rank }) => ({ label, value, rank: rank || "" })),
         careerTables: Object.fromEntries(groups.map((g) => [g, careerTable(espn, g, p.Position)])), careerGroups: groups, careerCat: groups[0] || "",
@@ -4285,6 +4484,23 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                     style={{ ...field, resize: "vertical", textTransform: "uppercase" }} />
                 </div>
               )}
+              {!portalTab && (
+                <div>
+                  <div style={lbl}>Second element{(isEdited("thumbEl") || isEdited("thumbCorner")) && editedDot} — under the words, in place of the logo | position line</div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    {THUMB_ELEMENTS.map((t) => (
+                      <button key={t.key || "none"} type="button" title={t.tip} onClick={() => { edit({ thumbEl: t.key || undefined, thumbCorner: undefined }); setView({ seg: "title", step: 0 }); }}
+                        style={{ ...btn((bd.thumbEl || "") === t.key), padding: "5px 12px" }}>{t.label}</button>
+                    ))}
+                    {bd.thumbEl && (
+                      <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800, marginLeft: 6 }} title="The element carries the draft logo, so the corner one is off unless you want both">
+                        <input type="checkbox" checked={cornerDraftOn(bd)} onChange={(e) => { edit({ thumbCorner: e.target.checked }); setView({ seg: "title", step: 0 }); }} />
+                        Corner draft logo too
+                      </label>
+                    )}
+                  </div>
+                </div>
+              )}
               <div style={{ display: "flex", gap: 14 }}>
                 {[["thumbOutline", "White outline"], ["thumbGlow", "Gold glow"]].map(([k, l]) => (
                   <label key={k} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 800 }}>
@@ -4300,7 +4516,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                 )}
               </div>
               <div style={lbl}>Sizes{isEdited("thumbLayout") && editedDot} — drag any of them on the preview to move it</div>
-              {(portalMove ? ptStyleOf(bd).pieces : bd.thumbMode === "hook" ? ["eyebrow", "hook", "info", "draft"] : ["name", "info", "draft"]).map((k) => {
+              {(portalMove ? ptStyleOf(bd).pieces : (bd.thumbMode === "hook" ? ["eyebrow", "hook", "info", "draft"] : ["name", "info", "draft"]).map((k) => (k === "info" && ELEMENT_DRAW[bd.thumbEl] ? "element" : k)).filter((k) => k !== "draft" || cornerDraftOn(bd))).map((k) => {
                 const L = { dx: 0, dy: 0, s: 1, ...(bd.thumbLayout?.[k] || {}) };
                 const setL = (patch) => { edit((ed) => ({ thumbLayout: { ...(ed.thumbLayout || bd.thumbLayout || {}), [k]: { ...L, ...patch } } })); if (view.seg !== "title") setView({ seg: "title", step: 0 }); };
                 return (

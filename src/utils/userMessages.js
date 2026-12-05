@@ -8,6 +8,8 @@
 // "userReports", requestId, subject, original, message, outcome:
 // "resolved" | "declined", createdAt, read }
 // kind "announcement": a site update (+ optional link/linkLabel).
+// kind "talkReply": a reply to the user's Talk post (utils/talk.js
+// talkReplyMessage) — the only kind users (not admins) can create.
 // kind "verified": the welcome to verification (sendVerifiedMessage below),
 // drawn as its own card in the Messages tab.
 import { addDoc, collection, getDocs, query, serverTimestamp, where, updateDoc, doc } from "firebase/firestore";

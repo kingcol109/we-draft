@@ -15,7 +15,7 @@ import { askWrite, canWrite, deleteTake, fileIn, listTakes, playerDir } from "..
 import { unseenTakes } from "../../utils/film/liveEdit";
 import { addPartTake } from "../../utils/studio/scriptTakes";
 
-const MODE_FOLDER = { draft: "Draft Breakdown", portal: "Portal Breakdown", reaction: "Draft Reaction", wrapup: "Recruiting Wrap-Up", drafthouse: "NFL Drafthouse", drafthousemock: "NFL Drafthouse Mock" };
+const MODE_FOLDER = { draft: "Draft Breakdown", portal: "Portal Breakdown", reaction: "Draft Reaction", wrapup: "Recruiting Wrap-Up", drafthouse: "NFL Drafthouse", drafthousemock: "NFL Drafthouse Mock", lottery: "Draft Lottery" };
 export const modeFolder = (mode) => MODE_FOLDER[mode] || MODE_FOLDER.draft;
 
 async function readJson(dir, name) {

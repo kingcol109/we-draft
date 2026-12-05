@@ -14,6 +14,15 @@ service cloud.firestore {
     // ── Same idea as isAdmin(), but also lets the "writer" role through —
     // AdminArticles.js already gates its own UI on role in ["admin","writer"],
     // this just enforces the same thing server-side for article writes. ──
+    // users/{uid}.avatar (components/UserAvatar.jsx): ids only, never a URL.
+    // "kc" (King Cold) isn't in the list, so only an admin (isAdmin()
+    // bypass on users/) can set it.
+    function validAvatar(a) {
+      return a == null || (a is map && a.keys().hasOnly(["kind", "id", "dark", "alt"])
+        && a.get("kind", "") in ["nfl", "cfb", "wd", "draft"]
+        && (a.kind in ["wd", "draft"] || (a.get("id", null) is string && a.id.size() <= 60
+            && a.get("dark", false) is bool && a.get("alt", false) is bool)));
+    }
     function isAdminOrWriter() {
       return request.auth != null
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ["admin", "writer"];
@@ -89,7 +98,10 @@ service cloud.firestore {
         // that's an accepted, low-stakes trade-off (a vanity counter, not
         // anything grade/ranking-related) — this just closes off the
         // cheaper "attach garbage to the doc" abuse alongside it.
-        allow write: if (request.auth != null && request.auth.uid == uid)
+        // `take` (PlayerTalk.jsx's Hype / Bust / Gem) is signed-in only and
+        // one of the three or null.
+        allow write: if (request.auth != null && request.auth.uid == uid
+                          && request.resource.data.get("take", null) in [null, "hype", "bust", "gem"])
           || (
             uid.matches("^anon_.+")
             && request.resource.data.keys().hasOnly(["uid", "liked", "vote", "updatedAt"])
@@ -98,6 +110,107 @@ service cloud.firestore {
             && request.resource.data.vote == null
           );
       }
+      // Talk (utils/talk.js): his thread — the same posts as /talk/players.
+      match /talk/{postId} {
+        allow read: if true;
+        allow create: if talkPostCreate("player", playerId);
+        allow update: if talkPostUpdate();
+        allow delete: if talkOwnerOrAdmin();
+        match /replies/{replyId} {
+          allow read: if true;
+          allow create: if talkReplyCreate();
+          allow update: if talkVote();
+          allow delete: if talkOwnerOrAdmin();
+        }
+      }
+    }
+    // Talk boards (utils/talk.js): topic boards and NFL team boards (lower-
+    // case abbr). The board docs themselves don't need to exist.
+    match /boards/{boardId} {
+      allow read: if true;
+      allow write: if isAdmin();
+      match /talk/{postId} {
+        allow read: if true;
+        allow create: if (boardId in ["general", "hot-takes", "mock-drafts", "class-2027", "transfer-portal"] && talkPostCreate("topic", boardId))
+          || (boardId in ["ari", "atl", "bal", "buf", "car", "chi", "cin", "cle", "dal", "den", "det", "gb", "hou", "ind", "jax", "kc", "lac", "lar", "lv", "mia", "min", "ne", "no", "nyg", "nyj", "phi", "pit", "sea", "sf", "tb", "ten", "was"] && talkPostCreate("nfl", boardId));
+        allow update: if talkPostUpdate();
+        allow delete: if talkOwnerOrAdmin();
+        match /replies/{replyId} {
+          allow read: if true;
+          allow create: if talkReplyCreate();
+          allow update: if talkVote();
+          allow delete: if talkOwnerOrAdmin();
+        }
+      }
+    }
+    // The /talk feeds read every "talk" collection at once (collection group).
+    match /{path=**}/talk/{postId} {
+      allow read: if true;
+    }
+    // ── Talk helpers. A post: { uid, authorName, type, board, boardName,
+    // slug, title, text, tag, up, down, score, replyCount, createdAt }.
+    // Player posts are quick takes (no title, 1–280 chars); board posts need
+    // a title (1–120) and an optional body (≤2000). Votes: up/down uid
+    // arrays — a signed-in user may only move their own uid, and score must
+    // equal up − down. replyCount only steps by one. No text edits.
+    function talkOwnerOrAdmin() {
+      return request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+    function talkPostCreate(type, board) {
+      let d = request.resource.data;
+      return request.auth != null
+        && d.keys().hasOnly(["uid", "authorName", "type", "board", "boardName", "slug", "title", "text", "tag", "up", "down", "score", "replyCount", "createdAt"])
+        && d.uid == request.auth.uid && d.type == type && d.board == board
+        && d.authorName is string && d.authorName.size() <= 60
+        && d.boardName is string && d.boardName.size() <= 80
+        && d.slug is string && d.slug.size() <= 120
+        && d.text is string
+        && d.tag in [null, "r1lock", "riser", "faller", "sleeper", "underrated", "overrated"]
+        && d.up == [] && d.down == [] && d.score == 0 && d.replyCount == 0
+        && d.createdAt == request.time
+        && ((type == "player" && d.title == null && d.text.size() > 0 && d.text.size() <= 280)
+            || (type != "player" && d.title is string && d.title.size() > 0 && d.title.size() <= 120 && d.text.size() <= 2000));
+    }
+    function talkReplyCreate() {
+      let d = request.resource.data;
+      return request.auth != null
+        && d.keys().hasOnly(["uid", "authorName", "text", "up", "down", "score", "createdAt"])
+        && d.uid == request.auth.uid
+        && d.authorName is string && d.authorName.size() <= 60
+        && d.text is string && d.text.size() > 0 && d.text.size() <= 1000
+        && d.up == [] && d.down == [] && d.score == 0
+        && d.createdAt == request.time;
+    }
+    function talkVote() {
+      let d = request.resource.data;
+      let o = resource.data;
+      let up1 = d.up.toSet();
+      let up0 = o.up.toSet();
+      let dn1 = d.down.toSet();
+      let dn0 = o.down.toSet();
+      let changed = up1.difference(up0).union(up0.difference(up1)).union(dn1.difference(dn0)).union(dn0.difference(dn1));
+      return request.auth != null
+        && d.diff(o).affectedKeys().hasOnly(["up", "down", "score"])
+        && d.up.size() == up1.size() && d.down.size() == dn1.size()
+        && changed.size() > 0 && [request.auth.uid].toSet().hasAll(changed)
+        && !(request.auth.uid in d.up && request.auth.uid in d.down)
+        && d.score == d.up.size() - d.down.size();
+    }
+    function talkPostUpdate() {
+      return talkVote()
+        || (request.auth != null
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["replyCount"])
+            && (request.resource.data.replyCount == resource.data.replyCount + 1
+                || request.resource.data.replyCount == resource.data.replyCount - 1));
+    }
+    // Talk reports → Admin → Talk Reports. One per person per post (the doc
+    // id ends in the reporter's uid, and there are no updates but an admin's).
+    match /talkReports/{reportId} {
+      allow create: if request.auth != null
+        && request.resource.data.reporterUid == request.auth.uid
+        && reportId.matches(".*_" + request.auth.uid)
+        && request.resource.data.status == "open";
+      allow read, update, delete: if isAdmin();
     }
 
     // Old slug -> new slug redirects — doc id is the OLD slug, written
@@ -913,9 +1026,33 @@ service cloud.firestore {
     // Admin → user replies to the two forms above (utils/userMessages.js,
     // profile hub Messages tab). Only admins write; the recipient reads
     // their own, can flip `read`, and can delete.
+    // Users create one kind: "talkReply" — the notice a Talk reply sends the
+    // post's author (utils/talk.js talkReplyMessage), written in the same
+    // batch as the reply: the reply must exist after the batch and be the
+    // sender's, and the post must be the recipient's.
     match /userMessages/{msgId} {
+      function talkReplyNotice() {
+        let d = request.resource.data;
+        let docs = "/databases/" + database + "/documents/";
+        return request.auth != null
+          && d.keys().hasOnly(["toUid", "kind", "fromUid", "fromName", "subject", "original", "message", "link", "linkLabel", "postPath", "replyPath", "createdAt", "read"])
+          && d.kind == "talkReply" && d.read == false && d.createdAt == request.time
+          && d.fromUid == request.auth.uid && d.toUid is string && d.toUid != request.auth.uid
+          && d.fromName is string && d.fromName.size() <= 60
+          && d.subject is string && d.subject.size() <= 160
+          && d.original is string && d.original.size() <= 200
+          && d.message is string && d.message.size() > 0 && d.message.size() <= 1000
+          && d.link is string && d.link.size() <= 200 && d.link.matches("/.*")
+          && d.linkLabel == "View thread"
+          && d.postPath is string && d.postPath.matches("(players|boards)/[A-Za-z0-9_-]+/talk/[A-Za-z0-9]+")
+          && d.replyPath is string && d.replyPath.matches("(players|boards)/[A-Za-z0-9_-]+/talk/[A-Za-z0-9]+/replies/[A-Za-z0-9]+")
+          && d.replyPath.split("/replies/")[0] == d.postPath
+          && getAfter(path(docs + d.replyPath)).data.uid == request.auth.uid
+          && getAfter(path(docs + d.replyPath)).data.text == d.message
+          && get(path(docs + d.postPath)).data.uid == d.toUid;
+      }
       allow read: if isAdmin() || (request.auth != null && resource.data.toUid == request.auth.uid);
-      allow create: if isAdmin();
+      allow create: if isAdmin() || talkReplyNotice();
       allow update: if isAdmin()
                     || (request.auth != null && resource.data.toUid == request.auth.uid
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["read"]));
@@ -1225,7 +1362,8 @@ service cloud.firestore {
                     || (request.auth != null && request.auth.uid == uid
                         && !("role" in request.resource.data) && !("verified" in request.resource.data)
                         && !("simBeta" in request.resource.data)
-                        && !("chatBanned" in request.resource.data));
+                        && !("chatBanned" in request.resource.data)
+                        && validAvatar(request.resource.data.get("avatar", null)));
       // .get(field, default) rather than plain dot access — almost every
       // existing user doc predates this rule and has no `role`/`verified`
       // field at all, and dot-accessing a missing map key errors out the
@@ -1238,7 +1376,8 @@ service cloud.firestore {
                         && request.resource.data.get("role", null) == resource.data.get("role", null)
                         && request.resource.data.get("verified", null) == resource.data.get("verified", null)
                         && request.resource.data.get("simBeta", null) == resource.data.get("simBeta", null)
-                        && request.resource.data.get("chatBanned", null) == resource.data.get("chatBanned", null));
+                        && request.resource.data.get("chatBanned", null) == resource.data.get("chatBanned", null)
+                        && validAvatar(request.resource.data.get("avatar", null)));
       allow delete: if isAdmin();
       // We-Draft Live follows + Feed settings (LivePage.js) — private to
       // the account (the users doc itself is public-read).

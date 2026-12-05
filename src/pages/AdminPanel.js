@@ -1,5 +1,6 @@
 // src/pages/AdminPanel.js
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import LiveDropWipe from "../components/studio/LiveDropWipe";
 import { cleanXHandle, xProfileUrl } from "../utils/socialHandles";
 import { matchHighSchool, STATE_NAME as HS_STATE_NAME } from "../utils/highSchoolMatch";
 import { hsPath } from "../utils/hsRanks";
@@ -38,6 +39,7 @@ import { sendVerifiedMessage, VERIFIED_MESSAGE } from "../utils/userMessages";
 import { currentDraftClass, classTag, firstClassFor } from "../utils/eligibility";
 import { enterPortal, withdrawPortal, resolvePortal, applyMove } from "../utils/portalMoves";
 import AdminGo, { useAdminMobile } from "../components/AdminGo";
+import AdminTalkReports from "../components/AdminTalkReports";
 import AdminSubPositions from "../components/AdminSubPositions";
 import AdminProspectRoles from "../components/AdminProspectRoles";
 import AdminStreamManager from "../components/AdminStreamManager";
@@ -65,6 +67,7 @@ import AdminSideGraphics from "../components/AdminSideGraphics";
 import AdminDraftBreakdowns from "../components/AdminDraftBreakdowns";
 import AdminClassBreakdowns from "../components/AdminClassBreakdowns";
 import DrafthousePackage from "../components/drafthouse/DrafthousePackage";
+import DraftLotteryPackage from "../components/draftLottery/DraftLotteryPackage";
 import AdminVideoAssets from "../components/AdminVideoAssets";
 import FilmManager from "../components/film/FilmManager";
 import AdminProDayIcons from "../components/AdminProDayIcons";
@@ -409,6 +412,8 @@ const SECTIONS = [
   { key: "events", label: "Events", icon: "🗓️", ready: true },
   { key: "requests", label: "Requests", icon: "📥", ready: true },
   { key: "users", label: "Users", icon: "👤", ready: true },
+  // Reported posts from player pages' Talk section (components/AdminTalkReports.jsx).
+  { key: "talk", label: "Talk Reports", icon: "🚩", ready: true },
   { key: "sim", label: "Football Sim", icon: "🧪", ready: true },
   // We-Draft U, the learning space at /u (components/AdminWeU.jsx).
   { key: "weu", label: "We-Draft U", icon: "🎓", ready: true },
@@ -8429,6 +8434,8 @@ const VIDEO_GROUPS = [
       { key: "gamereview", label: "Game Review" },
       // NFL Drafthouse: the NFL team video — needs + targets (scripted, face cam), then a 7-round Draft Sim mock recorded live with the face cam (user, 2026-12-03).
       { key: "drafthouse", label: "NFL Drafthouse" },
+      // Draft Lottery: a video a position — three prospects as scratch-off "lottery tickets", revealed one at a time, then their film (user, 2026-12-04).
+      { key: "draftlottery", label: "Draft Lottery" },
     ],
   },
 ];
@@ -8461,6 +8468,8 @@ function VideosSection({ initialTab }) {
   // VIDEO_GROUPS tab: "manage" (the list + editor), "youtube" (YouTube
   // Analytics), "suggest", "workshop", "concepts".
   const [videoTab, setVideoTab] = useState(initialTab || "manage");
+  // Wipe Live Drop (user, 2026-12-04): the checklist of every video in it.
+  const [wipeOpen, setWipeOpen] = useState(false);
   // The workshop idea to open (just added from Suggest Video).
   const [workshopFocus, setWorkshopFocus] = useState(null);
 
@@ -8896,7 +8905,20 @@ function VideosSection({ initialTab }) {
           </button>
         );
       })}
+      <button
+        type="button"
+        onClick={() => setWipeOpen(true)}
+        title="Delete the videos in C:\KC Holdings\KC Entertainment\Live Drop — pick which to keep"
+        style={{
+          marginLeft: "auto", padding: "8px 14px", fontWeight: 900, fontSize: "13px",
+          textTransform: "uppercase", letterSpacing: "0.05em",
+          border: "2px solid #b91c1c", borderRadius: "8px", cursor: "pointer", background: "#fff", color: "#b91c1c",
+        }}
+      >
+        🗑 Wipe Live Drop
+      </button>
     </div>
+    {wipeOpen && <LiveDropWipe onClose={() => setWipeOpen(false)} />}
     {activeVideoGroup.tabs && (
       <div style={{ display: "flex", gap: "6px", marginBottom: "16px", paddingLeft: "12px", borderLeft: "3px solid " + GOLD }}>
         {activeVideoGroup.tabs.map((t) => (
@@ -8943,6 +8965,7 @@ function VideosSection({ initialTab }) {
     {videoTab === "icecutups" && <AdminYouTubeGraphics key="icecutups" pkg="icecold" kind="outline" />}
     {videoTab === "gamereview" && <AdminYouTubeGraphics key="gamereview" pkg="gamereview" kind="outline" />}
     {videoTab === "drafthouse" && <DrafthousePackage />}
+    {videoTab === "draftlottery" && <DraftLotteryPackage />}
     {videoTab === "videoassets" && <AdminVideoAssets />}
     {videoTab === "thumbanalytics" && <AdminThumbAnalytics />}
     {videoTab === "manage" && (
@@ -13631,7 +13654,7 @@ function TeamBrandingPane({ league }) {
                     onChange={(e) => handleFieldChange("Division", e.target.value)}
                     style={inputStyle}
                   >
-                    {[["FBS", "FBS"], ["FCS", "FCS"], ["D2", "Division II"], ["D3", "Division III"], ["NAIA", "NAIA"]].map(([v, label]) => (
+                    {[["FBS", "FBS"], ["FCS", "FCS"], ["D2", "Division II"], ["D3", "Division III"], ["NAIA", "NAIA"], ["JUCO", "JUCO"]].map(([v, label]) => (
                       <option key={v} value={v}>{label}</option>
                     ))}
                   </select>
@@ -15852,6 +15875,7 @@ export default function AdminPanel() {
             {activeSection === "events" && <AdminEvents />}
             {activeSection === "requests" && <RequestsSection />}
             {activeSection === "users" && <UsersSection />}
+            {activeSection === "talk" && <AdminTalkReports />}
             {activeSection === "sim" && <SimLabPane />}
             {activeSection === "weu" && <AdminWeU />}
             {activeSection === "streams" && <AdminStreamManager />}

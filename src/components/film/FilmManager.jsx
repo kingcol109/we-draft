@@ -42,6 +42,7 @@ import { parsePrproj, prprojText } from "../../utils/studio/prproj";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../../firebase";
+import { useSchools } from "../DraftArchiveList";
 import { cfbdTeam, gameMatches, filmName, filmWeeks, FILM_SEASONS, matchFields, matchGame, matchup, scoreLine, teamKey, weekLabel } from "../../utils/film/schedule";
 
 const UI_BLUE = "#0055a5";
@@ -465,6 +466,44 @@ function RosterWindow({ game, rosters, focus, hot, onFocus, onDrop, onTag }) {
 }
 
 // Someone to tag: a search over a pool of people (rosters, We-Draft players).
+// One pinned-player bar beside the film (Cut plays): styled in that team's
+// colors with its logo (user, 2026-12-04) — Color1 fill, the dark logo on it.
+export function TeamSideBar({ side, team, brand, list, hot, jerseyOf, onToggle }) {
+  const b = brand;
+  const hex = (c) => { const s = String(c || "").trim(); return !s ? "" : s.startsWith("#") || s.startsWith("rgb") ? s : `#${s}`; };
+  const c1 = hex(b?.Color1) || "#1b2538";
+  const c2 = hex(b?.Color2) || "rgba(255,255,255,0.35)";
+  const logo = b?.LogoDark || b?.Logo1 || "";
+  return (
+    <>
+      <div style={{ position: "absolute", inset: 0, zIndex: -1, backgroundColor: c1, backgroundImage: `linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.15) 55%, rgba(0,0,0,0.55) 100%)`,
+        borderLeft: side === "defense" ? `4px solid ${c2}` : "none", borderRight: side === "offense" ? `4px solid ${c2}` : "none", boxSizing: "border-box", overflow: "hidden" }}>
+        {logo && <img src={logo} alt="" style={{ position: "absolute", left: "50%", bottom: "-8%", width: "130%", transform: "translateX(-50%)", opacity: 0.1, objectFit: "contain" }} />}
+      </div>
+      {logo && <img src={logo} alt="" style={{ width: "clamp(36px, 5vw, 72px)", height: "clamp(36px, 5vw, 72px)", objectFit: "contain", filter: "drop-shadow(0 3px 8px rgba(0,0,0,0.45))" }} />}
+      <div style={{ display: "grid", justifyItems: "center", gap: 1, fontFamily: "Arial, sans-serif", textAlign: "center", padding: "0 4px" }}>
+        <div style={{ fontSize: 13, fontWeight: 900, color: "#fff", textTransform: "uppercase", lineHeight: 1.1, overflowWrap: "anywhere", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}>{team}</div>
+        <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: 1, color: "rgba(255,255,255,0.75)" }}>{side === "offense" ? "OFFENSE" : "DEFENSE"}</div>
+      </div>
+      {list.map(({ p, i }) => {
+        const on = !!hot?.playerIds?.includes(p.key);
+        const num = jerseyOf(p.key);
+        const last = String(p.name || "").split(" ").slice(1).join(" ") || p.name;
+        return (
+          // Click: put the hot play on him (again: take it off) — user, 2026-11-29.
+          <button type="button" key={p.key} disabled={!hot} onClick={() => onToggle(p)} title={hot ? (on ? "Take him off the hot play" : "Put the hot play on him") : "Cut a play (or make one hot) first"}
+            style={{ display: "grid", justifyItems: "center", gap: 2, padding: "6px 4px", width: "88%", maxWidth: 140, borderRadius: 10, fontFamily: "Arial, sans-serif", cursor: hot ? "pointer" : "default", color: "inherit",
+              background: on ? "rgba(21,128,61,0.75)" : "rgba(0,0,0,0.32)", border: `2px solid ${on ? "#4ade80" : c2}`, boxShadow: "0 3px 10px rgba(0,0,0,0.3)" }}>
+            <div style={{ fontSize: "clamp(22px, 3.2vw, 46px)", fontWeight: 900, lineHeight: 1, color: on ? "#4ade80" : "#fff", fontVariantNumeric: "tabular-nums", textShadow: "0 2px 4px rgba(0,0,0,0.4)" }}>{num != null ? num : "–"}</div>
+            <div style={{ fontSize: 11, fontWeight: 800, color: "#fff", textAlign: "center", lineHeight: 1.1, overflowWrap: "anywhere" }}>{last}</div>
+            <div style={{ fontSize: 10, fontWeight: 800, color: "rgba(255,255,255,0.7)" }}>{p.pos ? `${p.pos} · ` : ""}⇧{i + 1}</div>
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
 function PersonPicker({ pool, onPick, placeholder = "Tag anyone…", exclude = [] }) {
   const [q, setQ] = useState("");
   const hits = useMemo(() => {
@@ -516,6 +555,8 @@ function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, open
   };
   const game = games.find((g) => g.id === gameId) || null;
   const focus = game?.focus || [];
+  // Both teams' colors + logos for the pinned-player bars (user, 2026-12-04).
+  const teamBrands = useSchools([cfbdTeam(game?.offense || ""), cfbdTeam(game?.defense || "")].filter(Boolean));
   // The scrub row (same as Players): hold ◀ / ▶ = fast motion; in the game view a double-click is 5s that way.
   const motion = useFastMotion(api);
   const taps = useRef(null); // A/D/←/→ taps — double = 5s, triple = 10s
@@ -953,28 +994,10 @@ function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, open
   // film's offense on the left, the defense on the right — big numbers; lit
   // when he's on the hot play. Shift+N tags him.
   const pinnedSide = (side) => {
+    // A side with no featured players still wears its team (just the logo + name).
     const list = focus.map((p, i) => ({ p, i })).filter(({ p }) => (teamKey(p.team) === teamKey(game?.defense) ? "defense" : "offense") === side);
-    if (!list.length) return null;
-    return (
-      <>
-        <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 1, color: "#8494ad", fontFamily: "Arial, sans-serif" }}>{side === "offense" ? "OFFENSE" : "DEFENSE"}</div>
-        {list.map(({ p, i }) => {
-          const on = !!hot?.playerIds?.includes(p.key);
-          const num = jerseyOf(p.key);
-          const last = String(p.name || "").split(" ").slice(1).join(" ") || p.name;
-          return (
-            // Click: put the hot play on him (again: take it off) — user, 2026-11-29.
-            <button type="button" key={p.key} disabled={!hot} onClick={() => toggleTag(p, false)} title={hot ? (on ? "Take him off the hot play" : "Put the hot play on him") : "Cut a play (or make one hot) first"}
-              style={{ display: "grid", justifyItems: "center", gap: 2, padding: "6px 4px", width: "88%", maxWidth: 140, borderRadius: 10, fontFamily: "Arial, sans-serif", cursor: hot ? "pointer" : "default", color: "inherit",
-                background: on ? "rgba(21,128,61,0.35)" : "rgba(255,255,255,0.04)", border: `2px solid ${on ? "#4ade80" : "rgba(255,255,255,0.1)"}` }}>
-              <div style={{ fontSize: "clamp(22px, 3.2vw, 46px)", fontWeight: 900, lineHeight: 1, color: on ? "#4ade80" : "#fff", fontVariantNumeric: "tabular-nums" }}>{num != null ? num : "–"}</div>
-              <div style={{ fontSize: 11, fontWeight: 800, color: "#c7d2e1", textAlign: "center", lineHeight: 1.1, overflowWrap: "anywhere" }}>{last}</div>
-              <div style={{ fontSize: 10, fontWeight: 800, color: "#8494ad" }}>{p.pos ? `${p.pos} · ` : ""}⇧{i + 1}</div>
-            </button>
-          );
-        })}
-      </>
-    );
+    const team = cfbdTeam(side === "offense" ? game?.offense : game?.defense);
+    return <TeamSideBar side={side} team={team} brand={teamBrands[team]} list={list} hot={hot} jerseyOf={jerseyOf} onToggle={(p) => toggleTag(p, false)} />;
   };
 
   // The games this film could be (its teams, its season) — to fix a match.
@@ -1000,7 +1023,7 @@ function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, open
           )}
           <FilmPlayer file={file} gate={gate} stageRef={stageRef} apiRef={api} onTime={(x) => setT(x)} spots={[]} autoPlay={autoStart}
             fitHeight="calc(100vh - 280px)"
-            sides={focus.length ? { left: pinnedSide("offense"), right: pinnedSide("defense") } : null}
+            sides={{ left: pinnedSide("offense"), right: pinnedSide("defense") }}
             overlay={listening ? (
               <div style={{ display: "grid", gap: 4, padding: "6px 10px", borderRadius: 10, background: "rgba(8,12,22,0.78)", border: "2px solid #ff6b5b", fontFamily: "Arial, sans-serif" }}>
                 <div style={{ fontSize: 13, fontWeight: 900, color: "#ff6b5b" }}>● Listening</div>

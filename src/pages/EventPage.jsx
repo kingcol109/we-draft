@@ -30,6 +30,7 @@ import { STAT_METRICS, toNumber } from "../utils/historicalStats";
 import { GENERIC_PRO_DAY } from "../utils/proDayIcon";
 import { portalTeamSlug } from "../utils/portalTeams";
 import SeniorBowlPerformances from "../components/events/SeniorBowlPerformances";
+import EventPlayerCards from "../components/events/EventPlayerCards";
 import {
   EVENT_PAGES, EVENT_YEARS, EVENT_POSITIONS, eventPath, eventDates, proDaySchedule, participantsOf, byLastName, playerHref, schoolHref, useEventYear,
   fetchCombineIndex, fetchCombineYear, isPastCombineYear, useAsync, fetchDeclarations, yearsForgone,
@@ -521,9 +522,10 @@ function Participants({ ev, year, people, pos, isMobile, schedule, badgeFor }) {
     <>
       <PosChips ev={ev} year={year} tab="participants" pos={pos} people={people} />
       {ev.teams ? (
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 12 }}>
-          {ev.teams.map((team, i) => <TeamColumn key={team} ev={ev} team={team} people={shown.filter((p) => p.team === team)} accent={i ? ev.accent : ev.accent2 || ev.color} year={year} />)}
-          {shown.some((p) => !ev.teams.includes(p.team)) && <TeamColumn ev={ev} team="" people={shown.filter((p) => !ev.teams.includes(p.team))} accent="#8a94a6" year={year} />}
+        // One team after the other, full width — a card per row (user, 2026-12-04).
+        <div style={{ display: "grid", gap: isMobile ? 18 : 24 }}>
+          {ev.teams.map((team, i) => <TeamColumn key={team} ev={ev} team={team} people={shown.filter((p) => p.team === team)} accent={i ? ev.accent : ev.accent2 || ev.color} year={year} isMobile={isMobile} />)}
+          {shown.some((p) => !ev.teams.includes(p.team)) && <TeamColumn ev={ev} team="" people={shown.filter((p) => !ev.teams.includes(p.team))} accent="#8a94a6" year={year} isMobile={isMobile} />}
         </div>
       ) : ev.slug === "pro-days" ? (
         <div style={{ display: "grid", gap: 12 }}>
@@ -545,30 +547,35 @@ function Participants({ ev, year, people, pos, isMobile, schedule, badgeFor }) {
           )}
         </div>
       ) : (
-        <div style={{ background: "#fff", border: "1px solid #e2e7ef", borderRadius: 14, overflow: "hidden" }}>
-          <PlayerList people={shown} />
-        </div>
+        <EventPlayerCards people={shown} year={year} isMobile={isMobile} accent={ev.color} tagsFor={ev.slug === "combine" ? combineTags : undefined} />
       )}
       {!shown.length && <Empty ev={ev}>No {POS_NAMES[pos]?.toLowerCase() || pos}s yet.</Empty>}
     </>
   );
 }
 
-function TeamColumn({ ev, team, people, accent, limit = 0, year }) {
+function TeamColumn({ ev, team, people, accent, limit = 0, year, isMobile }) {
   const list = limit ? people.slice(0, limit) : people;
+  // A light team color (the Senior Bowl's gold) gets dark text.
+  const m = /^#?([0-9a-f]{6})$/i.exec(accent || "");
+  const n = m ? parseInt(m[1], 16) : 0;
+  const light = m && (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 170;
   return (
-    <div style={{ background: "#fff", border: "1px solid #e2e7ef", borderRadius: 14, overflow: "hidden" }}>
-      <div style={{ background: accent, color: "#fff", padding: "10px 14px", display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 16, fontWeight: 900, textTransform: "uppercase", flex: 1 }}>{team ? `${team} Team` : "Team TBA"}</span>
-        <span style={{ fontSize: 12, fontWeight: 900, opacity: 0.85 }}>{people.length}</span>
+    <section style={{ display: "grid", gap: isMobile ? 8 : 10 }}>
+      {/* The team's banner: its color, the event's logo, the count. */}
+      <div style={{ position: "relative", overflow: "hidden", borderRadius: 14, color: light ? "#141414" : "#fff", padding: isMobile ? "12px 14px" : "16px 20px", display: "flex", alignItems: "center", gap: 12,
+        background: light ? accent : `linear-gradient(115deg, ${accent} 0%, ${accent} 55%, ${ev.dark || "#0b1220"} 130%)`, boxShadow: `0 6px 18px ${accent}40` }}>
+        {ev.logo && <img src={ev.logo} alt="" style={{ width: isMobile ? 34 : 46, height: isMobile ? 34 : 46, objectFit: "contain", flexShrink: 0, filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.35))" }} />}
+        <span style={{ fontSize: isMobile ? 20 : 28, fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.02em", flex: 1, lineHeight: 1 }}>{team ? `${team} Team` : "Team TBA"}</span>
+        <span style={{ fontSize: isMobile ? 12 : 13, fontWeight: 900, background: light ? "rgba(0,0,0,0.12)" : "rgba(0,0,0,0.22)", borderRadius: 999, padding: "5px 12px", whiteSpace: "nowrap" }}>{people.length} player{people.length === 1 ? "" : "s"}</span>
       </div>
-      {list.length ? <PlayerList people={list} /> : <div style={{ padding: 14, fontSize: 13, fontWeight: 700, color: "#8a94a6", fontFamily: BODY_FONT }}>Roster to come.</div>}
+      {list.length ? <EventPlayerCards people={list} year={year} isMobile={isMobile} accent={accent} /> : <div style={{ padding: 14, fontSize: 13, fontWeight: 700, color: "#8a94a6", fontFamily: BODY_FONT, background: "#fff", border: "1px solid #e2e7ef", borderRadius: 14 }}>Roster to come.</div>}
       {limit > 0 && people.length > limit && (
         <Link to={eventPath(ev.slug, year, "participants")} style={{ display: "block", padding: "10px 14px", fontSize: 12, fontWeight: 900, color: ev.color, textDecoration: "none", borderTop: "1px solid #eef1f5" }}>
           All {people.length} →
         </Link>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -615,9 +622,7 @@ function Declarations({ ev, year, tab, people, isMobile }) {
       {people.length ? (
         <>
           <PosChips ev={ev} year={year} tab={tab} pos={pos} people={people} onPick={setPos} />
-          <div style={{ background: "#fff", border: "1px solid #e2e7ef", borderRadius: 14, overflow: "hidden" }}>
-            <DeclarationList people={shown} year={year} early={early} />
-          </div>
+          <EventPlayerCards people={shown} year={year} isMobile={isMobile} accent={ev.color} tagsFor={(p) => declarationTags(p, year, early)} />
           {!shown.length && <Empty ev={ev}>No {POS_NAMES[pos]?.toLowerCase() || pos}s yet.</Empty>}
         </>
       ) : (
@@ -628,42 +633,18 @@ function Declarations({ ev, year, tab, people, isMobile }) {
   );
 }
 
-// PlayerList's rows, plus (early entrants) the day he declared and the
-// seasons he's giving up.
-function DeclarationList({ people, year, early }) {
-  const brands = useSchools(people.map((p) => p.school));
-  return (
-    <div>
-      {people.map((p, i) => {
-        const href = playerHref(p);
-        const logo = brands[p.school]?.Logo1;
-        const forgone = early ? yearsForgone(p, year) : null;
-        return (
-          <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: i ? "1px solid #eef1f5" : "none" }}>
-            <span style={{ width: 28, height: 28, flexShrink: 0, display: "grid", placeItems: "center" }}>
-              {logo ? <img src={logo} alt="" loading="lazy" style={{ width: 28, height: 28, objectFit: "contain" }} /> : null}
-            </span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: "block", fontSize: 14, fontWeight: 900, color: "#1c2330", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {href ? <Link to={href} style={{ color: "inherit", textDecoration: "none" }}>{p.name}</Link> : p.name}
-              </span>
-              <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#6b7685", fontFamily: BODY_FONT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {p.school ? <Link to={schoolHref(p.school)} style={{ color: "inherit", textDecoration: "none" }}>{p.school}</Link> : "—"}
-                {early && p.declaredAt ? ` · Declared ${MON(p.declaredAt)} ${p.declaredAt.getDate()}` : ""}
-              </span>
-            </span>
-            {forgone > 0 && (
-              <span title={`Giving up ${forgone} season${forgone === 1 ? "" : "s"} of college eligibility`} style={{ fontSize: 11, fontWeight: 900, color: "#8a5a00", background: "#fff4d6", borderRadius: 6, padding: "3px 7px", whiteSpace: "nowrap" }}>
-                {forgone} yr{forgone === 1 ? "" : "s"} left
-              </span>
-            )}
-            <span style={{ fontSize: 11, fontWeight: 900, color: "#3a4352", background: "#eef2f7", borderRadius: 6, padding: "3px 7px" }}>{p.position || "—"}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
+// An early entrant's tags on his card: the day he declared, the seasons he's giving up.
+function declarationTags(p, year, early) {
+  if (!early) return [];
+  const forgone = yearsForgone(p, year);
+  return [
+    p.declaredAt && { label: `Declared ${MON(p.declaredAt)} ${p.declaredAt.getDate()}`, tone: "blue" },
+    forgone > 0 && { label: `${forgone} yr${forgone === 1 ? "" : "s"} left`, tone: "gold", title: `Giving up ${forgone} season${forgone === 1 ? "" : "s"} of college eligibility` },
+  ].filter(Boolean);
 }
+
+// A Combine invite's tag: his 40, once he's run it.
+const combineTags = (p) => (p.results?.forty ? [{ label: `${p.results.forty} 40`, tone: "green" }] : []);
 
 // ── Pro days ──
 function ProDayHeader({ d, ev, badgeFor, count, year }) {

@@ -372,7 +372,7 @@ export function useCareerPath(player, espnId, draft) {
   const eventRows = playerEvents(eventData, player?.id, eventYear);
   const pastCommits = Array.isArray(player?.PastCommits) ? [...player.PastCommits].reverse() : [];
   const pastHs = Array.isArray(player?.PastHighSchools) ? [...player.PastHighSchools].reverse() : [];
-  const brands = useSchools([...stops.filter((s) => s.Level !== "JUCO").map((s) => s.School), ...pastCommits, ...eventRows.map((r) => r.school).filter(Boolean)]);
+  const brands = useSchools([...stops.map((s) => s.School), ...pastCommits, ...eventRows.map((r) => r.school).filter(Boolean)]);
   const { hs } = useHighSchool(player?.HighSchool, player?.State);
   const pastHsDocs = usePastHighSchools(pastHs);
   const stillInSchool = Number(player?.Eligible) >= Number(currentDraftClass());
@@ -444,14 +444,20 @@ export function useCareerPath(player, espnId, draft) {
       span: r.span, sub: r.sub, to: r.to, accolades: r.results ? [{ key: "results", text: r.results }] : [],
     })),
     ...(player?.InPortal ? [{ key: "portal", name: "Transfer Portal", brand: { Logo1: PORTAL_LOGO }, span: "Entered", accolades: [] }] : []),
-    ...stops.map((s, i) => ({
-      key: `${s.School}-${s.From}`, name: s.School, label: s.Level === "JUCO" ? "JUCO" : null, brand: s.Level === "JUCO" ? null : brands[s.School],
+    ...stops.map((s, i) => {
+      // A junior college: saved as one (Level) or marked JUCO in Admin →
+      // Branding (Division) — the JUCO tag, its logo when branded, no team
+      // page link or awards.
+      const juco = s.Level === "JUCO" || brands[s.School]?.Division === "JUCO";
+      return {
+      key: `${s.School}-${s.From}`, name: s.School, label: juco ? "JUCO" : null, brand: brands[s.School] || null,
       current: !draft && !hsSenior && i === 0 && stillInSchool && s.School === player.School,
       span: hsSenior && !s.From && s.School === player.School ? "Committed"
         : s.From ? stopSpan(s, { current: !draft && i === 0 && stillInSchool && s.School === player.School }) : !draft && i === 0 && stillInSchool && s.School === player.School ? "Present" : null,
-      to: s.Level !== "JUCO" && brands[s.School] ? `/team/${brands[s.School].slug || teamSlug(s.School)}` : null,
-      accolades: s.Level === "JUCO" ? [] : awardsAt(i, s),
-    })),
+      to: !juco && brands[s.School] ? `/team/${brands[s.School].slug || teamSlug(s.School)}` : null,
+      accolades: juco ? [] : awardsAt(i, s),
+      };
+    }),
     // Schools he committed to before the one he signed with, newest first.
     ...pastCommits.map((school) => ({
       key: `commit-${school}`, name: school, brand: brands[school] || null, span: "Committed",

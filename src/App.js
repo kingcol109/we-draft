@@ -124,6 +124,8 @@ const DraftOrderPage = lazy(() => import("./pages/DraftOrderPage"));
 // /events (was /calendar) — key pre-draft dates (utils/draftCalendar.js);
 // /events/{event}/{year} — each event's page (utils/events.js).
 const DraftCalendar = lazy(() => import("./pages/DraftCalendar"));
+// Talk — the boards (pages/TalkPage.jsx, utils/talk.js).
+const TalkPage = lazy(() => import("./pages/TalkPage"));
 const EventPage = lazy(() => import("./pages/EventPage"));
 // The Combine hub's position profiles (/events/combine/{pos}).
 const COMBINE_PROFILE_POSITIONS = ["QB", "RB", "WR", "TE", "OL", "EDGE", "DL", "LB", "DB"];
@@ -258,6 +260,8 @@ function MainLayout() {
             {/* The upcoming drafts' full projected order. */}
             <Route path="/draftorder" element={<DraftOrderPage />} />
             <Route path="/events" element={<DraftCalendar />} />
+            <Route path="/talk" element={<TalkPage />} />
+            <Route path="/talk/:board" element={<TalkPage />} />
             {/* Admin-only until released (user, 2026-11-18): no sitemap, no links. */}
             {/* We-Draft U, the learning space — admin-only until released. */}
             <Route path="/u/*" element={<AdminRoute><WeDraftU /></AdminRoute>} />

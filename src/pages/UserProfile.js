@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from "react";
+import UserAvatar from "../components/UserAvatar";
+import AvatarPicker from "../components/AvatarPicker";
 import { useAuth } from "../context/AuthContext";
 import { Link, useSearchParams } from "react-router-dom";
 import { wePickHref } from "../utils/wePickRoutes";
@@ -106,6 +108,9 @@ export default function UserProfile() {
   const [username, setUsername] = useState("");
   const [displayedUsername, setDisplayedUsername] = useState("");
   const [verified, setVerified] = useState(false);
+  // Profile picture (components/UserAvatar.jsx) and its picker.
+  const [avatar, setAvatar] = useState(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [role, setRole] = useState(null);
@@ -208,6 +213,7 @@ export default function UserProfile() {
         setUsername(data.username || "");
         setDisplayedUsername(data.username || "");
         setVerified(data.verified || false);
+        setAvatar(data.avatar || null);
         setRole(data.role || "public");
         setSimBeta(data.simBeta === true);
         setYoutube(data.youtube || "");
@@ -413,6 +419,18 @@ export default function UserProfile() {
             </div>
           </div>
 
+          {/* Profile Picture */}
+          <div style={{ marginBottom: "18px" }}>
+            <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.1em", color: BLUE, marginBottom: "6px" }}>Profile Picture</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <UserAvatar avatar={avatar} name={initial} size={48} ring="#e2e8f0" ringWidth={2} />
+              <button onClick={() => setPickerOpen(true)} style={{ ...btnStyle("secondary"), width: "auto", marginBottom: 0, padding: isMobile ? "10px 16px" : "8px 16px" }}>
+                {avatar ? "Change" : "Choose a Picture"}
+              </button>
+            </div>
+            <div style={{ fontSize: "11px", fontWeight: 700, color: "#999", marginTop: "6px" }}>Any NFL or college logo (light or dark), or the We-Draft.com badge.</div>
+          </div>
+
           {/* Display Name */}
           <div style={{ marginBottom: "18px" }}>
             <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.1em", color: BLUE, marginBottom: "4px" }}>Display Name</div>
@@ -495,7 +513,16 @@ export default function UserProfile() {
       <div style={{ position: "relative", overflow: "hidden", borderRadius: 18, background: "linear-gradient(120deg, #062a55 0%, #0055a5 70%, #1f74c8 100%)", color: "#fff", padding: isMobile ? "18px 16px 0" : "22px 26px 0", boxShadow: "0 10px 30px rgba(0,40,90,.18)" }}>
         <span aria-hidden="true" style={{ position: "absolute", right: -10, top: 6, font: "italic 900 92px/1 Arial, sans-serif", color: "rgba(255,255,255,.06)", pointerEvents: "none", whiteSpace: "nowrap" }}>We-Draft.com</span>
         <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 16 }}>
-          <div style={{ width: isMobile ? 54 : 64, height: isMobile ? 54 : 64, borderRadius: "50%", background: GOLD, color: "#0b2545", fontSize: isMobile ? 24 : 28, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", border: "3px solid #fff", flexShrink: 0 }}>{initial}</div>
+          {/* Tap the picture to change it. */}
+          <button type="button" onClick={() => setPickerOpen(true)} title="Change profile picture" aria-label="Change profile picture"
+            style={{ position: "relative", padding: 0, border: "none", background: "none", cursor: "pointer", flexShrink: 0 }}>
+            <UserAvatar avatar={avatar} name={initial} size={isMobile ? 54 : 64} ringWidth={3} />
+            <span aria-hidden="true" style={{ position: "absolute", right: -2, bottom: -2, width: 22, height: 22, borderRadius: "50%", background: GOLD, border: "2px solid #fff",
+              display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#0b2545" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+            </span>
+          </button>
+          <AvatarPicker open={pickerOpen} onClose={() => setPickerOpen(false)} current={avatar} name={displayedUsername || user.email} onSaved={setAvatar} isMobile={isMobile} />
           <div style={{ minWidth: 0, flex: 1 }}>
             {/* One line: a long name gets a smaller size on phones, then an ellipsis — never broken mid-word. */}
             <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: isMobile ? ((displayedUsername || user.email || "").length > 14 ? 18 : 22) : 26, fontWeight: 900, lineHeight: 1.15 }}>

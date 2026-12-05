@@ -33,6 +33,7 @@ import { db } from "../firebase";
 import { useAuth } from "../context/AuthContext";
 import LoadingSpinner from "./LoadingSpinner";
 import verifiedBadge from "../assets/verified.png";
+import UserAvatar from "./UserAvatar";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -49,7 +50,7 @@ const toMs = (ts) => {
 // keep their own copy of for public text — centralized here since this
 // component is the one place meant to be shared across pages.
 const bannedWords = ["faggot", "nigger", "monkey", "nigga", "fuck"];
-const containsProfanity = (text) => bannedWords.some((w) => text.toLowerCase().includes(w));
+export const containsProfanity = (text) => bannedWords.some((w) => text.toLowerCase().includes(w));
 
 export function useEngagement(docPath) {
   const { user, profile, login } = useAuth();
@@ -77,6 +78,7 @@ export function useEngagement(docPath) {
   const [expandedReplies, setExpandedReplies] = useState(new Set());
   const [verifiedByUid, setVerifiedByUid] = useState({});
   const [namesByUid, setNamesByUid] = useState({});
+  const [avatarsByUid, setAvatarsByUid] = useState({});
 
   useEffect(() => {
     setLikeUids(new Set());
@@ -141,13 +143,16 @@ export function useEngagement(docPath) {
           const userSnaps = await Promise.all(commentUids.map((uid) => getDoc(doc(db, "users", uid))));
           const vMap = {};
           const nMap = {};
+          const aMap = {};
           userSnaps.forEach((s, idx) => {
+            if (s.exists() && s.data().avatar) aMap[commentUids[idx]] = s.data().avatar;
             vMap[commentUids[idx]] = !!(s.exists() && s.data().verified);
             const uname = s.exists() ? s.data().username?.trim() : "";
             if (uname) nMap[commentUids[idx]] = uname;
           });
           setVerifiedByUid(vMap);
           setNamesByUid(nMap);
+          setAvatarsByUid(aMap);
         }
       } catch (e) {
         console.error("Engagement comments fetch error:", e);
@@ -368,7 +373,7 @@ export function useEngagement(docPath) {
     deleteReply, deletingReplyId,
     toggleReplyLike, likingReplyId,
     expandedReplies, toggleReplyBox, toggleRepliesExpanded,
-    verifiedByUid, namesByUid,
+    verifiedByUid, namesByUid, avatarsByUid,
   };
 }
 
@@ -426,7 +431,7 @@ export default function EngagementSection({ docPath, engagement: externalEngagem
     deleteReply, deletingReplyId,
     toggleReplyLike, likingReplyId,
     expandedReplies, toggleReplyBox, toggleRepliesExpanded,
-    verifiedByUid, namesByUid,
+    verifiedByUid, namesByUid, avatarsByUid = {},
     user, profile, login,
   } = engagement;
 
@@ -507,6 +512,7 @@ export default function EngagementSection({ docPath, engagement: externalEngagem
                   <div key={c.id} style={{ borderBottom: i < comments.length - 1 ? "1px solid #eee" : "none", paddingBottom: "14px" }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+                        <UserAvatar avatar={avatarsByUid[c.uid] || (user && c.uid === user.uid ? profile?.avatar : null)} name={commentAuthorName} size={26} ring="#e2e8f0" ringWidth={1.5} style={{ marginRight: 3 }} />
                         <span style={{ fontWeight: 900, fontSize: "13px", color: BLUE }}>{commentAuthorName}</span>
                         {verifiedByUid[c.uid] && (
                           <img src={verifiedBadge} alt="Verified" title="Verified" loading="lazy" style={{ width: "14px", height: "14px" }} />
@@ -618,6 +624,7 @@ export default function EngagementSection({ docPath, engagement: externalEngagem
                             <div key={r.id}>
                               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
                                 <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+                                  <UserAvatar avatar={avatarsByUid[r.uid] || (user && r.uid === user.uid ? profile?.avatar : null)} name={replyAuthorName} size={22} ring="#e2e8f0" ringWidth={1.5} style={{ marginRight: 2 }} />
                                   <span style={{ fontWeight: 900, fontSize: "12px", color: BLUE }}>{replyAuthorName}</span>
                                   {verifiedByUid[r.uid] && (
                                     <img src={verifiedBadge} alt="Verified" title="Verified" loading="lazy" style={{ width: "12px", height: "12px" }} />

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Logo2 from "../assets/Logo2.png";
 import SiteFullscreenButton, { useSiteFullscreen } from "./SiteFullscreenButton";
 import NavMenu, { NavMenuItem } from "./NavMenu";
+import UserAvatar from "./UserAvatar";
 
 import {
   collection,
@@ -42,7 +43,7 @@ const COMMUNITY_YEARS = [
 ];
 
 export default function Navbar() {
-  const { user, login } = useAuth();
+  const { user, profile, login } = useAuth();
   const location = useLocation();
 
   const [show, setShow] = useState(true);
@@ -498,7 +499,7 @@ export default function Navbar() {
 
             {/* Draft (user, 2026-11-20): the events calendar, the Combine, Pro
                 Days and Draft Risers — more to come. */}
-            <NavMenu label="Draft" to="/events" linkStyle={navLink(onSection("/events", "/risers"))} width={320} eyebrow="NFL Draft">
+            <NavMenu label="Draft" to="/events" linkStyle={navLink(onSection("/events", "/risers", "/talk"))} width={320} eyebrow="NFL Draft">
               {(close) => (
                 <>
                   <NavMenuItem to="/events" icon="calendar" title="Draft Calendar" note="Bowls, the Combine, pro days and more" featured onClick={close} />
@@ -506,6 +507,7 @@ export default function Navbar() {
                   <NavMenuItem to="/events/pro-days" icon="shield" title="Pro Days" note="Every school's pro day date and results" onClick={close} />
                   <NavMenuItem to="/events/declarations" icon="doc" title="Draft Declarations" note="Underclassmen who've declared, and who's out of eligibility" onClick={close} />
                   <NavMenuItem to="/risers" icon="trend" title="Draft Risers" note="Who's climbing boards this week" onClick={close} />
+                  <NavMenuItem to="/talk" icon="chat" title="Talk" note="Boards, team talk and every player's thread" onClick={close} />
                 </>
               )}
             </NavMenu>
@@ -522,6 +524,7 @@ export default function Navbar() {
 
             {user ? (
               <Link to="/profile" className="wd-nav-link" style={navLink(onSection("/profile"))}>
+                {profile?.avatar && <UserAvatar avatar={profile.avatar} size={22} ringWidth={1.5} style={{ marginRight: 7 }} />}
                 Profile
                 {profileBadge > 0 && (
                   <span style={{
