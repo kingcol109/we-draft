@@ -271,11 +271,51 @@ function memberLabel(m) {
   return "Membership";
 }
 
+// A phone, by its screen (not the window), so a narrow window on a laptop
+// still gets the terminal. Phones' short side is under 600 CSS px; tablets
+// and computers are wider.
+const ON_PHONE = typeof window !== "undefined" && !!window.screen
+  && Math.min(window.screen.width || 9999, window.screen.height || 9999) < 600;
+
+// What a member sees at /plus (or /x) on a phone.
+function ComputerOnly({ product, Brand }) {
+  const url = `https://we-draft.com/${product}`;
+  const [copied, setCopied] = useState(false);
+  const name = product === "x" ? "We-Draft X" : "We-Draft+";
+  const copy = async () => {
+    try {
+      if (navigator.share) await navigator.share({ title: name, url });
+      else { await navigator.clipboard.writeText(url); setCopied(true); }
+    } catch { /* closed the share sheet */ }
+  };
+  return (
+    <div style={{ maxWidth: 520, margin: "0 auto", padding: "48px 22px 80px", textAlign: "center" }}>
+      <div style={{ fontSize: 46, lineHeight: 1 }} aria-hidden="true">🖥️</div>
+      <div style={{ marginTop: 18, display: "flex", justifyContent: "center" }}><Brand height={34} /></div>
+      <div style={{ fontFamily: T.head, fontSize: 38, lineHeight: 1, marginTop: 16, letterSpacing: "0.02em" }}>Built for the big screen</div>
+      <div style={{ fontSize: 15.5, lineHeight: 1.6, color: T.dim, marginTop: 12 }}>
+        The Scouting Terminal works on a laptop or desktop computer. Open <b style={{ color: T.text }}>we-draft.com/{product}</b> there to pick up right where you left off.
+      </div>
+      <div style={{ fontSize: 13.5, lineHeight: 1.6, color: T.faint, marginTop: 10 }}>
+        Your membership works everywhere: no ads on your phone, and every evaluation you save here shows up in the terminal.
+      </div>
+      <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 24 }}>
+        <button type="button" className="st-btn st-btn-gold" onClick={copy} style={{ padding: "11px 20px", fontSize: 14 }}>{copied ? "Link copied" : "Send the link to my computer"}</button>
+        <a href="/" className="st-btn" style={{ padding: "11px 20px", fontSize: 14, textDecoration: "none" }}>Back to We-Draft.com</a>
+      </div>
+    </div>
+  );
+}
+
 export default function ScoutingTerminal({ product = "plus" }) {
   const { user, profile, authReady, openAuthModal, patchProfile } = useAuth();
   const isAdmin = profile?.role === "admin";
   const isXp = product === "x";
-  const allowed = !!user && ((isXp ? isX(user.uid, profile) : isPlus(user.uid, profile)) || isAdmin);
+  const hasAccess = !!user && ((isXp ? isX(user.uid, profile) : isPlus(user.uid, profile)) || isAdmin);
+  // Computer only (user, 2026-12-05): on a phone, members get "open it on a
+  // computer" instead of the terminal, and nothing loads. The pitch and the
+  // trial still work on a phone.
+  const allowed = hasAccess && !ON_PHONE;
   const Brand = isXp ? XLogoImg : PlusLogoImg;
   const width = useWidth();
   const [fullscreen, toggleFullscreen] = useFullscreen();
@@ -727,6 +767,7 @@ export default function ScoutingTerminal({ product = "plus" }) {
     </div>
   );
   if (!authReady) return shell(<>{plainBar}<div className="st-live" style={{ padding: 60, color: T.dim }}>Loading…</div></>);
+  if (hasAccess && ON_PHONE) return shell(<>{plainBar}<ComputerOnly product={product} Brand={Brand} /></>);
   if (!allowed) return shell(<>{plainBar}<Gate signedIn={!!user} onSignIn={() => openAuthModal?.("signin")} product={product} uid={user?.uid} onAccess={patchProfile} profile={profile} isMobile={!mid} /></>);
 
   const evalCount = Object.keys(myEvals).length;
