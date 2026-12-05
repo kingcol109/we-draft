@@ -2,7 +2,7 @@
 //
 // Paid memberships (user, 2026-12-05):
 //   We-Draft+   $10 / month   fans          /plus   users/{uid}.plus
-//   We-Draft X  $25 / month   professionals /x      users/{uid}.x (X includes +)
+//   We-Draft X  $25 / month   professionals /x      users/{uid}.xMember (X includes +)
 // Each starts with a 30-day free trial — once per plan per account — and
 // the trial needs NO card (user, 2026-12-05): "Start my free trial"
 // (startTrial) grants access until users/{uid}.plusUntil (/ .xUntil), which
@@ -24,7 +24,8 @@
 //                         trialEnd, currentPeriodEnd, cancelAtPeriodEnd,
 //                         cancelAt, trialUsed: { plus, x }, comp, updatedAt }
 //                       — the member reads their own (firestore.rules)
-//   users/{uid}.plus / .x  what the site checks (utils/plus.js, utils/x.js)
+//   users/{uid}.plus / .xMember  what the site checks (utils/plus.js, utils/x.js).
+//     NOT .x — that's the profile's X (Twitter) handle.
 //   users/{uid}.plusUntil / .xUntil  a card-free trial's end (Timestamp)
 //   memberships/{uid}.source  "trial" (card-free trial) | "stripe"
 //   shopSettings/membership { portalConfigId, prices }  (no client access)
@@ -203,7 +204,7 @@ async function syncSubscription(db, subId) {
     }, { merge: true });
     const comp = !!m.comp;
     const flags = {
-      x: (access && plan === "x") || (comp && m.compPlan === "x"),
+      xMember: (access && plan === "x") || (comp && m.compPlan === "x"), // never .x: the X handle
       plus: (access && (plan === "plus" || plan === "x")) || comp,
     };
     tx.set(db.collection("users").doc(uid), flags, { merge: true });

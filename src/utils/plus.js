@@ -2,7 +2,7 @@
 //
 // We-Draft Plus — the paid tier; members see no ads (utils/adFree.js) ($10/month after a 30-day free
 // trial; server/shop/memberships.js). A member is on PLUS_UIDS (the site's
-// own account) or has users/{uid}.plus === true — or .x === true (We-Draft X,
+// own account) or has users/{uid}.plus === true — or .xMember === true (We-Draft X,
 // $25/month, includes Plus). firestore.rules protects both flags like
 // role/verified: only an admin or the Stripe webhook sets them.
 //
@@ -17,5 +17,5 @@ export const PLUS_UIDS = [
 export const untilMs = (v) => (v == null ? 0 : typeof v === "number" ? v : v.toMillis ? v.toMillis() : v.seconds ? v.seconds * 1000 : 0);
 // A membership of their own: paid, comp'd by flag, or a trial still running
 // (not the site's own account's standing access).
-export const ownPlus = (profile) => profile?.plus === true || profile?.x === true || untilMs(profile?.plusUntil) > Date.now();
+export const ownPlus = (profile) => profile?.plus === true || profile?.xMember === true || untilMs(profile?.plusUntil) > Date.now();
 export const isPlus = (uid, profile) => !!uid && (PLUS_UIDS.includes(uid) || ownPlus(profile));

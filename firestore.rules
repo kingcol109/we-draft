@@ -813,12 +813,12 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
     // We-Draft X data (scripts/buildXData.js — values shaped by admin-only
-    // inputs): X members (users.x, or the site's own account — utils/x.js
+    // inputs): X members (users.xMember, or the site's own account — utils/x.js
     // X_UIDS) and admins only. Written by the builder (admin SDK).
     match /xData/{id} {
       allow read: if isAdmin() || (request.auth != null && (
         request.auth.uid in ["pYSpX6IRyHdAlYpFP5NNbQ19ARI3"]
-        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("x", false) == true
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("xMember", false) == true
         // a card-free X trial, until it ends
         || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("xUntil", timestamp.value(0)) > request.time));
       allow write: if false;
@@ -1394,7 +1394,7 @@ service cloud.firestore {
                         && !("simBeta" in request.resource.data)
                         && !("chatBanned" in request.resource.data)
                         && !("plus" in request.resource.data)
-                        && !("x" in request.resource.data)
+                        && !("xMember" in request.resource.data)
                         && !("plusUntil" in request.resource.data)
                         && !("xUntil" in request.resource.data)
                         && validAvatar(request.resource.data.get("avatar", null)));
@@ -1413,8 +1413,9 @@ service cloud.firestore {
                         && request.resource.data.get("chatBanned", null) == resource.data.get("chatBanned", null)
                         // We-Draft Plus (src/utils/plus.js) — set by an admin / the server only.
                         && request.resource.data.get("plus", null) == resource.data.get("plus", null)
-                        // We-Draft X (src/utils/x.js) — same.
-                        && request.resource.data.get("x", null) == resource.data.get("x", null)
+                        // We-Draft X (src/utils/x.js) — same. (Not "x": that's the
+                        // profile's X handle, which users edit themselves.)
+                        && request.resource.data.get("xMember", null) == resource.data.get("xMember", null)
                         // Card-free trial ends (server/shop/memberships.js) — same.
                         && request.resource.data.get("plusUntil", null) == resource.data.get("plusUntil", null)
                         && request.resource.data.get("xUntil", null) == resource.data.get("xUntil", null)

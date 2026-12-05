@@ -66,7 +66,7 @@ export async function waitForAccess(uid, plan, { tries = 20, every = 2000 } = {}
   for (let i = 0; i < tries; i++) {
     const u = (await getDoc(doc(db, "users", uid))).data() || {};
     const now = Date.now();
-    const x = u.x === true || untilMs(u.xUntil) > now;
+    const x = u.xMember === true || untilMs(u.xUntil) > now;
     const plus = u.plus === true || x || untilMs(u.plusUntil) > now;
     if (plan === "x" ? x : plus) return { plus: !!u.plus || !!u.x, x: !!u.x, plusUntil: u.plusUntil || null, xUntil: u.xUntil || null };
     await new Promise((r) => setTimeout(r, every));

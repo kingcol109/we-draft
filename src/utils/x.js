@@ -6,7 +6,8 @@
 // class, a needs finder by level, a player finder, and player ↔ school
 // matching (utils/xMatch.mjs on xData, built by scripts/buildXData.js).
 //
-// Members: X_UIDS (the site's own account for now) or users/{uid}.x === true
+// Members: X_UIDS (the site's own account for now) or users/{uid}.xMember === true
+// (not .x — that's the profile's X/Twitter handle)
 // — set by an admin / the server only (firestore.rules, like `plus`).
 // Keep the agent angle out of user-facing words that don't need it.
 import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
@@ -17,7 +18,7 @@ import { untilMs } from "./plus";
 export const X_UIDS = [
   "pYSpX6IRyHdAlYpFP5NNbQ19ARI3", // King Cold Sports
 ];
-export const isX = (uid, profile) => !!uid && (X_UIDS.includes(uid) || profile?.x === true || untilMs(profile?.xUntil) > Date.now());
+export const isX = (uid, profile) => !!uid && (X_UIDS.includes(uid) || profile?.xMember === true || untilMs(profile?.xUntil) > Date.now());
 
 // ── xData, once a visit ──
 // → { meta, bands, teams, teamById, players, byCfbd, bySlug, byWd }
