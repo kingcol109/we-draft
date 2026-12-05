@@ -71,11 +71,35 @@ No Stripe key is needed in React. Checkout is a redirect to the URL the server r
 2. **Printify:** make sure the store's billing method is set. Printify charges it at send-to-production.
 3. **Vercel:** add the environment variables above and redeploy.
 4. **Stripe** (test mode) → Developers → Webhooks → Add endpoint `https://we-draft.com/api/stripe-webhook`. Subscribe to these events:
-   `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded`, `charge.dispute.created`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`.
+   `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded`, `charge.dispute.created`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`.
+   (Admin → Shop → Setup lists any that are missing and can add them.)
    Copy its signing secret into `STRIPE_WEBHOOK_SECRET`.
 5. **Stripe** → Settings → Billing → Customer portal: save the configuration in test mode (and again in live mode later), and allow canceling subscriptions. Optionally copy the portal login link into `STRIPE_PORTAL_LOGIN_URL`.
 6. **Admin → Shop → Setup:** confirm the checks are green, then press **Register Printify webhooks**.
 7. **Admin → Shop → Products:** add the Printify products to the store, and set hide, feature and order as you like.
+
+## Memberships (We-Draft+ and We-Draft X)
+
+| Plan | Price | Route | Unlocks |
+| --- | --- | --- | --- |
+| We-Draft+ | $10 / month | `/plus` | `users/{uid}.plus` |
+| We-Draft X | $25 / month | `/x` | `users/{uid}.x` (and `.plus`; X includes +) |
+
+- Each plan starts with a **30-day free trial**, once per plan per account (`memberships/{uid}.trialUsed`).
+  - **No card is needed to start.** "Start my free trial" (`startTrial`) sets `users/{uid}.plusUntil` (`.xUntil` for X) to 30 days out. Access simply runs out on that date, so there is no cron job.
+  - The member can add a card at any time during the trial. Checkout then creates the subscription with `trial_end` set to the trial's end date, so the first $10 is charged that day and access never gaps.
+  - Stripe Checkout wants `trial_end` at least 48 hours away. If less is left, the trial runs about a day longer.
+- **Not released:** `RELEASED` in `memberships.js` and `MEMBERSHIPS_RELEASED` in `src/utils/membership.js` are both off. Until then, only the preview accounts can start a trial or subscribe.
+- **Setup:** press **Set up memberships** in Admin → Shop → Setup. It creates both products, their monthly prices (lookup keys `wedraft_plus_monthly` and `wedraft_x_monthly`) and a separate Customer Portal configuration, in whatever mode `STRIPE_SECRET_KEY` is in. In that portal, members can cancel at period end, switch between the two plans, change their card and see invoices. Running it again is safe. To override the price lookup, set `STRIPE_PRICE_PLUS` / `STRIPE_PRICE_X`.
+- **Access** follows the Stripe subscription status:
+  - `trialing`, `active` and `past_due` keep access.
+  - Anything else removes it.
+  - Every webhook re-reads the subscription from Stripe (`memberships.js` `syncSubscription`).
+- **Comp accounts:** set `memberships/{uid}.comp: true` by hand (optionally `compPlan: "x"`), and a webhook never revokes them. The site's own account is also on `PLUS_UIDS` / `X_UIDS`.
+- **Stripe emails:** in Settings → Billing → Subscriptions and emails, turn on the reminder before a free trial ends, plus failed-payment and renewal emails.
+- **Firestore:**
+  - `memberships/{uid}`: the member reads it; only the server writes it.
+  - `shopSettings/membership`: server only.
 
 ## Testing checklist (Stripe test mode)
 

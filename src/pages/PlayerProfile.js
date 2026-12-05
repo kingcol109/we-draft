@@ -32,6 +32,10 @@ import { eventNewsItems } from "../utils/events";
 import { classIntroNewsItem } from "../utils/classIntro";
 import { NflTeamPicker, useMarginAdFit } from "../components/MarginAds";
 import AdBanner, { MobileAdCard, MOBILE_AD_HEIGHT } from "../components/AdBanner";
+import { useAdFree } from "../utils/adFree";
+import GetMorePlus, { PlusNudge } from "../components/PlusPitch";
+import { claimPlusNudge } from "../utils/plusNudge";
+import { showsPlusPitch } from "../utils/membership";
 import { takePlayerBySlug, takeSchoolByName } from "../utils/playerPrefetch";
 import { STAT_METRICS, readMetric, percentileFromTable } from "../utils/historicalStats";
 import { useAuth } from "../context/AuthContext";
@@ -60,6 +64,7 @@ import BreakoutIcon from "../assets/breakout1.png";
 import OnFireIcon from "../assets/onfire.png";
 import { fetchTeammateVideos } from "../components/PlayerSidebars";
 import { canonicalEvalData } from "../utils/evaluationCopies";
+import { isPlus } from "../utils/plus";
 import { buildPlayerMetaDescription } from "../utils/playerMetaDescription";
 import { classSnapshotRanks } from "../utils/classRanks";
 import { readableOn, textOn } from "../utils/teamColors";
@@ -2104,6 +2109,23 @@ function TruncatedEvaluationText({ text, keyPrefix, color }) {
 // text — graded or not — is only a "watched" marker, so it drops into the
 // plainer Games Watched row instead and never surfaces a grade at all —
 // same with-text/watched-only split as the editor's own panel.
+// A game note in the feed: the Scouting Terminal allows 500 words, so a long
+// one starts clamped to a few lines with "Read more".
+function FeedGameNote({ text, mobile, color }) {
+  const [open, setOpen] = useState(false);
+  const long = String(text || "").split(/\s+/).length > 60;
+  return (
+    <div style={{ fontSize: mobile ? "11.5px" : "12.5px", color: "#555", marginTop: "4px", lineHeight: 1.4 }}>
+      <div style={{ whiteSpace: "pre-wrap", ...(long && !open ? { display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden" } : null) }}>{text}</div>
+      {long && (
+        <button type="button" onClick={() => setOpen((o) => !o)} style={{ background: "none", border: 0, padding: 0, marginTop: "3px", color, fontWeight: 800, fontSize: mobile ? "10.5px" : "11.5px", cursor: "pointer" }}>
+          {open ? "Show less" : "Read more"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function GameNotesFeedSection({ gameNotes, color, mobile }) {
   if (!Array.isArray(gameNotes) || gameNotes.length === 0) return null;
   const sorted = [...gameNotes].sort((a, b) => (b.dateMs || 0) - (a.dateMs || 0));
@@ -2133,7 +2155,7 @@ function GameNotesFeedSection({ gameNotes, color, mobile }) {
                       </span>
                     )}
                   </div>
-                  <div style={{ fontSize: mobile ? "11.5px" : "12.5px", color: "#555", marginTop: "4px", lineHeight: 1.4 }}>{n.note}</div>
+                  <FeedGameNote text={n.note} mobile={mobile} color={color} />
                 </div>
               );
             })}
@@ -2311,6 +2333,7 @@ export default function PlayerProfile() {
   const [evaluation, setEvaluation] = useState("");
   // Goes up to open Share Evaluation after a save (the once-a-day prompt).
   const [evalSharePrompt, setEvalSharePrompt] = useState(0);
+  const [plusNudge, setPlusNudge] = useState(false); // the mini We-Draft+ ad after a save (utils/plusNudge.js)
   const [visibility, setVisibility] = useState("public");
   // Per-game notes on this player's evaluation — one tag(grade)+note per
   // final game they played in (see the "Game Notes" panel below the
@@ -2380,6 +2403,8 @@ export default function PlayerProfile() {
   const [adsResolved, setAdsResolved] = useState(false);
   const [adVisible, setAdVisible] = useState(false);
   const [adTeamBranding, setAdTeamBranding] = useState(null);
+  // We-Draft+ members: no ads, nothing fetched (utils/adFree.js).
+  const adFree = useAdFree();
 
   // ── Draft class sidebar ──
   const [draftClassPlayers, setDraftClassPlayers] = useState([]);
@@ -2406,7 +2431,7 @@ export default function PlayerProfile() {
   // once pageVisible flips true, since the grid has no real size before. ──
   const CONTENT_H_PADDING = 60;
   const adFit = useMarginAdFit({ contentRef: mainGridRef, horizontalPadding: CONTENT_H_PADDING, isMobile, watch: [pageVisible] });
-  const showMarginAds = adFit.show && !preview; // no ads on preview links
+  const showMarginAds = adFit.show && !preview && !adFree; // no ads on preview links or for members
 
   useEffect(() => {
     const handler = () => {
@@ -2563,7 +2588,7 @@ export default function PlayerProfile() {
     // Not gated on the rails being visible: AdBanner (above My Evaluation)
     // shows this same ad on desktops too narrow for the rails, and
     // MobileAdCard takes that spot on phones.
-    if (!pageVisible) return;
+    if (!pageVisible || adFree) return;
     let cancelled = false;
     const t = setTimeout(async () => {
       try {
@@ -2588,7 +2613,7 @@ export default function PlayerProfile() {
       if (!cancelled) setAdsResolved(true);
     }, 1500);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [pageVisible, draftedBy, branding?.nflAffiliate, branding?.school]);
+  }, [pageVisible, adFree, draftedBy, branding?.nflAffiliate, branding?.school]);
 
   useEffect(() => {
     if (!adData) return;
@@ -3594,7 +3619,13 @@ useEffect(() => {
       setFirstEvaluated(prev?.firstEvaluatedAt || archFirst || Date.now());
       // Save Evaluation itself (not a game note's auto-save): offer to share
       // it — once a day (utils/sharePrompt.js).
-      if (overrideGameNotes === undefined && grade && claimSharePrompt(user.uid, profile)) setEvalSharePrompt((n) => n + 1);
+      if (overrideGameNotes === undefined) {
+        const sharing = !!grade && claimSharePrompt(user.uid, profile);
+        if (sharing) setEvalSharePrompt((n) => n + 1);
+        // Now and then, the mini We-Draft+ ad (utils/plusNudge.js: ~1 in 5
+        // saves, once a week) — never on the same save as the share prompt.
+        if (showsPlusPitch(user.uid, profile) && claimPlusNudge(user.uid, profile, { blocked: sharing })) setPlusNudge(true);
+      }
     } catch(e) { alert("❌ Failed to save evaluation. Try again."); }
     finally { setSaving(false); }
   };
@@ -5088,6 +5119,16 @@ useEffect(() => {
                     className="wdm-btn-ghost w-full font-black uppercase py-3 rounded transition hover:opacity-90" style={{ backgroundColor:"#fff", border:`2px solid ${siteC1}`, color:siteC1, letterSpacing:"0.08em" }}>
                     Share Evaluation
                   </ShareTextButton>
+                  {/* Not on We-Draft+: the pitch (components/PlusPitch.jsx). */}
+                  {showsPlusPitch(user?.uid, profile) && <GetMorePlus uid={user?.uid} profile={profile} isMobile={isMobile} />}
+                  {plusNudge && <PlusNudge uid={user?.uid} profile={profile} isMobile={isMobile} onClose={() => setPlusNudge(false)} />}
+                  {/* We-Draft Plus: the same evaluation, in the Scouting Terminal. */}
+                  {(isPlus(user?.uid, profile) || profile?.role === "admin") && (
+                    <a href={`/plus?p=${encodeURIComponent(player.id)}`} className="w-full font-black uppercase py-3 rounded transition hover:opacity-90"
+                      style={{ display:"block", textAlign:"center", backgroundColor:"#0b0f19", border:"2px solid #0b0f19", color:SITE_GOLD, letterSpacing:"0.08em", textDecoration:"none" }}>
+                      Open in Plus
+                    </a>
+                  )}
                   {(lastUpdated || archivedEval) && (
                     <button onClick={handleArchiveEvaluation} disabled={archiving || !lastUpdated} className="w-full font-black uppercase py-3 rounded transition hover:opacity-90"
                       style={{ backgroundColor:"#fff", border:`2px solid ${SITE_GOLD}`, color: lastUpdated ? "#7a5c00" : "#bbb", letterSpacing:"0.08em", cursor: lastUpdated ? "pointer" : "default" }}>
@@ -5107,7 +5148,7 @@ useEffect(() => {
         {/* ===== Homage ad — same ad the margin rails are showing. Desktop:
             the wordmark banner. Phones (no rails): MobileAdCard, with the
             product shot and its own team dropdown. ===== */}
-        {preview ? null : adData ? (
+        {preview || adFree ? null : adData ? (
           <div className="mb-8">
             {isMobile ? (
               <MobileAdCard

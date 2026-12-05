@@ -25,8 +25,9 @@ import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { db } from "../../firebase";
 import LoadingSpinner from "../LoadingSpinner";
 import EvaluationPage from "../print/EvaluationPage";
-import PrintRoot, { printAs } from "../print/PrintRoot";
+import PrintRoot, { printWhenReady } from "../print/PrintRoot";
 import LayoutControls, { Seg } from "../print/LayoutControls";
+import { usePrintTheme } from "../print/printTheme";
 import BinderBoards from "./BinderBoards";
 import {
   FORMATS, loadLayout, loadMyRanks, loadPrintPlayer, loadUserLayout, mineFrom, normalizeLayout, resetUserLayout, saveUserLayout,
@@ -35,17 +36,22 @@ import { gradeLook } from "../../utils/gradeScale";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
 import { isUnreleasedYear } from "../../utils/prospectYears";
 
-const BLUE = "#0055a5";
-const GOLD = "#f6a21d";
-const NAVY = "#0f1b2d";
-const BODY = "Arial, sans-serif";
-const card = { background: "#fff", borderRadius: 14, border: "1px solid #e6ebf2", boxShadow: "0 4px 16px rgba(15,27,45,.08)" };
 const MAX_PAGES = 25; // per print job — each page reads its player's data
 const F = FORMATS.personal;
 const toMs = (ts) => (ts?.toDate?.() ? ts.toDate().getTime() : typeof ts === "number" ? ts : Date.parse(ts) || 0);
 const fmtDate = (ms) => (ms ? new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
 
-export default function MyBinderTab({ uid, isMobile }) {
+// startIds: open straight to these players' pages (the terminal's Print
+// button). onClose: the preview's Back closes the pop-up instead. openEvals:
+// start with the evaluations section open (the terminal's Print tab).
+export default function MyBinderTab({ uid, isMobile, startIds = null, onClose = null, openEvals = false }) {
+  // Light (Profile → My Binder), or the terminal's dark (print/printTheme.js).
+  const P = usePrintTheme();
+  const BLUE = P.accent;
+  const GOLD = "#f6a21d";
+  const NAVY = P.ink;
+  const BODY = P.font;
+  const card = { background: P.surface, borderRadius: 14, border: `1px solid ${P.border}`, boxShadow: P.shadow };
   const [evals, setEvals] = useState(null);
   const [username, setUsername] = useState("");
   const [baseLayout, setBaseLayout] = useState(null); // the admins' personal layout
@@ -60,7 +66,7 @@ export default function MyBinderTab({ uid, isMobile }) {
   const [allPlayers, setAllPlayers] = useState(null); // the _search index, loaded on first use
   const [addSearch, setAddSearch] = useState("");
   const [editing, setEditing] = useState(false);
-  const [open, setOpen] = useState({}); // the sections that are open — none at first
+  const [open, setOpen] = useState(openEvals ? { evals: true } : {}); // the sections that are open — none at first
   const [boardsOpen, setBoardsOpen] = useState(false); // Board Lists is previewing
   const [msg, setMsg] = useState("");
   const [width, setWidth] = useState(800);
@@ -82,6 +88,15 @@ export default function MyBinderTab({ uid, isMobile }) {
     });
     return () => { live = false; };
   }, [uid]);
+
+  // Opened for given players: straight to their pages.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || !startIds?.length || !evals || !layout) return;
+    started.current = true;
+    setPicked(startIds);
+    preview(startIds);
+  }, [evals, layout]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Previews fit their column's width.
   useEffect(() => {
@@ -114,10 +129,12 @@ export default function MyBinderTab({ uid, isMobile }) {
     setAddSearch("");
   };
 
-  async function preview() {
-    setPages("loading"); setMsg("");
+  async function preview(only) {
+    // Straight to editing: change the page before it prints.
+    setPages("loading"); setMsg(""); setEditing(!isMobile);
+    const want = only || picked;
     const byId = new Map(evals.map((e) => [e.id, e]));
-    const ids = [...evals.map((e) => e.id), ...Object.keys(extra).filter((id) => !byId.has(id))].filter((id) => picked.includes(id));
+    const ids = [...evals.map((e) => e.id), ...Object.keys(extra).filter((id) => !byId.has(id)), ...(only || []).filter((id) => !byId.has(id) && !extra[id])].filter((id) => want.includes(id));
     const out = await Promise.all(ids.map(async (id) => {
       try {
         const ps = await getDoc(doc(db, "players", id));
@@ -190,7 +207,7 @@ export default function MyBinderTab({ uid, isMobile }) {
 
   const ready = Array.isArray(pages) ? pages.filter((p) => p.data) : [];
   const btn = (filled, disabled) => ({
-    border: `2px solid ${filled ? GOLD : BLUE}`, background: filled ? BLUE : "#fff", color: filled ? "#fff" : BLUE, borderRadius: 8,
+    border: `2px solid ${filled ? GOLD : BLUE}`, background: filled ? BLUE : P.surface, color: filled ? P.accentInk : BLUE, borderRadius: 8,
     padding: "10px 16px", fontWeight: 900, fontSize: 13, letterSpacing: "0.06em", textTransform: "uppercase", cursor: disabled ? "default" : "pointer",
     opacity: disabled ? 0.45 : 1, fontFamily: "inherit",
   });
@@ -201,33 +218,33 @@ export default function MyBinderTab({ uid, isMobile }) {
       <div style={{ display: "grid", gap: 10, alignContent: "start" }}>
         <LayoutControls layout={layout} setLayout={(fn) => { setLayout(fn); setMsg(""); }} personal user onReset={resetMine} />
         <button type="button" onClick={saveMine} disabled={!dirty} style={btn(true, !dirty)}>{dirty ? "⭐ Save as my default" : custom ? "Your default ✓" : "Using We-Draft.com default"}</button>
-        <div style={{ fontSize: 11, color: "#667", fontFamily: BODY, lineHeight: 1.4 }}>You get one default — saving again replaces it. "Reset to default" goes back to We-Draft.com's.</div>
+        <div style={{ fontSize: 11, color: P.sub, fontFamily: BODY, lineHeight: 1.4 }}>You get one default — saving again replaces it. "Reset to default" goes back to We-Draft.com's.</div>
       </div>
     );
     return (
       <div style={{ display: "grid", gap: 14 }}>
         <div style={{ ...card, padding: isMobile ? 14 : 18, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <button type="button" onClick={() => { setPages(null); setEditing(false); }} style={btn(false)}>← Back</button>
-          <div style={{ fontSize: 13, color: "#556", fontFamily: BODY, fontWeight: 700 }}>
+          <button type="button" onClick={() => { if (onClose) { onClose(); return; } setPages(null); setEditing(false); }} style={btn(false)}>{onClose ? "Close" : "← Back"}</button>
+          <div style={{ fontSize: 13, color: P.sub2, fontFamily: BODY, fontWeight: 700 }}>
             {pages === "loading" ? "Getting your pages ready…" : `${ready.length} page${ready.length === 1 ? "" : "s"} · letter size · one player per page`}
           </div>
           <span style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button type="button" onClick={() => setEditing((v) => !v)} style={btn(false)}>{editing ? "Done customizing" : "✏️ Customize"}</button>
-            <button type="button" onClick={() => printAs(printName())} disabled={!ready.length} style={btn(true, !ready.length)}>🖨️ Print</button>
+            <button type="button" onClick={() => printWhenReady(printName())} disabled={!ready.length} style={btn(true, !ready.length)}>🖨️ Print</button>
           </span>
         </div>
-        {msg && <div style={{ fontSize: 12, fontWeight: 800, fontFamily: BODY, color: msg.startsWith("Couldn't") ? "#c0392b" : "#15803d" }}>{msg}</div>}
+        {msg && <div style={{ fontSize: 12, fontWeight: 800, fontFamily: BODY, color: msg.startsWith("Couldn't") ? P.bad : P.ok }}>{msg}</div>}
         {Array.isArray(pages) && pages.length > ready.length && (
-          <div style={{ fontSize: 12, color: "#a33", fontFamily: BODY, fontWeight: 700 }}>{pages.length - ready.length} couldn't be loaded and were left out.</div>
+          <div style={{ fontSize: 12, color: P.bad, fontFamily: BODY, fontWeight: 700 }}>{pages.length - ready.length} couldn't be loaded and were left out.</div>
         )}
         {ready.length > 1 && (
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 12, fontWeight: 900, color: "#556", fontFamily: BODY, textTransform: "uppercase", letterSpacing: "0.06em" }}>All pages:</span>
+            <span style={{ fontSize: 12, fontWeight: 900, color: P.sub2, fontFamily: BODY, textTransform: "uppercase", letterSpacing: "0.06em" }}>All pages:</span>
             <div style={{ width: 360, maxWidth: "100%" }}><Seg value={null} onChange={setAll} options={VERSIONS} /></div>
           </div>
         )}
         {Array.isArray(pages) && (
-          <div style={{ fontSize: 12, color: "#667", fontFamily: BODY }}>
+          <div style={{ fontSize: 12, color: P.sub, fontFamily: BODY }}>
             Tip: in the print dialog, set margins to <b>None</b> (or Default) and scale to <b>100%</b>. "Save as PDF" works too.
           </div>
         )}
@@ -262,7 +279,7 @@ export default function MyBinderTab({ uid, isMobile }) {
       <button type="button" onClick={() => setOpen((o) => ({ ...o, [key]: !o[key] }))} aria-expanded={!!open[key]} style={{ display: "flex", width: "100%", alignItems: "center", gap: 12, background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: "block", fontSize: 18, fontWeight: 900, color: NAVY, textTransform: "uppercase", letterSpacing: "0.04em" }}>{title}</span>
-          <span style={{ display: "block", fontSize: 13, color: "#667", fontFamily: BODY, marginTop: 4, lineHeight: 1.45 }}>{blurb}</span>
+          <span style={{ display: "block", fontSize: 13, color: P.sub, fontFamily: BODY, marginTop: 4, lineHeight: 1.45 }}>{blurb}</span>
         </span>
         <span aria-hidden="true" style={{ flexShrink: 0, fontSize: 18, color: BLUE, transform: open[key] ? "rotate(180deg)" : "none", transition: "transform .15s" }}>▾</span>
       </button>
@@ -277,22 +294,22 @@ export default function MyBinderTab({ uid, isMobile }) {
       {!boardsOpen && section("evals", "🖨️ Print My Evaluations", "One player per page with room to hole-punch — your evaluation, the community's, or a fill-in sheet to write by hand.", (
     <div>
       {/* Any player, for a fill-in sheet */}
-      <div style={{ position: "relative", marginBottom: 14, padding: 12, borderRadius: 10, background: "#f6f8fb", border: "1px solid #e6ebf2" }}>
+      <div style={{ position: "relative", marginBottom: 14, padding: 12, borderRadius: 10, background: P.soft, border: `1px solid ${P.border}` }}>
         <div style={{ fontSize: 12, fontWeight: 900, color: NAVY, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>✍️ Add any player for a fill-in sheet</div>
-        <input value={addSearch} onChange={(e) => setAddSearch(e.target.value)} placeholder="Search any prospect by name or school" style={{ width: "100%", boxSizing: "border-box", border: "2px solid #d8e0ea", borderRadius: 8, padding: "9px 11px", fontSize: isMobile ? 16 : 14, fontFamily: BODY, outline: "none" }} />
+        <input value={addSearch} onChange={(e) => setAddSearch(e.target.value)} placeholder="Search any prospect by name or school" style={{ width: "100%", boxSizing: "border-box", border: `2px solid ${P.inputBorder}`, background: P.inputBg, color: P.inputInk, borderRadius: 8, padding: "9px 11px", fontSize: isMobile ? 16 : 14, fontFamily: BODY, outline: "none" }} />
         {addQ.length >= 2 && (
           <div style={{ display: "grid", gap: 4, marginTop: 6 }}>
-            {!allPlayers && <div style={{ fontSize: 12, color: "#889", fontFamily: BODY }}>Loading…</div>}
-            {allPlayers && !addMatches.length && <div style={{ fontSize: 12, color: "#889", fontFamily: BODY }}>No matches</div>}
+            {!allPlayers && <div style={{ fontSize: 12, color: P.faint, fontFamily: BODY }}>Loading…</div>}
+            {allPlayers && !addMatches.length && <div style={{ fontSize: 12, color: P.faint, fontFamily: BODY }}>No matches</div>}
             {addMatches.map((r) => {
               const on = picked.includes(r.id);
               return (
-                <button key={r.id} type="button" onClick={() => addPlayer(r)} disabled={on} style={{ display: "flex", alignItems: "center", gap: 10, textAlign: "left", background: "#fff", border: "1px solid #e6ebf2", borderRadius: 8, padding: "8px 10px", cursor: on ? "default" : "pointer", fontFamily: "inherit" }}>
+                <button key={r.id} type="button" onClick={() => addPlayer(r)} disabled={on} style={{ display: "flex", alignItems: "center", gap: 10, textAlign: "left", background: P.surface, border: `1px solid ${P.border}`, borderRadius: 8, padding: "8px 10px", cursor: on ? "default" : "pointer", fontFamily: "inherit" }}>
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ fontSize: 14, fontWeight: 900, color: NAVY }}>{r.First} {r.Last}</span>
-                    <span style={{ fontSize: 12, color: "#667", fontFamily: BODY }}> · {[r.Position, r.School, r.Eligible].filter(Boolean).join(" · ")}</span>
+                    <span style={{ fontSize: 12, color: P.sub, fontFamily: BODY }}> · {[r.Position, r.School, r.Eligible].filter(Boolean).join(" · ")}</span>
                   </span>
-                  <span style={{ fontSize: 11, fontWeight: 900, color: on ? "#15803d" : BLUE, textTransform: "uppercase" }}>{on ? "Added" : "+ Add"}</span>
+                  <span style={{ fontSize: 11, fontWeight: 900, color: on ? P.ok : BLUE, textTransform: "uppercase" }}>{on ? "Added" : "+ Add"}</span>
                 </button>
               );
             })}
@@ -301,9 +318,9 @@ export default function MyBinderTab({ uid, isMobile }) {
         {Object.values(extra).some((r) => picked.includes(r.id)) && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
             {Object.values(extra).filter((r) => picked.includes(r.id)).map((r) => (
-              <span key={r.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#fff", border: `2px solid ${BLUE}`, borderRadius: 999, padding: "3px 6px 3px 10px", fontSize: 12, fontWeight: 900, color: NAVY }}>
+              <span key={r.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: P.surface, border: `2px solid ${BLUE}`, borderRadius: 999, padding: "3px 6px 3px 10px", fontSize: 12, fontWeight: 900, color: NAVY }}>
                 {r.First} {r.Last}
-                <button type="button" onClick={() => toggle(r.id)} aria-label={`Remove ${r.First} ${r.Last}`} style={{ border: "none", background: "none", color: "#889", cursor: "pointer", fontSize: 14, lineHeight: 1, padding: 0 }}>×</button>
+                <button type="button" onClick={() => toggle(r.id)} aria-label={`Remove ${r.First} ${r.Last}`} style={{ border: "none", background: "none", color: P.faint, cursor: "pointer", fontSize: 14, lineHeight: 1, padding: 0 }}>×</button>
               </span>
             ))}
           </div>
@@ -311,15 +328,15 @@ export default function MyBinderTab({ uid, isMobile }) {
       </div>
       {!evals.length ? (
         <>
-          <div style={{ fontSize: 14, color: "#667", fontFamily: BODY, padding: "8px 0 4px" }}>You haven't evaluated anyone yet — grade a player on their page and it'll show up here, or add any player above for a fill-in sheet.</div>
+          <div style={{ fontSize: 14, color: P.sub, fontFamily: BODY, padding: "8px 0 4px" }}>You haven't evaluated anyone yet — grade a player on their page and it'll show up here, or add any player above for a fill-in sheet.</div>
           <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}>
-            <button type="button" onClick={preview} disabled={!picked.length} style={btn(true, !picked.length)}>Preview & Print</button>
+            <button type="button" onClick={() => preview()} disabled={!picked.length} style={btn(true, !picked.length)}>Preview & Print</button>
           </div>
         </>
       ) : (
         <>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search your evaluations" style={{ flex: "1 1 220px", border: "2px solid #d8e0ea", borderRadius: 8, padding: "9px 11px", fontSize: isMobile ? 16 : 14, fontFamily: BODY, outline: "none" }} />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search your evaluations" style={{ flex: "1 1 220px", border: `2px solid ${P.inputBorder}`, background: P.inputBg, color: P.inputInk, borderRadius: 8, padding: "9px 11px", fontSize: isMobile ? 16 : 14, fontFamily: BODY, outline: "none" }} />
             <button type="button" onClick={() => setPicked(shown.slice(0, MAX_PAGES).map((e) => e.id))} style={{ ...btn(false), padding: "8px 12px", fontSize: 11 }}>Select {shown.length > MAX_PAGES ? `first ${MAX_PAGES}` : "all"}</button>
             {picked.length > 0 && <button type="button" onClick={() => setPicked([])} style={{ ...btn(false), padding: "8px 12px", fontSize: 11 }}>Clear</button>}
           </div>
@@ -328,11 +345,11 @@ export default function MyBinderTab({ uid, isMobile }) {
               const on = picked.includes(e.id);
               const look = e.grade && e.grade !== "Watchlist" ? gradeLook(e.grade) : null;
               return (
-                <label key={e.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", border: `2px solid ${on ? BLUE : "#e6ebf2"}`, borderRadius: 10, cursor: "pointer", background: on ? "#f2f7fd" : "#fff" }}>
+                <label key={e.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", border: `2px solid ${on ? BLUE : P.border}`, borderRadius: 10, cursor: "pointer", background: on ? P.softOn : P.surface }}>
                   <input type="checkbox" checked={on} onChange={() => toggle(e.id)} style={{ width: 18, height: 18, accentColor: BLUE }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 15, fontWeight: 900, color: NAVY, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.playerName || "Player"}</div>
-                    <div style={{ fontSize: 12, color: "#667", fontFamily: BODY, marginTop: 2 }}>
+                    <div style={{ fontSize: 12, color: P.sub, fontFamily: BODY, marginTop: 2 }}>
                       {[e.grade || "No grade", String(e.evaluation || "").trim() ? "Written report" : "", fmtDate(toMs(e.updatedAt))].filter(Boolean).join(" · ")}
                     </div>
                   </div>
@@ -340,13 +357,13 @@ export default function MyBinderTab({ uid, isMobile }) {
                 </label>
               );
             })}
-            {!shown.length && <div style={{ fontSize: 13, color: "#889", fontFamily: BODY, padding: 8 }}>No matches</div>}
+            {!shown.length && <div style={{ fontSize: 13, color: P.faint, fontFamily: BODY, padding: 8 }}>No matches</div>}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 13, fontWeight: 800, color: "#556", fontFamily: BODY }}>
+            <span style={{ fontSize: 13, fontWeight: 800, color: P.sub2, fontFamily: BODY }}>
               {picked.length} selected{picked.length >= MAX_PAGES ? ` (max ${MAX_PAGES} per print)` : ""}
             </span>
-            <button type="button" onClick={preview} disabled={!picked.length} style={{ ...btn(true, !picked.length), marginLeft: "auto" }}>Preview & Print</button>
+            <button type="button" onClick={() => preview()} disabled={!picked.length} style={{ ...btn(true, !picked.length), marginLeft: "auto" }}>Preview & Print</button>
           </div>
         </>
       )}

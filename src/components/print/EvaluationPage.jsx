@@ -179,8 +179,10 @@ const BLOCK_VIEWS = {
       );
     }
     if (d.mine && d.myRanks) {
-      const wb = layout.rankSource === "whiteboard";
-      const r = d.myRanks[wb ? "whiteboard" : "mine"];
+      // layout.rankFrom: "auto" — his Whiteboard spot, else his rank by my grades.
+      const from = layout.rankFrom || "auto";
+      const r = from === "grades" ? d.myRanks.mine : from === "whiteboard" ? d.myRanks.whiteboard : d.myRanks.whiteboard || d.myRanks.mine;
+      const wb = !!r && r === d.myRanks.whiteboard;
       return (
         <>
           <Heading c={c}>{wb ? "My Whiteboard" : "My Rank"}</Heading>
@@ -193,7 +195,7 @@ const BLOCK_VIEWS = {
               </div>
               {wb && r.round && <div style={{ fontSize: 10, fontWeight: 900, color: MUTED, textTransform: "uppercase", letterSpacing: "0.08em", marginTop: 5 }}>On my board: {r.round}</div>}
             </>
-          ) : <Empty>{wb ? `Not on my ${cls} Whiteboard yet.` : "Grade him to rank him."}</Empty>}
+          ) : <Empty>{from === "whiteboard" ? `Not on my ${cls} Whiteboard yet.` : from === "auto" ? `Put him on your ${cls} Whiteboard or grade him to rank him.` : "Grade him to rank him."}</Empty>}
         </>
       );
     }
@@ -477,12 +479,14 @@ const STOP = 26;
 const MAX_ACCOLADES = 3;
 const isHex = (h) => /^#[0-9a-f]{6}$/i.test(h || "");
 function CareerPathPrint({ d, c }) {
-  const { rows } = useCareerPath(d.player, d.espnId);
+  const { rows, pending } = useCareerPath(d.player, d.espnId);
   if (!rows.length) return null;
   return (
     <>
       <Heading c={c}>Career Path</Heading>
-      <div>
+      {/* Padded so the rings' outlines aren't clipped at the column's edge;
+          data-wd-pending holds printing until the school logos are in. */}
+      <div style={{ padding: "3px 0 3px 3px" }} {...(pending ? { "data-wd-pending": "logos" } : {})}>
         {rows.map((r, i) => {
           const last = i === rows.length - 1;
           const c1 = isHex(r.brand?.Color1) ? r.brand.Color1 : "#8a929e";

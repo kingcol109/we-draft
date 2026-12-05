@@ -1,5 +1,5 @@
 import { parseGameName } from "./library";
-import { filmName, filmWeeks, matchFields, matchGame, teamKey } from "./schedule";
+import { filmName, filmWeeks, matchFields, matchGame, teamKey, tvFileName } from "./schedule";
 
 const G = (id, week, home, away, type = "regular", extra = {}) => ({ id, week, type, date: `2025-${String(8 + Math.floor(week / 4)).padStart(2, "0")}-${String(1 + (week % 4) * 7).padStart(2, "0")}T16:00:00Z`, home, away, neutral: false, hp: 21, ap: 24, ...extra });
 const season = [
@@ -46,5 +46,21 @@ describe("film ↔ schedule", () => {
     expect(row.home.id).toBe("b");
     expect(weeks.flatMap((w) => w.rows)).toHaveLength(1);
     expect(teamKey("Miami Ohio")).toBe(teamKey("Miami (OH)"));
+  });
+  test("a TV copy: its own group on the game, beside the two All-22 sides", () => {
+    const tv = { id: "tv", ...film(tvFileName(season[0], season, "2025")), season: "2025" };
+    expect(tv.broadcast).toBe(true);
+    expect(matchGame(tv, season).game.id).toBe(1);
+    const f = { ...tv, ...matchFields(season[0]) };
+    expect(filmName(f)).toMatch(/Florida State at Clemson — TV copy$/);
+    const row = filmWeeks(season, [f, { id: "b", offense: "Clemson", cfbdGameId: 1 }], null).flatMap((w) => w.rows).find((r) => r.game.id === 1);
+    expect([row.away, row.home.id, row.tv.id]).toEqual([null, "b", "tv"]);
+  });
+  test("a TV copy's file name: week, season, away vs home, (TV); rematches tagged", () => {
+    expect(tvFileName(season[0], season, "2025")).toBe("9- 2025 Florida State vs Clemson (TV).mp4");
+    expect(tvFileName(season[6], season, "2025")).toBe("6- 2025 Akron vs Miami OH (TV).mp4");
+    expect(tvFileName(season[2], season, "2025")).toBe("1- 2025 Ole Miss vs Georgia (PLAYOFF) (TV).mp4");
+    expect(matchGame(film(tvFileName(season[2], season, "2025")), season).game.id).toBe(3);
+    expect(matchGame(film(tvFileName(season[6], season, "2025")), season).game.id).toBe(7);
   });
 });

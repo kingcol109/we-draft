@@ -35,7 +35,7 @@ import Timeline from "./Timeline";
 import ScrubRow, { useFastMotion } from "./Scrub";
 import { answerAsk, forget, learnPhrase, loadAliases, nameScore, norm, parseVoice, teach } from "../../utils/film/voice";
 import useSpeech from "./useSpeech";
-import { clipFile, gameFile, filmIdFor, resolveIds, pathUnder, pickFilmFile, saveFileHandle, parseGameName, pickRoot, rootAccess, savedRoot, scanGames, seasonOf, lostRoot, storagePersisted } from "../../utils/film/library";
+import { clipFile, gameFile, filmIdFor, resolveIds, pathUnder, pickFilmFile, saveFileHandle, parseGameName, pickRoot, rootAccess, savedRoot, scanGames, seasonOf, lostRoot, storagePersisted, isTvFolder, tvFolderFor } from "../../utils/film/library";
 import { addGames, cleanWash, cutPlay, deletePlay, editTag, updatePlay, filmPeople, importPlay, LABEL_COLORS, LABELS, listGames, person, traitsFor, playsForGame, playsForGames, playsForPlayer, roster, forSide, saveGame, tagPlayer, untagPlayer } from "../../utils/film/data";
 import { legacyCuts, sameCut } from "../../utils/film/legacy";
 import { parsePrproj, prprojText } from "../../utils/studio/prproj";
@@ -43,7 +43,8 @@ import { getSiteSnapshot } from "../../utils/siteSnapshots";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../../firebase";
 import { useSchools } from "../DraftArchiveList";
-import { cfbdTeam, gameMatches, filmName, filmWeeks, FILM_SEASONS, matchFields, matchGame, matchup, scoreLine, teamKey, weekLabel } from "../../utils/film/schedule";
+import { cfbdTeam, gameMatches, filmName, filmWeeks, FILM_SEASONS, matchFields, matchGame, matchup, scoreLine, teamKey, tvFileName, weekLabel } from "../../utils/film/schedule";
+import { ACTIVE, cancelTvCopy, helperStatus, HELPER_START, jobLine, listTvJobs, looksLikeLink, startTvCopy } from "../../utils/film/tvCopy";
 
 const UI_BLUE = "#0055a5";
 const UI_GOLD = "#f6a21d";
@@ -103,17 +104,20 @@ const seasonFor = (g) => g.season || seasonOf(g.folder) || (String(g.file).match
 // ── The games, week by week (user, 2026-11-25): every game of the teams with
 // film that season, each with its two sides — the offense film of each team —
 // connected or missing; and an inbox for film that isn't on a game yet. ──
-function GameList({ games, schedules, gameId, onPick, onConnect, onLink }) {
+function GameList({ games, schedules, gameId, onPick, onConnect, onLink, tv }) {
   const [linking, setLinking] = useState(null); // "gameId:team" — the side being given film
+  const [tvOpen, setTvOpen] = useState(null); // schedule game id whose TV copy link box is open
+  const [tvUrl, setTvUrl] = useState("");
+  const [tvErr, setTvErr] = useState("");
   const [season, setSeason] = useState(FILM_SEASONS.find((s) => games.some((g) => g.season === s)) || FILM_SEASONS[0]);
   const [all, setAll] = useState(false);
   const [q, setQ] = useState("");
   const [inbox, setInbox] = useState(false);
   const sched = useMemo(() => schedules[season] || [], [schedules, season]);
   const films = useMemo(() => games.filter((g) => g.season === season), [games, season]);
-  const teams = useMemo(() => new Set(films.map((f) => f.offense).filter(Boolean)), [films]);
+  const teams = useMemo(() => new Set(films.flatMap((f) => (f.broadcast ? [f.offense, f.defense] : [f.offense])).filter(Boolean)), [films]);
   const weeks = useMemo(() => filmWeeks(sched, films, q.trim() ? null : teams).map((w) => ({
-    ...w, rows: w.rows.filter((r) => (all || q.trim() || r.away || r.home) && gameMatches(q, r.game)),
+    ...w, rows: w.rows.filter((r) => (all || q.trim() || r.away || r.home || r.tv) && gameMatches(q, r.game)),
   })).filter((w) => w.rows.length), [sched, films, teams, all, q]);
   // The same search in the other seasons — a jump when the game is there.
   const elsewhere = useMemo(() => (!q.trim() ? [] : FILM_SEASONS.filter((s2) => s2 !== season).map((s2) => {
@@ -147,6 +151,62 @@ function GameList({ games, schedules, gameId, onPick, onConnect, onLink }) {
             +
           </button>
         )}
+      </div>
+    );
+  };
+  // The TV copy (user, 2026-12-05): the broadcast — both sides of the ball —
+  // its own line under the two All-22 sides. ▶ plays it; + takes a link and the
+  // Film Helper on this PC downloads it into "TV {season}" and it lands here.
+  const tvJob = (g2) => [...(tv?.jobs || [])].reverse().find((j) => String(j.meta?.cfbdGameId) === String(g2.id) && j.state !== "done" && j.state !== "cancelled") || null;
+  const tvLine = (g2, film) => {
+    const job = tvJob(g2);
+    const busy = job && ACTIVE.has(job.state);
+    const open = film && film.id === gameId;
+    return (
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 64px", gap: 8, alignItems: "center" }}>
+        <span style={ellipsis({ fontSize: 11, fontWeight: 800, color: film ? UI_GOLD : job?.state === "error" ? "#ff8a8a" : "#8494ad" })} title={job?.error || ""}>
+          📺 TV copy{job ? ` · ${jobLine(job)}` : ""}
+        </span>
+        {film ? (
+          <button type="button" onClick={() => onPick(film.id, { play: true })} title={`Play the TV copy (both sides)${film.plays ? ` · ${film.plays} plays cut` : ""}`}
+            style={{ ...chip(open), padding: "2px 0", fontSize: 11, width: 64, borderColor: open ? UI_BLUE : "#8a6d2a" }}>▶{film.plays ? ` ${film.plays}` : ""}</button>
+        ) : busy ? (
+          <button type="button" title="Stop this download" onClick={() => tv.cancel(job.id)} style={{ ...chip(false), padding: "2px 0", fontSize: 11, width: 64, color: "#ff8a8a", background: "transparent" }}>✕ stop</button>
+        ) : (
+          <button type="button" title="Add the TV copy from a link"
+            onClick={() => { setTvErr(""); setTvUrl(""); setTvOpen((x) => (x === g2.id ? null : g2.id)); tv?.recheck?.(); }}
+            style={{ ...chip(false), padding: "2px 0", fontSize: 11, width: 64, borderStyle: "dashed", color: "#8494ad", background: "transparent" }}>+</button>
+        )}
+      </div>
+    );
+  };
+  const tvBox = (g2) => {
+    if (tvOpen !== g2.id) return null;
+    const go = async () => {
+      if (!looksLikeLink(tvUrl)) { setTvErr("Paste the video's link (https://…)."); return; }
+      setTvErr("");
+      try { await tv.start(g2, tvUrl.trim(), season); setTvOpen(null); setTvUrl(""); } catch (e) { setTvErr(e.message); }
+    };
+    return (
+      <div style={{ display: "grid", gap: 4, padding: 6, borderRadius: 6, border: "1px dashed #8a6d2a", background: "#1a1708" }}>
+        <div style={{ fontSize: 11, fontWeight: 900, color: UI_GOLD }}>TV copy · {matchup(g2)}</div>
+        {tv?.helper === null ? (
+          <>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#f6c66b", lineHeight: 1.4 }}>The Film Helper isn&apos;t running on this PC — it does the downloading. Double-click <b>{HELPER_START}</b> in the project folder, then:</div>
+            <button type="button" style={{ ...mini, justifySelf: "start" }} onClick={() => tv.recheck()}>Check again</button>
+          </>
+        ) : (
+          <>
+            <div style={{ display: "flex", gap: 4 }}>
+              <input autoFocus value={tvUrl} onChange={(e) => setTvUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") go(); if (e.key === "Escape") setTvOpen(null); }}
+                placeholder="Paste the game's video link" style={{ ...field, flex: 1, minWidth: 0, fontSize: 11, padding: "4px 6px" }} />
+              <button type="button" style={{ ...btn(true), fontSize: 11, padding: "4px 10px" }} onClick={go} disabled={!tv?.helper}>Download</button>
+            </div>
+            {tv?.helper && !tv.helper.ytdlp && <div style={{ fontSize: 11, fontWeight: 700, color: "#ff8a8a" }}>yt-dlp isn&apos;t installed — run: winget install yt-dlp.yt-dlp</div>}
+            <div style={{ fontSize: 10, fontWeight: 700, color: "#8494ad" }}>Saves to TV {season} · 1080p · about 2–3 GB an hour of video</div>
+          </>
+        )}
+        {tvErr && <div style={{ fontSize: 11, fontWeight: 800, color: "#ff8a8a" }}>{tvErr}</div>}
       </div>
     );
   };
@@ -206,12 +266,14 @@ function GameList({ games, schedules, gameId, onPick, onConnect, onLink }) {
         {weeks.map((w) => (
           <div key={w.label} style={{ display: "grid", gap: 4 }}>
             <div style={{ fontSize: 11, fontWeight: 900, color: UI_GOLD, textTransform: "uppercase", letterSpacing: 0.5, position: "sticky", top: 0, background: "#141c2b", padding: "2px 0" }}>{w.label}</div>
-            {w.rows.map(({ game: g2, away, home }) => (
-              <div key={g2.id} style={{ display: "grid", gap: 3, padding: "5px 6px", borderRadius: 6, background: [away?.id, home?.id].includes(gameId) ? "#1c3355" : away || home ? "#172133" : "transparent" }}>
+            {w.rows.map(({ game: g2, away, home, tv: tvFilm }) => (
+              <div key={g2.id} style={{ display: "grid", gap: 3, padding: "5px 6px", borderRadius: 6, background: [away?.id, home?.id, tvFilm?.id].includes(gameId) ? "#1c3355" : away || home || tvFilm ? "#172133" : "transparent" }}>
                 {side(g2, g2.away, away, g2.ap)}
                 {side(g2, g2.home, home, g2.hp)}
+                {tvLine(g2, tvFilm)}
                 <div style={{ fontSize: 10, fontWeight: 700, color: "#8494ad" }}>{dateOf(g2.date)}{g2.neutral ? " · neutral" : ""}</div>
                 {linkBox(g2)}
+                {tvBox(g2)}
               </div>
             ))}
           </div>
@@ -468,7 +530,7 @@ function RosterWindow({ game, rosters, focus, hot, onFocus, onDrop, onTag }) {
 // Someone to tag: a search over a pool of people (rosters, We-Draft players).
 // One pinned-player bar beside the film (Cut plays): styled in that team's
 // colors with its logo (user, 2026-12-04) — Color1 fill, the dark logo on it.
-export function TeamSideBar({ side, team, brand, list, hot, jerseyOf, onToggle }) {
+export function TeamSideBar({ side, team, brand, list, hot, jerseyOf, onToggle, label }) {
   const b = brand;
   const hex = (c) => { const s = String(c || "").trim(); return !s ? "" : s.startsWith("#") || s.startsWith("rgb") ? s : `#${s}`; };
   const c1 = hex(b?.Color1) || "#1b2538";
@@ -483,7 +545,7 @@ export function TeamSideBar({ side, team, brand, list, hot, jerseyOf, onToggle }
       {logo && <img src={logo} alt="" style={{ width: "clamp(36px, 5vw, 72px)", height: "clamp(36px, 5vw, 72px)", objectFit: "contain", filter: "drop-shadow(0 3px 8px rgba(0,0,0,0.45))" }} />}
       <div style={{ display: "grid", justifyItems: "center", gap: 1, fontFamily: "Arial, sans-serif", textAlign: "center", padding: "0 4px" }}>
         <div style={{ fontSize: 13, fontWeight: 900, color: "#fff", textTransform: "uppercase", lineHeight: 1.1, overflowWrap: "anywhere", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}>{team}</div>
-        <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: 1, color: "rgba(255,255,255,0.75)" }}>{side === "offense" ? "OFFENSE" : "DEFENSE"}</div>
+        <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: 1, color: "rgba(255,255,255,0.75)" }}>{label ?? (side === "offense" ? "OFFENSE" : "DEFENSE")}</div>
       </div>
       {list.map(({ p, i }) => {
         const on = !!hot?.playerIds?.includes(p.key);
@@ -528,7 +590,7 @@ function PersonPicker({ pool, onPick, placeholder = "Tag anyone…", exclude = [
 }
 
 // ── Cut plays ──
-function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, openPlayer, schedules, onConnect, onLink, onReview }) {
+function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, openPlayer, schedules, onConnect, onLink, onReview, tv }) {
   const [gameId, setGameId] = useState("");
   const [autoStart, setAutoStart] = useState(false); // picked with ▶ — play once the film loads
   const [file, setFile] = useState(null);
@@ -579,8 +641,9 @@ function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, open
     if (!game) return;
     // This film is game.offense's offense: only their offensive players and the
     // other team's defense (user, 2026-11-26: no two #50s).
-    Promise.all([roster(game.offense), roster(game.defense)]).then(([a, b]) => setRosters([...forSide(a, "offense"), ...forSide(b, "defense")]));
-  }, [game?.offense, game?.defense]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A TV copy is both sides of the ball: both full rosters.
+    Promise.all([roster(game.offense), roster(game.defense)]).then(([a, b]) => setRosters(game.broadcast ? [...(a || []), ...(b || [])] : [...forSide(a, "offense"), ...forSide(b, "defense")]));
+  }, [game?.offense, game?.defense, game?.broadcast]); // eslint-disable-line react-hooks/exhaustive-deps
   const pool = useMemo(() => { const m = new Map(); [...rosters, ...wdPeople].forEach((p) => { if (!m.has(p.key)) m.set(p.key, p); }); return [...m.values()]; }, [rosters, wdPeople]);
 
   const editGame = (patch) => { setGames((gs) => gs.map((g) => (g.id === game.id ? { ...g, ...patch } : g))); saveGame(game.id, patch).catch((e) => setMsg(e.message)); };
@@ -997,7 +1060,7 @@ function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, open
     // A side with no featured players still wears its team (just the logo + name).
     const list = focus.map((p, i) => ({ p, i })).filter(({ p }) => (teamKey(p.team) === teamKey(game?.defense) ? "defense" : "offense") === side);
     const team = cfbdTeam(side === "offense" ? game?.offense : game?.defense);
-    return <TeamSideBar side={side} team={team} brand={teamBrands[team]} list={list} hot={hot} jerseyOf={jerseyOf} onToggle={(p) => toggleTag(p, false)} />;
+    return <TeamSideBar side={side} team={team} brand={teamBrands[team]} list={list} hot={hot} jerseyOf={jerseyOf} onToggle={(p) => toggleTag(p, false)} label={game?.broadcast ? "TV COPY" : undefined} />;
   };
 
   // The games this film could be (its teams, its season) — to fix a match.
@@ -1006,7 +1069,7 @@ function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, open
 
   return (
     <div ref={stageRef} className="wd-film-stage wd-fs-cut" style={{ ...stageStyle, display: "grid", gridTemplateColumns: "300px minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
-      <GameList games={games} schedules={schedules} gameId={gameId} onPick={(id, o) => { setAutoStart(!!o?.play); setGameId(id); if (o?.play && id === gameId) api.current?.play?.(); }} onConnect={onConnect} onLink={async (...a) => { const id = await onLink(...a); if (id) setGameId(id); }} />
+      <GameList games={games} schedules={schedules} gameId={gameId} onPick={(id, o) => { setAutoStart(!!o?.play); setGameId(id); if (o?.play && id === gameId) api.current?.play?.(); }} onConnect={onConnect} onLink={async (...a) => { const id = await onLink(...a); if (id) setGameId(id); }} tv={tv} />
 
       {!game ? <div style={{ ...box, color: "#8494ad", fontWeight: 700, padding: 40, textAlign: "center" }}>Pick a game on the left.</div> : (
         <div className="wd-fs-main" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, minWidth: 0 }}>
@@ -1014,7 +1077,7 @@ function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, open
           <div className="wd-fs-hide" style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", minWidth: 0 }}>
             <div style={ellipsis({ fontSize: 18, fontWeight: 900 })} title={game.file}>{gameTitle(game)}</div>
             {scoreLine(game) && <span style={{ fontSize: 13, fontWeight: 800, color: "#9fb0c8" }}>{scoreLine(game)}</span>}
-            {other ? <button type="button" style={mini} onClick={() => setGameId(other.id)}>Other side: {cfbdTeam(other.offense)} offense →</button> : game.cfbdGameId ? <span style={{ fontSize: 12, fontWeight: 700, color: "#8494ad" }}>no {cfbdTeam(game.defense)} offense film yet</span> : null}
+            {game.broadcast ? <span style={{ fontSize: 12, fontWeight: 800, color: UI_GOLD }}>📺 TV copy · both sides of the ball</span> : other ? <button type="button" style={mini} onClick={() => setGameId(other.id)}>Other side: {cfbdTeam(other.offense)} offense →</button> : game.cfbdGameId ?<span style={{ fontSize: 12, fontWeight: 700, color: "#8494ad" }}>no {cfbdTeam(game.defense)} offense film yet</span> : null}
           </div>
           {popWin && (
             <Popout win={popWin} title={`Rosters · ${gameTitle(game)}`} onClosed={() => setPopWin(null)}>
@@ -1136,7 +1199,7 @@ function CutTab({ games, setGames, fileFor, gate, ready, wdPeople, schools, open
               if (!rows.length) return null;
               return (
                 <div key={side} style={{ display: "grid", gap: 3 }}>
-                  <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: 1, color: "#8494ad" }}>{side === "offense" ? `${cfbdTeam(game.offense) || ""} OFFENSE` : `${cfbdTeam(game.defense) || ""} DEFENSE`}</div>
+                  <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: 1, color: "#8494ad" }}>{game.broadcast ? cfbdTeam(side === "offense" ? game.offense : game.defense) || "" : side === "offense" ? `${cfbdTeam(game.offense) || ""} OFFENSE` : `${cfbdTeam(game.defense) || ""} DEFENSE`}</div>
                   {rows.map(({ p, i }) => {
                     const on = !!hot?.playerIds?.includes(p.key);
                     const num = jerseyOf(p.key);
@@ -2103,6 +2166,7 @@ export default function FilmManager() {
       // New film: its teams from its name, its season from its folder (or name), and its game — matched on the schedule when there's one clear game.
       const fresh = found.filter((g) => !known.has(g.id)).map((g) => {
         const base = { id: g.id, file: g.file, folder: g.folder, ...parseGameName(g.file) };
+        if (isTvFolder(g.folder)) base.broadcast = true;
         base.season = seasonFor(base);
         const m = matchGame(base, schedules[base.season] || []).game;
         const out = m ? { ...base, ...matchFields(m) } : base;
@@ -2189,6 +2253,56 @@ export default function FilmManager() {
       return id;
     } catch (e) { setMsg(`Couldn't add the film: ${e.message}`); return null; }
   };
+  // ── TV copies (user, 2026-12-05): a pasted link → the Film Helper on this PC
+  // downloads it into "TV {season}" → it's put on its game as the TV copy. ──
+  const [helper, setHelper] = useState(undefined); // undefined = not checked, null = not running
+  const [tvJobs, setTvJobs] = useState([]);
+  const placed = useRef(new Set());
+  const recheck = () => helperStatus().then((st) => { setHelper(st); if (st) listTvJobs().then(setTvJobs).catch(() => {}); return st; });
+  useEffect(() => { if (tab === "cut") recheck(); }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tvActive = tvJobs.some((j) => ACTIVE.has(j.state));
+  useEffect(() => {
+    if (!tvActive) return undefined;
+    const t = setInterval(() => listTvJobs().then(setTvJobs).catch(() => setHelper(null)), 2000);
+    return () => clearInterval(t);
+  }, [tvActive]);
+  // A finished download → its film doc (also after a reload: the helper keeps its jobs).
+  const placeTv = async (j) => {
+    const season = String(j.meta?.season || seasonOf(j.folder));
+    const x = (schedules[season] || []).find((y) => String(y.id) === String(j.meta?.cfbdGameId));
+    if (!x) return;
+    const id = filmIdFor(j.file, j.folder, games);
+    const patch = { id, file: j.file, folder: j.folder, offense: x.away, defense: x.home, season, broadcast: true, ...matchFields(x, "manual") };
+    patch.name = filmName(patch);
+    const had = games.find((g) => g.id === id);
+    if (had) { await saveGame(id, patch); setGames((gs) => gs.map((g) => (g.id === id ? { ...g, ...patch } : g))); }
+    else { await addGames([patch]); setGames((gs) => [...gs, { ...patch, plays: 0, focus: [] }]); }
+    ensureFilmBox(patch.cfbdGameId);
+    setMsg(`📺 TV copy ${j.existed ? "was already on this PC" : `downloaded (${((j.bytes || 0) / 1e9).toFixed(1)} GB)`} → ${patch.name}`);
+  };
+  useEffect(() => {
+    tvJobs.filter((j) => j.state === "done" && !placed.current.has(j.id)).forEach((j) => {
+      const season = String(j.meta?.season || "");
+      if (!schedules[season]) return; // the schedule isn't loaded yet — next pass
+      placed.current.add(j.id);
+      const id = filmIdFor(j.file, j.folder, games);
+      const had = games.find((g) => g.id === id);
+      if (had?.broadcast && had.cfbdGameId) return; // already on its game
+      placeTv(j).catch((e) => setMsg(`Couldn't put the TV copy on its game: ${e.message}`));
+    });
+  }, [tvJobs, schedules, games]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tv = {
+    jobs: tvJobs, helper,
+    recheck,
+    start: async (x, url, season) => {
+      const st = helper || (await recheck());
+      if (!st) throw new Error("The Film Helper isn't running on this PC.");
+      const job = await startTvCopy({ url, folder: tvFolderFor(season), file: tvFileName(x, schedules[season] || [], season), meta: { cfbdGameId: x.id, season: String(season) } });
+      setTvJobs((js) => [...js.filter((y) => y.id !== job.id), job]);
+      setMsg(`📺 Downloading the TV copy of ${matchup(x)}…`);
+    },
+    cancel: (id) => cancelTvCopy(id).then(() => listTvJobs().then(setTvJobs)).catch((e) => setMsg(e.message)),
+  };
   // Put a film file on a game by hand.
   const connect = async (g, x) => {
     const patch = { ...matchFields(x, "manual"), season: seasonFor(g) };
@@ -2224,7 +2338,7 @@ export default function FilmManager() {
         ))}
       </div>
       {tab === "progress" && <ProgressTab openPlayer={openPlayer} />}
-      {tab === "cut" && <CutTab games={games} setGames={setGames} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} wdPeople={wdPeople} schools={schools} openPlayer={openPlayer} schedules={schedules} onConnect={connect} onLink={linkFilm} onReview={startReview} />}
+      {tab === "cut" && <CutTab games={games} setGames={setGames} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} wdPeople={wdPeople} schools={schools} openPlayer={openPlayer} schedules={schedules} onConnect={connect} onLink={linkFilm} onReview={startReview} tv={tv} />}
       {tab === "players" && <PlayersTab games={games} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} wdPeople={wdPeople} filmPool={filmPool} who={who} setWho={setWho} review={review} preset={preset} />}
       {tab === "viewer" && <ViewerTab games={games} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} filmPool={filmPool} />}
       {tab === "hs" && <HsFilmTab root={root} access={access} onAllow={allow} wdPeople={wdPeople} filmPool={filmPool} />}

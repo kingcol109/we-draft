@@ -363,6 +363,45 @@ function LuluCheck() {
 }
 
 // ── Setup ────────────────────────────────────────────────────────────
+// We-Draft X invite links (/x?invite=CODE) — X is sold only through these.
+function XInvites() {
+  const [list, setList] = useState(null);
+  const [note, setNote] = useState("");
+  const [uses, setUses] = useState(1);
+  const [made, setMade] = useState(null);
+  const [err, setErr] = useState(null);
+  const load = useCallback(() => shopAdmin("listXInvites").then((r) => setList(r.invites)).catch((e) => setErr(e.message)), []);
+  useEffect(() => { load(); }, [load]);
+  const copy = (url) => navigator.clipboard?.writeText(url).catch(() => {});
+  const make = async () => {
+    setErr(null);
+    try { const r = await shopAdmin("createXInvite", { note, maxUses: uses }); setMade(r.url); copy(r.url); setNote(""); load(); }
+    catch (e) { setErr(e.message); }
+  };
+  const toggle = async (i) => { try { await shopAdmin("setXInvite", { code: i.code, active: !i.active }); load(); } catch (e) { setErr(e.message); } };
+  return (
+    <div style={{ marginTop: 14, fontFamily: BODY, fontSize: 13 }}>
+      <b>We-Draft X invite links</b> <span style={{ color: "#667" }}>— X is only sold through these.</span>
+      <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Who it's for (only you see this)" style={{ flex: 1, minWidth: 200, padding: "6px 8px", fontSize: 13 }} />
+        <label>Uses <input type="number" min={1} max={100} value={uses} onChange={(e) => setUses(e.target.value)} style={{ width: 56, padding: "6px 6px", fontSize: 13 }} /></label>
+        <button onClick={make} style={smallBtn("primary")}>MAKE LINK</button>
+      </div>
+      {made && <div style={{ marginTop: 6, color: "#1e7d32" }}>Copied: {made}</div>}
+      {err && <Msg msg={{ ok: false, text: err }} />}
+      {list?.map((i) => (
+        <div key={i.code} style={{ display: "flex", gap: 10, alignItems: "center", padding: "6px 0", borderBottom: "1px solid #eef1f5", opacity: i.active ? 1 : 0.5 }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b>{i.note || "—"}</b> <span style={{ color: "#667" }}>{i.url}</span></span>
+          <span style={{ color: "#667", whiteSpace: "nowrap" }}>{i.uses}/{i.maxUses} used</span>
+          <button onClick={() => copy(i.url)} style={smallBtn()}>COPY</button>
+          <button onClick={() => toggle(i)} style={smallBtn(i.active ? "danger" : "")}>{i.active ? "TURN OFF" : "TURN ON"}</button>
+        </div>
+      ))}
+      {list && !list.length && <div style={{ color: "#667", marginTop: 6 }}>No links yet.</div>}
+    </div>
+  );
+}
+
 function SetupTab() {
   const [s, setS] = useState(null);
   const [err, setErr] = useState(null);
@@ -405,6 +444,27 @@ function SetupTab() {
         </button>
         <button onClick={load} style={smallBtn()}>RECHECK</button>
       </div>
+      {c.stripeSecretKey && (
+        <div style={{ marginTop: 16, paddingTop: 12, borderTop: "2px solid #eef1f5" }}>
+          <div style={{ fontFamily: BODY, fontSize: 14, fontWeight: 900, marginBottom: 4 }}>Memberships — We-Draft+ $10/mo · We-Draft X $25/mo · 30-day free trial</div>
+          {check(!!s.memberships?.prices?.plus, "We-Draft+ price", s.memberships?.prices?.plus || "not created")}
+          {check(!!s.memberships?.prices?.x, "We-Draft X price", s.memberships?.prices?.x || "not created")}
+          {check(!!s.memberships?.portalConfigId, "Membership customer portal", s.memberships?.portalConfigId || "not created")}
+          {check(!!s.stripeWebhook && !s.stripeWebhook.missing.length, "Stripe webhook events",
+            !s.stripeWebhook ? `no endpoint for ${s.stripeWebhookUrl}` : s.stripeWebhook.missing.length ? `missing: ${s.stripeWebhook.missing.join(", ")}` : `all subscribed (${s.stripeWebhook.status})`)}
+          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+            <button disabled={!!busy} onClick={() => run("memb", "setupMemberships", {}, `Create (or update) the We-Draft+ and X products, prices and membership portal in Stripe (${c.stripeMode || "?"} mode)? Safe to run again.`)} style={smallBtn("primary")}>
+              {busy === "memb" ? "SETTING UP…" : s.memberships?.ready ? "UPDATE MEMBERSHIPS" : "SET UP MEMBERSHIPS"}
+            </button>
+            {s.stripeWebhook?.missing?.length > 0 && (
+              <button disabled={!!busy} onClick={() => run("events", "addStripeEvents", {}, `Add ${s.stripeWebhook.missing.length} event(s) to the Stripe webhook endpoint?`)} style={smallBtn("primary")}>
+                {busy === "events" ? "ADDING…" : "ADD MISSING WEBHOOK EVENTS"}
+              </button>
+            )}
+          </div>
+          <XInvites />
+        </div>
+      )}
       <LuluCheck />
       <div style={{ marginTop: 14, padding: "10px 12px", borderRadius: 8, background: "#fff7e8", fontFamily: BODY, fontSize: 12, color: "#6b4a00", lineHeight: 1.5 }}>
         In Printify, set this store&apos;s <b>Order approval</b> to <b>Manual</b>. New Printify stores auto-approve orders after 24 hours, which would send orders to production (and charge the store) without anyone pressing “Send to production”.

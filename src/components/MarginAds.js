@@ -21,6 +21,7 @@ import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/
 import HomageLogo from "../assets/homagelogo-sm.png"; // small copy: shown <=12px tall (full size stays for AdminSideGraphics)
 import { fetchAds, fetchCfbAds, fetchAdTeamLogos } from "../utils/siteSnapshots";
 import { cssRect, viewportCssWidth, viewportCssHeight } from "../utils/pageZoom";
+import { useAdFree } from "../utils/adFree";
 
 const SITE_BLUE = "#0055a5";
 const SITE_GOLD = "#f6a21d";
@@ -291,7 +292,10 @@ export function useMarginAdFit({ contentRef, horizontalPadding, isMobile, watch 
 // adTeamBranding is the selected team's nfl/schools doc, tagged with the
 // team it belongs to so brandingReady can tell a stale one (still the
 // previous team's colors) from the current one. ──
-export function useAdSelection({ enabled = true, preferTeam = "", preferSchool = "", schoolBranding = null }) {
+export function useAdSelection({ enabled: wanted = true, preferTeam = "", preferSchool = "", schoolBranding = null }) {
+  // We-Draft+ members: no ads, nothing fetched (utils/adFree.js).
+  const adFree = useAdFree();
+  const enabled = wanted && !adFree;
   const [allAds, setAllAds] = useState([]);
   const [adData, setAdData] = useState(null);
   const [schoolAd, setSchoolAd] = useState(null);
@@ -383,7 +387,7 @@ export function useAdSelection({ enabled = true, preferTeam = "", preferSchool =
   }, [adData?.Team, adData?.School, schoolBranding]);
 
   const brandingReady = !!adData && adTeamBranding?._for === (adData.Team || adData.School);
-  return { allAds, adData, setAdData, adTeamLogos, adVisible, adTeamBranding, brandingReady };
+  return { allAds, adData, setAdData, adTeamLogos, adVisible, adTeamBranding, brandingReady, adFree };
 }
 
 // The plain (picker) card — the left fixed rail, and on its own the inline
@@ -469,9 +473,9 @@ const AD_HOVER_CSS = `
 // instead of the fixed gutter rails — fills its container's width. Same
 // ad selection as MarginAds; renders nothing until an ad loads.
 export function SideRailAd({ isMobile, preferTeam = "", preferSchool = "", schoolBranding = null }) {
-  const { allAds, adData, setAdData, adTeamLogos, adVisible } =
+  const { allAds, adData, setAdData, adTeamLogos, adVisible, adFree } =
     useAdSelection({ enabled: !isMobile, preferTeam, preferSchool, schoolBranding });
-  if (isMobile || !adData) return null;
+  if (isMobile || adFree || !adData) return null;
   return (
     <>
       <style>{AD_HOVER_CSS}</style>
@@ -488,12 +492,12 @@ export function SideRailAd({ isMobile, preferTeam = "", preferSchool = "", schoo
 // dark: the dark card colors (Draft Sim). teamLogos: picker logos by NFL
 // abbreviation that win over the ads snapshot's (e.g. dark-ready ones).
 export default function MarginAds({ contentRef, isMobile, horizontalPadding = 60, preferTeam = "", preferSchool = "", schoolBranding = null, watch = [], dark = false, teamLogos = null }) {
-  const { allAds, adData, setAdData, adTeamLogos: snapshotLogos, adVisible, adTeamBranding } =
+  const { allAds, adData, setAdData, adTeamLogos: snapshotLogos, adVisible, adTeamBranding, adFree } =
     useAdSelection({ enabled: !isMobile, preferTeam, preferSchool, schoolBranding });
   const adTeamLogos = teamLogos ? { ...snapshotLogos, ...teamLogos } : snapshotLogos;
   const t = themeOf(dark);
   const fit = useMarginAdFit({ contentRef, horizontalPadding, isMobile, watch });
-  const showMarginAds = fit.show;
+  const showMarginAds = fit.show && !adFree;
 
   const MarginAd = ({ side }) => {
     if (!adData) return null;

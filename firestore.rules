@@ -273,6 +273,13 @@ service cloud.firestore {
       allow read: if true;
     }
 
+    // The Scouting Terminal's carry-over (scoutTerminal.js
+    // promoteProspectEvals) finds every user's prospect eval of one CFBD
+    // player with a collection-group query — admin only.
+    match /{path=**}/prospectEvals/{cfbdId} {
+      allow read: if isAdmin();
+    }
+
     match /schools/{school} { allow read, write: if true; }
     match /nfl/{team} { allow read, write: if true; }
     // NFLTeamPage.jsx's "Team Needs" vote — one doc per voter (real uid or
@@ -802,6 +809,29 @@ service cloud.firestore {
     // Full CFBD team rosters for the CFB team page's Roster tab — written
     // by scripts/syncCfbdRosters.js (admin SDK). Public read-only.
     match /cfbRosters/{teamId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    // We-Draft X data (scripts/buildXData.js — values shaped by admin-only
+    // inputs): X members (users.x, or the site's own account — utils/x.js
+    // X_UIDS) and admins only. Written by the builder (admin SDK).
+    match /xData/{id} {
+      allow read: if isAdmin() || (request.auth != null && (
+        request.auth.uid in ["pYSpX6IRyHdAlYpFP5NNbQ19ARI3"]
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("x", false) == true
+        // a card-free X trial, until it ends
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("xUntil", timestamp.value(0)) > request.time));
+      allow write: if false;
+    }
+    // Memberships (We-Draft+ / X, server/shop/memberships.js): the member
+    // reads their own; only the Stripe webhook (admin SDK) writes.
+    match /memberships/{uid} {
+      allow read: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      allow write: if false;
+    }
+    // A season's rosters, frozen (scripts/freezeCfbRosters.js) — the Film
+    // Assistant's game rosters, untouched by the transfer portal.
+    match /cfbRosterSeasons/{id} {
       allow read: if true;
       allow write: if isAdmin();
     }
@@ -1363,6 +1393,10 @@ service cloud.firestore {
                         && !("role" in request.resource.data) && !("verified" in request.resource.data)
                         && !("simBeta" in request.resource.data)
                         && !("chatBanned" in request.resource.data)
+                        && !("plus" in request.resource.data)
+                        && !("x" in request.resource.data)
+                        && !("plusUntil" in request.resource.data)
+                        && !("xUntil" in request.resource.data)
                         && validAvatar(request.resource.data.get("avatar", null)));
       // .get(field, default) rather than plain dot access — almost every
       // existing user doc predates this rule and has no `role`/`verified`
@@ -1377,6 +1411,13 @@ service cloud.firestore {
                         && request.resource.data.get("verified", null) == resource.data.get("verified", null)
                         && request.resource.data.get("simBeta", null) == resource.data.get("simBeta", null)
                         && request.resource.data.get("chatBanned", null) == resource.data.get("chatBanned", null)
+                        // We-Draft Plus (src/utils/plus.js) — set by an admin / the server only.
+                        && request.resource.data.get("plus", null) == resource.data.get("plus", null)
+                        // We-Draft X (src/utils/x.js) — same.
+                        && request.resource.data.get("x", null) == resource.data.get("x", null)
+                        // Card-free trial ends (server/shop/memberships.js) — same.
+                        && request.resource.data.get("plusUntil", null) == resource.data.get("plusUntil", null)
+                        && request.resource.data.get("xUntil", null) == resource.data.get("xUntil", null)
                         && validAvatar(request.resource.data.get("avatar", null)));
       allow delete: if isAdmin();
       // We-Draft Live follows + Feed settings (LivePage.js) — private to
@@ -1397,6 +1438,36 @@ service cloud.firestore {
         allow read, delete: if (request.auth != null && request.auth.uid == uid) || isAdmin();
         allow create, update: if ((request.auth != null && request.auth.uid == uid) || isAdmin())
                               && request.resource.data.get("email", "") == "";
+      }
+      // Scouting Terminal (src/utils/scoutTerminal.js, We-Draft Plus):
+      // evaluations of players not on We-Draft.com yet (keyed by CFBD
+      // athlete id), general notes per player, and unlimited archives.
+      // isAdmin(): the carry-over when an admin adds/links the player
+      // (promoteProspectEvals) moves these onto his new profile.
+      match /prospectEvals/{cfbdId} {
+        allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      }
+      match /scoutNotes/{key} {
+        allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      }
+      // Scouting Terminal player lists (utils/scoutTerminal.js saveList).
+      match /scoutLists/{listId} {
+        allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      }
+      // We-Draft+ grading (src/utils/plusGrading.js): the member's grading
+      // type + trait systems, and each player's trait ratings / score / NFL fits.
+      match /plusSettings/{docId} {
+        allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      }
+      match /plusGrades/{playerKey} {
+        allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      }
+      // We-Draft X 0–100 ratings (src/utils/x.js) — private to the member.
+      match /xRatings/{playerKey} {
+        allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      }
+      match /evalArchive/{archiveId} {
+        allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
       }
       match /nflEvaluations/{slug} {
         allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();

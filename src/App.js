@@ -113,6 +113,8 @@ const DynastySim = lazy(() => import("./pages/DynastySim"));
 
 // Whiteboard
 const Whiteboard = lazy(() => import("./pages/Whiteboard"));
+// Scouting Terminal — We-Draft Plus (pages/ScoutingTerminal.jsx).
+const ScoutingTerminal = lazy(() => import("./pages/ScoutingTerminal"));
 
 // Draft
 const DraftPage = lazy(() => import("./pages/DraftPage"));
@@ -189,6 +191,11 @@ const CookiePolicy = lazy(() => import("./pages/CookiePolicy"));
 // Shared fallback while a route's chunk downloads — same full-page spinner
 // convention every page already uses for its own data loading, so a route
 // switch doesn't introduce a visually distinct new "loading" look.
+// The terminal moved to /plus (2026-12-05); old links keep their ?p=… / ?mode=….
+function TerminalRedirect() {
+  return <Navigate to={`/plus${window.location.search}`} replace />;
+}
+
 const RouteFallback = () => <LoadingSpinner label="Loading" size={56} minHeight="calc(60vh / var(--pz, 1))" />;
 
 function App() {
@@ -228,6 +235,12 @@ function App() {
             <Route path="/broadcast/ontheclock" element={<BroadcastOnTheClockPage />} />
             <Route path="/broadcast/:slug" element={<BroadcastPage />} />
             <Route path="/sim" element={<SimRoute><SimPage /></SimRoute>} />
+            {/* Scouting Terminal (We-Draft+) — its own top bar, no site navbar;
+                AuthModal for its Sign in. */}
+            {/* We-Draft+ (fans) at /plus, We-Draft X (professionals) at /x — the same terminal. */}
+            <Route path="/plus" element={<><ScrollToTop /><AuthModal /><ScoutingTerminal key="plus" product="plus" /></>} />
+            <Route path="/x" element={<><ScrollToTop /><AuthModal /><ScoutingTerminal key="x" product="x" /></>} />
+            <Route path="/terminal" element={<TerminalRedirect />} />
 
             {/* All other routes — wrapped with Navbar */}
             <Route path="*" element={<MainLayout />} />

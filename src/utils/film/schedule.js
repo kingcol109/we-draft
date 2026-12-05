@@ -69,7 +69,18 @@ export function filmName(fg) {
   if (!fg) return "";
   if (!fg.cfbdGameId) return fg.offense && fg.defense ? `${fg.season ? `${fg.season} · ` : ""}${fg.offense} O vs ${fg.defense} D` : String(fg.file || "").replace(/\.[^.]+$/, "");
   const g = { week: fg.week, type: fg.seasonType, home: fg.home, away: fg.away, neutral: fg.neutral };
-  return [fg.season, weekLabel(g), fmtDate(fg.date), `${matchup(g)} — ${cfbdTeam(fg.offense)} offense`].filter(Boolean).join(" · ");
+  return [fg.season, weekLabel(g), fmtDate(fg.date), `${matchup(g)} — ${fg.broadcast ? "TV copy" : `${cfbdTeam(fg.offense)} offense`}`].filter(Boolean).join(" · ");
+}
+// A TV copy's file name: "9- 2025 North Dakota State vs South Dakota State (TV).mp4"
+// (away vs home). No parentheses in a team name ("Miami (OH)" → "Miami OH" — a
+// trailing "(…)" is a tag; teamKey ignores them). A rematch gets the tag
+// matchGame needs to tell them apart.
+const fileTeam = (t) => String(t || "").replace(/[()]/g, "").replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim();
+export function tvFileName(g, games, season) {
+  const pair = (x) => [teamKey(x.home), teamKey(x.away)].sort().join("|");
+  const rematch = (games || []).filter((x) => pair(x) === pair(g)).length > 1;
+  const tag = !rematch ? "" : g.type === "postseason" ? " (PLAYOFF)" : isTitleGame(g) ? " (CONFERENCE CHAMPIONSHIP GAME)" : "";
+  return `${g.week}- ${season} ${fileTeam(g.away)} vs ${fileTeam(g.home)}${tag} (TV).mp4`;
 }
 // The fields a match writes onto a film game.
 export const matchFields = (g, how = "auto") => ({
@@ -108,8 +119,9 @@ export function filmWeeks(games, films, onlyTeams = null) {
     const wk = weekLabel(g);
     if (!weeks.has(wk)) weeks.set(wk, []);
     const sides = byGame[g.id] || [];
-    const side = (team) => sides.find((f) => teamKey(f.offense) === teamKey(team)) || null;
-    weeks.get(wk).push({ game: g, away: side(g.away), home: side(g.home) });
+    const side = (team) => sides.find((f) => !f.broadcast && teamKey(f.offense) === teamKey(team)) || null;
+    // tv: the game's TV copy — both sides of the ball, its own group.
+    weeks.get(wk).push({ game: g, away: side(g.away), home: side(g.home), tv: sides.find((f) => f.broadcast) || null });
   });
   return [...weeks.entries()].map(([label, rows]) => ({ label, rows }));
 }

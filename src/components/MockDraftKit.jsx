@@ -493,7 +493,7 @@ export const MOCK_CARD_CSS = `
 // height while the ad loads so the page doesn't jump.
 export function PhoneAd({ isMobile, preferTeam = "" }) {
   const ad = useAdSelection({ enabled: isMobile, preferTeam });
-  if (!isMobile) return null;
+  if (!isMobile || ad.adFree) return null;
   return (
     <div style={{ margin: "4px 0 16px" }}>
       {ad.adData ? (

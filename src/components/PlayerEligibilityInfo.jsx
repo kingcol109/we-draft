@@ -488,7 +488,9 @@ export function useCareerPath(player, espnId, draft) {
       };
     }),
   ];
-  return { rows, hometown, born, age };
+  // Still fetching a school's logo (useSchools: unknown → absent, missing → null).
+  const pending = [...stops.map((s) => s.School), ...pastCommits].filter(Boolean).some((s) => !(s in brands));
+  return { rows, hometown, born, age, pending };
 }
 
 function InfoBody({ answers, text, facts, factRows, rows, heading, player, color1, isMobile }) {

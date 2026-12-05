@@ -1,4 +1,4 @@
-import { gameIdOf, isFilmFolder, parseGameName, seasonOf, teamName } from "./library";
+import { gameIdOf, isFilmFolder, isTvFolder, parseGameName, seasonOf, teamName } from "./library";
 import { legacyCuts, sameCut } from "./legacy";
 import { washAt, cropOf } from "../../components/film/FilmPlayer";
 
@@ -20,6 +20,13 @@ describe("film library names", () => {
     expect(teamName("EAST TEXAS A&M")).toBe("East Texas A&M");
     expect(parseGameName("12- 2026 Nebraska O vs Ohio State.mp4")).toEqual({ offense: "Nebraska", defense: "Ohio State" });
     expect(parseGameName("10- 2026 Oregon O vs Ohio State.mp4")).toEqual({ offense: "Oregon", defense: "Ohio State" });
+  });
+  test("a TV copy is one file for both sides of the ball", () => {
+    expect(parseGameName("9- 2026 Montana vs Montana State (TV).mp4")).toEqual({ offense: "Montana", defense: "Montana State", broadcast: true });
+    expect(isTvFolder("TV 2026")).toBe(true);
+    expect(isTvFolder("TV Shows")).toBe(false);
+    expect(parseGameName("9- 2026 South Dakota State vs North Dakota State (BROADCAST).mp4")).toEqual({ offense: "South Dakota State", defense: "North Dakota State", broadcast: true });
+    expect(parseGameName("15- 2026 Montana vs Montana State (PLAYOFF) (BROADCAST).mp4")).toEqual({ offense: "Montana", defense: "Montana State", note: "playoff", broadcast: true });
   });
   test("a game's id is its file name", () => {
     expect(gameIdOf("FLORIDA STATE O VS. EAST TEXAS A&M D.mp4")).toBe("florida-state-o-vs-east-texas-aandm-d");

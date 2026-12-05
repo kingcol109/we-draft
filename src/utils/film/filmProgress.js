@@ -55,7 +55,7 @@ export function teamNeeds(list, games = []) {
   });
   return [...groups.values()].map((gp) => {
     const tk = teamKey(gp.school);
-    const mine = games.filter((g) => teamKey(gp.side === "offense" ? g.offense : g.defense) === tk);
+    const mine = games.filter((g) => (g.broadcast ? [g.offense, g.defense] : [gp.side === "offense" ? g.offense : g.defense]).some((t) => teamKey(t) === tk));
     return { ...gp, best: Math.min(...gp.players.map((p) => p.g)), library: { games: mine.length, cut: mine.filter((g) => (g.plays || 0) > 0).length } };
   }).sort((a, b) => b.players.length - a.players.length || a.best - b.best);
 }

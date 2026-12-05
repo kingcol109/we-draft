@@ -105,6 +105,12 @@ export async function linkRosterPlayer(p, roster, wdId, slug) {
     wedraftPlayerId: wdId, wedraftSlug: slug, mappingStatus: "verified", mappingSource: "admin",
     updatedAt: serverTimestamp(),
   }, { merge: true });
+  // Scouting Terminal evaluations of him from before he had a profile carry
+  // over to it (utils/scoutTerminal.js). A failure here never blocks the add.
+  await import("../utils/scoutTerminal")
+    .then(({ promoteProspectEvals }) => promoteProspectEvals(p.id, wdId, `${p.first || ""} ${p.last || ""}`.trim()))
+    .then((n) => { if (n) console.log(`Scouting Terminal: carried ${n} evaluation(s) over to ${slug}.`); })
+    .catch((e) => console.error("Scouting Terminal carry-over:", e));
   if (!roster) return null;
   const players = roster.players.map((x) => (String(x.id) === String(p.id) ? { ...x, slug } : x));
   await setDoc(doc(db, "cfbRosters", roster.id), { players }, { merge: true });

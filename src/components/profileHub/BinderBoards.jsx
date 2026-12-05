@@ -13,21 +13,24 @@
 // takes over the tab.
 import { useEffect, useMemo, useRef, useState } from "react";
 import LoadingSpinner from "../LoadingSpinner";
-import PrintRoot, { printAs } from "../print/PrintRoot";
+import PrintRoot, { printWhenReady } from "../print/PrintRoot";
 import { Seg } from "../print/LayoutControls";
 import { BoardListPage, paginate } from "../print/BoardListPages";
 import { BOARD_POSITIONS, loadBoardList, loadSnapshotExtras } from "../../utils/boardLists";
 import { FORMATS } from "../../utils/printLayouts";
+import { usePrintTheme } from "../print/printTheme";
 import { PUBLIC_PROSPECT_YEARS } from "../../utils/prospectYears";
 
-const BLUE = "#0055a5";
-const BODY = "Arial, sans-serif";
 const F = FORMATS.personal;
-const label = { fontSize: 10, fontWeight: 900, color: "#6b7686", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4, display: "block" };
 // Whiteboard classes (pages/Whiteboard.js) that are public.
 const CLASSES = PUBLIC_PROSPECT_YEARS.filter((y) => ["2027", "2028"].includes(y));
 
 export default function BinderBoards({ uid, evals, isMobile, bw, card, btn, section, onPreview }) {
+  // Light, or the terminal's dark (print/printTheme.js).
+  const P = usePrintTheme();
+  const BLUE = P.accent;
+  const BODY = P.font;
+  const label = { fontSize: 10, fontWeight: 900, color: P.label, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4, display: "block" };
   const [building, setBuilding] = useState(false);
   const [cls, setCls] = useState(CLASSES[0] || "2027");
   const [source, setSource] = useState("mine");
@@ -79,7 +82,7 @@ export default function BinderBoards({ uid, evals, isMobile, bw, card, btn, sect
     return section("boards", "📋 Board Lists", "Print a board round by round or position by position — yours from your Whiteboard, or the community's.", (
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <button type="button" onClick={open} style={btn(true)}>➕ Create a board list</button>
-        <span style={{ fontSize: 12, color: "#667", fontFamily: BODY }}>Pick the class, board and layout next to the preview.</span>
+        <span style={{ fontSize: 12, color: P.sub, fontFamily: BODY }}>Pick the class, board and layout next to the preview.</span>
       </div>
     ));
   }
@@ -88,13 +91,13 @@ export default function BinderBoards({ uid, evals, isMobile, bw, card, btn, sect
   const user = source === "mine";
   const options = (
     <div style={{ ...card, padding: 14, display: "grid", gap: 12, alignContent: "start" }}>
-      <span style={{ ...label, marginBottom: 0, color: "#0b1a2e", fontSize: 11 }}>Board list</span>
+      <span style={{ ...label, marginBottom: 0, color: P.ink2, fontSize: 11 }}>Board list</span>
       {CLASSES.length > 1 && <div><span style={label}>Draft class</span><Seg value={cls} onChange={setCls} options={CLASSES.map((y) => [y, y])} /></div>}
       <div><span style={label}>Board</span><Seg value={source} onChange={setSource} options={[["mine", "My Whiteboard"], ["community", "Community"]]} /></div>
       <div><span style={label}>Organize</span><Seg value={by} onChange={setBy} options={[["round", "By round"], ["position", "By position"]]} /></div>
       <div>
         <span style={label}>Positions</span>
-        <select value={pos} onChange={(e) => setPos(e.target.value)} style={{ width: "100%", border: "2px solid #d8e0ea", borderRadius: 8, padding: "7px 9px", fontSize: isMobile ? 16 : 13, fontFamily: BODY, fontWeight: 700 }}>
+        <select value={pos} onChange={(e) => setPos(e.target.value)} style={{ width: "100%", border: `2px solid ${P.inputBorder}`, borderRadius: 8, padding: "7px 9px", fontSize: isMobile ? 16 : 13, fontFamily: BODY, fontWeight: 700, background: P.inputBg, color: P.inputInk }}>
           <option value="ALL">All positions</option>
           {BOARD_POSITIONS.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
@@ -106,7 +109,7 @@ export default function BinderBoards({ uid, evals, isMobile, bw, card, btn, sect
         </div>
       )}
       <div><span style={label}>Style</span><Seg value={style} onChange={setStyle} options={[["compact", "Compact"], ["snapshot", "Snapshot"]]} /></div>
-      <div style={{ fontSize: 11, color: "#667", fontFamily: BODY, lineHeight: 1.45 }}>
+      <div style={{ fontSize: 11, color: P.sub, fontFamily: BODY, lineHeight: 1.45 }}>
         {style === "snapshot" ? "Snapshot: a bigger look at each player — headshot, size and top strengths." : "Compact: one line a player."}
         {by === "position" ? " Each position starts a new page." : ""}
       </div>
@@ -118,16 +121,16 @@ export default function BinderBoards({ uid, evals, isMobile, bw, card, btn, sect
     <div style={{ display: "grid", gap: 14 }}>
       <div style={{ ...card, padding: isMobile ? 14 : 18, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <button type="button" onClick={close} style={btn(false)}>← Back</button>
-        <div style={{ fontSize: 13, color: "#556", fontFamily: BODY, fontWeight: 700 }}>
+        <div style={{ fontSize: 13, color: P.sub2, fontFamily: BODY, fontWeight: 700 }}>
           {!list ? "Building your board…" : ready ? `${list.title} · ${pages.length} page${pages.length === 1 ? "" : "s"}` : list.empty}
         </div>
-        <button type="button" onClick={() => printAs(`${list.title} - ${by === "round" ? "Round by Round" : "Position by Position"}${style === "snapshot" ? " (Snapshot)" : ""}`)} disabled={!ready} style={{ ...btn(true, !ready), marginLeft: "auto" }}>🖨️ Print</button>
+        <button type="button" onClick={() => printWhenReady(`${list.title} - ${by === "round" ? "Round by Round" : "Position by Position"}${style === "snapshot" ? " (Snapshot)" : ""}`)} disabled={!ready} style={{ ...btn(true, !ready), marginLeft: "auto" }}>🖨️ Print</button>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "270px minmax(0, 1fr)", gap: 14, alignItems: "start" }}>
         {options}
         <div ref={stageRef} style={{ display: "grid", gap: 22, justifyItems: "center", minWidth: 0 }}>
           {!list && <LoadingSpinner size={32} minHeight="30vh" />}
-          {list && !ready && <div style={{ ...card, padding: 18, fontSize: 14, color: "#556", fontFamily: BODY, justifySelf: "stretch" }}>{list.empty}</div>}
+          {list && !ready && <div style={{ ...card, padding: 18, fontSize: 14, color: P.sub2, fontFamily: BODY, justifySelf: "stretch" }}>{list.empty}</div>}
           {ready && pages.map((items, i) => (
             <div key={i} style={{ width: F.w * scale, height: F.h * scale, boxShadow: "0 6px 24px rgba(10,20,40,.18)", overflow: "hidden" }}>
               <div style={{ width: F.w, height: F.h, transform: `scale(${scale})`, transformOrigin: "top left" }}>

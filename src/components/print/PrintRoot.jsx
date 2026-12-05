@@ -33,6 +33,21 @@ export function printAs(name) {
   setTimeout(restore, 1000); // browsers that don't fire afterprint (print() blocks until the dialog closes)
 }
 
+// Print once the pages are really ready: no block still loading (a
+// data-wd-pending marker, e.g. the Career Path's school logos) and every
+// picture in. Gives up waiting after `ms` and prints what's there.
+export async function printWhenReady(name, ms = 8000) {
+  const end = Date.now() + ms;
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  while (Date.now() < end) {
+    const root = document.querySelector(".wd-print-root");
+    const busy = root && (root.querySelector("[data-wd-pending]") || [...root.querySelectorAll("img")].some((i) => !i.complete));
+    if (!busy) break;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  printAs(name);
+}
+
 export default function PrintRoot({ pageSize, children }) {
   if (typeof document === "undefined") return null;
   return ReactDOM.createPortal(

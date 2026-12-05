@@ -20,14 +20,11 @@ import { GRADE_SCALE, GRADE_LABELS, gradeLabel } from "./gradeScale";
 import { championSeasons, stopSpan } from "./careerStops";
 import { fetchEspnCareer } from "../components/PlayerEspnStats";
 import { fetchNflBranding } from "./draftProfileData";
+import { isPlus } from "./plus";
 
 // Profile → My Binder (components/profileHub/MyBinderTab.jsx) is for
-// We-Draft Plus members — membership isn't built yet, so for now only the
-// site's own account has it. When Plus exists, check membership here.
-const BINDER_UIDS = [
-  "pYSpX6IRyHdAlYpFP5NNbQ19ARI3", // King Cold Sports
-];
-export const canUseBinder = (uid) => !!uid && BINDER_UIDS.includes(uid);
+// We-Draft Plus members (utils/plus.js).
+export const canUseBinder = (uid, profile) => isPlus(uid, profile);
 
 export const PX_PER_IN = 96;
 export const BLEED = 0.125 * PX_PER_IN; // 12
@@ -86,7 +83,11 @@ export const DEFAULT_EVAL_LAYOUT = {
 // 3-hole punch), no page numbers. Its own layout, same blocks.
 export const DEFAULT_PERSONAL_LAYOUT = {
   ...DEFAULT_EVAL_LAYOUT,
-  rankSource: "mine", // a user's own page's Ranks: "mine" (their grades) | "whiteboard"
+  rankSource: "mine", // (old setting — replaced by rankFrom)
+  // A user's own page's Ranks (user, 2026-12-05: "pull from whiteboard first
+  // if none then the way it does now"): "auto" Whiteboard, else their grades ·
+  // "whiteboard" · "grades".
+  rankFrom: "auto",
   pageVersion: "mine", // which version pages start as in My Binder: "mine" | "community" | "blank"
   reportsCount: 1,
   reportLines: 60,

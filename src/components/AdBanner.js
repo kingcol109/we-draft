@@ -18,6 +18,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import HomageLogo from "../assets/homagelogo-sm.png"; // small copy: shown <=12px tall (full size stays for AdminSideGraphics)
 import { sanitizeUrl, isCfbAd, NFL_TEAM_ABBRS, teamNameFromAbbr } from "./MarginAds";
+import { useAdFree } from "../utils/adFree";
 
 const SITE_BLUE = "#0055a5";
 const SITE_GOLD = "#f6a21d";
@@ -116,7 +117,8 @@ const img = (src, style, alt = "") => (
 );
 
 export default function AdBanner({ ad, branding, label, isMobile, visible = true }) {
-  if (!ad?.Link) return null;
+  const adFree = useAdFree();
+  if (adFree || !ad?.Link) return null;
   const { c1, c2, wordmark, logo, kicker, headline, sub } = bannerTheme(ad, branding, label);
 
   return (
@@ -231,7 +233,8 @@ export const MOBILE_AD_HEIGHT = 158;
 const MOBILE_IMG_WIDTH = Math.round(MOBILE_AD_HEIGHT * (1600 / 1920));
 
 export function MobileAdCard({ ad, branding, label, allAds = [], onPick, visible = true }) {
-  if (!ad?.Link) return null;
+  const adFree = useAdFree();
+  if (adFree || !ad?.Link) return null;
   const { c1, c2, wordmark, logo, headline } = bannerTheme(ad, branding, label);
   const href = sanitizeUrl(ad.Link);
   const teams = NFL_TEAM_ABBRS.filter((abbr) => allAds.some((a) => a.Team === abbr));

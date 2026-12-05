@@ -81,7 +81,37 @@ async function setup(db) {
   }
   out.printifyWebhookUrl = `${SITE_URL}/api/printify-webhook`;
   out.stripeWebhookUrl = `${SITE_URL}/api/stripe-webhook`;
+  if (status.stripeSecretKey) {
+    // Memberships (We-Draft+ / X): prices + portal, and the webhook's events.
+    try { out.memberships = await require("./memberships").setupStatus(db); }
+    catch (e) { out.errors.push(`Memberships: ${e.message}`); }
+    try {
+      const eps = (await require("./stripe").getStripe().webhookEndpoints.list({ limit: 20 })).data;
+      const ep = eps.find((w) => w.url === out.stripeWebhookUrl);
+      out.stripeWebhook = ep
+        ? { id: ep.id, status: ep.status, missing: ep.enabled_events.includes("*") ? [] : STRIPE_EVENTS.filter((e) => !ep.enabled_events.includes(e)) }
+        : null;
+    } catch (e) { out.errors.push(`Stripe webhooks: ${e.message}`); }
+  }
   return out;
+}
+
+// Every event server/shop/stripeWebhook.js handles.
+const STRIPE_EVENTS = [
+  "checkout.session.completed", "checkout.session.expired", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",
+  "charge.refunded", "charge.dispute.created", "invoice.paid", "invoice.payment_failed",
+  "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted",
+];
+// Adds the missing ones to the existing endpoint (its signing secret stays).
+async function addStripeEvents() {
+  const stripe = require("./stripe").getStripe();
+  const url = `${SITE_URL}/api/stripe-webhook`;
+  const ep = (await stripe.webhookEndpoints.list({ limit: 20 })).data.find((w) => w.url === url);
+  if (!ep) throw userError(404, `No Stripe webhook endpoint for ${url}. Create it in the Stripe dashboard first.`);
+  if (ep.enabled_events.includes("*")) return { added: [] };
+  const added = STRIPE_EVENTS.filter((e) => !ep.enabled_events.includes(e));
+  if (added.length) await stripe.webhookEndpoints.update(ep.id, { enabled_events: [...ep.enabled_events, ...added] });
+  return { added };
 }
 
 async function registerPrintifyWebhooks() {
@@ -119,6 +149,12 @@ async function handle(db, action, body) {
     case "importProducts": return catalog.importProducts(db, { printifyProductIds: body.printifyProductIds || null, hidden: !!body.hidden });
     case "updateProduct": await catalog.updateProductSettings(db, body.id, body); return { ok: true };
     case "setup": return setup(db);
+    case "setupMemberships": return require("./memberships").setupMemberships(db);
+    case "addStripeEvents": return addStripeEvents();
+    case "createXInvite": return require("./memberships").createXInvite(db, body);
+    case "listXInvites": return require("./memberships").listXInvites(db);
+    case "setXInvite": return require("./memberships").setXInvite(db, body);
+    case "membershipStats": return require("./memberships").membershipStats(db);
     case "registerWebhooks": return registerPrintifyWebhooks();
     case "luluCheck": return { lulu: await lulu.checkConnection() };
     default: throw userError(400, "Unknown action.");

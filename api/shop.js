@@ -8,6 +8,10 @@
 //   POST { action: "contribute", amountCents, recurring, email }
 //   POST { action: "myHistory" }        (signed in) own orders + contributions
 //   POST { action: "billingPortal" }    (signed in) Stripe portal for own subscription
+//   POST { action: "membershipInfo", invite? }  plans, trial eligibility, open?, X invite ok? (+ own membership)
+//   POST { action: "subscribe", plan, invite? }  (signed in) We-Draft+ / X checkout (X: invite link only), or a plan switch
+//   POST { action: "startTrial", plan, invite? }  (signed in) 30 days free, no card
+//   POST { action: "membershipPortal" } (signed in) manage / cancel the membership
 //
 // Open to everyone (no sign-in needed to buy); a valid Firebase ID token
 // (Authorization: Bearer …) attaches the purchase to that account. Server
@@ -86,6 +90,29 @@ module.exports = async function handler(req, res) {
         const user = await requireUser(req);
         const { billingPortal } = require("../server/shop/contributions");
         return res.status(200).json(await billingPortal(db, user.uid));
+      }
+      case "membershipInfo": {
+        const user = await optionalUser(req);
+        const { membershipInfo } = require("../server/shop/memberships");
+        return res.status(200).json(await membershipInfo(db, user?.uid || null, body.invite));
+      }
+      case "subscribe": {
+        await rateLimit(db, req, "subscribe", 10, 600);
+        const user = await requireUser(req);
+        const { createMembershipCheckout } = require("../server/shop/memberships");
+        return res.status(200).json(await createMembershipCheckout(db, body, user));
+      }
+      case "startTrial": {
+        await rateLimit(db, req, "trial", 5, 600);
+        const user = await requireUser(req);
+        const { startTrial } = require("../server/shop/memberships");
+        return res.status(200).json(await startTrial(db, body, user));
+      }
+      case "membershipPortal": {
+        await rateLimit(db, req, "portal", 10, 600);
+        const user = await requireUser(req);
+        const { membershipPortal } = require("../server/shop/memberships");
+        return res.status(200).json(await membershipPortal(db, user.uid));
       }
       default:
         return res.status(400).json({ error: "Unknown action." });

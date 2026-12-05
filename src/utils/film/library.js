@@ -72,6 +72,9 @@ export async function rootAccess(h, ask = false) {
 // ── Names ──
 // The film folders: All-22 folders ("Al22 2026", "All22 2024", "All22 store").
 export const isFilmFolder = (name) => /^a[l1]{1,2}\s*-?\s*22\b/i.test(String(name || "").trim());
+// TV copies' folders: "TV 2026" (scripts/film-fetch/server.mjs saves them there).
+export const isTvFolder = (name) => /^tv\s+(copies\s+)?20\d\d$/i.test(String(name || "").trim());
+export const tvFolderFor = (season) => `TV ${season}`;
 // A folder's season: the year in its name — "All22 store" is the 2025
 // season's film (user, 2026-11-25).
 const FOLDER_SEASONS = { "all22 store": "2025" };
@@ -94,18 +97,26 @@ export function teamName(raw) {
 // "FLORIDA STATE O VS. CLEMSON D (1).mp4" → { offense: "Florida State", defense: "Clemson" }.
 // Also the numbered style: "12- 2026 Nebraska O vs Ohio State.mp4" (week, season, no trailing D).
 // A tag in parentheses — "(PLAYOFF)", "(CONFERENCE CHAMPIONSHIP GAME)" — comes back as note.
+// A TV copy (user, 2026-12-05: "tv copies show both sides of the ball") —
+// tagged "(TV)" / "(TV COPY)" / "(BROADCAST)", or in a "TV {season}" folder —
+// is one file with BOTH teams' offense: broadcast: true, "away vs home" in
+// offense / defense. Its own group on a game, beside the two All-22 sides.
 export function parseGameName(file) {
   let base = String(file || "").replace(/\.[^.]+$/, "").replace(/^\d{1,2}\s*-\s*/, "").replace(/^20\d\d\s+/, "").trim();
   let note = "";
+  let broadcast = false;
   for (let m = base.match(/\s*\(([^)]*)\)\s*$/); m; m = base.match(/\s*\(([^)]*)\)\s*$/)) {
-    if (!/^\d+$/.test(m[1].trim())) note = note || m[1].trim().toLowerCase();
+    const tag = m[1].trim();
+    if (/^(broadcast|tv( copy)?)$/i.test(tag)) broadcast = true;
+    else if (!/^\d+$/.test(tag)) note = note || tag.toLowerCase();
     base = base.slice(0, m.index).trim();
   }
+  const extra = { ...(note ? { note } : {}), ...(broadcast ? { broadcast: true } : {}) };
   const m = base.match(/^(.*?)\s+O\s+VS[.-]?\s*(.*?)(?:\s+D)?$/i);
-  if (m) return { offense: teamName(m[1]), defense: teamName(m[2]), ...(note ? { note } : {}) };
+  if (m) return { offense: teamName(m[1]), defense: teamName(m[2]), ...extra };
   const v = base.match(/^(.*?)\s+(?:VS\.?|AT|@)\s+(.*)$/i);
-  if (v) return { offense: teamName(v[1]), defense: teamName(v[2]), ...(note ? { note } : {}) };
-  return { offense: "", defense: "" };
+  if (v) return { offense: teamName(v[1]), defense: teamName(v[2]), ...extra };
+  return { offense: "", defense: "", ...extra };
 }
 // A game's id: its file name, slugged (unique — one file, one name, one place).
 export const gameIdOf = (file) => String(file || "").replace(/\.[^.]+$/, "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -136,8 +147,8 @@ export function resolveIds(found, games = []) {
 // The film folders right under the root (and the root itself if it is one).
 export async function filmFolders(root) {
   const out = [];
-  if (isFilmFolder(root.name)) out.push({ name: root.name, handle: root });
-  for await (const [n, h] of root.entries()) if (h.kind === "directory" && isFilmFolder(n)) out.push({ name: n, handle: h });
+  if (isFilmFolder(root.name) || isTvFolder(root.name)) out.push({ name: root.name, handle: root });
+  for await (const [n, h] of root.entries()) if (h.kind === "directory" && (isFilmFolder(n) || isTvFolder(n))) out.push({ name: n, handle: h });
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 // Every MP4 in the film folders (and one level of subfolders): [{ id, file, folder, handle }].

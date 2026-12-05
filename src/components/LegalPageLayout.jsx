@@ -79,6 +79,8 @@ export default function LegalPageLayout({ title, description, lastUpdated, intro
                     <li key={j} style={{ fontSize: "14.5px", lineHeight: 1.7, color: "#333" }}>{item}</li>
                   ))}
                 </ul>
+              ) : block.type === "h" ? (
+                <h3 key={i} style={{ fontSize: "15px", fontWeight: 900, color: "#111", margin: "20px 0 6px" }}>{block.text}</h3>
               ) : (
                 <p key={i} style={{ fontSize: "14.5px", lineHeight: 1.7, color: "#333", margin: "0 0 14px" }}>
                   {block.text}

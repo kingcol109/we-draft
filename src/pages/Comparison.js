@@ -2072,7 +2072,7 @@ export default function Comparison() {
               </div>
 
               {/* Phone Homage card, between the top 3 and More Matches. */}
-              {isMobile && (phoneAd.adData ? (
+              {isMobile && !phoneAd.adFree && (phoneAd.adData ? (
                 <div style={{ marginBottom: "16px" }}>
                   <MobileAdCard
                     ad={phoneAd.adData}

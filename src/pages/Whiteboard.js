@@ -3,6 +3,9 @@
 // A user's own draft board for one class: every prospect placed in a round
 // (Round 1 … UDFA) under his position group, starred or red-flagged, saved
 // to whiteboards/{uid}_{class}. Unplaced players sit in the Player Bank.
+// The Scouting Terminal (/terminal) edits the same doc, and can place
+// players who aren't on We-Draft.com yet — described under `prospects`,
+// drawn like any other card, linking back to the terminal.
 //
 // Three kinds of view (the tabs):
 //   - "Whiteboard" (desktop only): the classic grid — rounds down, the nine
@@ -57,6 +60,7 @@ import { statsDay } from "../utils/draftSim/stats";
 import ShareSheet, { ShareChips, ShareImagePreview } from "../components/ShareSheet";
 import { claimSharePrompt } from "../utils/sharePrompt";
 import { GRADE_SCALE, gradeLook } from "../utils/gradeScale";
+import { isPlus } from "../utils/plus";
 
 const SITE_BLUE = "#0055a5";
 const SITE_NAVY = "#003b73";
@@ -69,6 +73,8 @@ const FLAG_RED = "#d32f2f";
 const POSITIONS = ["QB","RB","WR","TE","OL","DL","EDGE","LB","DB"];
 const ROUNDS = ["ROUND 1","ROUND 2","ROUND 3","ROUND 4","ROUND 5","ROUND 6","ROUND 7","UDFA"];
 const DRAFT_CLASSES = ["2027","2028","2026"];
+// We-Draft Plus members (utils/plus.js) also get the 2029 and 2030 boards.
+const PLUS_CLASSES = ["2027","2028","2029","2030","2026"];
 const LOCKED_CLASSES = ["2026"];
 
 const POS_COLORS = {
@@ -163,6 +169,7 @@ function useIsMobile(query = "(max-width: 760px)") {
 
 export default function Whiteboard() {
   const { user, profile, authReady } = useAuth();
+  const draftClasses = isPlus(user?.uid, profile) || profile?.role === "admin" ? PLUS_CLASSES : DRAFT_CLASSES;
   // The site username (profile.username) names the board and the graphics;
   // without one it's just "My Board" / "MY TOP 5".
   const username = profile?.username?.trim() || "";
@@ -183,6 +190,10 @@ export default function Whiteboard() {
   // Board history for risers / fallers (utils/whiteboardLists.js): the saved
   // history ({ day: "id,id,…" }) and the board as it loaded ({ day, order }).
   const [history, setHistory] = useState({});
+  // Players placed from the Scouting Terminal who aren't on We-Draft.com
+  // yet (utils/scoutTerminal.js placeOnBoard): { "cfbd-{id}": { First,
+  // Last, Position, School, Eligible, cfbd, teamId } }. Kept on every save.
+  const [prospects, setProspects] = useState({});
   const [loadedSnap, setLoadedSnap] = useState(null);
   // The user's own grades: { playerId: grade label }.
   const [grades, setGrades] = useState({});
@@ -236,7 +247,12 @@ export default function Whiteboard() {
             const live = p.Live;
             return live !== false && live !== 0 && live !== "false" && live !== "no" && live !== null;
           });
-        setAllPlayers(players);
+        // + the Scouting Terminal's prospects on this board (see `prospects`).
+        const boardSnap = await withAuthRetry(() => getDoc(doc(db, "whiteboards", `${user.uid}_${selectedClass}`)), 5, 600).catch(() => null);
+        const extra = Object.entries((boardSnap?.exists() && boardSnap.data().prospects) || {})
+          .filter(([id]) => !players.some((p) => p.id === id))
+          .map(([id, x]) => ({ id, ...x, prospect: true }));
+        setAllPlayers([...players, ...extra]);
       } catch (err) {
         console.error("Failed to load players:", err);
         setLoadError("We couldn't load player data. Please refresh the page.");
@@ -257,6 +273,7 @@ export default function Whiteboard() {
           setMarkers(d.markers || {});
           setBigOrder(d.bigBoard || {});
           setHistory(d.history || {});
+          setProspects(d.prospects || {});
           const order = ROUNDS.flatMap((r) => (d.bigBoard?.[r]?.length ? d.bigBoard[r] : POSITIONS.flatMap((pos) => d.board?.[r]?.[pos] || [])));
           setLoadedSnap(d.updatedAt?.toDate ? { day: statsDay(d.updatedAt.toDate()), order } : null);
         } else {
@@ -264,6 +281,7 @@ export default function Whiteboard() {
           setMarkers({});
           setBigOrder({});
           setHistory({});
+          setProspects({});
           setLoadedSnap(null);
         }
         setIsDirty(false);
@@ -329,11 +347,16 @@ export default function Whiteboard() {
   useEffect(() => {
     if (!authReady || !user) return undefined;
     let live = true;
-    withAuthRetry(() => getDocs(collection(db, "users", user.uid, "evaluations")))
-      .then((snap) => {
+    Promise.all([
+      withAuthRetry(() => getDocs(collection(db, "users", user.uid, "evaluations"))),
+      // Scouting Terminal grades of players not on We-Draft.com yet.
+      getDocs(collection(db, "users", user.uid, "prospectEvals")).catch(() => null),
+    ])
+      .then(([snap, prospectSnap]) => {
         if (!live) return;
         const g = {};
         snap.docs.forEach((d) => { if (d.data().grade) g[d.id] = d.data().grade; });
+        (prospectSnap?.docs || []).forEach((d) => { if (d.data().grade) g[`cfbd-${d.id}`] = d.data().grade; });
         setGrades(g);
       })
       .catch((e) => console.error("Whiteboard grades:", e));
@@ -576,6 +599,7 @@ export default function Whiteboard() {
         markers,
         bigBoard: bigLists,
         history: nextHist,
+        prospects,
         updatedAt: serverTimestamp()
       }));
       setHistory(nextHist);
@@ -1040,7 +1064,7 @@ export default function Whiteboard() {
 
             <div className="wb-hero-actions">
               <div className="wb-seg" role="tablist" aria-label="Draft class">
-                {DRAFT_CLASSES.map((year) => (
+                {draftClasses.map((year) => (
                   <button key={year} role="tab" aria-selected={year === selectedClass} className={year === selectedClass ? "on" : ""} onClick={() => changeClass(year)}>
                     {year === "2026" ? "2026 Archive" : year}
                   </button>
@@ -1461,7 +1485,7 @@ function DraggablePlayer({ id, player, markers, onToggleMarker, grades, shortOf,
           ? <img className="wb-chip-logo" src={logo.startsWith("http") ? logo : `https://${logo}`} alt="" title={player.School || ""} loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
           : <span className="wb-chip-logo-blank" aria-hidden="true" />)}
         <div className="wb-player-name-col">
-          <a href={`/player/${player.Slug || player.slug}`} target="_blank" rel="noopener noreferrer" className="wb-player-link">
+          <a href={player.prospect ? `/plus?p=${encodeURIComponent(id)}` : `/player/${player.Slug || player.slug}`} target="_blank" rel="noopener noreferrer" className="wb-player-link">
             <span className="wb-player-first">{player.First || ""}</span>
             <span className="wb-player-last">{player.Last || ""}</span>
           </a>
@@ -1561,10 +1585,11 @@ const canShareFiles = () => {
   } catch { return false; }
 };
 
+// Also used by the Scouting Terminal's Board mode (components/terminal/BoardMode.jsx).
 // prompted: opened by the once-a-day "share it?" after Save (utils/sharePrompt.js).
 // baseline: { day, ids } — the earlier save risers / fallers compare with
 // (utils/whiteboardLists.js pickBaseline), or null.
-function ShareGraphicDialog({ pos, onPos, onClose, board, markers, playerById, placedByPos, bigLists, shortOf, classYear, owner, uid, baseline, prompted = false }) {
+export function ShareGraphicDialog({ pos, onPos, onClose, board, markers, playerById, placedByPos, bigLists, shortOf, classYear, owner, uid, baseline, prompted = false }) {
   const [listId, setListId] = useState("board");
   const [mode, setMode] = useState("top5");
   const [url, setUrl] = useState("");

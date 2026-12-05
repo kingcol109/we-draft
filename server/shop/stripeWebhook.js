@@ -9,7 +9,10 @@
 //   checkout.session.async_payment_succeeded, checkout.session.async_payment_failed,
 //   charge.refunded, charge.dispute.created,
 //   invoice.paid, invoice.payment_failed,
-//   customer.subscription.updated, customer.subscription.deleted
+//   customer.subscription.created, customer.subscription.updated,
+//   customer.subscription.deleted
+// Memberships (We-Draft+ / X — memberships.js) ride the same events,
+// told apart by metadata.kind == "membership".
 //
 // Duplicates: stripeEvents/{event.id} records finished events, and every
 // handler is idempotent on its own (status transitions in transactions,
@@ -21,6 +24,7 @@ const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { ORDERS, issue, addIssue } = require("./orders");
 const { createPrintifyOrder, cancelFulfillment, transient } = require("./fulfillment");
 const contributions = require("./contributions");
+const memberships = require("./memberships");
 
 const idOf = (v) => (typeof v === "string" ? v : v?.id || null);
 
@@ -127,6 +131,7 @@ async function handleEvent(db, event) {
     case "checkout.session.async_payment_succeeded":
       if (kind === "order") await onOrderCheckout(db, o);
       else if (kind === "contribution") await contributions.onCheckoutCompleted(db, o);
+      else if (kind === "membership") await memberships.onCheckoutCompleted(db, o);
       break;
     case "checkout.session.async_payment_failed":
       if (kind === "order") await onOrderStatus(db, o, "payment_failed");
@@ -137,10 +142,20 @@ async function handleEvent(db, event) {
       break;
     case "charge.refunded": await onChargeRefunded(db, o); break;
     case "charge.dispute.created": await onDispute(db, o); break;
-    case "invoice.paid": await contributions.onInvoicePaid(db, o); break;
-    case "invoice.payment_failed": await contributions.onInvoiceFailed(db, o); break;
+    case "invoice.paid":
+    case "invoice.payment_failed": {
+      const s = memberships.invoiceSub(o);
+      if (s.kind === "membership" && s.id) await memberships.syncSubscription(db, s.id);
+      else if (event.type === "invoice.paid") await contributions.onInvoicePaid(db, o);
+      else await contributions.onInvoiceFailed(db, o);
+      break;
+    }
+    case "customer.subscription.created":
     case "customer.subscription.updated":
-    case "customer.subscription.deleted": await contributions.onSubscriptionChanged(db, o); break;
+    case "customer.subscription.deleted":
+      if (memberships.isMembershipSub(o)) await memberships.syncSubscription(db, o.id);
+      else if (event.type !== "customer.subscription.created") await contributions.onSubscriptionChanged(db, o);
+      break;
     default: return { ignored: true };
   }
   await evRef.set({ type: event.type, status: "done", livemode: !!event.livemode, at: Timestamp.now(),

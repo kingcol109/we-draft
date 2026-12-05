@@ -31,6 +31,8 @@ import MessagesTab from "../components/profileHub/MessagesTab";
 import StoreTab from "../components/profileHub/StoreTab";
 // Profile → My Binder: print their own evaluations (components/print/).
 import MyBinderTab from "../components/profileHub/MyBinderTab";
+import PlusTab from "../components/profileHub/PlusTab";
+import { membershipsOpen } from "../utils/membership";
 import { canUseBinder } from "../utils/printLayouts";
 import { countUnreadMessages } from "../utils/userMessages";
 import SiteUpdatesToggle from "../components/SiteUpdatesToggle";
@@ -104,7 +106,7 @@ export default function UserProfile() {
   // write correctly to Firestore but the rest of the app would keep
   // showing the old name until a full reload — the app has no other way
   // to know its own cached profile just changed.
-  const { user, authReady, login, logout, saveProfile: syncAuthProfile } = useAuth();
+  const { user, profile: authProfile, authReady, login, logout, saveProfile: syncAuthProfile } = useAuth();
   const [username, setUsername] = useState("");
   const [displayedUsername, setDisplayedUsername] = useState("");
   const [verified, setVerified] = useState(false);
@@ -142,8 +144,11 @@ export default function UserProfile() {
   // Beta testers (and admins) get a Beta tab, just ahead of Settings.
   const hasBeta = simBeta || role === "admin";
   // My Binder: We-Draft Plus members only (utils/printLayouts.js canUseBinder).
-  const tabs = HUB_TABS.slice(0, -1)
-    .filter(([k]) => k !== "binder" || canUseBinder(user?.uid))
+  // Plus: right after Feed — the one place We-Draft+ is pitched (preview
+  // accounts only until memberships are released, utils/membership.js).
+  const showPlus = membershipsOpen(user?.uid);
+  const tabs = HUB_TABS.slice(0, 1).concat(showPlus ? [["plus", "Plus"]] : [], HUB_TABS.slice(1, -1))
+    .filter(([k]) => k !== "binder" || canUseBinder(user?.uid, authProfile))
     .concat(hasBeta ? [["beta", "Beta"]] : [], [HUB_TABS[HUB_TABS.length - 1]])
     .concat(role === "writer" ? [["articles", "My Articles"]] : []);
   const tab = tabs.some(([k]) => k === params.get("tab")) ? params.get("tab") : "feed";
@@ -363,6 +368,7 @@ export default function UserProfile() {
 
   let body = null;
   if (tab === "feed") body = <FeedTab uid={user.uid} isMobile={isMobile} onSeen={() => setFeedNew(0)} />;
+  else if (tab === "plus") body = <PlusTab uid={user.uid} profile={authProfile} isMobile={isMobile} />;
   else if (tab === "following") body = <FollowingTab uid={user.uid} isMobile={isMobile} />;
   else if (tab === "boards") body = <BoardsTab uid={user.uid} isMobile={isMobile} />;
   else if (tab === "binder") body = <MyBinderTab uid={user.uid} isMobile={isMobile} />;
@@ -538,6 +544,12 @@ export default function UserProfile() {
         <div role="tablist" ref={tabsRef} className="wd-hub-tabs" style={{ position: "relative", display: "flex", gap: isMobile ? 20 : 26, marginTop: 18, overflowX: "auto", scrollbarWidth: "none" }}>
           {tabs.map(([k, label]) => {
             const on = tab === k;
+            // Plus stands out: a gold pill, filled when open.
+            if (k === "plus") return (
+              <button key={k} role="tab" data-tab={k} aria-selected={on} onClick={() => openTab(k)} style={{ flexShrink: 0, alignSelf: "center", background: on ? GOLD : "rgba(246,162,29,.14)", border: `2px solid ${GOLD}`, borderRadius: 999, padding: "5px 14px 4px", color: on ? "#0b2545" : GOLD, fontSize: 13, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit" }}>
+                + Plus
+              </button>
+            );
             return (
               <button key={k} role="tab" data-tab={k} aria-selected={on} onClick={() => openTab(k)} style={{ flexShrink: 0, background: "none", border: "none", borderBottom: `3px solid ${on ? GOLD : "transparent"}`, padding: "10px 0 9px", color: on ? "#fff" : "rgba(255,255,255,.65)", fontSize: 13, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit" }}>
                 {label}

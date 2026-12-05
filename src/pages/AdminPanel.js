@@ -46,6 +46,7 @@ import AdminStreamManager from "../components/AdminStreamManager";
 import AdminYouTubeAnalytics from "../components/AdminYouTubeAnalytics";
 import AdminAdsManager from "../components/AdminAdsManager";
 import AdminShop from "../components/AdminShop";
+import AdminPlus from "../components/AdminPlus";
 // Print layouts — the printed evaluation page / draft-class magazine (components/AdminPrint.jsx).
 import AdminPrint from "../components/AdminPrint";
 import AdminCoachHistory from "../components/AdminCoachHistory";
@@ -420,8 +421,9 @@ const SECTIONS = [
   { key: "streams", label: "Stream Manager", icon: "📡", ready: true },
   { key: "sync", label: "Sync / System", icon: "🔄", ready: false },
   { key: "ads", label: "Ads", icon: "🎯", ready: true },
-  // Store orders, contributions, product display settings (components/AdminShop.jsx, api/shop-admin.js).
-  { key: "shop", label: "Shop", icon: "🛒", ready: true },
+  // Money: the Shop (orders, contributions, products — components/AdminShop.jsx,
+  // api/shop-admin.js) and Plus (trials and paid sign-ups — components/AdminPlus.jsx).
+  { key: "money", label: "Money", icon: "💰", ready: true },
   // Print layouts: evaluation pages, later the magazine (components/AdminPrint.jsx).
   { key: "print", label: "Print", icon: "🖨️", ready: true },
 ];
@@ -475,10 +477,45 @@ const MOVED_SECTIONS = {
   portalbreakdowns: ["videos", "portalbreakdowns"],
   reactions: ["videos", "reactions"],
   videoassets: ["videos", "videoassets"],
+  // Shop moved under Money (2026-12-05); ?section=shop / plus still open them.
+  shop: ["money", "shop"],
+  plus: ["money", "plus"],
   ...Object.fromEntries(CONTENT_SECTION_TABS.map((t) => [t.key, ["content", t.key]])),
   // A WX page's own key (?section=risers) opens Content → WX on it.
   ...Object.fromEntries(WX_TABS.map((t) => [t.key, ["content", t.key]])),
 };
+
+// Money section: its tabs.
+const MONEY_TABS = [
+  { key: "shop", label: "Shop" },
+  { key: "plus", label: "Plus" },
+];
+function MoneySection({ initialTab }) {
+  const [tab, setTab] = useState(MONEY_TABS.some((t) => t.key === initialTab) ? initialTab : "shop");
+  return (
+    <>
+      <div style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap" }}>
+        {MONEY_TABS.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            style={{
+              padding: "8px 18px", fontWeight: 900, fontSize: "13px",
+              textTransform: "uppercase", letterSpacing: "0.05em",
+              border: "2px solid " + BLUE, borderRadius: "8px", cursor: "pointer",
+              background: tab === t.key ? BLUE : "#fff",
+              color: tab === t.key ? "#fff" : BLUE,
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "shop" && <AdminShop />}
+      {tab === "plus" && <AdminPlus />}
+    </>
+  );
+}
 
 function ContentSection({ initialTab }) {
   // A WX page's key opens the WX tab on that page.
@@ -15881,7 +15918,7 @@ export default function AdminPanel() {
             {activeSection === "streams" && <AdminStreamManager />}
             {activeSection === "sync" &&<ComingSoonPane label="Sync / System Status" />}
             {activeSection === "ads" && <AdminAdsManager />}
-            {activeSection === "shop" && <AdminShop />}
+            {activeSection === "money" && <MoneySection initialTab={opened.section === "money" ? opened.tab : null} />}
             {activeSection === "print" && <AdminPrint />}
           </div>
         </div>
