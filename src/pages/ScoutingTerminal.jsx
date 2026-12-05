@@ -261,6 +261,16 @@ function Toast({ toast }) {
 
 // product: "plus" (We-Draft+, /plus — fans) or "x" (We-Draft X, /x —
 // professionals: utils/x.js).
+// The top bar's membership button: where they stand, with the date it
+// starts charging, renews or ends (user, 2026-12-05).
+const shortDay = (t) => (t?.toDate ? t.toDate().toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
+function memberLabel(m) {
+  if (m.status === "past_due") return "Payment failed · update card";
+  if (m.status === "trialing") return m.cancelAtPeriodEnd ? `Canceled · ends ${shortDay(m.trialEnd)}` : `Free trial · first payment ${shortDay(m.trialEnd)}`;
+  if (m.status === "active") return m.cancelAtPeriodEnd ? `Canceled · ends ${shortDay(m.currentPeriodEnd)}` : `Renews ${shortDay(m.currentPeriodEnd)}`;
+  return "Membership";
+}
+
 export default function ScoutingTerminal({ product = "plus" }) {
   const { user, profile, authReady, openAuthModal, patchProfile } = useAuth();
   const isAdmin = profile?.role === "admin";
@@ -745,12 +755,12 @@ export default function ScoutingTerminal({ product = "plus" }) {
       {width >= 1100 && <span style={{ fontSize: 13, color: T.faint, whiteSpace: "nowrap" }}>{evalCount} evaluation{evalCount === 1 ? "" : "s"}</span>}
       {membership?.source === "trial" && membership.trialEnd?.toMillis() > Date.now() && (
         <a href="/profile?tab=plus" className="st-btn st-btn-ghost" style={{ textDecoration: "none", color: T.gold }} title={`Add a card to keep ${isXp ? "We-Draft X" : "We-Draft+"} for $${PLAN_PRICE[membership.plan] || 10}/month`}>
-          {daysLeft(membership.trialEnd.toMillis())} days left in trial
+          {daysLeft(membership.trialEnd.toMillis())} days left in trial · no card
         </a>
       )}
       {membership?.source !== "trial" && membership?.stripe?.customerId && (
         <button type="button" className="st-btn st-btn-ghost" onClick={openMembership} title={membership.status === "trialing" && membership.trialEnd ? `Free trial until ${membership.trialEnd.toDate().toLocaleDateString()}` : "Manage your membership"}>
-          {membership.status === "trialing" ? "Free trial" : membership.status === "past_due" ? "Update card" : "Membership"}
+          {memberLabel(membership)}
         </button>
       )}
       <FullscreenButton on={fullscreen} toggle={toggleFullscreen} />

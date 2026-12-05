@@ -13,7 +13,10 @@
 //   trial with a card    N days left · charged $10 on {day} · Manage
 //   paying member        status · Open in Plus · Manage
 //   trial used, no plan  "Join We-Draft+ — $10/month"
-// The price is always on screen. Then the features as slides (PlusSlides).
+// The price is always on screen. Under the hero text, a billing line says
+// exactly where they stand (user, 2026-12-05): when they start paying, when
+// it renews, or that it ends — and why (no card / canceled). Then the
+// features as slides (PlusSlides).
 // Signed out (PlusModal, after release): sign in first.
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -40,6 +43,45 @@ function stateOf(m, standing) {
   }
   if (standing) return { kind: "standing" }; // comp'd / the site's own account
   return { kind: m?.trialUsed?.plus ? "join" : "new" };
+}
+
+// tone: ok (green, card on file / renewing), warn (gold, ends unless they
+// act), off (gray, canceled — no charge), bad (red, payment failed).
+const TONES = {
+  ok: { bg: "rgba(52,194,122,.14)", line: "rgba(52,194,122,.55)", ink: "#9be7bf", icon: "✓" },
+  warn: { bg: "rgba(246,162,29,.14)", line: "rgba(246,162,29,.55)", ink: "#ffd48a", icon: "!" },
+  off: { bg: "rgba(255,255,255,.08)", line: "rgba(255,255,255,.3)", ink: "#dfe6f0", icon: "○" },
+  bad: { bg: "rgba(239,83,80,.16)", line: "rgba(239,83,80,.6)", ink: "#ffb3b0", icon: "!" },
+};
+// The membership → { tone, title, detail } for the billing line, or null.
+export function billingLine(st, m) {
+  if (!st) return null;
+  const day = st.end ? fmtDay(st.end) : null;
+  const canceled = !!m?.cancelAtPeriodEnd;
+  if (st.kind === "trial") return { tone: "warn", title: `No card on file — your free trial ends ${day}`, detail: `We-Draft+ stops on ${day} unless you add a card. Add one any time to keep it: your first payment of $${PRICE} would be on ${day}.` };
+  if (st.kind === "cardTrial") return canceled
+    ? { tone: "off", title: `Canceled — We-Draft+ ends ${day}`, detail: `You won't be charged. You keep everything until ${day}. Changed your mind? Manage membership to keep it.` }
+    : { tone: "ok", title: `Card on file — your first payment is ${day}`, detail: `$${PRICE} on ${day}, then $${PRICE} every month on that date. Cancel before ${day} and you won't be charged.` };
+  if (st.kind === "paid") {
+    if (st.pastDue) return { tone: "bad", title: "Your last payment didn't go through", detail: "Update your card to keep We-Draft+. We'll try the charge again over the next few days." };
+    return canceled
+      ? { tone: "off", title: `Canceled — We-Draft+ ends ${day}`, detail: `You won't be charged again. You keep everything until ${day}.` }
+      : { tone: "ok", title: `Renews ${day} — $${PRICE}`, detail: `Your membership renews automatically every month. Cancel any time before ${day} to stop the next payment.` };
+  }
+  return null;
+}
+function BillingLine({ line }) {
+  if (!line) return null;
+  const t = TONES[line.tone];
+  return (
+    <div role="status" style={{ display: "flex", gap: 12, alignItems: "flex-start", marginTop: 18, padding: "12px 16px", borderRadius: 12, background: t.bg, border: `1px solid ${t.line}`, maxWidth: 640 }}>
+      <span aria-hidden="true" style={{ flex: "0 0 auto", width: 22, height: 22, borderRadius: "50%", border: `2px solid ${t.ink}`, color: t.ink, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 900, marginTop: 1 }}>{t.icon}</span>
+      <div>
+        <div style={{ fontWeight: 900, fontSize: 15.5, color: t.ink }}>{line.title}</div>
+        <div style={{ fontFamily: BODY, fontSize: 13.5, lineHeight: 1.5, color: "rgba(255,255,255,.8)", marginTop: 3 }}>{line.detail}</div>
+      </div>
+    </div>
+  );
 }
 
 export default function PlusTab({ uid, profile, isMobile, onDone }) {
@@ -111,20 +153,19 @@ export default function PlusTab({ uid, profile, isMobile, onDone }) {
     headline = "Scout like it's your job."; sub = ""; actions = <span style={small}>Loading…</span>;
   } else if (st.kind === "trial") {
     headline = null;
-    sub = `Keep We-Draft+ after your trial for $${PRICE}/month. Add a card any time — you won't be charged until ${fmtDay(st.end)}, and nothing changes in between.`;
+    sub = `Keep We-Draft+ after your trial for $${PRICE}/month. Add a card any time — nothing changes until your trial ends.`;
     actions = (<>
       <button type="button" disabled={busy} onClick={addCard} style={btn(true)}>{busy ? "OPENING…" : `KEEP PLUS — $${PRICE}/MONTH`}</button>
       {openPlus}
     </>);
   } else if (st.kind === "cardTrial") {
     headline = null;
-    sub = `You're all set. Your card will be charged $${PRICE} on ${fmtDay(st.end)}, then $${PRICE} every month. Cancel any time before then and you won't be charged.`;
+    sub = m.cancelAtPeriodEnd ? "Enjoy the rest of your free trial." : `You're all set — We-Draft+ carries on after your trial for $${PRICE}/month.`;
     actions = (<>{openPlus}<button type="button" disabled={busy} onClick={manage} style={btn(false)}>MANAGE MEMBERSHIP</button></>);
   } else if (st.kind === "paid" || st.kind === "standing") {
     headline = "Your scouting operation.";
     sub = st.kind === "standing" ? "You're a We-Draft+ member."
-      : st.pastDue ? "Your last payment didn't go through. Update your card to keep We-Draft+."
-        : m.cancelAtPeriodEnd ? `Your membership ends ${fmtDay(st.end)}.` : `You're a We-Draft+ member — $${PRICE}/month${st.end ? `, renews ${fmtDay(st.end)}` : ""}.`;
+      : `You're a We-Draft+ member — $${PRICE}/month.`;
     actions = (<>{openPlus}{st.kind === "paid" && <button type="button" disabled={busy} onClick={manage} style={btn(false)}>{st.pastDue ? "UPDATE CARD" : "MANAGE MEMBERSHIP"}</button>}</>);
   } else if (!(uid ? membershipsOpen(uid) : MEMBERSHIPS_RELEASED)) {
     // Not released yet: the product, no sign-up.
@@ -156,6 +197,7 @@ export default function PlusTab({ uid, profile, isMobile, onDone }) {
         <PlusLogoImg height={isMobile ? 30 : 40} />
         {headline ? <div style={{ fontSize: isMobile ? 30 : 44, fontWeight: 900, lineHeight: 1.05, marginTop: 20, maxWidth: 640 }}>{headline}</div> : counter}
         {sub && <div style={{ fontFamily: BODY, fontSize: isMobile ? 15 : 17, lineHeight: 1.6, color: "rgba(255,255,255,.82)", marginTop: 12, maxWidth: 620 }}>{sub}</div>}
+        <BillingLine line={billingLine(st, m)} />
         {!member && st && (
           <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 16, padding: "6px 14px", borderRadius: 999, background: "rgba(246,162,29,.15)", border: "1px solid rgba(246,162,29,.5)", fontFamily: BODY, fontSize: 13, fontWeight: 700, color: GOLD }}>
             <span aria-hidden="true">✕</span> No ads across the whole site

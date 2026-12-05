@@ -18,7 +18,7 @@ export const TRIAL_DAYS = 30;
 // subscribe (the server enforces the same — server/shop/memberships.js).
 // We-Draft X is never advertised: it's sold through invite links
 // (/x?invite=CODE, made in Admin → Shop → Setup).
-export const MEMBERSHIPS_RELEASED = false;
+export const MEMBERSHIPS_RELEASED = true; // released 2026-12-05
 export const PREVIEW_UIDS = ["pYSpX6IRyHdAlYpFP5NNbQ19ARI3"]; // King Cold Sports
 export const membershipsOpen = (uid) => MEMBERSHIPS_RELEASED || (!!uid && PREVIEW_UIDS.includes(uid));
 // Accounts that see the pitch (trial offer, "Get more with Plus") even though

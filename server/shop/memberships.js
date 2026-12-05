@@ -51,7 +51,7 @@ const TRIAL_DAYS = 30;
 // Not released yet (user, 2026-12-05: "not releasing either for a couple
 // weeks"): until RELEASED, only PREVIEW_UIDS can start a membership. Keep in
 // step with src/utils/membership.js.
-const RELEASED = false;
+const RELEASED = true; // released 2026-12-05 (first charges from 2027-01-04)
 const PREVIEW_UIDS = ["pYSpX6IRyHdAlYpFP5NNbQ19ARI3"]; // King Cold Sports
 // We-Draft X is sold only through invite links (/x?invite=CODE) the site
 // sends — xInvites/{code} { note, maxUses, uses, active, redeemed: [uid…] }.
