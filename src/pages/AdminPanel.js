@@ -47,6 +47,7 @@ import AdminYouTubeAnalytics from "../components/AdminYouTubeAnalytics";
 import AdminAdsManager from "../components/AdminAdsManager";
 import AdminShop from "../components/AdminShop";
 import AdminPlus from "../components/AdminPlus";
+import AdminCreators from "../components/AdminCreators";
 // Print layouts — the printed evaluation page / draft-class magazine (components/AdminPrint.jsx).
 import AdminPrint from "../components/AdminPrint";
 import AdminCoachHistory from "../components/AdminCoachHistory";
@@ -406,6 +407,8 @@ const SECTIONS = [
   { key: "content", label: "Content", icon: "📝", ready: true },
   // Player ↔ Instagram accounts (components/AdminSocial.jsx).
   { key: "social", label: "Social", icon: "💬", ready: true },
+  // Creator program: pitch links, who committed, shirts (components/AdminCreators.jsx).
+  { key: "creators", label: "Creators", icon: "🎙️", ready: true },
   { key: "analytics", label: "Analytics", icon: "📊", ready: true },
   { key: "coaches", label: "Coach History", icon: "📋", ready: true },
   { key: "cfbschedule", label: "CFB Schedule", icon: "📅", ready: true },
@@ -15919,6 +15922,7 @@ export default function AdminPanel() {
             {activeSection === "sync" &&<ComingSoonPane label="Sync / System Status" />}
             {activeSection === "ads" && <AdminAdsManager />}
             {activeSection === "money" && <MoneySection initialTab={opened.section === "money" ? opened.tab : null} />}
+            {activeSection === "creators" && <AdminCreators />}
             {activeSection === "print" && <AdminPrint />}
           </div>
         </div>

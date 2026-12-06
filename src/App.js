@@ -56,6 +56,9 @@ const UserProfile = lazy(() => import("./pages/UserProfile"));
 // signed-in profiles (Profile → Store), never the nav/footer. API: api/shop.js.
 const Shop = lazy(() => import("./pages/Shop"));
 const Support = lazy(() => import("./pages/Support"));
+// Creator program (utils/creators.js): the personal pitch link + the public list.
+const CreatorPitch = lazy(() => import("./pages/CreatorPitch"));
+const Creators = lazy(() => import("./pages/Creators"));
 
 // CFB
 const CFBPage = lazy(() => import("./pages/CFBPage"));
@@ -241,6 +244,8 @@ function App() {
             <Route path="/plus" element={<><ScrollToTop /><AuthModal /><ScoutingTerminal key="plus" product="plus" /></>} />
             <Route path="/x" element={<><ScrollToTop /><AuthModal /><ScoutingTerminal key="x" product="x" /></>} />
             <Route path="/terminal" element={<TerminalRedirect />} />
+            {/* A creator's personal pitch — full-bleed, no site navbar. */}
+            <Route path="/creators/join/:code" element={<><ScrollToTop /><AuthModal /><CreatorPitch /></>} />
 
             {/* All other routes — wrapped with Navbar */}
             <Route path="*" element={<MainLayout />} />
@@ -354,6 +359,7 @@ function MainLayout() {
             <Route path="/shop/success" element={<Shop view="success" />} />
             <Route path="/shop/:slug" element={<Shop view="product" />} />
             <Route path="/support" element={<Support />} />
+            <Route path="/creators" element={<Creators />} />
             <Route path="/support/thanks" element={<Support view="thanks" />} />
             <Route path="/mocks" element={<MockDraftHub />} />
             <Route path="/mocks/my" element={<MyMocksPage />} />

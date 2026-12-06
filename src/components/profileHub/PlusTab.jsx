@@ -23,7 +23,8 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { PlusLogoImg } from "../terminal/theme";
 import PlusSlides from "./PlusSlides";
-import { isPlus } from "../../utils/plus";
+import { isPlus, untilMs } from "../../utils/plus";
+import { isCreator } from "../../utils/creators";
 import {
   subscribe, manageMembership, myMembership, startTrial, daysLeft, fmtDay, membershipsOpen, MEMBERSHIPS_RELEASED, PITCH_PREVIEW_UIDS, PLAN_PRICE, TRIAL_DAYS,
 } from "../../utils/membership";
@@ -35,8 +36,12 @@ const PRICE = PLAN_PRICE.plus;
 const ms = (t) => t?.toMillis?.() || 0;
 
 // The membership doc → which state to show.
-function stateOf(m, standing) {
+// creatorEnd: a We-Draft.com creator's free We-Draft+ (utils/creators.js) —
+// shown unless a paid membership of their own is running.
+function stateOf(m, standing, creatorEnd = 0) {
   const now = Date.now();
+  const paying = m?.source === "stripe" && ["trialing", "active", "past_due"].includes(m.status);
+  if (!paying && creatorEnd > now) return { kind: "creator", end: creatorEnd };
   if (m?.source === "trial" && m.plan === "plus" && ms(m.trialEnd) > now) return { kind: "trial", end: ms(m.trialEnd) };
   if (m?.source === "stripe" && ["trialing", "active", "past_due"].includes(m.status)) {
     return m.status === "trialing" ? { kind: "cardTrial", end: ms(m.trialEnd) } : { kind: "paid", end: ms(m.currentPeriodEnd), pastDue: m.status === "past_due" };
@@ -58,6 +63,7 @@ export function billingLine(st, m) {
   if (!st) return null;
   const day = st.end ? fmtDay(st.end) : null;
   const canceled = !!m?.cancelAtPeriodEnd;
+  if (st.kind === "creator") return { tone: "ok", title: `Creator — We-Draft+ is on us through ${day}`, detail: "No card, nothing to cancel. Thanks for building with We-Draft.com." };
   if (st.kind === "trial") return { tone: "warn", title: `No card on file — your free trial ends ${day}`, detail: `We-Draft+ stops on ${day} unless you add a card. Add one any time to keep it: your first payment of $${PRICE} would be on ${day}.` };
   if (st.kind === "cardTrial") return canceled
     ? { tone: "off", title: `Canceled — We-Draft+ ends ${day}`, detail: `You won't be charged. You keep everything until ${day}. Changed your mind? Manage membership to keep it.` }
@@ -116,8 +122,9 @@ export default function PlusTab({ uid, profile, isMobile, onDone }) {
 
   // King Cold sees the pitch, not his standing access (PITCH_PREVIEW_UIDS).
   const standing = isPlus(uid, profile) && !PITCH_PREVIEW_UIDS.includes(uid);
-  const st = m === undefined ? null : stateOf(m, standing);
-  const member = st && ["trial", "cardTrial", "paid", "standing"].includes(st.kind);
+  const creatorEnd = isCreator(profile) ? untilMs(profile?.plusUntil) : 0;
+  const st = m === undefined ? null : stateOf(m, standing, creatorEnd);
+  const member = st && ["trial", "cardTrial", "paid", "standing", "creator"].includes(st.kind);
 
   const go = async (fn) => {
     setBusy(true); setNote(null);
@@ -162,6 +169,10 @@ export default function PlusTab({ uid, profile, isMobile, onDone }) {
     headline = null;
     sub = m.cancelAtPeriodEnd ? "Enjoy the rest of your free trial." : `You're all set — We-Draft+ carries on after your trial for $${PRICE}/month.`;
     actions = (<>{openPlus}<button type="button" disabled={busy} onClick={manage} style={btn(false)}>MANAGE MEMBERSHIP</button></>);
+  } else if (st.kind === "creator") {
+    headline = "Welcome to the team.";
+    sub = "You're a We-Draft.com creator — every We-Draft+ tool is yours, free.";
+    actions = openPlus;
   } else if (st.kind === "paid" || st.kind === "standing") {
     headline = "Your scouting operation.";
     sub = st.kind === "standing" ? "You're a We-Draft+ member."

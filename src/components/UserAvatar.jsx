@@ -7,6 +7,9 @@
 //   { kind: "draft" }                     the NFL Draft logo (utils/draftLogos.js)
 //   { kind: "kc" }                        King Cold — that account only
 //                                         (firestore.rules: admins only)
+//   { kind: "creator", id }               a We-Draft.com creator's own picture
+//                                         (creatorProfiles/{id}.photo —
+//                                         utils/creators.js; rules: own id only)
 // `dark`: the team's dark logo on its own color (Color1); otherwise the
 // regular logo on white. `alt`: the team's alternate logo (Logo2 — mostly
 // throwbacks) instead, on white or on Color1 the same way; falls back to
@@ -18,6 +21,7 @@ import { getSiteSnapshot } from "../utils/siteSnapshots";
 import wdBadge from "../assets/wd-badge.png";
 import kingCold from "../assets/avatar-king-cold.png";
 import { draftLogo } from "../utils/draftLogos";
+import { loadCreatorProfile } from "../utils/creators";
 
 const GOLD = "#f6a21d";
 // The NFL Draft logo year shown as a profile picture.
@@ -56,6 +60,7 @@ export function resolveAvatar(avatar, cat) {
   if (avatar.kind === "wd") return { src: wdBadge, bg: "#fff", full: true };
   if (avatar.kind === "kc") return { src: kingCold, bg: "#0055a5", full: true };
   if (avatar.kind === "draft") return { src: draftLogo(DRAFT_LOGO_YEAR), bg: "#fff", scale: 0.84 };
+  if (avatar.kind === "creator") return null; // resolved in the component (async photo)
   if (!cat) return { pending: true };
   const t = avatar.kind === "nfl" ? cat.nfl[avatar.id] : avatar.kind === "cfb" ? cat.cfb[avatar.id] : null;
   if (!t) return null;
@@ -71,6 +76,7 @@ export function avatarLabel(avatar, cat) {
   if (!avatar?.kind) return "";
   if (avatar.kind === "wd") return "We-Draft.com";
   if (avatar.kind === "kc") return "King Cold";
+  if (avatar.kind === "creator") return "Your picture";
   if (avatar.kind === "draft") return "NFL Draft";
   const alt = avatar.alt ? " (Alt)" : "";
   if (avatar.kind === "nfl") { const t = cat?.nfl?.[avatar.id]; return (t ? `${t.City || ""} ${t.Team || ""}`.trim() : avatar.id) + alt; }
@@ -81,7 +87,19 @@ export default function UserAvatar({ avatar, name = "", size = 36, ring = "#fff"
   const cat = useAvatarCatalog(!!avatar && (avatar.kind === "nfl" || avatar.kind === "cfb"));
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [avatar?.kind, avatar?.id, avatar?.dark, avatar?.alt]);
-  const r = broken ? null : resolveAvatar(avatar, cat);
+  // A creator's own picture lives on their public profile.
+  const creatorId = avatar?.kind === "creator" ? avatar.id : null;
+  const [creatorPhoto, setCreatorPhoto] = useState(undefined);
+  useEffect(() => {
+    if (!creatorId) return undefined;
+    let live = true;
+    setCreatorPhoto(undefined);
+    loadCreatorProfile(creatorId).then((p) => live && setCreatorPhoto(p?.photo || null));
+    return () => { live = false; };
+  }, [creatorId, avatar?.photoKey]);
+  const r = broken ? null
+    : creatorId ? (creatorPhoto === undefined ? { pending: true } : creatorPhoto ? { src: creatorPhoto, bg: "#fff", full: true } : null)
+    : resolveAvatar(avatar, cat);
   const bw = ringWidth ?? Math.max(1.5, Math.round(size / 22));
   const box = {
     width: size, height: size, borderRadius: "50%", flexShrink: 0, overflow: "hidden", boxSizing: "border-box",

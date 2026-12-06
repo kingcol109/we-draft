@@ -17,11 +17,14 @@ service cloud.firestore {
     // users/{uid}.avatar (components/UserAvatar.jsx): ids only, never a URL.
     // "kc" (King Cold) isn't in the list, so only an admin (isAdmin()
     // bypass on users/) can set it.
-    function validAvatar(a) {
+    // "creator" (server/creators.js): a We-Draft.com creator's own picture —
+    // creatorProfiles/{id}.photo — only with id == their own creatorId.
+    function validAvatar(a, creatorId) {
       return a == null || (a is map && a.keys().hasOnly(["kind", "id", "dark", "alt"])
-        && a.get("kind", "") in ["nfl", "cfb", "wd", "draft"]
-        && (a.kind in ["wd", "draft"] || (a.get("id", null) is string && a.id.size() <= 60
-            && a.get("dark", false) is bool && a.get("alt", false) is bool)));
+        && ((a.get("kind", "") == "creator" && creatorId != null && a.get("id", null) == creatorId)
+          || (a.get("kind", "") in ["nfl", "cfb", "wd", "draft"]
+            && (a.kind in ["wd", "draft"] || (a.get("id", null) is string && a.id.size() <= 60
+                && a.get("dark", false) is bool && a.get("alt", false) is bool)))));
     }
     function isAdminOrWriter() {
       return request.auth != null
@@ -825,6 +828,16 @@ service cloud.firestore {
     }
     // Memberships (We-Draft+ / X, server/shop/memberships.js): the member
     // reads their own; only the Stripe webhook (admin SDK) writes.
+    // Creator program (server/creators.js, api/creators.js): invites with
+    // addresses are server-only; the public profiles (/creators, creator
+    // profile pictures) are read by anyone, written only by the server.
+    match /creators/{code} {
+      allow read, write: if false;
+    }
+    match /creatorProfiles/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
     match /memberships/{uid} {
       allow read: if (request.auth != null && request.auth.uid == uid) || isAdmin();
       allow write: if false;
@@ -1397,7 +1410,9 @@ service cloud.firestore {
                         && !("xMember" in request.resource.data)
                         && !("plusUntil" in request.resource.data)
                         && !("xUntil" in request.resource.data)
-                        && validAvatar(request.resource.data.get("avatar", null)));
+                        && !("creator" in request.resource.data)
+                        && !("creatorId" in request.resource.data)
+                        && validAvatar(request.resource.data.get("avatar", null), null));
       // .get(field, default) rather than plain dot access — almost every
       // existing user doc predates this rule and has no `role`/`verified`
       // field at all, and dot-accessing a missing map key errors out the
@@ -1419,7 +1434,10 @@ service cloud.firestore {
                         // Card-free trial ends (server/shop/memberships.js) — same.
                         && request.resource.data.get("plusUntil", null) == resource.data.get("plusUntil", null)
                         && request.resource.data.get("xUntil", null) == resource.data.get("xUntil", null)
-                        && validAvatar(request.resource.data.get("avatar", null)));
+                        // Creator program (server/creators.js) — server only.
+                        && request.resource.data.get("creator", null) == resource.data.get("creator", null)
+                        && request.resource.data.get("creatorId", null) == resource.data.get("creatorId", null)
+                        && validAvatar(request.resource.data.get("avatar", null), resource.data.get("creatorId", null)));
       allow delete: if isAdmin();
       // We-Draft Live follows + Feed settings (LivePage.js) — private to
       // the account (the users doc itself is public-read).

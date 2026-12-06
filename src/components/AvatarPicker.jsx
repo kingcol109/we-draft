@@ -5,12 +5,15 @@
 // color) or Alt (the alternate / throwback logo, on white) — or, under
 // Other, the We-Draft.com badge or the NFL Draft logo. The King Cold picture shows
 // only for the account allowed to use it (admins; firestore.rules enforces).
+// We-Draft.com creators (utils/creators.js) also get "Your picture" under
+// Other, with an upload (server/creators.js setOwnPhoto).
 // Saves users/{uid}.avatar and updates the signed-in profile in place.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { doc, setDoc, deleteField } from "firebase/firestore";
 import { db } from "../firebase";
 import { useAuth } from "../context/AuthContext";
 import UserAvatar, { useAvatarCatalog, avatarLabel } from "./UserAvatar";
+import { isCreator, squareImage, uploadCreatorPhoto, primeCreatorProfile } from "../utils/creators";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -19,8 +22,11 @@ export default function AvatarPicker({ open, onClose, current, name, onSaved, is
   const { user, profile, patchProfile } = useAuth();
   const cat = useAvatarCatalog(open);
   const canKc = profile?.role === "admin";
+  const creatorId = isCreator(profile) ? profile?.creatorId : null;
+  const fileRef = useRef(null);
+  const [uploading, setUploading] = useState(false);
   const [pick, setPick] = useState(current || null);
-  const [tab, setTab] = useState(current?.kind === "cfb" ? "cfb" : ["wd", "kc", "draft"].includes(current?.kind) ? "other" : "nfl");
+  const [tab, setTab] = useState(current?.kind === "cfb" ? "cfb" : ["wd", "kc", "draft", "creator"].includes(current?.kind) || (creatorId && !current) ? "other" : "nfl");
   // light | dark | alt — one switch.
   const [mode, setMode] = useState(current?.alt ? "alt" : current?.dark === false ? "light" : "dark");
   const alt = mode === "alt";
@@ -55,6 +61,7 @@ export default function AvatarPicker({ open, onClose, current, name, onSaved, is
     if (!user) return;
     setSaving(true); setMsg("");
     try {
+      if (value) { const { photoKey, ...stored } = value; value = stored; } // photoKey: display-only
       await setDoc(doc(db, "users", user.uid), { avatar: value || deleteField() }, { merge: true });
       patchProfile({ avatar: value || null });
       onSaved?.(value || null);
@@ -63,6 +70,23 @@ export default function AvatarPicker({ open, onClose, current, name, onSaved, is
       console.error("Save avatar error:", e);
       setMsg("Couldn't save — try again.");
     } finally { setSaving(false); }
+  };
+
+  // Creators: upload a new picture of their own (saved + set right away).
+  const upload = async (file) => {
+    if (!file || !creatorId) return;
+    setUploading(true); setMsg("");
+    try {
+      const photo = await squareImage(file);
+      const r = await uploadCreatorPhoto(photo);
+      primeCreatorProfile(creatorId, { photo });
+      const a = { ...r.avatar, photoKey: Date.now() };
+      patchProfile({ avatar: r.avatar });
+      setPick(a);
+      onSaved?.(r.avatar);
+    } catch (e) {
+      setMsg(e.message || "Couldn't upload — try again.");
+    } finally { setUploading(false); if (fileRef.current) fileRef.current.value = ""; }
   };
 
   const tabBtn = (key, label) => (
@@ -117,11 +141,27 @@ export default function AvatarPicker({ open, onClose, current, name, onSaved, is
 
         <div style={{ flex: 1, overflowY: "auto", padding: "10px 10px 6px" }}>
           {tab === "other" ? (
+            <>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(84px, 1fr))", gap: 4 }}>
               {tile({ kind: "wd" }, "We-Draft.com", "wd")}
               {tile({ kind: "draft" }, "NFL Draft", "draft")}
               {canKc && tile({ kind: "kc" }, "King Cold", "kc")}
+              {creatorId && tile(pick?.kind === "creator" ? pick : { kind: "creator", id: creatorId }, "Your picture", "creator")}
             </div>
+            {creatorId && (
+              <div style={{ margin: "12px 6px 4px", padding: "12px 14px", borderRadius: 12, background: "#fff8eb", border: `1px solid ${GOLD}`, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <div style={{ fontSize: 12, fontWeight: 900, color: "#0b2545", letterSpacing: "0.04em" }}>CREATOR PICTURE</div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: "#526077", fontFamily: "Arial, sans-serif", marginTop: 2 }}>Upload your channel logo or a photo — it's cropped to a square.</div>
+                </div>
+                <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: "none" }} onChange={(e) => upload(e.target.files?.[0])} />
+                <button type="button" disabled={uploading} onClick={() => fileRef.current?.click()}
+                  style={{ background: "#0b2545", color: "#fff", border: "none", borderRadius: 999, padding: "8px 16px", fontWeight: 900, fontSize: 12, letterSpacing: "0.06em", textTransform: "uppercase", cursor: uploading ? "default" : "pointer", fontFamily: "inherit", opacity: uploading ? 0.6 : 1 }}>
+                  {uploading ? "Uploading…" : "Upload new"}
+                </button>
+              </div>
+            )}
+            </>
           ) : !cat ? (
             <div style={{ textAlign: "center", color: "#94a3b8", fontSize: 13, padding: 24 }}>Loading teams…</div>
           ) : shown.length === 0 ? (
