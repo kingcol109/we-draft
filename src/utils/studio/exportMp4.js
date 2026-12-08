@@ -63,7 +63,7 @@ export function drawCover(ctx, src, box) {
  */
 export async function exportMp4(writable, opts) {
   const MB = await import("mediabunny");
-  const { duration, faceFile, faceClips, music = null, fadeOut = 0, files, layout, boxesAt, overlayAt, assetAt = async () => null, cropAt = () => null, fxAt = null, tagAt = null, faceOver = false, audioOnly = false, onProgress = () => {}, isCancelled = () => false } = opts;
+  const { duration, faceFile, faceClips, music = null, fadeOut = 0, files, layout, boxesAt, overlayAt, assetAt = async () => null, cropAt = () => null, fxAt = null, tagAt = null, faceOver = false, audioOnly = false, scale = 1, onProgress = () => {}, isCancelled = () => false } = opts;
   const { width, height } = EXPORT;
   const fps = opts.fps || getExportFps();
   const n = Math.max(1, Math.round(duration * fps));
@@ -104,12 +104,20 @@ export async function exportMp4(writable, opts) {
     return sinks[path];
   };
 
+  // scale 2 = 4K (opts.scale): the frame is drawn in 1920×1080 units at twice the pixels, so the
+  // graphics stay sharp (the overlays hand in canvases drawn at that scale too).
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
   const ctx = canvas.getContext("2d");
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.imageSmoothingQuality = "high";
+  const bitrate = scale > 1 ? (fps > 30 ? 60_000_000 : 45_000_000) : EXPORT.videoBitrate;
+  if (MB.canEncodeVideo && !(await MB.canEncodeVideo("avc", { width: canvas.width, height: canvas.height, bitrate }))) {
+    throw new Error(`this computer can't make a ${canvas.height}p H.264 video — try 1080`);
+  }
   const output = new MB.Output({ format: new MB.Mp4OutputFormat(), target: new MB.StreamTarget(writable, { chunked: true }) });
-  const video = new MB.CanvasSource(canvas, { codec: "avc", bitrate: EXPORT.videoBitrate, keyFrameInterval: 2 });
+  const video = new MB.CanvasSource(canvas, { codec: "avc", bitrate, keyFrameInterval: 2 });
   output.addVideoTrack(video, { frameRate: fps });
   let audio = null;
   if (withAudio) {
@@ -233,7 +241,7 @@ export async function exportMp4(writable, opts) {
           const ed = editOf(hit.item);
           while (j < n && j / fps < hit.item.end) { src.push(Math.max(0, srcAt(hit.item, j / fps - hit.item.start, ed).src - off)); j += 1; }
           const sink = await sinkFor(hit.item.src.path); // eslint-disable-line no-await-in-loop
-          cur = { item: hit.item, it: sink.samplesAtTimestamps(src) };
+          cur = { item: hit.item, it: sink.samplesAtTimestamps(src), off };
         }
       }
       const [fr, pl, ov, as] = await Promise.all([ // eslint-disable-line no-await-in-loop
@@ -246,11 +254,13 @@ export async function exportMp4(writable, opts) {
       const { VID, FACE, hold } = boxesAt(t);
       if (playSample) {
         // Kept (as the last film frame) for a hold — the zoom out of the intro.
-        if (!last) { last = document.createElement("canvas"); last.width = width; last.height = height; }
+        if (!last) { last = document.createElement("canvas"); last.width = canvas.width; last.height = canvas.height; }
         // Washed: its crop at this moment of the play, filling the frame.
-        const crop = cropAt(cur.item, srcAt(cur.item, t - cur.item.start).src, playSample.displayWidth, playSample.displayHeight);
-        if (crop) playSample.draw(last.getContext("2d"), crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, width, height);
-        else drawCover(last.getContext("2d"), playSample, { x: 0, y: 0, w: width, h: height });
+        // At the film frame's OWN time (user, 2026-12-08: film choppy at 60 fps) — 30 fps film shows each
+        // frame twice; a crop timed by the output clock kept panning between the two copies (a stutter).
+        const crop = cropAt(cur.item, playSample.timestamp + cur.off, playSample.displayWidth, playSample.displayHeight);
+        if (crop) playSample.draw(last.getContext("2d"), crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, last.width, last.height);
+        else drawCover(last.getContext("2d"), playSample, { x: 0, y: 0, w: last.width, h: last.height });
         drawCover(ctx, last, VID);
       } else if (hold && last) drawCover(ctx, last, VID);
       // A play's circles / drawings, over the film.

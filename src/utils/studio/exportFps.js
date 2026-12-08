@@ -11,3 +11,14 @@ export function getExportFps() {
 export function setExportFps(v) {
   try { localStorage.setItem(KEY, String(Number(v) === 30 ? 30 : 60)); } catch { /* private window */ }
 }
+
+// The size (user, 2026-12-08: graphics fuzzy — "ultra hdef"): 4K draws the graphics at twice the
+// scale (sharp, not stretched) and YouTube gives a 4K upload its better encode. 1080 is quicker.
+const RES_KEY = "wd.export.res";
+export const RES_CHOICES = ["4K", "1080"];
+export function getExportRes() {
+  try { return localStorage.getItem(RES_KEY) === "1080" ? "1080" : "4K"; } catch { return "4K"; }
+}
+export function setExportRes(v) {
+  try { localStorage.setItem(RES_KEY, v === "1080" ? "1080" : "4K"); } catch { /* private window */ }
+}

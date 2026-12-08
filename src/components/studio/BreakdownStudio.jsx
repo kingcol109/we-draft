@@ -35,7 +35,7 @@ import { createPortal } from "react-dom";
 import { assetAt, autoAssign, chaptersText, filmAt, fillMarks, filmLayout, markOrder, overlayViewAt, segmentAt, tagAt, ASSET_SECONDS } from "../../utils/studio/timeline";
 import { drawPlayTag, TAG_SEGS } from "../../utils/studio/playTag";
 import { drawCover, exportMp4, EXPORT } from "../../utils/studio/exportMp4";
-import { FPS_CHOICES, getExportFps, setExportFps } from "../../utils/studio/exportFps";
+import { FPS_CHOICES, getExportFps, getExportRes, RES_CHOICES, setExportFps, setExportRes } from "../../utils/studio/exportFps";
 import { cleanWash, editTag, gamesByIds, LABEL_COLORS, playsForPlayer } from "../../utils/film/data";
 import { clipFile, gameFile, pickRoot, rootAccess, savedRoot, saveFileHandle, savedFileHandle } from "../../utils/film/library";
 import { exportClips, FaceDeck, faceAt, faceSpans, faceTotal, remapMarks, splitClip } from "../../utils/studio/faceCam";
@@ -235,6 +235,16 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
  * plays), seg.noFilm (a card covers the film window: not offered for plays).
  * scriptReference: the Script tab's reference column; fileBase: the MP4's name.
  */
+// A W×H canvas drawn at sc× its pixels (sc 2 = 4K): the drawing still works in W×H units.
+function hiCanvas(sc = 1, c = document.createElement("canvas")) {
+  c.width = Math.round(W * sc);
+  c.height = Math.round(H * sc);
+  const x = c.getContext("2d");
+  x.setTransform(sc, 0, 0, sc, 0, 0);
+  x.imageSmoothingQuality = "high";
+  return c;
+}
+
 export default function BreakdownStudio({ bd, branding = null, barLook = null, side = null, sidePanel = null, draw, segs, entries, animSec, boxes, times, onClose, startTab = "facecam", gradeText = "", statOpts = [], players = [], owners = null, scriptReference = null, fileBase = "" }) {
   const [tab, setTab] = useState(startTab); // script | facecam | plays
   // The reference pop-out window (Player / Team), open or not.
@@ -1313,14 +1323,11 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     ...assetBase, playerId: who.id || "", first: who.first || "", last: who.last || "", pos: who.pos || "", school: who.school || "", cls: "", height: "", weight: "",
     headshot: "", schoolLogo: (bd.brands?.[who.school]?.LogoDark || bd.brands?.[who.school]?.Logo1 || ""), stats: [], rank: null, recruit: null,
   } : assetFor(item));
-  const drawPids = async (out, list, box, item = null) => {
+  // sc: the scale it is drawn at (2 = a 4K export; out is sized to match).
+  const drawPids = async (out, list, box, item = null, sc = 1) => {
     if (!av) return false;
-    const tmp = document.createElement("canvas");
-    tmp.width = W;
-    tmp.height = H;
-    const one = document.createElement("canvas");
-    one.width = W;
-    one.height = H;
+    const tmp = hiCanvas(sc);
+    const one = hiCanvas(sc);
     for (const m of list) {
       const f = m.fx;
       const teamish = f.look === "team" || f.look === "next";
@@ -1329,11 +1336,11 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       // eslint-disable-next-line no-await-in-loop
       await av.drawPlayerId(one, { ...pidBase(f.who, item), look, seconds: secs, place: { cx: box.x + f.x * box.w, cy: box.y + f.y * box.h, size: Math.max(20, (f.r || 0.12) * box.h), tag: "auto", dx: f.tagDx || 0, dy: f.tagDy || 0 }, fadeOut: true }, Math.min(0.999, m.p));
       if (one.tagBox) pidBoxes.current[f.id] = one.tagBox;
-      tmp.getContext("2d").drawImage(one, 0, 0);
+      tmp.getContext("2d").drawImage(one, 0, 0, W, H);
     }
     const o = out.getContext("2d");
     o.clearRect(0, 0, W, H);
-    o.drawImage(tmp, 0, 0);
+    o.drawImage(tmp, 0, 0, W, H);
     return true;
   };
   const isPid = (m) => m.fx.kind === "circle" && m.fx.style === "playerid";
@@ -1390,19 +1397,17 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   }, [bd]); // eslint-disable-line react-hooks/exhaustive-deps
   const sideRef = useRef(null);
   sideRef.current = sideFn;
-  const overlayCanvas = async (view0, into) => {
+  const overlayCanvas = async (view0, into, sc = 1) => {
     let view = barRef.current ? { ...view0, scrub: true } : view0;
     if (sideRef.current) view = { ...view, noSide: true };
-    const k = view.anim ? null : `${view.seg}|${view.step}|${view.scrub ? 1 : 0}|${view.noSide ? 1 : 0}`;
+    const k = view.anim ? null : `${view.seg}|${view.step}|${view.scrub ? 1 : 0}|${view.noSide ? 1 : 0}|${sc}`;
     if (k && cache.current[k]) return cache.current[k];
-    const c = into || document.createElement("canvas");
-    c.width = W;
-    c.height = H;
+    const c = hiCanvas(sc, into);
     await draw(c, view);
     if (k) {
       const copy = document.createElement("canvas");
-      copy.width = W;
-      copy.height = H;
+      copy.width = c.width;
+      copy.height = c.height;
       copy.getContext("2d").drawImage(c, 0, 0);
       cache.current[k] = copy;
       return copy;
@@ -2092,6 +2097,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   // ── 5 · Export ──
   // The frame rate (user, 2026-12-08: 60 by default; 30 to go faster) — kept on this computer, the camera follows it.
   const [fps, setFps] = useState(getExportFps);
+  const [res, setRes] = useState(getExportRes);
   const doExport = async () => {
     if (!faceReady || !marks) return;
     if (missing.length) { setMsg(`${missing.length} game file${missing.length > 1 ? "s" : ""} not found in the film folder.`); return; }
@@ -2106,29 +2112,28 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     cancelRef.current = false;
     const started = Date.now();
     setProg({ i: 0, n: 1, status: "Starting…" });
+    // 4K (user, 2026-12-08: "ultra hdef"): every graphic drawn at 2×, not stretched.
+    const sc = res === "4K" ? 2 : 1;
     const ovC = document.createElement("canvas");
-    const barC = Object.assign(document.createElement("canvas"), { width: W, height: H });
-    const pidC = document.createElement("canvas");
-    pidC.width = W;
-    pidC.height = H;
-    const asC = document.createElement("canvas");
-    asC.width = W;
-    asC.height = H;
+    const barC = hiCanvas(sc);
+    const pidC = hiCanvas(sc);
+    const asC = hiCanvas(sc);
     try {
       const writable = await handle.createWritable();
       const res = await exportMp4(writable, {
         audioOnly: true,
         fps,
+        scale: sc,
         duration, faceClips: exportClips(clips, faceFiles), files, layout,
         boxesAt: (s) => boxes(viewAt(s)),
         // The frame, then the progress bar over it (every moment).
         overlayAt: async (s) => {
           const view = viewAt(s);
-          const o = await overlayCanvas(view, ovC);
+          const o = await overlayCanvas(view, ovC, sc);
           if (!barShows(view) || (!barOn && !sideFn)) return o;
           const bc = barC.getContext("2d");
           bc.clearRect(0, 0, W, H);
-          bc.drawImage(o, 0, 0);
+          bc.drawImage(o, 0, 0, W, H);
           if (barOn) drawBar(bc, view, s);
           drawSideLive(bc, view, s);
           return barC;
@@ -2142,7 +2147,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           const ms = marksAt(item, local);
           drawMarks(ctx2, box2, ms, { drawFm: drawMark });
           const pids = ms.filter(isPid);
-          if (pids.length && (await drawPids(pidC, pids, box2, item))) ctx2.drawImage(pidC, 0, 0);
+          if (pids.length && (await drawPids(pidC, pids, box2, item, sc))) ctx2.drawImage(pidC, 0, 0, W, H);
         },
         onProgress: (p) => setProg(p),
         isCancelled: () => cancelRef.current,
@@ -2786,12 +2791,18 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           {/* Export */}
           <div style={{ ...box, gridTemplateColumns: "1fr auto", alignItems: "center" }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
-              {prog ? `${prog.status}` : `5 · Export: 1080p · ${fps} fps · H.264 ${EXPORT.videoBitrate / 1e6} Mbps + AAC, rendered on this computer and saved where you choose. Washed plays export washed.`}
+              {prog ? `${prog.status}` : `5 · Export: ${res === "4K" ? "4K (2160p)" : "1080p"} · ${fps} fps · H.264 ${res === "4K" ? (fps > 30 ? 60 : 45) : EXPORT.videoBitrate / 1e6} Mbps + AAC, rendered on this computer and saved where you choose. Washed plays export washed.`}
               {prog && <div style={{ height: 6, background: "#eef2f7", borderRadius: 3, marginTop: 6 }}><div style={{ height: 6, width: `${(prog.i / prog.n) * 100}%`, background: UI_BLUE, borderRadius: 3 }} /></div>}
             </div>
             {prog ? <button type="button" style={btn(false)} onClick={() => { cancelRef.current = true; }}>Cancel</button>
               : (
                 <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <div style={{ display: "flex", gap: 2, padding: 2, borderRadius: 8, background: "#eef2f7" }} title="4K: the graphics drawn at twice the detail (sharp on YouTube, which also gives 4K uploads its better encode). Takes longer and makes a bigger file. 1080 is quicker.">
+                    {RES_CHOICES.map((r) => (
+                      <button key={r} type="button" onClick={() => { setExportRes(r); setRes(r); }}
+                        style={{ border: "none", borderRadius: 6, padding: "5px 9px", fontSize: 11, fontWeight: 900, cursor: "pointer", background: res === r ? UI_BLUE : "transparent", color: res === r ? "#fff" : "#5b6b84" }}>{r === "4K" ? "4K" : "1080p"}</button>
+                    ))}
+                  </div>
                   <div style={{ display: "flex", gap: 2, padding: 2, borderRadius: 8, background: "#eef2f7" }} title="Frames a second — 60 is smoother (the graphics, 60 fps film); 30 exports about twice as fast. The Record page's camera asks for the same.">
                     {FPS_CHOICES.map((f) => (
                       <button key={f} type="button" onClick={() => { setExportFps(f); setFps(f); }}
