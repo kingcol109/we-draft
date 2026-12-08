@@ -58,8 +58,13 @@ describe("scripts", () => {
     expect(secondsOf(150)).toBe(60);
     expect(mmss(75)).toBe("1:15");
   });
-  test("parts: strengths get a box per trait", () => {
-    expect(scriptParts(segs[1], bd).map((p) => p.id)).toEqual(["strengths", "strengths:Burst", "strengths:Hands"]);
+  test("parts: strengths open with their own box, then the sections added (none by default)", () => {
+    expect(scriptParts(segs[1], bd, {}).map((p) => p.id)).toEqual(["strengths"]);
+    const t = { "parts:strengths": [{ id: "strengths:a1", label: "Burst" }, { id: "strengths:a2", label: "" }] };
+    expect(scriptParts(segs[1], bd, t).map((p) => [p.id, p.label])).toEqual([["strengths", null], ["strengths:a1", "Burst"], ["strengths:a2", "Untitled section"]]);
+  });
+  test("parts: an older script's trait boxes with words carry over", () => {
+    expect(scriptParts(segs[1], bd, { "strengths:Burst": "fast", "strengths:Hands": " " }).map((p) => p.id)).toEqual(["strengths", "strengths:Burst"]);
   });
   test("subtotals and total; margin notes never count", () => {
     const text = { intro: "one two three", "strengths:Burst": "four five", [noteId("intro")]: "lots of notes here not counted", [noteId("strengths:Burst")]: "nope" };

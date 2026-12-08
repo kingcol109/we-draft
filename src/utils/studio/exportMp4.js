@@ -15,7 +15,10 @@
 import { filmAt } from "./timeline";
 import { editOf, srcAt } from "./playFx";
 
-export const EXPORT = { fps: 30, videoBitrate: 16_000_000, audioBitrate: 192_000, width: 1920, height: 1080 };
+import { getExportFps } from "./exportFps";
+
+// fps: the default (the picked rate is getExportFps — 60 unless set to 30; opts.fps overrides).
+export const EXPORT = { fps: 60, videoBitrate: 16_000_000, audioBitrate: 192_000, width: 1920, height: 1080 };
 
 // The source rect that covers a box (center crop).
 export function coverRect(sw, sh, box) {
@@ -53,13 +56,16 @@ export function drawCover(ctx, src, box) {
  * No face cam (Ice Cold Cut-Ups — straight film): faceClips: [] and, for the
  *   sound, music (a File: cut at the video's end, silence after it if short)
  *   with fadeOut (seconds, the music fades away at the end).
+ * audioOnly: also the sound alone (user, 2026-12-08: "an audio only version"), the same
+ *   cut, as a WAV — returned as { audio: Blob } (null with no sound).
  * faceOver: the face cam is drawn over the frame (Game Review's Film Breakdown
  *   Live frame paints the camera's spot), and a FACE box of w 0 hides it.
  */
 export async function exportMp4(writable, opts) {
   const MB = await import("mediabunny");
-  const { duration, faceFile, faceClips, music = null, fadeOut = 0, files, layout, boxesAt, overlayAt, assetAt = async () => null, cropAt = () => null, fxAt = null, tagAt = null, faceOver = false, onProgress = () => {}, isCancelled = () => false } = opts;
-  const { fps, width, height } = EXPORT;
+  const { duration, faceFile, faceClips, music = null, fadeOut = 0, files, layout, boxesAt, overlayAt, assetAt = async () => null, cropAt = () => null, fxAt = null, tagAt = null, faceOver = false, audioOnly = false, onProgress = () => {}, isCancelled = () => false } = opts;
+  const { width, height } = EXPORT;
+  const fps = opts.fps || getExportFps();
   const n = Math.max(1, Math.round(duration * fps));
   onProgress({ i: 0, n, status: "Opening the files…" });
 
@@ -109,6 +115,15 @@ export async function exportMp4(writable, opts) {
   if (withAudio) {
     audio = new MB.AudioBufferSource({ codec: "aac", bitrate: EXPORT.audioBitrate });
     output.addAudioTrack(audio);
+  }
+  // The sound alone: the same buffers into a WAV (lossless, in memory).
+  let wavOut = null;
+  let wav = null;
+  if (audioOnly && withAudio) {
+    wavOut = new MB.Output({ format: new MB.WavOutputFormat(), target: new MB.BufferTarget() });
+    wav = new MB.AudioBufferSource({ codec: "pcm-s16" });
+    wavOut.addAudioTrack(wav);
+    await wavOut.start();
   }
   await output.start();
 
@@ -162,9 +177,11 @@ export async function exportMp4(writable, opts) {
       const need = Math.round((c.out - c.in) * rate);
       let have = 0;
       if (c.audio) {
-        for await (const wb of new MB.AudioBufferSink(c.audio).buffers(c.in, c.out)) {
+        // From a beat before the in point: a sound decoder started cold smears its first ~20 ms (the start of a word, cut).
+        for await (const wb of new MB.AudioBufferSink(c.audio).buffers(Math.max(0, c.in - 0.05), c.out)) {
           const buf = wb.buffer;
           const sr = buf.sampleRate;
+          if (wb.timestamp + wb.duration <= c.in) continue; // eslint-disable-line no-continue
           // The part of this buffer inside the clip.
           const from = Math.max(0, Math.round((c.in - wb.timestamp) * sr));
           const to = Math.min(buf.length, from + (need - have));
@@ -189,6 +206,7 @@ export async function exportMp4(writable, opts) {
       const r = await audioIt.next(); // eslint-disable-line no-await-in-loop
       if (r.done) { audioDone = true; break; }
       await audio.add(r.value.buffer); // eslint-disable-line no-await-in-loop
+      if (wav) await wav.add(r.value.buffer); // eslint-disable-line no-await-in-loop
       audioAt = r.value.end;
     }
   };
@@ -251,8 +269,14 @@ export async function exportMp4(writable, opts) {
     await pumpAudio(Infinity);
     onProgress({ i: n, n, status: "Finishing the file…" });
     await output.finalize();
+    if (wavOut) {
+      await wavOut.finalize();
+      return { audio: new Blob([wavOut.target.buffer], { type: "audio/wav" }) };
+    }
+    return { audio: null };
   } catch (e) {
     await output.cancel().catch(() => {});
+    if (wavOut) await wavOut.cancel().catch(() => {});
     throw e;
   } finally {
     if (cur) await cur.it.return?.().catch(() => {});

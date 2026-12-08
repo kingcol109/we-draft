@@ -38,7 +38,8 @@
 // school + side), and each tape's file handle (IndexedDB).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { filmAt } from "../../utils/studio/timeline";
-import { drawCover, exportMp4, EXPORT } from "../../utils/studio/exportMp4";
+import { drawCover, exportMp4 } from "../../utils/studio/exportMp4";
+import { getExportFps } from "../../utils/studio/exportFps";
 import { pickRoot, rootAccess, savedRoot, saveFileHandle, savedFileHandle } from "../../utils/film/library";
 import { exportClips, FaceDeck } from "../../utils/studio/faceCam";
 import { loadScript, scriptParts } from "../../utils/studio/script";
@@ -714,7 +715,7 @@ export default function ClassStudio({ cb, onClose }) {
           )}
           <div style={{ ...box, gridTemplateColumns: "1fr auto", alignItems: "center" }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
-              {prog ? prog.status : `4 · Export: 1080p · ${EXPORT.fps} fps · H.264 + AAC, rendered on this computer and saved where you choose.`}
+              {prog ? prog.status : `4 · Export: 1080p · ${getExportFps()} fps · H.264 + AAC, rendered on this computer and saved where you choose.`}
               {prog && <div style={{ height: 6, background: "#eef2f7", borderRadius: 3, marginTop: 6 }}><div style={{ height: 6, width: `${(prog.i / prog.n) * 100}%`, background: UI_BLUE, borderRadius: 3 }} /></div>}
             </div>
             {prog ? <button type="button" style={btn(false)} onClick={() => { cancelRef.current = true; }}>Cancel</button>

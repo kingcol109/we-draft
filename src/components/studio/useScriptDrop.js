@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { askWrite, canWrite, deleteTake, fileIn, listTakes, playerDir } from "../../utils/film/liveDrop";
 import { unseenTakes } from "../../utils/film/liveEdit";
 import { addPartTake } from "../../utils/studio/scriptTakes";
+import { fitToMedia } from "../../utils/film/gaplessPlayer";
 
 const MODE_FOLDER = { draft: "Draft Breakdown", portal: "Portal Breakdown", reaction: "Draft Reaction", wrapup: "Recruiting Wrap-Up", drafthouse: "NFL Drafthouse", drafthousemock: "NFL Drafthouse Mock", lottery: "Draft Lottery" };
 export const modeFolder = (mode) => MODE_FOLDER[mode] || MODE_FOLDER.draft;
@@ -63,6 +64,19 @@ export default function useScriptDrop({ root, access, who, mode, order }) {
     setTakes(ts);
     setEditState(e);
     if (fresh.length && write) writeEdit(d, e).catch(() => {});
+    // Each take's real length (the files, not the stopwatch): clips at a take's end end where it does.
+    const saved = ts.filter((t) => !pending.current.has(t.stem));
+    const fit = await fitToMedia({ clips: e.clips, takes: saved, file: (n) => fileIn(d, n) }).catch(() => null);
+    if (!fit) return;
+    const real = Object.fromEntries(fit.takes.map((t) => [t.stem, t.dur]));
+    setTakes((cur) => (cur || []).map((t) => (real[t.stem] != null ? { ...t, dur: real[t.stem] } : t)));
+    if (fit.changed) {
+      setEditState((cur) => {
+        const next = { ...cur, clips: (cur?.clips || []).map((c) => (c.take && real[c.take] != null && c.out > real[c.take] + 0.002 && real[c.take] - c.in >= 0.1 ? { ...c, out: real[c.take] } : c)) };
+        if (write) writeEdit(d, next).catch(() => {});
+        return next;
+      });
+    }
   }, [dir, write, editName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setDir(null); setTakes(null); setEditState(null); open(false); }, [who.key, access, folder]); // eslint-disable-line react-hooks/exhaustive-deps

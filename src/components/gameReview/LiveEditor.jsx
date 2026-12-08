@@ -27,7 +27,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { addTake, clipAt, cutRange, editLength, move, remove, split, timed, trim } from "../../utils/film/liveEdit";
 import { peaksOf } from "../../utils/film/liveDrop";
-import useEditPlayback from "./useEditPlayback";
+import useGaplessPlayback from "./useGaplessPlayback";
 
 const BG = "#0b1220";
 const CARD = "#141c2b";
@@ -105,8 +105,9 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
   const [sel, setSel] = useState(null);
   const selClip = tl.find((c) => c.id === sel) || null;
 
-  // ── Playback: both takes in two videos, kept together ──
-  const { filmV, filmRefs, faceRefs, pairStyle, T, tRef, playing, seekTo, pause, toggle } = useEditPlayback({ clips, file: drop.file, win });
+  // ── Playback: gapless (user, 2026-12-08) — the takes decoded, the sound back to back on one clock ──
+  const [rate, setRate] = useState(1);
+  const { filmCanvas, faceCanvas, T, tRef, playing, seekTo, pause, toggle, peek } = useGaplessPlayback({ clips, file: drop.file, win, rate });
 
   const hitNow = clipAt(clips, T);
   const curClip = hitNow?.clip || null;
@@ -128,12 +129,7 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
     const s = d > 0 ? stops.find((x) => x.t > now + 0.05) : [...stops].reverse().find((x) => x.t < now - 0.5);
     if (s) { setSel(s.id); seekTo(s.t); } else if (d < 0) seekTo(0);
   };
-  // Speed (1× / 1.5× / 2×) — for going back over long takes. defaultPlaybackRate
-  // too, so a video that loads a new take keeps it.
-  const [rate, setRate] = useState(1);
-  useEffect(() => {
-    [...filmRefs, ...faceRefs].forEach((r) => { const v = r.current; if (v) { v.defaultPlaybackRate = rate; v.playbackRate = rate; } });
-  }, [rate]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Speed (1× / 1.5× / 2×) — for going back over long takes (the sound plays faster, higher).
   const faster = () => setRate((r) => (r >= 2 ? 1 : r >= 1.5 ? 2 : 1.5));
   // Takes not in the edit (removed, or never added): back in at the end.
   const addBack = (t) => setClips((cs) => addTake({ clips: cs }, { ...t, log: { ...(t.log || {}), replace: null } }).clips);
@@ -254,8 +250,8 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
       const [t1] = trim([c0], d.id, { [d.part]: v }, takeLen[d.take]);
       setTdrag({ id: d.id, part: d.part, in: t1.in, out: t1.out, snap, at: d.start + ((d.part === "in" ? t1.in : t1.out) - d.in) });
       // The film shows the frame at the end being dragged.
-      const f = filmV.current;
-      if (f && f.paused) f.currentTime = d.part === "in" ? t1.in : Math.max(t1.in, t1.out - 0.04);
+      const film = tl.find((x) => x.id === d.id)?.film;
+      if (film && !playing) peek(film, d.part === "in" ? t1.in : Math.max(t1.in, t1.out - 0.04));
     }
   };
   const onBlockUp = (e, c) => {
@@ -390,13 +386,13 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
         <div style={{ display: "grid", gap: 4 }}>
           <span style={head}>{faceOnly ? "Camera" : "Film"} {curClip ? `· #${tl.indexOf(curClip) + 1} ${tagOf(curClip)}` : ""}</span>
           <div style={{ position: "relative" }}>
-            {[0, 1].map((k) => <video key={k} ref={filmRefs[k]} playsInline onClick={toggle} style={{ ...vid, ...pairStyle(k) }} />)}
+            <canvas ref={filmCanvas} onClick={toggle} style={vid} />
           </div>
         </div>
         <div style={{ display: "grid", gap: 4, alignContent: "start" }}>
           {!faceOnly && <span style={head}>Face cam {curClip && !curClip.face ? "· none on this take" : ""}</span>}
           <div style={{ position: "relative", ...(faceOnly ? { display: "none" } : {}) }}>
-            {[0, 1].map((k) => <video key={k} ref={faceRefs[k]} playsInline onClick={toggle} style={{ ...vid, ...pairStyle(k) }} />)}
+            <canvas ref={faceCanvas} onClick={toggle} style={vid} />
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
             <button type="button" style={btn()} onClick={() => goClip(-1)} title="↑">⏮</button>

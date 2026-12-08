@@ -35,6 +35,7 @@
 // so the files take a while. take.final (set the moment stop() is called)
 // is everything the edit needs, the waveform included: the mic's peaks are
 // taken live while recording (an AudioWorklet), so nothing is decoded after.
+import { getExportFps } from "../studio/exportFps";
 
 const VIDEO_BPS = 16_000_000;
 const CAM_BPS = 8_000_000;
@@ -76,7 +77,7 @@ export async function listDevices() {
  *  level ride up and down; noise suppression gated the background in and out. */
 export function openCamera({ camId = "", micId = "" } = {}) {
   return navigator.mediaDevices.getUserMedia({
-    video: { ...(camId ? { deviceId: { exact: camId } } : {}), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+    video: { ...(camId ? { deviceId: { exact: camId } } : {}), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: getExportFps() } },
     audio: {
       ...(micId ? { deviceId: { exact: micId } } : {}),
       echoCancellation: false, noiseSuppression: false, autoGainControl: false, voiceIsolation: false,

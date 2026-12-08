@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { askWrite, canWrite, deleteTake, fileIn, listTakes, playerDir, readEdit, writeEdit } from "../../utils/film/liveDrop";
 import { addTake, unseenTakes } from "../../utils/film/liveEdit";
+import { fitToMedia } from "../../utils/film/gaplessPlayer";
 
 export default function useLiveDrop(lib, who, { create = true } = {}) {
   const [dir, setDir] = useState(null);
@@ -49,6 +50,19 @@ export default function useLiveDrop(lib, who, { create = true } = {}) {
     setTakes(ts);
     setEditState(e);
     if (fresh.length && write) writeEdit(d, who, e).catch(() => {});
+    // Each take's real length (the files, not the stopwatch): clips at a take's end end where it does.
+    const saved = ts.filter((t) => !pending.current.has(t.stem));
+    const fit = await fitToMedia({ clips: e.clips, takes: saved, file: (n) => fileIn(d, n) }).catch(() => null);
+    if (!fit) return;
+    const real = Object.fromEntries(fit.takes.map((t) => [t.stem, t.dur]));
+    setTakes((cur) => (cur || []).map((t) => (real[t.stem] != null ? { ...t, dur: real[t.stem] } : t)));
+    if (fit.changed) {
+      setEditState((cur) => {
+        const next = { ...cur, clips: (cur?.clips || []).map((c) => (c.take && real[c.take] != null && c.out > real[c.take] + 0.002 && real[c.take] - c.in >= 0.1 ? { ...c, out: real[c.take] } : c)) };
+        if (write) writeEdit(d, who, next).catch(() => {});
+        return next;
+      });
+    }
   }, [dir, write, whoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setDir(null); setTakes(null); setEditState(null); if (who) open(false); }, [whoKey, lib.access]); // eslint-disable-line react-hooks/exhaustive-deps

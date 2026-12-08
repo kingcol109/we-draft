@@ -43,6 +43,7 @@ import { collection, deleteField, doc, FieldPath, getDoc, getDocs, limit, query,
 import { db } from "../firebase";
 import { NFL_TEAM_ABBRS, teamNameFromAbbr } from "./MarginAds";
 import { fetchNflBranding } from "../utils/draftProfileData";
+import { ORDER_YEAR, picksFromOrder } from "../utils/draftOrder";
 import { GRADE_SCALE, gradeLabel, gradeLook } from "../utils/gradeScale";
 import { communityAverage } from "../utils/gradeWindow";
 import { careerGroups, careerTable, defaultStats, espnIdFor, espnStats, loadImage, statOptions } from "./AdminSideGraphics";
@@ -107,7 +108,18 @@ const PANEL = { x: 1500, y: 276, w: 384, h: 684 };
 // in around it (ZOOM_S), the face cam easing into its usual spot.
 export const VID_INTRO = { x: 0, y: 0, w: W, h: H };
 export const FACE_INTRO = { x: W - 36 - 320, y: 36, w: 320, h: 180 };
-export const ZOOM_S = 0.8;
+export const ZOOM_S = 0.8; // a portal's zoom out of its open
+// Everyone else's (user, 2026-12-08: "show the player tag in the intro at the
+// top and have it grow into the frame after. the text is already placed while
+// the chip around it grows into the entire frame"): the name chip, up top from
+// ~1 s of the intro, its text exactly where the header's is; the Background
+// clip opens with the chip growing over the whole screen (CHIP_GROW_S), then
+// the frame's pieces animate in around the middle — no film again (user,
+// 2026-12-08: "instead of show the film again just have the new stuff animate
+// into the middle after the chip grows"): the window rises in already filled,
+// the card builds in it, the badge / side panel / progress bar slide in.
+export const CHIP_GROW_S = 0.6;
+const CHIP_S = CHIP_GROW_S;
 const INTRO_WIDE_S = 6;
 // A portal intro too (user, 2026-12-02): full-screen highlights under the transfer open.
 const introWide = (bd, seg) => seg === "intro";
@@ -118,6 +130,10 @@ function zoomOf(bd, view) {
   if (view.seg !== "background" || view.anim !== "background" || view.t == null) return null;
   const total = animSeconds(bd, "background");
   const sec = view.t * total;
+  if (bd.mode !== "portal") {
+    if (sec >= CHIP_S) return { chip: true, g: 1, o: 1, z: 1, rt: clamp01((sec - CHIP_S) / (total - CHIP_S)) };
+    return { chip: true, g: ease(clamp01(sec / CHIP_GROW_S)), o: 0, z: 1, rt: 0 };
+  }
   return { z: ease(clamp01(sec / ZOOM_S)), rt: clamp01((sec - ZOOM_S) / (total - ZOOM_S)) };
 }
 // The film and face cam windows for a view ({ seg, anim?, t? }) — the intro's
@@ -127,6 +143,11 @@ export const boxesFor = (bd, view) => {
   const v = typeof view === "string" ? { seg: view } : view;
   if (introWide(bd, v.seg)) return { VID: VID_INTRO, FACE: FACE_INTRO };
   const zo = zoomOf(bd, v);
+  if (zo?.chip) {
+    if (zo.o >= 1) return { VID, FACE };
+    // The intro's last frame stays up full screen under the growing chip.
+    return { VID: VID_INTRO, FACE: lerpBox(FACE_INTRO, FACE, zo.g), hold: true };
+  }
   if (zo) return { VID: lerpBox(VID_INTRO, VID, zo.z), FACE: lerpBox(FACE_INTRO, FACE, zo.z), hold: true };
   return { VID, FACE };
 };
@@ -418,7 +439,7 @@ export const ANIM_SECONDS = { intro: 3.2, background: 2.6, list: 1.6, swap: 2.2,
 export const animSeconds = (bd, anim) => {
   if (bd.mode === "portal") return anim === "intro" ? PORTAL_OPEN_S : anim === "background" ? 4.6 + ZOOM_S : ANIM_SECONDS[anim];
   if (anim === "intro") return INTRO_WIDE_S;
-  if (anim === "background") return (bd.mode === "reaction" ? 6.4 : ANIM_SECONDS.background) + ZOOM_S;
+  if (anim === "background") return (bd.mode === "reaction" ? 6.4 : ANIM_SECONDS.background) + CHIP_S;
   return ANIM_SECONDS[anim];
 };
 export const ANIM_HOLD = 0.5;
@@ -471,6 +492,23 @@ export function barSetup(bd, branding) {
   return { on: st.barOn ?? true, chapters, icons, featured, total: at, times, accent: look.accent, dark: look.dark };
 }
 
+// The Draft Sim ad's picks 1–4 (user, 2026-12-08: "show the draft order"): the upcoming draft's
+// first four picks (draftOrders/{ORDER_YEAR}, trades applied), each team's logo. Once a session.
+let simPicksP = null;
+function simTopPicks() {
+  if (!simPicksP) {
+    simPicksP = (async () => {
+      const [snap, brands] = await Promise.all([getDoc(doc(db, "draftOrders", ORDER_YEAR)), fetchNflBranding().catch(() => ({}))]);
+      const picks = picksFromOrder(snap.exists() ? snap.data() : null, 1).slice(0, 4);
+      return Promise.all(picks.map(async (pk) => {
+        const abbr = pk.Traded || pk.Team;
+        const b = brands?.[abbr] || {};
+        return { abbr, logo: await loadImage(b.Logo1 || b.LogoDark).catch(() => null) };
+      }));
+    })().catch(() => { simPicksP = null; return []; });
+  }
+  return simPicksP;
+}
 export async function drawBreakdown(canvas, bd, view, branding) {
   await ensureFonts();
   const ctx = canvas.getContext("2d");
@@ -484,7 +522,7 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   const barImgs = Object.fromEntries(await Promise.all(iconImageUrls(bar.icons).map(async (u) => [u, await loadImage(u).catch(() => null)])));
   const [logo, headshot, cutout, draft, wd, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, wdOutline, states, pickLogo] = await Promise.all([
     loadImage(bd.logo), loadImage(bd.headshot),
-    view.seg === "title" || (portalOn && (view.seg === "verdict" || view.seg === "intro")) ? loadImage(bd.photo || bd.headshot) : view.seg === "background" ? loadImage(bd.bgPhoto || bd.photo || bd.headshot) : null,
+    view.seg === "title" || (portalOn && (view.seg === "verdict" || view.seg === "intro")) ? loadImage(bd.photo || bd.headshot) : view.seg === "background" || (view.seg === "strengths" && view.anim === "list") ? loadImage(bd.bgPhoto || bd.photo || bd.headshot) : null,
     view.seg === "title" || (reaction && view.seg === "background") ? loadImage(draftLogo(bd.cls)) : null,
     loadImage(WeDraftLogo), loadImage(KingColdLogo),
     Promise.all((bd.fits || []).filter(Boolean).slice(0, MAX_FITS).map(nflLogo)),
@@ -502,10 +540,13 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   // A portal breakdown's background tile watermark: the new school's.
   const tileLogo = portalOn && bd.toSchool ? toLogoDark || logo : reaction ? pickLogo || logo : logo;
   // New Team Fit: his new school's room (Transfer Portal team page data).
-  const teamFit = portalOn && view.seg === "verdict" ? await teamFitOf(bd).catch(() => null) : null;
+  // (The community clip opens over the verdict's card — it needs the verdict's pieces too.)
+  const intoCommunity = view.seg === "community" && view.anim === "community";
+  const teamFit = portalOn && (view.seg === "verdict" || intoCommunity) ? await teamFitOf(bd).catch(() => null) : null;
   // The Draft Stage badge's stand-in when his class has no draft logo file.
-  const shield = view.seg === "title" && bd.thumbEl === "card" && !draft ? await loadImage("/logos/nfl-shield.png") : null;
-  const img = { shield, teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
+  const shield = (view.seg === "title" && bd.thumbEl === "card" && !draft) || view.seg === "verdict" || intoCommunity ? await loadImage("/logos/nfl-shield.png") : null;
+  const simPicks = !portalOn && placedAds(bd).some(isSimAd) ? await simTopPicks() : [];
+  const img = { simPicks, shield, teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
   // Everything loaded — from here the drawing is synchronous, so the theme
   // can't leak into another frame being drawn at the same time.
   // A reaction's thumbnail is in the NFL team's colors.
@@ -529,12 +570,16 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   // The background clip's zoom out of the cold open: the whole frame drawn
   // scaled so the film window is the zoom's window, the face cam on its own.
   const zo = zoomOf(bd, view);
+  const headLogo = reaction ? pickLogo || logo : logo;
+  if (zo?.chip && zo.o <= 0) { drawChipGrow(ctx, bd, headLogo, zo.g); return; }
   // The segment's own coming-in time (a verdict reveal leaves the rest still);
   // after a zoom, what's left of the clip.
   const tin = zo ? zo.rt : view.anim && view.anim !== "reveal" ? view.t : undefined;
-  const faceBox = zo ? lerpBox(FACE_INTRO, FACE, zo.z) : FACE;
+  const faceBox = zo?.chip ? FACE : zo ? lerpBox(FACE_INTRO, FACE, zo.z) : FACE;
+  // After the chip's grown: the frame's pieces coming in (0 → 1), else null.
+  const ent = zo?.chip && zo.rt < 1 ? zo.rt : null;
   ctx.save();
-  if (zo && zo.z < 1) {
+  if (zo && !zo.chip && zo.z < 1) {
     const box = lerpBox(VID_INTRO, VID, zo.z);
     const k = box.w / VID.w;
     ctx.translate(box.x - VID.x * k, box.y - VID.y * k);
@@ -550,9 +595,24 @@ export async function drawBreakdown(canvas, bd, view, branding) {
     const oldL = fromLogoDark || logo;
     const newL = bd.toSchool ? toLogoDark || logo : oldL;
     drawHeader(ctx, bd, swapP >= 1 ? newL : oldL, swapP > 0 && swapP < 1 ? { logo: newL, p: swapP } : null);
-  } else drawHeader(ctx, bd, reaction ? pickLogo || logo : logo);
+  } else drawHeader(ctx, bd, reaction ? pickLogo || logo : logo, null, VID, ent == null ? 1 : phase(ent, 0.08, 0.32));
   // The film window is always cut out; a card fills it in over the footage.
-  frameBox(ctx, fitView ? FIT_BOX : VID, GOLD, 6, 12, true);
+  // Coming out of the chip: the window rises in already filled (no film), the card builds in it.
+  if (ent != null) {
+    const a = phase(ent, 0, 0.28);
+    scaled(ctx, 0.88 + 0.12 * a, VID.x + VID.w / 2, VID.y + VID.h / 2, () => animIn(ctx, a, 0, 0, () => {
+      frameBox(ctx, VID, GOLD, 6, 12, false);
+      ctx.save();
+      rr(ctx, VID.x, VID.y, VID.w, VID.h, 12);
+      ctx.clip();
+      const g2 = ctx.createLinearGradient(VID.x, VID.y, VID.x, VID.y + VID.h);
+      g2.addColorStop(0, DEEP);
+      g2.addColorStop(1, NAVY);
+      ctx.fillStyle = g2;
+      ctx.fillRect(VID.x, VID.y, VID.w, VID.h);
+      ctx.restore();
+    }));
+  } else frameBox(ctx, fitView ? FIT_BOX : VID, GOLD, 6, 12, true);
   // A reaction's background clip: the draft moment, then it slides off and
   // the background card fills in (on its own time, bt).
   const moment = reaction && view.seg === "background" && tin != null;
@@ -561,21 +621,105 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   if (moment && tin < 0.62) cardDraftMoment(ctx, bd, img, Math.min(1, tin / 0.46), phase(tin, 0.5, 0.62));
   if (view.seg === "pickgrade") cardPickGrade(ctx, bd, img, tin);
   if (view.seg === "verdict") { if (portalOn) cardTeamFit(ctx, bd, img, tin); else cardVerdict(ctx, bd, view, img, tin); }
-  if (view.seg === "community") cardCommunity(ctx, bd, img, tin);
+  if (view.seg === "community") {
+    // Verdict → Community (user, 2026-12-08: "clunky" — the verdict card blinked off and the
+    // community card faded up out of nothing): the finished verdict card holds a beat, then a gold
+    // bar sweeps across the window — the community card (its backing already solid) behind it,
+    // the verdict ahead of it, pushed a little as it goes.
+    const sec = view.anim === "community" && view.t != null ? view.t * animSeconds(bd, "community") : Infinity;
+    const wp = phase(sec, 0.15, 0.85);
+    if (wp < 1) {
+      const wx = VID.x + VID.w * wp;
+      // A solid backing under both (nothing of the film window shows through as they move).
+      ctx.save();
+      rr(ctx, VID.x, VID.y, VID.w, VID.h, 12);
+      const g0 = ctx.createLinearGradient(VID.x, VID.y, VID.x, VID.y + VID.h);
+      g0.addColorStop(0, DEEP);
+      g0.addColorStop(1, NAVY);
+      ctx.fillStyle = g0;
+      ctx.fill();
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(wx, VID.y, VID.x + VID.w - wx, VID.h);
+      ctx.clip();
+      ctx.translate(-80 * wp, 0);
+      if (reaction) cardPickGrade(ctx, bd, img, undefined);
+      else if (portalOn) cardTeamFit(ctx, bd, img, undefined);
+      else cardVerdict(ctx, bd, { seg: "verdict", step: verdictShown(bd).length }, img, undefined);
+      ctx.restore();
+      if (wp > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(VID.x, VID.y, wx - VID.x, VID.h);
+        ctx.clip();
+        rr(ctx, VID.x, VID.y, VID.w, VID.h, 12);
+        const g2 = ctx.createLinearGradient(VID.x, VID.y, VID.x, VID.y + VID.h);
+        g2.addColorStop(0, DEEP);
+        g2.addColorStop(1, NAVY);
+        ctx.fillStyle = g2;
+        ctx.fill();
+        cardCommunity(ctx, bd, img, tin);
+        ctx.restore();
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(VID.x, VID.y, VID.w, VID.h);
+        ctx.clip();
+        ctx.shadowColor = alpha(GOLD, 0.8);
+        ctx.shadowBlur = 30;
+        ctx.fillStyle = GOLD;
+        ctx.fillRect(wx - 5, VID.y, 10, VID.h);
+        ctx.restore();
+      }
+    } else cardCommunity(ctx, bd, img, tin);
+  }
+  // Background → Strengths (user, 2026-12-08: "the film feels like it just comes out of no where"):
+  // the background card holds a beat, then the film window opens through it from the middle — a
+  // gold-edged opening growing to the full window, the card pushed out around it.
+  if (view.seg === "strengths" && view.anim === "list" && view.t != null) {
+    const sec = view.t * animSeconds(bd, "list");
+    const o = phase(sec, 0.12, 0.95);
+    if (o < 1) {
+      const iw = VID.w * o;
+      const ih = VID.h * o;
+      const ix = VID.x + (VID.w - iw) / 2;
+      const iy = VID.y + (VID.h - ih) / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(VID.x, VID.y, VID.w, VID.h);
+      if (o > 0) ctx.rect(ix, iy, iw, ih);
+      ctx.clip("evenodd");
+      // The card, a touch bigger as it's pushed out (and fading at the end).
+      ctx.globalAlpha *= 1 - phase(sec, 0.55, 0.95);
+      scaled(ctx, 1 + 0.06 * o, VID.x + VID.w / 2, VID.y + VID.h / 2, () => cardBackground(ctx, bd, img, undefined));
+      ctx.restore();
+      if (o > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(VID.x, VID.y, VID.w, VID.h);
+        ctx.clip();
+        ctx.shadowColor = alpha(GOLD, 0.7);
+        ctx.shadowBlur = 24;
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = alpha(GOLD, 1 - phase(sec, 0.75, 0.95));
+        ctx.strokeRect(ix, iy, iw, ih);
+        ctx.restore();
+      }
+    }
+  }
   if (portalOn) drawPanel(ctx, bd, view, img, bt);
   else if (!view.noSide || zo) {
-    // The side ads at this moment: view.sideLocal from the EDIT studio (its own sections' times),
-    // else where the section sits by its estimated times (the rotation starts after the intro).
-    // view.noSide: the studio draws them live over the frame (sideLayer) — except in the zoom, where
-    // they ride the frame.
-    let local = view.sideLocal;
-    if (local == null) {
-      const start = bar.chapters.find((c) => c.id === view.seg)?.t ?? 0;
+    // The side ads at this moment: view.sideAt / sideStarts from the EDIT studio (its own sections'
+    // times), else where the section sits by its estimated times. view.noSide: the studio draws them
+    // live over the frame (sideLayer) — except in the zoom, where they ride the frame.
+    const starts = view.sideStarts || Object.fromEntries(bar.chapters.map((c) => [c.id, c.t]));
+    let at = view.sideAt;
+    if (at == null) {
+      const start = starts[view.seg] ?? 0;
       const len = bar.times[view.seg] || 30;
-      const into = view.anim && view.t != null ? view.t * animSeconds(bd, view.anim) : Math.min(len - 0.5, 1.2 + (view.step || 0) * (len / 6));
-      local = start + into - (bar.chapters[1]?.t ?? 0);
+      at = start + (view.anim && view.t != null ? view.t * animSeconds(bd, view.anim) : Math.min(len - 0.5, 1.2 + (view.step || 0) * (len / 6)));
     }
-    drawSide(ctx, bd, img, local, view.sideLocal == null && !view.anim);
+    animIn(ctx, ent == null ? 1 : phase(ent, 0.14, 0.42), 110, 0, () => drawSide(ctx, bd, img, at, starts, view.sideAt == null && !view.anim));
   }
   // The bottom: the progress bar (its own here; the EDIT studio draws it live — view.scrub — over a
   // clear bottom), else the old tracker + logo (the bar turned off in EDIT).
@@ -586,7 +730,7 @@ export async function drawBreakdown(canvas, bd, view, branding) {
       const len = bar.times[view.seg] || 30;
       // A clip plays the section coming in; a still sits a little into it (each step a little further).
       const at = tin != null ? start + tin * animSeconds(bd, view.anim) : start + Math.min(len - 0.5, 1.2 + (view.step || 0) * (len / 6));
-      drawProgressBar(ctx, { accent: bar.accent, dark: bar.dark, t: at, total: bar.total, chapters: bar.chapters, icons: bar.icons, featured: bar.featured, images: barImgs });
+      animIn(ctx, ent == null ? 1 : phase(ent, 0.2, 0.48), 0, 80, () => drawProgressBar(ctx, { accent: bar.accent, dark: bar.dark, t: at, total: bar.total, chapters: bar.chapters, icons: bar.icons, featured: bar.featured, images: barImgs }));
     } else {
       drawTracker(ctx, view.seg, phase(tin, 0, 0.4), segsOf(bd));
       contain(ctx, wd, PANEL.x, TRACK.y, PANEL.w, TRACK.h);
@@ -610,6 +754,46 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   frameBox(ctx, faceBox, GOLD, zo ? 4 + zo.z : 5, 14, true);
 }
 
+// The name chip (the cold open's, up top) — its rect, around exactly where the header's name sits.
+function chipRect(ctx, bd) {
+  const L = headerLayout(ctx, bd, true);
+  ctx.font = disp(96);
+  const nw = Math.min(ctx.measureText(fullName(bd) || "PLAYER NAME").width, L.maxW);
+  ctx.font = body(26, 800);
+  ctx.letterSpacing = "1px";
+  const sw = Math.min(ctx.measureText(L.sub).width, L.maxW);
+  ctx.letterSpacing = "0px";
+  const x = 18;
+  return { x, y: 14, w: L.x0 + Math.max(nw, sw) + 36 - x, h: 136 };
+}
+// The chip growing over the whole screen (g 0 → 1), its text staying put; the face cam's window kept open.
+function drawChipGrow(ctx, bd, logo, g) {
+  ctx.clearRect(0, 0, W, H);
+  const c = chipRect(ctx, bd);
+  const r = lerpBox(c, { x: 0, y: 0, w: W, h: H }, g);
+  const rad = 18 * (1 - g);
+  ctx.save();
+  ctx.shadowColor = `rgba(0,10,30,${0.55 * (1 - g)})`;
+  ctx.shadowBlur = 30;
+  ctx.shadowOffsetY = 10;
+  rr(ctx, r.x, r.y, r.w, r.h, rad);
+  ctx.fillStyle = NAVY;
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  rr(ctx, r.x, r.y, r.w, r.h, rad);
+  ctx.clip();
+  backdrop(ctx, 0, 0, W, H);
+  ctx.globalAlpha = 1 - g;
+  ctx.fillStyle = GOLD;
+  ctx.fillRect(r.x, r.y + r.h - 6, r.w, 6);
+  ctx.restore();
+  const fb = lerpBox(FACE_INTRO, FACE, g);
+  ctx.clearRect(fb.x, fb.y, fb.w, fb.h);
+  frameBox(ctx, fb, GOLD, 4 + g, 14, true);
+  drawHeaderLeft(ctx, bd, logo);
+}
+
 // The cold open (the intro, not a portal's): transparent over the full-screen
 // clip — a soft vignette pulling the eye in, the face cam's thin gold ring,
 // then a name tag sliding in at ~1 s and away by ~5 s (no hook words). t: the clip's time (0–1 over
@@ -630,74 +814,70 @@ function drawColdOpen(ctx, bd, { logo, pickLogo }, t, reaction) {
   const sec = t == null ? Infinity : t * INTRO_WIDE_S;
   const at = (a, b) => (t == null ? 1 : ease(clamp01((sec - a) / (b - a))));
   // (No hook words over the cold open — user, 2026-12-07.)
-  // The name tag, lower left: in at 1 s, out by 5.2 s.
-  const p = at(1, 1.45) * (1 - (t == null ? 1 : at(4.8, 5.2)));
+  // The name chip, up top (user, 2026-12-08): in at 1 s and held — the Background clip grows it into the frame.
+  const p = at(1, 1.45);
   if (p <= 0) return;
   const tl = reaction ? pickLogo || logo : logo;
-  const name = fullName(bd) || "PLAYER NAME";
-  const sub = (reaction ? [bd.pos, bd.school, pickLine(bd)] : [bd.pos, bd.school, bd.cls && `${bd.cls} DRAFT`]).filter(Boolean).join("  ·  ").toUpperCase();
-  const th = 150;
-  const tx = 56;
-  const ty = H - 56 - th;
-  ctx.font = disp(84);
-  const nw = Math.min(ctx.measureText(name).width, 900);
-  ctx.font = body(30, 800);
-  const sw = Math.min(ctx.measureText(sub).width + 4, 900);
-  const lw = tl ? 118 : 0;
-  const tw = 40 + lw + Math.max(nw, sw) + 48;
-  animIn(ctx, p, -80, 0, () => {
+  const c = chipRect(ctx, bd);
+  animIn(ctx, p, 0, -60, () => {
     ctx.save();
     ctx.shadowColor = "rgba(0,10,30,0.55)";
     ctx.shadowBlur = 30;
     ctx.shadowOffsetY = 10;
-    rr(ctx, tx, ty, tw, th, 16);
-    ctx.fillStyle = alpha(NAVY, 0.92);
+    rr(ctx, c.x, c.y, c.w, c.h, 18);
+    ctx.fillStyle = NAVY;
     ctx.fill();
     ctx.restore();
     ctx.save();
-    rr(ctx, tx, ty, tw, th, 16);
+    rr(ctx, c.x, c.y, c.w, c.h, 18);
     ctx.clip();
+    backdrop(ctx, 0, 0, W, H);
     ctx.fillStyle = GOLD;
-    ctx.fillRect(tx, ty, 12, th);
+    ctx.fillRect(c.x, c.y + c.h - 6, c.w, 6);
     ctx.restore();
-    if (tl) contain(ctx, tl, tx + 36, ty + 21, 108, 108);
-    const x0 = tx + 40 + lw;
-    ctx.fillStyle = "#ffffff";
-    fit(ctx, name, x0, ty + 86, 900, 84, 40);
-    ctx.fillStyle = GOLD;
-    ctx.letterSpacing = "1px";
-    fit(ctx, sub, x0 + 2, ty + 124, 900, 30, 14, "left", (sz) => body(sz, 800));
-    ctx.letterSpacing = "0px";
+    drawHeaderLeft(ctx, bd, tl);
   });
 }
 
 // swapTo: { logo, p } — a second logo fading in over the first (the portal's move).
 // box: the film window the badge lines up with.
-function drawHeader(ctx, bd, logo, swapTo, box = VID) {
-  if (swapTo) {
-    contain(ctx, logo, 36, 24, 104, 104, 1 - swapTo.p);
-    scaled(ctx, 0.7 + 0.3 * swapTo.p, 88, 76, () => contain(ctx, swapTo.logo, 36, 24, 104, 104, swapTo.p));
-  } else contain(ctx, logo, 36, 24, 104, 104);
-  const x0 = logo || swapTo ? 160 : box.x;
+// The header's badge and name block — where things go (the cold open's chip uses the same spots).
+function headerLayout(ctx, bd, hasLogo, box = VID) {
+  const x0 = hasLogo ? 160 : box.x;
   ctx.font = disp(36);
   const badge = portalMode(bd) ? "TRANSFER PORTAL BREAKDOWN" : `${bd.cls ? `${bd.cls} ` : ""}DRAFT ${reactionMode(bd) ? "REACTION" : "BREAKDOWN"}`;
   const bw = ctx.measureText(badge).width + 60;
   const bx = box.x + box.w - bw;
-  rr(ctx, bx, 50, bw, 58, 29);
-  ctx.fillStyle = GOLD;
-  ctx.fill();
-  ctx.fillStyle = NAVY;
-  fit(ctx, badge, bx + bw / 2, 92, bw - 30, 36, 18, "center");
-  ctx.fillStyle = "#ffffff";
-  fit(ctx, fullName(bd) || "PLAYER NAME", x0, 98, bx - x0 - 30, 96, 40);
-  ctx.fillStyle = GOLD;
-  ctx.letterSpacing = "1px";
-  const sub = portalMode(bd)
+  const sub = (portalMode(bd)
     ? [bd.pos, bd.toSchool ? `${bd.fromSchool || "?"} → ${bd.toSchool}` : `${bd.fromSchool || bd.school} · IN THE PORTAL`]
     : reactionMode(bd) ? [bd.pos, bd.school, pickLine(bd), bd.nflTeam && (teamNameFromAbbr(bd.nflTeam) || bd.nflTeam)]
-    : [bd.pos, bd.school, bd.cls && `${bd.cls} DRAFT CLASS`];
-  fit(ctx, sub.filter(Boolean).join("  ·  ").toUpperCase(), x0 + 2, 133, bx - x0 - 30, 26, 14, "left", (s) => body(s, 800));
+    : [bd.pos, bd.school, bd.cls && `${bd.cls} DRAFT CLASS`]).filter(Boolean).join("  ·  ").toUpperCase();
+  return { x0, badge, bw, bx, sub, maxW: bx - x0 - 30 };
+}
+// The logo, name and line under it.
+function drawHeaderLeft(ctx, bd, logo, swapTo = null, box = VID) {
+  if (swapTo) {
+    contain(ctx, logo, 36, 24, 104, 104, 1 - swapTo.p);
+    scaled(ctx, 0.7 + 0.3 * swapTo.p, 88, 76, () => contain(ctx, swapTo.logo, 36, 24, 104, 104, swapTo.p));
+  } else contain(ctx, logo, 36, 24, 104, 104);
+  const L = headerLayout(ctx, bd, !!(logo || swapTo), box);
+  ctx.fillStyle = "#ffffff";
+  fit(ctx, fullName(bd) || "PLAYER NAME", L.x0, 98, L.maxW, 96, 40);
+  ctx.fillStyle = GOLD;
+  ctx.letterSpacing = "1px";
+  fit(ctx, L.sub, L.x0 + 2, 133, L.maxW, 26, 14, "left", (s) => body(s, 800));
   ctx.letterSpacing = "0px";
+}
+function drawHeader(ctx, bd, logo, swapTo, box = VID, badgeP = 1) {
+  const L = headerLayout(ctx, bd, !!(logo || swapTo), box);
+  animIn(ctx, badgeP, 120, 0, () => {
+    rr(ctx, L.bx, 50, L.bw, 58, 29);
+    ctx.fillStyle = GOLD;
+    ctx.fill();
+    ctx.fillStyle = NAVY;
+    fit(ctx, L.badge, L.bx + L.bw / 2, 92, L.bw - 30, 36, 18, "center");
+  });
+  drawHeaderLeft(ctx, bd, logo, swapTo, box);
 }
 
 // The tracker. p: the gold highlight sliding over from the last segment
@@ -769,69 +949,111 @@ function drawPanel(ctx, bd, view, img, t) {
 
 // ── The side panel's ads (user, 2026-12-07: "we are no longer showing stats or anything on the
 // sidebar — that will be for ads for things like We-Draft and the YouTube channel") ──
-// A playlist, the same for every player of the tab (config/draftBreakdowns.sideAds.{draft|reaction}):
-// each ad up for its secs, in order, looping from the end of the intro to the end of the video.
-// A new ad wipes down over the last one and builds in (SIDE_ANIM_S).
+// Individual ads placed on the video (user, 2026-12-08: "easy to add individual ads rather than some
+// pattern. some will be 30 seconds some longer"), the same for every player of the tab
+// (config/draftBreakdowns.sideAds.{draft|reaction}). Each ad: { id, kind, name, secs, seg, at, on, …text }
+// — up from `at` seconds into section `seg` for `secs`, so it keeps its place in the section whatever
+// the section's real time in EDIT. Between ads the panel is quiet (the logo, faint). An ad wipes
+// down over what was there and builds in (SIDE_ANIM_S).
 export const SIDE_ANIM_S = 2.4;
 const SIDE_WIPE_S = 0.4;
-export const SIDE_KINDS = [["board", "Make your own board"], ["subscribe", "YouTube · Subscribe"], ["site", "We-Draft.com plug"], ["yourturn", "Grade him yourself"]];
+export const SIDE_KINDS = [["board", "Make your own board"], ["sim", "Draft Sim"], ["subscribe", "YouTube · Subscribe"], ["site", "We-Draft.com plug"], ["yourturn", "Grade him yourself"]];
 // A color per kind (the side timeline's blocks).
-export const SIDE_COLORS = { board: "#f6a21d", subscribe: "#e02424", site: "#0055a5", yourturn: "#1e9e57" };
+export const SIDE_COLORS = { board: "#f6a21d", sim: "#0e7490", subscribe: "#e02424", site: "#0055a5", yourturn: "#1e9e57" };
 export const SIDE_PRESETS = [
   { name: "YouTube channel", kind: "subscribe", secs: 30, title: "", line: "" },
   { name: "Make your own board", kind: "board", secs: 30, url: "WE-DRAFT.COM" },
-  { name: "Draft Sim", kind: "site", secs: 25, lines: ["RUN THE", "DRAFT", "SIM"], small: "MAKE EVERY PICK YOURSELF", url: "WE-DRAFT.COM/DRAFTSIM" },
-  { name: "We-Draft+", kind: "site", secs: 25, lines: ["GET", "WE-DRAFT", "PLUS"], small: "SCOUTING TERMINAL · YOUR OWN GRADES", url: "WE-DRAFT.COM/PLUS" },
-  { name: "Grade him yourself", kind: "yourturn", secs: 25 },
+  { name: "Draft Sim", kind: "sim", secs: 30, url: "WE-DRAFT.COM/DRAFTSIM" },
+  { name: "We-Draft+", kind: "site", secs: 30, lines: ["GET", "WE-DRAFT", "PLUS"], small: "SCOUTING TERMINAL · YOUR OWN GRADES", url: "WE-DRAFT.COM/PLUS" },
+  { name: "Grade him yourself", kind: "yourturn", secs: 30 },
 ];
 export const DEFAULT_SIDE_ADS = [{ ...SIDE_PRESETS[0], id: "yt" }, { ...SIDE_PRESETS[1], id: "board" }];
-export const sideAdsOf = (bd) => (Array.isArray(bd?.sideAds) ? bd.sideAds : DEFAULT_SIDE_ADS).filter((a) => a && a.on !== false && Number(a.secs) > 0);
-// The ad up at s seconds into the rotation → { ad, prev, local } (local: seconds it's been up).
-export function sideAdAt(ads, s) {
-  const total = ads.reduce((n, a) => n + Number(a.secs), 0);
-  if (!ads.length || !total) return null;
-  if (s < 0) return { ad: ads[0], prev: null, local: 0 };
-  let u = s % total;
-  for (let i = 0; i < ads.length; i += 1) {
-    const len = Number(ads[i].secs);
-    // The ad before it (to wipe over) — none the very first time up.
-    if (u < len || i === ads.length - 1) return { ad: ads[i], prev: ads.length > 1 && s >= Number(ads[0].secs) ? ads[(i - 1 + ads.length) % ads.length] : null, local: u };
-    u -= len;
-  }
-  return null;
+const isSimAd = (ad) => ad.kind === "sim" || (ad.kind === "site" && /DRAFTSIM/i.test(ad.url || ""));
+// The first section with a side panel (the intro is full screen).
+const sideFirstSeg = (bd) => segsOf(bd)[1]?.key || "background";
+// Every ad with its place. Older ones (no seg — the loop's) line up back to back from the first section.
+export function placedAds(bd) {
+  const list = Array.isArray(bd?.sideAds) ? bd.sideAds : DEFAULT_SIDE_ADS;
+  const fs = sideFirstSeg(bd);
+  let chain = 0;
+  return list.filter((a) => a && Number(a.secs) > 0).map((a) => {
+    if (a.seg) return a;
+    const out = { ...a, seg: fs, at: chain };
+    chain += Number(a.secs);
+    return out;
+  });
+}
+// The ads that are on, where they fall given each section's start (starts: { seg: seconds }).
+export function adSpans(bd, starts) {
+  const fs = sideFirstSeg(bd);
+  return placedAds(bd).filter((a) => a.on !== false).map((a) => {
+    const st = (starts?.[a.seg] ?? starts?.[fs] ?? 0) + Number(a.at || 0);
+    return { ad: a, start: st, end: st + Number(a.secs) };
+  }).sort((x, y) => x.start - y.start);
+}
+// The ad up at s → { ad, prev (what it wipes over, null = the quiet panel), local } | null; an overlap: the later start.
+function sideHit(spans, s) {
+  let hit = null;
+  spans.forEach((sp) => { if (s >= sp.start && s < sp.end) hit = sp; });
+  if (!hit) return null;
+  const before = spans.filter((sp) => sp !== hit && sp.start < hit.start && sp.end >= hit.start - 0.05);
+  return { ad: hit.ad, prev: before.length ? before[before.length - 1].ad : null, local: s - hit.start };
+}
+// Between ads: the panel quiet — the We-Draft.com logo, faint. (Leaves its clip on, as the ads do.)
+function sideQuiet(ctx, { wd }) {
+  const b = panelShell(ctx, null, GOLD, NAVY, DEEP);
+  stripes(ctx, b.x, b.y, b.w, b.h, 0.04);
+  contain(ctx, wd, b.x + 60, b.y + b.h / 2 - 40, b.w - 120, 80, 0.22);
 }
 // One ad in the panel; t: its build (0–1), undefined = built; up: seconds it's been up (its idle
 // motion), undefined = a still. (Each panel leaves its clip on — closed here.)
 function sideAd(ctx, bd, img, ad, t, up) {
   if (ad.kind === "board") panelBoard(ctx, bd, img, ad, t, up);
+  // (The Draft Sim plug saved before it had its own panel — a site plug to WE-DRAFT.COM/DRAFTSIM — gets it too.)
+  else if (isSimAd(ad)) panelSim(ctx, bd, img, ad, t, up);
   else if (ad.kind === "subscribe") panelSubscribe(ctx, { ...bd, subTitle: ad.title || bd.subTitle, subLine: ad.line || bd.subLine }, img, t);
   else if (ad.kind === "yourturn") panelYourTurn(ctx, bd, t);
   else panelSitePlug(ctx, img, t, (ad.lines || []).filter((l) => String(l || "").trim()).map((l) => String(l).toUpperCase()), String(ad.small || "").toUpperCase(), String(ad.url || "WE-DRAFT.COM").toUpperCase());
   ctx.restore();
 }
-// The side at `local` seconds into the rotation. still: the ad built (a PNG — no wipe, no build).
-function drawSide(ctx, bd, img, local, still = false) {
-  const hit = sideAdAt(sideAdsOf(bd), local);
-  if (!hit) { panelShell(ctx, null, GOLD, NAVY, DEEP); ctx.restore(); return; }
-  if (still) { sideAd(ctx, bd, img, hit.ad, undefined); return; }
-  const w = hit.prev && hit.local < SIDE_WIPE_S ? ease(hit.local / SIDE_WIPE_S) : 1;
-  if (w < 1) sideAd(ctx, bd, img, hit.prev, undefined, Number(hit.prev.secs));
+// The side at s seconds into the video (starts: each section's start). still: the ad built (a PNG —
+// no wipe, no build).
+function drawSide(ctx, bd, img, s, starts, still = false) {
+  const spans = adSpans(bd, starts);
+  const hit = sideHit(spans, s);
+  const one = (ad, t, up) => { if (ad) sideAd(ctx, bd, img, ad, t, up); else { sideQuiet(ctx, img); ctx.restore(); } };
+  if (!hit) {
+    // An ad just ended into a gap: the quiet panel wipes down over it.
+    const ended = still ? null : spans.filter((sp) => sp.end <= s && s - sp.end < SIDE_WIPE_S).pop();
+    if (!ended) { one(null); return; }
+    one(ended.ad, undefined, Number(ended.ad.secs));
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(PANEL.x - 8, PANEL.y - 8, PANEL.w + 16, (PANEL.h + 16) * ease((s - ended.end) / SIDE_WIPE_S));
+    ctx.clip();
+    one(null);
+    ctx.restore();
+    return;
+  }
+  if (still) { one(hit.ad, undefined); return; }
+  const w = hit.local < SIDE_WIPE_S ? ease(hit.local / SIDE_WIPE_S) : 1;
+  if (w < 1) one(hit.prev, undefined, hit.prev ? Number(hit.prev.secs) : undefined);
   ctx.save();
   if (w < 1) { ctx.beginPath(); ctx.rect(PANEL.x - 8, PANEL.y - 8, PANEL.w + 16, (PANEL.h + 16) * w); ctx.clip(); }
-  sideAd(ctx, bd, img, hit.ad, Math.min(1, hit.local / SIDE_ANIM_S), hit.local);
+  one(hit.ad, Math.min(1, hit.local / SIDE_ANIM_S), hit.local);
   ctx.restore();
 }
 // The side drawn live over a frame (the EDIT studio's preview + export — the frame itself is drawn
-// with view.noSide): loads what it needs, then draws synchronously at (ctx, seconds into the rotation).
+// with view.noSide): loads what it needs, then draws synchronously at (ctx, seconds, section starts).
 export async function sideLayer(bd, branding) {
   await ensureFonts();
-  const [wd, kcs] = await Promise.all([loadImage(WeDraftLogo), loadImage(KingColdLogo)]);
+  const [wd, kcs, simPicks] = await Promise.all([loadImage(WeDraftLogo), loadImage(KingColdLogo), placedAds(bd).some(isSimAd) ? simTopPicks() : []]);
   const th = reactionMode(bd) ? nflTheme(branding?.[bd.nflTeam]) : SITE;
-  return (ctx, local) => {
+  return (ctx, s, starts) => {
     setTheme(th);
     ctx.save();
     ctx.textBaseline = "alphabetic";
-    drawSide(ctx, bd, { wd, kcs }, local);
+    drawSide(ctx, bd, { wd, kcs, simPicks }, s, starts);
     ctx.restore();
   };
 }
@@ -850,9 +1072,8 @@ function panelPortal(ctx, bd, view, img, t) {
 // MAKE YOUR OWN BOARD (user, 2026-12-07: "make it say make your own board … make it look actually
 // enticing"): the site's pitch shown, not told — a mini big board on the panel where HIS row (this
 // video's player) gets picked up and dragged to No. 1, a cursor on it, a gold glow; the headline
-// over it and a pulsing WE-DRAFT.COM · FREE pill under. Built in over t; then the drag replays every
-// BOARD_LOOP s while it's up (up: seconds up; undefined = the still — him at No. 1).
-const BOARD_LOOP = 7;
+// over it and a pulsing WE-DRAFT.COM · FREE pill under. Built in over t; the drag plays ONCE as it
+// comes in (user, 2026-12-08), then he stays at No. 1 (up: seconds up; undefined = the still).
 function panelBoard(ctx, bd, img, ad, t, up) {
   const b = panelShell(ctx, null, GOLD, NAVY, DEEP);
   const cx = b.x + b.w / 2;
@@ -882,17 +1103,9 @@ function panelBoard(ctx, bd, img, ad, t, up) {
   const rw = b.w - 44;
   const me = 3;
   // The drag's progress (0 = his row at No. 4, 1 = at No. 1).
-  // The loop: hold at No. 1, the board fades and resets (him back at No. 4), then the drag again.
   let d = 1;
-  let ba = 1;
-  if (up != null) {
-    if (up < SIDE_ANIM_S) d = phase(up / SIDE_ANIM_S, 0.55, 0.95);
-    else {
-      const lt = (up - SIDE_ANIM_S) % BOARD_LOOP;
-      if (lt >= 3.5 && lt < 3.9) ba = 1 - (lt - 3.5) / 0.4;
-      else if (lt >= 3.9) { d = phase((lt - 4.6) / 1.8, 0, 1); ba = Math.min(1, (lt - 3.9) / 0.4); }
-    }
-  }
+  const ba = 1;
+  if (up != null && up < SIDE_ANIM_S) d = phase(up / SIDE_ANIM_S, 0.55, 0.95);
   const lift = up == null ? 0 : Math.sin(Math.PI * Math.min(1, Math.max(0, d)));
   // Where each row sits: the others step down as he passes them.
   const slotOf = (i) => (i === me ? me - me * d : i < me ? i + Math.min(1, Math.max(0, d * me - (me - 1 - i))) : i);
@@ -972,6 +1185,197 @@ function panelBoard(ctx, bd, img, ad, t, up) {
     shine(ctx, { x: b.x + 22, y: py, w: b.w - 44, h: ph, r: ph / 2 }, up != null ? ((up % 4) / 1.2) : phase(t, 0.8, 1));
   });
   // The FREE tag, tipped on the pill's corner.
+  scaled(ctx, pop(t, 0.75, 0.92), b.x + b.w - 56, py - 6, () => {
+    ctx.save();
+    ctx.translate(b.x + b.w - 56, py - 6);
+    ctx.rotate(0.12);
+    rr(ctx, -44, -20, 88, 40, 8);
+    ctx.fillStyle = "#e02424";
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    fit(ctx, "FREE", 0, 11, 76, 32, 14, "center");
+    ctx.restore();
+  });
+}
+
+// RUN THE DRAFT SIM (user, 2026-12-08: "make the draft sim side graphic look better i liked the board
+// one should be similar but represent the mock drafts"): the board ad's look — gold glow, big headline,
+// five white rows, the pulsing address pill + FREE tag — as a mock draft. Picks 1–4 go off the board
+// one by one, YOUR PICK is on the clock (the clock running), a cursor clicks DRAFT and HE lands
+// there, gold. Plays once as it comes in, then holds (up: seconds up; undefined = the still, drafted).
+// Team-neutral: no team on it (the same ad runs in every player's video).
+function panelSim(ctx, bd, img, ad, t, up) {
+  const b = panelShell(ctx, null, GOLD, NAVY, DEEP);
+  const cx = b.x + b.w / 2;
+  const glow = ctx.createRadialGradient(cx, b.y - 40, 10, cx, b.y - 40, b.h * 0.75);
+  glow.addColorStop(0, alpha(GOLD, 0.32));
+  glow.addColorStop(1, alpha(GOLD, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(b.x, b.y, b.w, b.h);
+  const hy = b.y + 30;
+  scaled(ctx, pop(t, 0.05, 0.3), cx, hy + 40, () => { ctx.fillStyle = "#ffffff"; fit(ctx, "RUN THE", cx, hy + 66, b.w - 40, 78, 30, "center"); });
+  scaled(ctx, pop(t, 0.14, 0.4), cx, hy + 130, () => {
+    ctx.save();
+    ctx.shadowColor = alpha(GOLD, 0.55);
+    ctx.shadowBlur = 26;
+    ctx.fillStyle = GOLD;
+    fit(ctx, "DRAFT SIM", cx, hy + 168, b.w - 30, 112, 40, "center");
+    ctx.restore();
+  });
+  const rows = 5;
+  const rh = 56;
+  const gap = 9;
+  const top = b.y + 226;
+  const rx = b.x + 22;
+  const rw = b.w - 44;
+  const me = rows - 1;
+  // The moments (seconds up): picks 1–4 off the board, the clock, the click, him in.
+  const T0 = 1.1;
+  const made = (k) => (up == null ? 1 : phase(up, T0 + 0.42 * k, T0 + 0.42 * k + 0.3));
+  const CLICK = T0 + 0.42 * me + 1.5;
+  const dp = up == null ? 1 : phase(up, CLICK + 0.05, CLICK + 0.45);
+  const land = up == null ? 0 : pulse(up, CLICK + 0.05, CLICK + 0.9);
+  const rowY = (k) => top + k * (rh + gap);
+  const chip = (k, hot) => {
+    const y = rowY(k);
+    rr(ctx, rx + 8, y + 8, 40, rh - 16, 7);
+    ctx.fillStyle = hot ? GOLD : NAVY;
+    ctx.fill();
+    ctx.fillStyle = hot ? NAVY : "#ffffff";
+    fit(ctx, String(k + 1), rx + 28, y + rh / 2 + 11, 34, 32, 16, "center");
+  };
+  const drawPick = (k) => {
+      const y = rowY(k);
+      const hot = k === me;
+      ctx.save();
+      if (hot) { ctx.shadowColor = alpha(GOLD, 0.5 + 0.4 * dp); ctx.shadowBlur = 16 + 20 * dp + 14 * land; ctx.shadowOffsetY = 4; }
+      else { ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3; }
+      scaled(ctx, hot ? 1 + 0.05 * land : 1, rx + rw / 2, y + rh / 2, () => {
+        rr(ctx, rx, y, rw, rh, 10);
+        ctx.fillStyle = hot ? (dp > 0 ? "#ffffff" : "#fff8e8") : "#e9eef6";
+        ctx.fill();
+        if (hot && dp <= 0) { ctx.lineWidth = 3; ctx.strokeStyle = GOLD; ctx.stroke(); }
+      });
+      ctx.restore();
+      scaled(ctx, hot ? 1 + 0.05 * land : 1, rx + rw / 2, y + rh / 2, () => {
+        chip(k, hot);
+        if (!hot) {
+          // The team picking (the draft order — its logo + abbreviation), then the pick: a dashed
+          // slot while it's waiting, the pick's bars sliding in once it's made.
+          const tm = (img.simPicks || [])[k];
+          const tx0 = tm ? rx + 156 : rx + 60;
+          if (tm) {
+            if (tm.logo) contain(ctx, tm.logo, rx + 56, y + 7, rh - 14, rh - 14);
+            ctx.fillStyle = NAVY;
+            fit(ctx, tm.abbr, rx + 104, y + rh / 2 + 10, 50, 28, 14, "left");
+          }
+          const m = made(k);
+          if (m < 1) {
+            ctx.save();
+            ctx.globalAlpha *= 1 - m;
+            ctx.setLineDash([7, 6]);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "rgba(11,31,58,0.28)";
+            rr(ctx, tx0, y + 12, rx + rw - 16 - tx0, rh - 24, 6);
+            ctx.stroke();
+            ctx.restore();
+          }
+          if (m > 0) {
+            ctx.save();
+            ctx.globalAlpha *= m;
+            ctx.translate(30 * (1 - m), 0);
+            const bw = rx + rw - 16 - tx0;
+            ctx.fillStyle = "rgba(11,31,58,0.22)";
+            rr(ctx, tx0, y + rh / 2 - 9, bw * (0.55 + ((k * 37) % 30) / 100), 9, 4); ctx.fill();
+            ctx.fillStyle = "rgba(11,31,58,0.12)";
+            rr(ctx, tx0, y + rh / 2 + 5, bw * 0.38, 7, 3); ctx.fill();
+            ctx.restore();
+          }
+          return;
+        }
+        // Who's picking at 5: you — a question mark where the team's logo goes.
+        const qx = rx + 56 + (rh - 14) / 2;
+        ctx.beginPath();
+        ctx.arc(qx, y + rh / 2, (rh - 14) / 2, 0, Math.PI * 2);
+        ctx.fillStyle = NAVY;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = GOLD;
+        ctx.stroke();
+        ctx.fillStyle = GOLD;
+        fit(ctx, "?", qx, y + rh / 2 + 11, 30, 32, 16, "center");
+        if (dp < 1) {
+          // YOUR PICK, on the clock: the clock runs once pick 4 is in; DRAFT to the right.
+          ctx.save();
+          ctx.globalAlpha *= 1 - dp;
+          ctx.fillStyle = NAVY;
+          fit(ctx, "YOUR PICK", rx + 104, y + rh / 2 + 3, rw - 226, 30, 14, "left");
+          const onClock = up == null ? 0 : Math.max(0, up - (T0 + 0.42 * (me - 1) + 0.3));
+          const blink = up != null && made(me - 1) >= 1 ? 0.55 + 0.45 * Math.sin(up * 9) : 1;
+          ctx.fillStyle = alpha("#d23c3c", blink);
+          fit(ctx, `ON THE CLOCK · 0:${String(Math.max(0, 30 - Math.floor(onClock * 6))).padStart(2, "0")}`, rx + 104, y + rh / 2 + 21, rw - 226, 16, 10, "left", (z) => body(z, 800));
+          const bx = rx + rw - 112;
+          const press = up == null ? 0 : pulse(up, CLICK - 0.12, CLICK + 0.12);
+          scaled(ctx, 1 - 0.12 * press, bx + 48, y + rh / 2, () => {
+            rr(ctx, bx, y + 11, 96, rh - 22, (rh - 22) / 2);
+            ctx.fillStyle = GOLD;
+            ctx.fill();
+            ctx.fillStyle = NAVY;
+            fit(ctx, "DRAFT", bx + 48, y + rh / 2 + 8, 80, 24, 12, "center");
+          });
+          ctx.restore();
+        }
+        if (dp > 0) {
+          ctx.save();
+          ctx.globalAlpha *= dp;
+          scaled(ctx, 0.7 + 0.3 * dp, rx + 104, y + rh / 2, () => {
+            ctx.fillStyle = NAVY;
+            fit(ctx, (bd.last || "HIM").toUpperCase(), rx + 104, y + rh / 2 + 12, rw - 200, 34, 16, "left");
+          });
+          ctx.fillStyle = alpha(NAVY, 0.6);
+          fit(ctx, String(bd.pos || "").toUpperCase(), rx + rw - 14, y + rh / 2 + 9, 70, 24, 12, "right", (z) => body(z, 800));
+          ctx.restore();
+        }
+      });
+  };
+  for (let k = 0; k < rows; k += 1) animIn(ctx, stagger(t, k, rows, 0.25, 0.55), 40, 0, () => drawPick(k));
+  // The cursor: up from the corner to DRAFT, a click, gone once he's in.
+  if (up != null && up > CLICK - 1.1 && up < CLICK + 0.6) {
+    const m = phase(up, CLICK - 1.1, CLICK - 0.15);
+    const tx = rx + rw - 64;
+    const ty = rowY(me) + rh * 0.62;
+    const px = tx + (1 - m) * 60;
+    const py = ty + (1 - m) * 170;
+    const press = pulse(up, CLICK - 0.12, CLICK + 0.12);
+    ctx.save();
+    ctx.globalAlpha *= up > CLICK + 0.3 ? 1 - (up - CLICK - 0.3) / 0.3 : 1;
+    ctx.translate(px, py);
+    ctx.scale(1 - 0.15 * press, 1 - 0.15 * press);
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(0, 30); ctx.lineTo(8, 23); ctx.lineTo(14, 36); ctx.lineTo(19, 34); ctx.lineTo(13, 21); ctx.lineTo(23, 21); ctx.closePath();
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#0b1f3a";
+    ctx.lineWidth = 2.5;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  // The pill + FREE tag (the board ad's).
+  const ph = 72;
+  const py = b.y + b.h - ph - 26;
+  const beat = up != null && up > SIDE_ANIM_S ? 0.5 + 0.5 * Math.sin(up * 3) : 0;
+  scaled(ctx, pop(t, 0.6, 0.8) * (1 + 0.03 * beat), cx, py + ph / 2, () => {
+    ctx.save();
+    ctx.shadowColor = alpha(GOLD, 0.45 + 0.35 * beat);
+    ctx.shadowBlur = 18 + 18 * beat;
+    rr(ctx, b.x + 22, py, b.w - 44, ph, ph / 2);
+    ctx.fillStyle = GOLD;
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = NAVY;
+    fit(ctx, String(ad.url || "WE-DRAFT.COM/DRAFTSIM").toUpperCase(), cx, py + ph / 2 + 13, b.w - 90, 40, 16, "center");
+    shine(ctx, { x: b.x + 22, y: py, w: b.w - 44, h: ph, r: ph / 2 }, up != null ? ((up % 4) / 1.2) : phase(t, 0.8, 1));
+  });
   scaled(ctx, pop(t, 0.75, 0.92), b.x + b.w - 56, py - 6, () => {
     ctx.save();
     ctx.translate(b.x + b.w - 56, py - 6);
@@ -1398,7 +1802,7 @@ function cardBackgroundBody(ctx, bd, { logo, cutout, career, careerLogos, table,
 // 0 is the empty card. Animated: coming in (tin) the card fills in and the
 // empty chips rise in turn; a reveal (view.anim "reveal", at view.t) flips
 // the step-th chip open and builds what's on it.
-function cardVerdict(ctx, bd, view, { fitLogos, compLogo, branding }, tin) {
+function cardVerdict(ctx, bd, view, { fitLogos, compLogo, branding, shield }, tin) {
   cardShell(ctx, phase(tin, 0, 0.25));
   const { x, y, w, h } = VID;
   cardTitle(ctx, "THE VERDICT", y + 96, phase(tin, 0.1, 0.35));
@@ -1413,7 +1817,7 @@ function cardVerdict(ctx, bd, view, { fitLogos, compLogo, branding }, tin) {
   const left = x + (w - (cw * n + gap * (n - 1))) / 2;
   const top = y + 156;
   const ch = h - 156 - pad;
-  const imgs = { fitLogos, compLogo, branding };
+  const imgs = { fitLogos, compLogo, branding, shield };
   items.forEach((key, i) => {
     const cx = left + i * (cw + gap);
     const mid = cx + cw / 2;
@@ -1423,22 +1827,123 @@ function cardVerdict(ctx, bd, view, { fitLogos, compLogo, branding }, tin) {
         drawVerdictChip(ctx, bd, key, i < step, geo, imgs, undefined);
         return;
       }
-      // The flip: the empty chip narrows away, the open one widens in, then fills.
-      const opening = rt >= 0.22;
-      const sx = opening ? phase(rt, 0.22, 0.48) : 1 - ease(clamp01(rt / 0.22));
-      ctx.save();
-      ctx.translate(mid, top + ch / 2);
-      ctx.scale(Math.max(0.001, sx), 1);
-      ctx.translate(-mid, -(top + ch / 2));
-      drawVerdictChip(ctx, bd, key, opening, geo, imgs, opening ? rt : undefined, pulse(rt, 0.3, 0.9));
-      ctx.restore();
+      // The reveal (user, 2026-12-08: "should feel like a reveal where it morphs
+      // into what is under it"): the open chip is already there underneath — a
+      // ring opens out of the emblem's middle and wipes the closed face away
+      // while the emblem swells and fades into what's on it, then that builds.
+      const wp = phase(rt, 0.04, 0.42);
+      drawVerdictChip(ctx, bd, key, true, geo, imgs, rt, pulse(rt, 0.3, 0.9));
+      if (wp < 1) {
+        const ey = emblemY(geo);
+        const R = Math.max(Math.hypot(cw / 2, ey - top), Math.hypot(cw / 2, top + ch - ey)) * wp; // to the farthest corner
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cx - 20, top - 20, cw + 40, ch + 40);
+        ctx.arc(mid, ey, Math.max(0.1, R), 0, Math.PI * 2, true);
+        ctx.clip("evenodd");
+        drawVerdictChip(ctx, bd, key, false, geo, imgs, undefined, 0, false);
+        ctx.restore();
+        // The ring's bright edge.
+        ctx.save();
+        rr(ctx, cx, top, cw, ch, 22);
+        ctx.clip();
+        ctx.beginPath();
+        ctx.arc(mid, ey, Math.max(0.1, R), 0, Math.PI * 2);
+        ctx.strokeStyle = alpha(GOLD, 0.9 * (1 - wp));
+        ctx.lineWidth = 14;
+        ctx.shadowColor = GOLD;
+        ctx.shadowBlur = 30;
+        ctx.stroke();
+        ctx.restore();
+        ctx.save();
+        rr(ctx, cx, top, cw, ch, 22);
+        ctx.clip();
+        drawVerdictEmblem(ctx, key, geo, imgs, 1 + 0.8 * wp, 1 - wp);
+        ctx.restore();
+      }
     });
   });
   ctx.restore();
 }
 // One verdict chip, open (revealed) or not. it: the reveal's time (its
 // contents build from 0.45 on); glow: the gold flash around it.
-function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogos, compLogo, branding }, it, glow = 0) {
+// Firestore won't take undefined anywhere in a value (a reset field, an ad
+// with no section): dropped from objects and arrays, all the way down.
+export function noUndefined(v) {
+  if (Array.isArray(v)) return v.filter((x) => x !== undefined).map(noUndefined);
+  if (v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
+    return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => [k, noUndefined(x)]));
+  }
+  return v;
+}
+
+const HEAD_H = 84; // verdict chip header band
+// Where a closed chip's emblem sits (its middle).
+const emblemY = ({ top, ch }) => top + HEAD_H + (ch - HEAD_H) * 0.44;
+// A closed chip's emblem (user, 2026-12-08: "the entire chips in the verdict
+// should be stylized before the reveal. so nfl fits has nfl logo etc."): the
+// grade a seal, the comp a player's outline, the fits the NFL shield — each
+// with its question under it. s: its size (the reveal swells it), a: its alpha.
+function drawVerdictEmblem(ctx, key, geo, { shield }, s = 1, a = 1) {
+  if (a <= 0) return;
+  const { mid, cw } = geo;
+  const ey = emblemY(geo);
+  const R = Math.min(cw * 0.3, 150);
+  ctx.save();
+  ctx.globalAlpha *= a;
+  ctx.translate(mid, ey);
+  ctx.scale(s, s);
+  ctx.translate(-mid, -ey);
+  // A soft gold glow behind it.
+  const gl = ctx.createRadialGradient(mid, ey, 0, mid, ey, R * 1.9);
+  gl.addColorStop(0, alpha(GOLD, 0.2));
+  gl.addColorStop(1, alpha(GOLD, 0));
+  ctx.fillStyle = gl;
+  ctx.fillRect(mid - R * 2, ey - R * 2, R * 4, R * 4);
+  const ring = (r, w, c) => { ctx.beginPath(); ctx.arc(mid, ey, r, 0, Math.PI * 2); ctx.strokeStyle = c; ctx.lineWidth = w; ctx.stroke(); };
+  if (key === "grade") {
+    // A seal: two rings, a star at the top, GRADE and a big ?.
+    ctx.beginPath(); ctx.arc(mid, ey, R, 0, Math.PI * 2); ctx.fillStyle = alpha(GOLD, 0.1); ctx.fill();
+    ring(R, 8, GOLD);
+    ring(R - 18, 2, alpha(GOLD, 0.6));
+    ctx.fillStyle = GOLD;
+    ctx.letterSpacing = "6px";
+    fit(ctx, "GRADE", mid + 3, ey - R * 0.42, R * 1.2, 34, 16, "center");
+    ctx.letterSpacing = "0px";
+    ctx.fillStyle = "#ffffff";
+    fit(ctx, "?", mid, ey + R * 0.55, R * 1.4, Math.round(R * 1.15), 40, "center");
+  } else if (key === "comp") {
+    // A player's outline in a ring.
+    ctx.beginPath(); ctx.arc(mid, ey, R, 0, Math.PI * 2); ctx.fillStyle = alpha("#ffffff", 0.06); ctx.fill();
+    ctx.save();
+    ctx.beginPath(); ctx.arc(mid, ey, R - 6, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = alpha("#ffffff", 0.32);
+    ctx.beginPath(); ctx.arc(mid, ey - R * 0.22, R * 0.34, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(mid, ey + R * 0.78, R * 0.7, R * 0.6, 0, Math.PI, 0); ctx.fill();
+    ctx.restore();
+    ring(R, 8, GOLD);
+    ctx.fillStyle = GOLD;
+    ctx.beginPath(); ctx.arc(mid + R * 0.7, ey - R * 0.7, R * 0.26, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = NAVY;
+    fit(ctx, "?", mid + R * 0.7, ey - R * 0.7 + R * 0.16, R * 0.4, Math.round(R * 0.44), 14, "center");
+  } else if (key === "fits") {
+    // The NFL shield.
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.45)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 8;
+    if (shield) contain(ctx, shield, mid - R, ey - R * 1.05, R * 2, R * 2.1);
+    else { ring(R, 8, GOLD); ctx.fillStyle = "#ffffff"; fit(ctx, "NFL", mid, ey + R * 0.25, R * 1.4, Math.round(R * 0.7), 20, "center"); }
+    ctx.restore();
+  }
+  const q = { grade: "WHERE DOES HE GO?", comp: "WHO DOES HE PLAY LIKE?", fits: "WHERE DOES HE FIT?" }[key];
+  ctx.fillStyle = alpha("#ffffff", 0.8);
+  ctx.letterSpacing = "2px";
+  fit(ctx, q, mid + 1, ey + R + 74, cw - 60, 34, 16, "center", (sz) => body(sz, 800));
+  ctx.letterSpacing = "0px";
+  ctx.restore();
+}
+function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogos, compLogo, branding, shield }, it, glow = 0, emblem = true) {
   const titles = { grade: "DRAFT GRADE", comp: "PLAYER COMP", fits: "TEAM FITS" };
   const look = key === "grade" && bd.grade ? gradeLook(bd.grade) : null;
   const compTeam = key === "comp" && bd.comp?.team ? branding[bd.comp.team] || {} : null;
@@ -1464,6 +1969,18 @@ function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogo
   ctx.fillRect(cx, top, cw, ch);
   // (No diagonal stripes on the chips — user, 2026-12-07: cleaner.)
   if (open && key === "comp" && compLogo) animIn(ctx, phase(it, 0.45, 0.8), 0, 0, () => contain(ctx, compLogo, cx - cw * 0.15, top + ch * 0.18, cw * 1.3, ch * 0.75, 0.13));
+  // Header band: a darker tab across the top with a rule under it
+  // (user, 2026-12-08: better-styled headers).
+  const onColor = open && (look || compTeam);
+  ctx.fillStyle = onColor ? "rgba(0,0,0,0.3)" : open ? alpha(GOLD, 0.16) : alpha("#ffffff", 0.04);
+  ctx.fillRect(cx, top, cw, HEAD_H);
+  const rule = ctx.createLinearGradient(cx, 0, cx + cw, 0);
+  const rc = onColor ? "#ffffff" : GOLD;
+  rule.addColorStop(0, alpha(rc, 0));
+  rule.addColorStop(0.5, alpha(rc, open ? 0.9 : 0.35));
+  rule.addColorStop(1, alpha(rc, 0));
+  ctx.fillStyle = rule;
+  ctx.fillRect(cx, top + HEAD_H - 3, cw, 3);
   ctx.restore();
   ctx.save();
   if (glow > 0) { ctx.shadowColor = GOLD; ctx.shadowBlur = 50 * glow; }
@@ -1472,13 +1989,27 @@ function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogo
   ctx.lineWidth = 4 + 4 * glow;
   ctx.stroke();
   ctx.restore();
-  ctx.fillStyle = open && (look || compTeam) ? "#ffffff" : GOLD;
-  ctx.letterSpacing = "1px";
-  fit(ctx, titles[key], mid, top + 62, cw - 40, 40, 18, "center");
-  ctx.letterSpacing = "0px";
+  // Title, spaced out, between two small diamonds.
+  ctx.save();
+  ctx.letterSpacing = "5px";
+  ctx.shadowColor = "rgba(0,0,0,0.35)";
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 2;
+  ctx.fillStyle = onColor ? "#ffffff" : open ? GOLD : alpha(GOLD, 0.75);
+  fit(ctx, titles[key], mid + 2.5, top + HEAD_H / 2 + 16, cw - 110, 44, 20, "center");
+  const tw = ctx.measureText(titles[key]).width;
+  ctx.shadowColor = "transparent";
+  ctx.fillStyle = onColor ? alpha("#ffffff", 0.85) : open ? GOLD : alpha(GOLD, 0.5);
+  [-1, 1].forEach((sd) => {
+    const dx = mid + sd * (tw / 2 + 24), dy = top + HEAD_H / 2;
+    ctx.beginPath();
+    ctx.moveTo(dx, dy - 7); ctx.lineTo(dx + 7, dy); ctx.lineTo(dx, dy + 7); ctx.lineTo(dx - 7, dy);
+    ctx.closePath();
+    ctx.fill();
+  });
+  ctx.restore();
   if (!open) {
-    ctx.fillStyle = alpha("#ffffff", 0.12);
-    fit(ctx, "?", mid, top + ch / 2 + 90, cw, 240, 80, "center");
+    if (emblem) drawVerdictEmblem(ctx, key, { cx, mid, top, cw, ch }, { shield });
     return;
   }
   if (key === "grade" && look) {
@@ -1708,6 +2239,13 @@ function placeCutoutFx(ctx, img, pos, h0, fx) {
   ctx.drawImage(img, x0, y0, w, h);
 }
 const thumbFx = (bd) => ({ glow: bd.thumbGlow !== false, outline: bd.thumbOutline !== false });
+// The thumbnail's drawing pieces, for other thumbnails in the same look (the playlist thumbnails —
+// components/playlistThumbs). siteTheme(): back to the site's blue + gold (a reaction's frame leaves
+// its team's colors set).
+export const thumbKit = {
+  W, H, THUMB_H: 1000, placeCutoutFx, stripes, contain, heavy: (sz) => heavy(sz),
+  siteTheme: () => setTheme(SITE), colors: () => ({ BLUE, NAVY, DEEP, GOLD }),
+};
 export const DEFAULT_THUMB_POS = { x: 1390, y: H, s: 1 };
 const THUMB_H = 1000;
 
@@ -4037,88 +4575,93 @@ async function portalRecordOf(p) {
 
 // ── The editor ──
 const field = { padding: "6px 9px", border: "1px solid #d5dce6", borderRadius: "6px", fontSize: "13px", fontWeight: 700, width: "100%", boxSizing: "border-box" };
-// The side panel's timeline (user, 2026-12-07: "the sideplug interface is awful it should be similar
-// to how picking plays work in that it is easy to view the timeline"): the video laid out by its
-// sections (their estimated times), the ads as blocks on a lane — the first time through solid (drag one
-// to reorder, drag its right edge to change how long it's up), the loop after it faded. Click the
-// ruler to see that moment on the preview; click an ad to edit it below. Saved for every player of the tab.
-function SideTimeline({ bd, branding, ads, isDefault, onChange, scrub, setScrub }) {
-  const bar = barSetup(bd, branding);
+// The side panel's timeline (user, 2026-12-07: "easy to view the timeline"; 2026-12-08: "easy to add
+// individual ads rather than some pattern. some will be 30 seconds some longer"): the video laid out by
+// its sections (their estimated times) and every ad as its own block where it's placed — drag a block to
+// move it, drag its right edge to make it longer or shorter, Add drops a new one at the playhead (or after
+// the last one). Overlapping ads go on a second row. Click the lanes to see that moment on the preview.
+// Saved for every player of the tab; each ad keeps its spot inside its section.
+// chapters / total: the real sections and length (EDIT — the face cam's own
+// times); left out, the script's estimate.
+export function SideTimeline({ bd, branding, isDefault, onChange, scrub, setScrub, chapters = null, total: realTotal = null }) {
+  const bar = chapters ? { chapters, total: realTotal || 0 } : barSetup(bd, branding);
   const total = Math.max(bar.total, 30);
-  const rot0 = bar.chapters[1]?.t ?? 0;
+  const starts = Object.fromEntries(bar.chapters.map((c) => [c.id, c.t]));
+  const first = bar.chapters[1]?.t ?? 0;
   const laneRef = useRef(null);
   const drag = useRef(null);
-  const [sel, setSel] = useState(0);
-  const on = ads.map((a, i) => ({ a, i })).filter(({ a }) => a.on !== false && Number(a.secs) > 0);
-  const loop = on.reduce((n, { a }) => n + Number(a.secs), 0);
+  const [sel, setSel] = useState(null);
+  const list = placedAds(bd);
+  const fs = bar.chapters[1]?.id || "background";
+  const startOf = (a) => (starts[a.seg] ?? starts[fs] ?? first) + Number(a.at || 0);
+  // Where an absolute time lands: its section (never the intro) and the seconds into it.
+  const placeAt = (t) => {
+    const tt = Math.max(first, Math.round(t));
+    const ch = [...bar.chapters].slice(1).reverse().find((c) => c.t <= tt) || bar.chapters[1] || { id: fs, t: first };
+    return { seg: ch.id, at: Math.max(0, tt - ch.t) };
+  };
   const pct = (t) => `${(Math.max(0, Math.min(total, t)) / total) * 100}%`;
   const secAt = (clientX) => { const r = laneRef.current.getBoundingClientRect(); return ((clientX - r.left) / r.width) * total; };
-  // Every block across the video: [{ i, start, end, first }].
-  const blocks = [];
-  if (loop > 0) {
-    for (let t = rot0, k = 0; t < total && k < 400; k += 1) {
-      const { a, i } = on[k % on.length];
-      blocks.push({ i, start: t, end: Math.min(total, t + Number(a.secs)), first: k < on.length });
-      t += Number(a.secs);
-    }
-  }
-  const set = (i, patch) => onChange((l) => l.map((a, j) => (j === i ? { ...a, ...patch } : a)));
-  const showAd = (i) => {
-    const b = blocks.find((x) => x.i === i);
-    if (b) setScrub(b.start + Math.min(b.end - b.start - 0.1, SIDE_ANIM_S + 0.6));
-  };
+  // Rows: an ad that overlaps one already on a row goes on the next.
+  const rowsEnd = [];
+  const blocks = list.map((a, i) => ({ a, i, start: startOf(a), end: startOf(a) + Number(a.secs) })).sort((x, y) => x.start - y.start).map((b) => {
+    let r = rowsEnd.findIndex((e) => e <= b.start + 0.01);
+    if (r < 0) { r = rowsEnd.length; rowsEnd.push(0); }
+    rowsEnd[r] = b.end;
+    return { ...b, row: r };
+  });
+  const rows = Math.max(1, rowsEnd.length);
+  const overlaps = (b) => blocks.some((o) => o !== b && o.a.on !== false && b.a.on !== false && o.start < b.end - 0.01 && b.start < o.end - 0.01);
+  const set = (i, patch) => onChange(() => list.map((a, j) => (j === i ? { ...a, ...patch } : a)));
+  const showAd = (i) => { const st = startOf(list[i]); setScrub(st + Math.min(Number(list[i].secs) - 0.1, SIDE_ANIM_S + 0.6)); };
   const add = (k) => {
     const pr = SIDE_PRESETS[k];
-    onChange((l) => [...l, { ...pr, lines: pr.lines ? [...pr.lines] : undefined, id: `ad${Date.now().toString(36)}` }]);
-    setSel(ads.length);
+    // At the playhead when it's on open ground, else right after the last ad.
+    const lastEnd = blocks.reduce((m, b) => Math.max(m, b.end), first);
+    const free = scrub != null && scrub >= first && !blocks.some((b) => scrub >= b.start && scrub < b.end);
+    const at = placeAt(free ? scrub : lastEnd);
+    const ad = { ...pr, lines: pr.lines ? [...pr.lines] : undefined, id: `ad${Date.now().toString(36)}`, ...at };
+    onChange(() => [...list, ad]);
+    setSel(list.length);
+    setScrub(startOf(ad) + SIDE_ANIM_S + 0.6);
   };
   const down = (e, i, part) => {
     e.stopPropagation();
     setSel(i);
-    drag.current = { i, part, x0: e.clientX, secs0: Number(ads[i].secs), moved: false };
+    drag.current = { i, part, x0: e.clientX, start0: startOf(list[i]), secs0: Number(list[i].secs), moved: false };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const move = (e) => {
     const g = drag.current;
     if (!g) return;
-    const r = laneRef.current.getBoundingClientRect();
-    const ds = ((e.clientX - g.x0) / r.width) * total;
+    const ds = secAt(e.clientX) - secAt(g.x0);
     if (Math.abs(e.clientX - g.x0) > 3) g.moved = true;
-    if (g.part === "edge") { set(g.i, { secs: Math.max(3, Math.min(600, Math.round(g.secs0 + ds))) }); return; }
-    // Reorder: where the pointer is among the first time through.
-    const t = secAt(e.clientX);
-    const firsts = blocks.filter((b) => b.first);
-    let to = firsts.findIndex((b) => t < (b.start + b.end) / 2);
-    if (to < 0) to = firsts.length - 1;
-    const from = firsts.findIndex((b) => b.i === g.i);
-    if (from >= 0 && to !== from) {
-      const order = firsts.map((b) => b.i);
-      order.splice(to, 0, order.splice(from, 1)[0]);
-      // Off ads keep their place at the end.
-      const next = [...order.map((j) => ads[j]), ...ads.filter((x, j) => !order.includes(j))];
-      g.i = next.indexOf(ads[g.i]);
-      setSel(g.i);
-      onChange(() => next);
-    }
+    if (!g.moved) return;
+    if (g.part === "edge") set(g.i, { secs: Math.max(3, Math.min(600, Math.round(g.secs0 + ds))) });
+    else set(g.i, placeAt(Math.min(total - 3, g.start0 + ds)));
   };
   const up = () => { const g = drag.current; drag.current = null; if (g && !g.moved) showAd(g.i); };
-  const a = ads[sel];
+  const a = sel != null ? list[sel] : null;
   const lab = (x) => x.name || SIDE_KINDS.find(([k]) => k === x.kind)?.[1] || x.kind;
+  const segLab = (k) => bar.chapters.find((c) => c.id === k)?.label || k;
+  const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  const ROW_H = 46;
   return (
     <div style={{ ...section, gap: 8 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <div style={head}>Side panel</div>
-        <span style={{ fontSize: 11, fontWeight: 800, color: "#5f6b7a" }}>{loop ? `${loop}s loop` : "No ads on"}{isDefault ? " · defaults" : ""} · every player's video</span>
+        <div style={head}>Side panel ads</div>
+        <span style={{ fontSize: 11, fontWeight: 800, color: "#5f6b7a" }}>{list.length} ad{list.length === 1 ? "" : "s"}{isDefault ? " · defaults" : ""} · every player's video</span>
         <span style={{ flex: 1 }} />
-        <span style={{ fontSize: 11, fontWeight: 800, color: "#5f6b7a" }}>Add</span>
+        <span style={{ fontSize: 11, fontWeight: 800, color: "#5f6b7a" }}>+ Add</span>
         {SIDE_PRESETS.map((p, k) => (
-          <button key={k} type="button" onClick={() => add(k)} style={{ border: `1px solid ${SIDE_COLORS[p.kind]}`, borderRadius: 999, background: "#fff", color: "#1b2230", fontSize: 11, fontWeight: 800, padding: "3px 9px", cursor: "pointer" }}>
+          <button key={k} type="button" onClick={() => add(k)} title={scrub != null ? "At the gold line (or after the last ad if one's there)" : "After the last ad"}
+            style={{ border: `1px solid ${SIDE_COLORS[p.kind]}`, borderRadius: 999, background: "#fff", color: "#1b2230", fontSize: 11, fontWeight: 800, padding: "3px 9px", cursor: "pointer" }}>
             <span style={{ color: SIDE_COLORS[p.kind] }}>●</span> {p.name}
           </button>
         ))}
       </div>
       <div ref={laneRef} style={{ position: "relative", userSelect: "none", borderRadius: 8, background: "#1b2230", padding: "4px 0 6px", cursor: "pointer" }}
-        onPointerDown={(e) => { if (!drag.current) setScrub(secAt(e.clientX)); }} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        onPointerDown={(e) => { if (!drag.current) { setSel(null); setScrub(secAt(e.clientX)); } }} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         {/* The sections. */}
         <div style={{ position: "relative", height: 22 }}>
           {bar.chapters.map((c, k) => {
@@ -4131,18 +4674,20 @@ function SideTimeline({ bd, branding, ads, isDefault, onChange, scrub, setScrub 
           })}
         </div>
         {/* The ads. */}
-        <div style={{ position: "relative", height: 46, marginTop: 4 }}>
-          {rot0 > 0 && <div style={{ position: "absolute", left: 0, width: pct(rot0), top: 0, bottom: 0, display: "grid", placeItems: "center", color: "#6b778c", fontSize: 10, fontWeight: 800 }}>no side (intro)</div>}
-          {blocks.map((b, k) => {
-            const x = ads[b.i];
-            const c = SIDE_COLORS[x.kind] || "#888";
+        <div style={{ position: "relative", height: rows * (ROW_H + 4), marginTop: 4 }}>
+          {first > 0 && <div style={{ position: "absolute", left: 0, width: pct(first), top: 0, bottom: 0, display: "grid", placeItems: "center", color: "#6b778c", fontSize: 10, fontWeight: 800 }}>no side (intro)</div>}
+          {!list.length && <div style={{ position: "absolute", left: pct(first), right: 0, top: 0, bottom: 0, display: "grid", placeItems: "center", color: "#8a96ab", fontSize: 11, fontWeight: 800 }}>No ads — click the timeline, then + Add one</div>}
+          {blocks.map((b) => {
+            const c = SIDE_COLORS[b.a.kind] || "#888";
             const picked = b.i === sel;
+            const off = b.a.on === false;
+            const clash = overlaps(b);
             return (
-              <div key={k} onPointerDown={(e) => down(e, b.i, "move")} title={`${lab(x)} · ${x.secs}s${b.first ? " — drag to reorder, drag the right edge to change its time" : " (the loop)"}`}
-                style={{ position: "absolute", left: pct(b.start), width: `calc(${pct(b.end - b.start)} - 2px)`, top: 0, bottom: 0, borderRadius: 6, background: c, opacity: b.first ? 1 : 0.4,
-                  outline: picked ? "2px solid #fff" : "none", outlineOffset: -2, color: "#fff", fontSize: 11, fontWeight: 900, padding: "5px 8px", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", cursor: b.first ? "grab" : "pointer", boxSizing: "border-box" }}>
-                {lab(x)}<div style={{ fontSize: 10, fontWeight: 800, opacity: 0.85 }}>{x.secs}s</div>
-                {b.first && <div onPointerDown={(e) => down(e, b.i, "edge")} title="Drag to change how long it's up" style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 8, cursor: "ew-resize", background: "rgba(255,255,255,0.35)" }} />}
+              <div key={b.a.id || b.i} onPointerDown={(e) => down(e, b.i, "move")} title={`${lab(b.a)} · ${b.a.secs}s from ${mmss(b.start)} — drag to move, drag the right edge to change its length${clash ? " · overlaps another ad (the later one shows)" : ""}`}
+                style={{ position: "absolute", left: pct(b.start), width: `calc(${pct(b.end - b.start)} - 2px)`, top: b.row * (ROW_H + 4), height: ROW_H, borderRadius: 6, background: c, opacity: off ? 0.35 : 1,
+                  outline: picked ? "2px solid #fff" : clash ? "2px dashed #ff8a8a" : "none", outlineOffset: -2, color: "#fff", fontSize: 11, fontWeight: 900, padding: "5px 8px", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", cursor: "grab", boxSizing: "border-box" }}>
+                {lab(b.a)}<div style={{ fontSize: 10, fontWeight: 800, opacity: 0.85 }}>{b.a.secs}s · {mmss(b.start)}</div>
+                <div onPointerDown={(e) => down(e, b.i, "edge")} title="Drag to make it longer or shorter" style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 9, cursor: "ew-resize", background: "rgba(255,255,255,0.35)" }} />
               </div>
             );
           })}
@@ -4151,26 +4696,34 @@ function SideTimeline({ bd, branding, ads, isDefault, onChange, scrub, setScrub 
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, fontWeight: 800, color: "#7a8597" }}>
         <span>0:00</span>
-        <span>Click the timeline to see that moment · times are the script's estimate — EDIT lays them on your real sections</span>
-        <span>{Math.floor(total / 60)}:{String(Math.round(total % 60)).padStart(2, "0")}</span>
+        <span>{chapters ? "Click the timeline to jump there · each ad keeps its spot in its section" : "Click the timeline to see that moment · times are the script's estimate — each ad keeps its spot in its section in EDIT"}</span>
+        <span>{mmss(total)}</span>
       </div>
       {/* The picked ad. */}
       {a && (
         <div style={{ display: "grid", gap: 6, padding: 10, borderRadius: 8, background: "#f6f8fb", borderLeft: `5px solid ${SIDE_COLORS[a.kind] || "#888"}` }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <input value={a.name || ""} placeholder="Name" onChange={(e) => set(sel, { name: e.target.value })} style={{ ...field, width: 200, padding: "4px 8px" }} />
+            <input value={a.name || ""} placeholder="Name" onChange={(e) => set(sel, { name: e.target.value })} style={{ ...field, width: 180, padding: "4px 8px" }} />
             <select value={a.kind} onChange={(e) => set(sel, { kind: e.target.value })} style={{ ...field, width: "auto", padding: "4px 8px" }}>
               {SIDE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
-            <input type="number" min={3} max={600} value={a.secs} onChange={(e) => set(sel, { secs: Math.max(1, Math.min(600, Number(e.target.value) || 1)) })} style={{ ...field, width: 70, padding: "4px 8px" }} />
-            <span style={{ fontSize: 12, fontWeight: 800, color: "#5f6b7a" }}>seconds up</span>
+            <span style={{ fontSize: 12, fontWeight: 800, color: "#5f6b7a" }}>Starts</span>
+            <input type="number" min={0} value={a.at || 0} onChange={(e) => set(sel, { at: Math.max(0, Number(e.target.value) || 0) })} style={{ ...field, width: 64, padding: "4px 8px" }} />
+            <span style={{ fontSize: 12, fontWeight: 800, color: "#5f6b7a" }}>s into</span>
+            <select value={a.seg} onChange={(e) => set(sel, { seg: e.target.value, at: 0 })} style={{ ...field, width: "auto", padding: "4px 8px" }}>
+              {bar.chapters.slice(1).map((c) => <option key={c.id} value={c.id}>{segLab(c.id)}</option>)}
+            </select>
+            <span style={{ fontSize: 12, fontWeight: 800, color: "#5f6b7a" }}>for</span>
+            <input type="number" min={3} max={600} value={a.secs} onChange={(e) => set(sel, { secs: Math.max(1, Math.min(600, Number(e.target.value) || 1)) })} style={{ ...field, width: 64, padding: "4px 8px" }} />
+            <span style={{ fontSize: 12, fontWeight: 800, color: "#5f6b7a" }}>s</span>
+            {[30, 45, 60, 90].map((n) => <button key={n} type="button" style={{ ...mini, fontSize: 11, border: "1px solid #d5dce6", borderRadius: 999, padding: "1px 7px", background: Number(a.secs) === n ? UI_BLUE : "#fff", color: Number(a.secs) === n ? "#fff" : UI_BLUE }} onClick={() => set(sel, { secs: n })}>{n}s</button>)}
             <label style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 12, fontWeight: 800 }}>
               <input type="checkbox" checked={a.on !== false} onChange={(e) => set(sel, { on: e.target.checked ? undefined : false })} /> On
             </label>
             <span style={{ flex: 1 }} />
             <button type="button" style={mini} onClick={() => showAd(sel)}>Show it</button>
-            <button type="button" style={mini} onClick={() => onChange((l) => [...l.slice(0, sel + 1), { ...l[sel], id: `ad${Date.now().toString(36)}` }, ...l.slice(sel + 1)])}>Duplicate</button>
-            <button type="button" style={{ ...mini, color: RED }} onClick={() => { onChange((l) => l.filter((_, j) => j !== sel)); setSel(0); }}>Remove</button>
+            <button type="button" style={mini} onClick={() => { const st = startOf(a) + Number(a.secs); onChange(() => [...list, { ...a, id: `ad${Date.now().toString(36)}`, ...placeAt(st) }]); setSel(list.length); }}>Duplicate after</button>
+            <button type="button" style={{ ...mini, color: RED }} onClick={() => { onChange(() => list.filter((_, j) => j !== sel)); setSel(null); }}>Remove</button>
           </div>
           {a.kind === "site" && (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1.6fr 1.2fr", gap: 4 }}>
@@ -4182,7 +4735,7 @@ function SideTimeline({ bd, branding, ads, isDefault, onChange, scrub, setScrub 
               <input value={a.url || ""} placeholder="WE-DRAFT.COM/…" onChange={(e) => set(sel, { url: e.target.value })} style={{ ...field, padding: "4px 8px" }} />
             </div>
           )}
-          {a.kind === "board" && (
+          {(a.kind === "board" || a.kind === "sim") && (
             <input value={a.url || ""} placeholder="WE-DRAFT.COM" onChange={(e) => set(sel, { url: e.target.value })} style={{ ...field, maxWidth: 320, padding: "4px 8px" }} />
           )}
           {a.kind === "subscribe" && (
@@ -4193,6 +4746,7 @@ function SideTimeline({ bd, branding, ads, isDefault, onChange, scrub, setScrub 
           )}
         </div>
       )}
+      {!a && list.length > 0 && <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Click an ad to edit it.</div>}
     </div>
   );
 }
@@ -4296,7 +4850,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
     if (sideScrub != null && SIDE_KEY) {
       const bar = barSetup(bd, branding);
       const ch = [...bar.chapters].reverse().find((c) => c.t <= sideScrub) || bar.chapters[0];
-      v = { seg: ch?.id || "background", step: 0, sideLocal: sideScrub - (bar.chapters[1]?.t ?? 0) };
+      v = { seg: ch?.id || "background", step: 0, sideAt: sideScrub };
     }
     drawBreakdown(off, bd, v, branding).then(() => {
       if (!live2 || !canvasRef.current) return;
@@ -4318,8 +4872,9 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
       const next = fn(cur || DEFAULT_SIDE_ADS);
       clearTimeout(sideTimer.current);
       sideTimer.current = setTimeout(() => {
-        updateDoc(BD_DOC, new FieldPath("sideAds", SIDE_KEY), next)
-          .catch(() => setDoc(BD_DOC, { sideAds: { [SIDE_KEY]: next } }, { merge: true }))
+        const clean = noUndefined(next);
+        updateDoc(BD_DOC, new FieldPath("sideAds", SIDE_KEY), clean)
+          .catch(() => setDoc(BD_DOC, { sideAds: { [SIDE_KEY]: clean } }, { merge: true }))
           .then(() => setMsg("Side panel saved (every player)."))
           .catch((e) => setMsg(`Couldn't save the side panel: ${e.message}`));
       }, 700);
@@ -4479,7 +5034,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
     if (!bd) return;
     setBusy("save");
     // A reset field is undefined in edits — Firestore won't take that, so it's left out.
-    const kept = Object.fromEntries(Object.entries(edits).filter(([, v]) => v !== undefined));
+    const kept = noUndefined(edits);
     const value = { edits: kept, first: bd.first, last: bd.last, updatedAt: Date.now(), status: saved[bd.playerId]?.status || "draft" };
     try {
       // The player's whole entry replaced (a dropped edit stays dropped).
@@ -4696,7 +5251,8 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
     return (
       <>
         {player && <CareerFeed player={player} espnId={espnId} onRows={(rows) => setLive((l) => (l ? { ...l, career: rows } : l))} />}
-        <BreakdownStudio key={`${bd.playerId}-${studio}`} bd={bd} branding={branding} barLook={barLook(bd, branding)} side={portalTab ? null : () => sideLayer(bd, branding)} draw={(c, v) => drawBreakdown(c, bd, v, branding)} segs={segsOf(bd)} entries={seq}
+        <BreakdownStudio key={`${bd.playerId}-${studio}`} bd={bd} branding={branding} barLook={barLook(bd, branding)} side={portalTab ? null : () => sideLayer(bd, branding)}
+          sidePanel={portalTab ? null : (p) => <SideTimeline bd={bd} branding={branding} isDefault={!sideAds} onChange={editSide} {...p} />} draw={(c, v) => drawBreakdown(c, bd, v, branding)} segs={segsOf(bd)} entries={seq}
           animSec={(a) => animSeconds(bd, a)} boxes={(view) => boxesFor(bd, view)} times={DEFAULT_TIMES} statOpts={statOpts} players={players || []} startTab={studio === true ? "facecam" : studio} onClose={() => { setStudio(false); setSavedVer((v) => v + 1); }} />
       </>
     );
@@ -5069,8 +5625,13 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
               <canvas ref={canvasRef} width={W} height={H} onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}
                 style={{ width: "100%", display: "block", cursor: dragSeg ? "move" : "default", touchAction: dragSeg ? "none" : "auto" }} />
             </div>
+            {/* The side ads are managed in EDIT → Side panel (user, 2026-12-08), on the video's real times. */}
             {!portalTab && (
-              <SideTimeline bd={bd} branding={branding} ads={sideAds || DEFAULT_SIDE_ADS} isDefault={!sideAds} onChange={editSide} scrub={sideScrub} setScrub={setSideScrub} />
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, fontWeight: 800, color: "#5f6b7a" }}>
+                <span style={head}>Side panel ads</span>
+                <span>{placedAds(bd).length} ad{placedAds(bd).length === 1 ? "" : "s"}{!sideAds ? " · defaults" : ""} · every player's video</span>
+                <button type="button" style={{ ...mini, fontSize: 12 }} onClick={() => setStudio("side")}>Manage in EDIT → Side panel</button>
+              </div>
             )}
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <button type="button" onClick={save} disabled={!!busy} style={btn(true)}>{busy === "save" ? "Saving…" : dirty ? "Save edits •" : "Save edits"}</button>

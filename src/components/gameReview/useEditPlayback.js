@@ -18,6 +18,17 @@
 // and only comes on top once it has drawn a playing frame
 // (requestVideoFrameCallback); until then the old pair holds its last frame.
 //
+// Gapless (user, 2026-12-08: "the videos have to flow seamless into each
+// other with no pause between clips"; measured: ~100 ms frozen at every cut
+// and the waiting pair re-loaded while still on screen — a wrong-frame flash).
+// Now: play() takes a moment to get going, so the waiting pair is started
+// (muted, underneath) that long BEFORE the cut — parked that far ahead of its
+// in when it can be — and at the cut it's already moving: it comes on top and
+// takes the sound at once. That lead is measured as it goes. The pair that
+// went off is only re-used for the clip after once it's underneath.
+// It also keeps going when the window's frames stop (a covered pop-out — the
+// take used to play to its end and sit there): a timer runs the clock too.
+//
 // → { filmV, faceV (the pair on screen — .current), filmRefs, faceRefs (both
 // pairs, to render), active (0 / 1: which pair is up), T, tl, total, … }.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -76,6 +87,10 @@ export default function useEditPlayback({ clips, file, win = window }) {
   // What each pair has loaded: { film, face } file names, and the clip it's parked on.
   const loaded = useRef([{ film: "", face: "" }, { film: "", face: "" }]);
   const parked = useRef([null, null]);
+  // The waiting pair started early: { k, id, t0, seen (it has drawn a playing frame) }.
+  const preroll = useRef(null);
+  // How long play() takes to get a frame up (s) — the head start the next clip gets.
+  const lead = useRef(0.06);
   const urls = useRef(new Map());
   useEffect(() => () => { urls.current.forEach((u) => URL.revokeObjectURL(u)); }, []);
   const urlOf = async (name) => {
@@ -120,6 +135,13 @@ export default function useEditPlayback({ clips, file, win = window }) {
     if (c.face) fc?.play().catch(() => {});
   };
   const stopPair = (k) => { filmRefs[k].current?.pause(); faceRefs[k].current?.pause(); };
+  const cancelPreroll = () => {
+    const p = preroll.current;
+    if (!p) return;
+    preroll.current = null;
+    stopPair(p.k);
+    parked.current[p.k] = null; // it moved on from where it was parked
+  };
   // The next clip, waiting in the hidden pair.
   const prime = (i) => {
     const nx = tl[i + 1];
@@ -129,7 +151,8 @@ export default function useEditPlayback({ clips, file, win = window }) {
     // Runs straight on from this one: nothing to wait.
     if (cur && nx.take === cur.take && Math.abs(nx.in - cur.out) < 0.05) return;
     if (parked.current[k]?.id === nx.id) return;
-    park(k, nx, 0).catch(() => {});
+    // Parked a head start before its in (when there's film there) — started that early, it's on its in at the cut.
+    park(k, nx, -Math.min(nx.in, lead.current + 0.03)).catch(() => {});
   };
 
   // Show video time t (and play on from there when keep).
@@ -143,6 +166,7 @@ export default function useEditPlayback({ clips, file, win = window }) {
     if (!hit) return;
     const gen = ++seekGen.current;
     seeking.current += 1;
+    cancelPreroll();
     try {
       const k = activeRef.current;
       await park(k, hit.clip, hit.local);
@@ -151,21 +175,57 @@ export default function useEditPlayback({ clips, file, win = window }) {
       setShown(k);
       sound(k, hit.clip);
       stopPair(1 - k);
-      if (keep && playingRef.current) run(k, hit.clip);
-      prime(hit.i);
+      if (keep && playingRef.current) {
+        run(k, hit.clip);
+        // The next clip loads once this one is moving (loading it at the same moment stalled the start).
+        const id = hit.clip.id;
+        win.setTimeout(() => { if (onClip.current === id) prime(hit.i); }, 700);
+      } else prime(hit.i);
     } finally { seeking.current -= 1; }
   };
   const play = () => { if (!clips.length) return; if (tRef.current >= total - 0.05) tRef.current = 0; playingRef.current = true; setPlaying(true); seekTo(tRef.current, true); };
-  const pause = () => { playingRef.current = false; setPlaying(false); [0, 1].forEach(stopPair); };
+  const pause = () => { playingRef.current = false; setPlaying(false); cancelPreroll(); [0, 1].forEach(stopPair); };
   const toggle = () => (playingRef.current ? pause() : play());
+
+  // The cut to the next clip (pair j, already playing or parked on it).
+  const cutTo = (k, j, nx, i, warm) => {
+    onClip.current = nx.id;
+    sound(j, nx);
+    if (!warm) run(j, nx);
+    setActive(j);
+    if (warm) setShown(j); else reveal(j); // moving already: on top now
+    stopPair(k); // (cold: holds its last frame until the new pair is up)
+    parked.current[k] = null;
+    parked.current[j] = null;
+    preroll.current = null;
+    const fj = filmRefs[j].current;
+    tRef.current = nx.start + (warm && fj ? Math.max(0, fj.currentTime - nx.in) : 0);
+    setT(tRef.current);
+    // The pair that went off gets the clip after — once it's underneath and the new one is going.
+    const id = nx.id;
+    win.setTimeout(() => { if (onClip.current === id && shownRef.current === j) prime(i + 1); }, warm ? 250 : 400);
+  };
+  // Start the waiting pair now, muted, underneath; note when it draws its first playing frame.
+  const startPreroll = (j, nx) => {
+    const fj = filmRefs[j].current;
+    if (!fj) return;
+    const p = { k: j, id: nx.id, t0: performance.now(), seen: false };
+    preroll.current = p;
+    run(j, nx);
+    const seen = () => {
+      if (preroll.current !== p) return;
+      p.seen = true;
+      const took = (performance.now() - p.t0) / 1000;
+      lead.current = Math.max(0.02, Math.min(0.35, lead.current * 0.5 + took * 0.5));
+    };
+    if (fj.requestVideoFrameCallback) fj.requestVideoFrameCallback(seen); else win.setTimeout(seen, 120);
+  };
 
   // While playing: the clock follows the film on screen; at a clip's out, the cut.
   useEffect(() => {
     if (!playing) return undefined;
-    let id = 0;
-    const tick = () => {
-      id = win.requestAnimationFrame(tick);
-      if (seeking.current) return;
+    const step = () => {
+      if (seeking.current || !playingRef.current) return;
       const k = activeRef.current;
       const f = filmRefs[k].current;
       if (!f || !tl.length) return;
@@ -174,45 +234,52 @@ export default function useEditPlayback({ clips, file, win = window }) {
       const i = tl.findIndex((x) => x.id === onClip.current);
       if (i < 0) { seekTo(Math.min(tRef.current, total), true); return; }
       const c = tl[i];
-      const hit = { i, clip: c };
-      if (f.currentTime < c.in - 0.1) { seekTo(c.start, true); return; } // its in moved past the film
-      // A frame and a half early: play() takes a moment to get going.
-      if (f.currentTime >= c.out - 0.05 || f.ended) {
-        const nx = tl[hit.i + 1];
+      if (f.currentTime < c.in - 0.1 && !f.seeking) { seekTo(c.start, true); return; } // its in moved past the film
+      const nx = tl[i + 1];
+      const j = 1 - k;
+      const straightOn = nx && nx.take === c.take && Math.abs(nx.in - c.out) < 0.05;
+      const left = (c.out - f.currentTime) / (f.playbackRate || 1); // seconds of real time
+      // The head start: the next clip's pair gets going this long before the cut.
+      if (nx && !straightOn && !preroll.current && parked.current[j]?.id === nx.id && left <= lead.current + 0.02 && !f.paused) startPreroll(j, nx);
+      // The cut, a frame early (a frame is on screen for a frame).
+      if (left <= 0.02 || f.ended) {
         if (!nx) { pause(); tRef.current = total; setT(total); return; }
         // Runs straight on: keep playing, the clock moves into the next clip.
-        if (nx.take === c.take && Math.abs(nx.in - c.out) < 0.05 && !f.ended) {
+        if (straightOn && !f.ended) {
           onClip.current = nx.id;
           tRef.current = nx.start + Math.max(0, f.currentTime - nx.in);
           setT(tRef.current);
-          prime(hit.i + 1);
+          prime(i + 1);
           return;
         }
-        const j = 1 - k;
-        if (parked.current[j]?.id === nx.id) {
-          // The cut: the waiting pair starts and comes up; this one stops.
-          onClip.current = nx.id;
-          sound(j, nx);
-          run(j, nx);
-          setActive(j);
-          reveal(j);
-          stopPair(k); // holds its last frame until the new pair is up
-          parked.current[k] = null;
-          tRef.current = nx.start;
-          setT(nx.start);
-          prime(hit.i + 1);
+        const pr = preroll.current;
+        if (pr && pr.id === nx.id) {
+          // Moving already: cut now. Not yet (play() slow this time): the old one plays on a moment longer.
+          if (pr.seen || performance.now() - pr.t0 > 500) cutTo(k, j, nx, i, true);
           return;
         }
+        if (parked.current[j]?.id === nx.id) { cutTo(k, j, nx, i, false); return; }
         seekTo(nx.start, true);
         return;
       }
-      tRef.current = c.start + Math.max(0, f.currentTime - c.in);
+      tRef.current = Math.min(c.end, c.start + Math.max(0, f.currentTime - c.in));
       setT(tRef.current);
       const fc = faceRefs[k].current;
       if (fc && c.face && Math.abs(fc.currentTime - f.currentTime) > 0.12) fc.currentTime = f.currentTime;
     };
+    let id = 0;
+    const tick = () => { id = win.requestAnimationFrame(tick); step(); };
     id = win.requestAnimationFrame(tick);
-    return () => win.cancelAnimationFrame(id);
+    // The window's frames stop when it's covered (a pop-out behind another window): a timer keeps the cuts going.
+    const iv = win.setInterval(step, 40);
+    // And the videos' own time / end (not slowed like a hidden window's timers).
+    const vids = filmRefs.map((r) => r.current).filter(Boolean);
+    vids.forEach((v) => { v.addEventListener("timeupdate", step); v.addEventListener("ended", step); });
+    return () => {
+      win.cancelAnimationFrame(id);
+      win.clearInterval(iv);
+      vids.forEach((v) => { v.removeEventListener("timeupdate", step); v.removeEventListener("ended", step); });
+    };
   }, [playing, clips]); // eslint-disable-line react-hooks/exhaustive-deps
   // First look, and after an edit while stopped: the frame at the playhead (and the next one waiting).
   useEffect(() => { parked.current = [null, null]; if (!playingRef.current && clips.length) seekTo(Math.min(tRef.current, total), false); }, [clips]); // eslint-disable-line react-hooks/exhaustive-deps

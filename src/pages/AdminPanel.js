@@ -70,6 +70,7 @@ import AdminDraftBreakdowns from "../components/AdminDraftBreakdowns";
 import AdminClassBreakdowns from "../components/AdminClassBreakdowns";
 import DrafthousePackage from "../components/drafthouse/DrafthousePackage";
 import DraftLotteryPackage from "../components/draftLottery/DraftLotteryPackage";
+import PlaylistThumbs from "../components/playlistThumbs/PlaylistThumbs";
 import AdminVideoAssets from "../components/AdminVideoAssets";
 import FilmManager from "../components/film/FilmManager";
 import AdminProDayIcons from "../components/AdminProDayIcons";
@@ -8466,6 +8467,8 @@ const VIDEO_GROUPS = [
       { key: "portalbreakdowns", label: "Portal Breakdowns" },
       // After the draft: Pick Grade in the verdict's place (user, 2026-11-24).
       { key: "reactions", label: "Draft Reactions" },
+      // A thumbnail for each position's playlist: three of the class + the position's name (user, 2026-12-08).
+      { key: "playlistthumbs", label: "Playlist Thumbs" },
       // A college team's 2027 recruiting class, one side of the ball per video (user, 2026-11-27).
       { key: "classbreakdowns", label: "Recruiting Wrap-Up" },
       // Ice Cold Cut-Ups: the outline + thumbnail, and EDIT — straight film, no voiceover (user, 2026-11-29).
@@ -9006,6 +9009,7 @@ function VideosSection({ initialTab }) {
     {videoTab === "gamereview" && <AdminYouTubeGraphics key="gamereview" pkg="gamereview" kind="outline" />}
     {videoTab === "drafthouse" && <DrafthousePackage />}
     {videoTab === "draftlottery" && <DraftLotteryPackage />}
+    {videoTab === "playlistthumbs" && <PlaylistThumbs />}
     {videoTab === "videoassets" && <AdminVideoAssets />}
     {videoTab === "thumbanalytics" && <AdminThumbAnalytics />}
     {videoTab === "manage" && (

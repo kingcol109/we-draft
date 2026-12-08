@@ -13,6 +13,8 @@
 // Pure helpers first (tested in studio.test.js), then FaceDeck — the preview
 // player that plays the clips back to back like one video element.
 
+import GaplessPlayer from "../film/gaplessPlayer";
+
 export const clipLen = (c) => Math.max(0, (c.out ?? c.dur ?? 0) - (c.in || 0));
 
 // The clips on the timeline, back to back from 0.
@@ -83,22 +85,48 @@ export const exportClips = (clips, files) => clips.map((c) => ({ file: files[c.f
 /**
  * FaceDeck — plays the clips back to back, standing in for the one face cam
  * <video> the studio used to have: currentTime (joined), paused, play(),
- * pause(), readyState, and `video` (the clip element on now, to draw).
- * tick() is called every frame by the studio's preview loop: it moves on to
- * the next clip at a clip's out point.
+ * pause(), readyState, and `video` (what to draw — a canvas with the frame).
+ * (user, 2026-12-08: "hitches between the face camera footage … the very
+ * beginning of the subsequent clip gets cut off, more noticeable in the
+ * audio") — it used to swap <video> elements at each cut, and a <video>'s
+ * sound takes a beat to start. Now it's the Live Editor's gapless player
+ * (utils/film/gaplessPlayer.js): the takes decoded, their sound back to back
+ * on one clock, the picture drawn on that clock. tick() is kept (the studios
+ * call it every frame) — the player runs itself.
  */
 export class FaceDeck {
   constructor() {
     this.spans = [];
-    this.els = {}; // clip id → <video>
-    this.i = 0;
+    this.clips = [];
+    this.sig = "";
+    this.files = {}; // url → File (when the studio has it — else read from the url)
     this.playing = false;
     this.t = 0;
+    this.player = null;
+    this.canvas = null;
     // No takes yet (user, 2026-11-28 — a portal video prepped before he
     // commits): a plain clock this long, so the plays can be previewed
     // against the script's estimated sections.
     this.vdur = 0;
     this.vat = 0;
+  }
+
+  // The player (made when first needed — and again after a destroy: React's dev double mount).
+  get gp() {
+    if (this.player) return this.player;
+    if (typeof document === "undefined") return null;
+    const c = document.createElement("canvas");
+    c.readyState = 0; // (the studios check readyState on what they draw)
+    this.canvas = c;
+    this.player = new GaplessPlayer({
+      file: async (url) => { if (!this.files[url]) this.files[url] = await (await fetch(url)).blob(); return this.files[url]; },
+      onEnd: () => { this.playing = false; this.t = this.duration; },
+      onFrame: () => { c.readyState = 2; },
+      native: true,
+    });
+    this.player.setCanvases(c, null);
+    this.player.setClips(this.clips);
+    return this.player;
   }
 
   get virtual() { return !this.spans.length && this.vdur > 0; }
@@ -109,59 +137,43 @@ export class FaceDeck {
     this.vat = performance.now();
   }
 
-  // clips: [{ id, url, in, out }] — elements reused by clip id (and remade when its file changes).
+  // clips: [{ id, url, in, out, file? }].
   setClips(clips) {
-    const keep = {};
-    clips.forEach((c) => {
-      let el = this.els[c.id];
-      if (!el || el.dataset.url !== c.url) {
-        el?.pause();
-        el = document.createElement("video");
-        el.preload = "auto";
-        el.playsInline = true;
-        el.dataset.url = c.url;
-        el.src = c.url;
-      }
-      keep[c.id] = el;
-    });
-    Object.entries(this.els).forEach(([id, el]) => { if (!keep[id]) { el.pause(); el.removeAttribute("src"); el.load(); } });
-    this.els = keep;
+    (clips || []).forEach((c) => { if (c.file) this.files[c.url] = c.file; });
+    const sig = JSON.stringify((clips || []).map((c) => [c.id, c.url, c.in, c.out]));
+    if (sig === this.sig) return;
+    this.sig = sig;
     const t = this.currentTime;
-    this.spans = faceSpans(clips);
-    this.seek(Math.min(t, this.duration));
+    this.clips = (clips || []).map((c) => ({ id: c.id, film: c.url, face: null, in: c.in, out: c.out }));
+    this.spans = faceSpans(clips || []);
+    const p = this.gp;
+    if (!p) return;
+    p.setClips(this.clips);
+    const x = Math.min(t, this.duration);
+    this.t = x;
+    if (this.playing && this.spans.length) p.play(x); else if (this.spans.length) p.show(x);
   }
 
   get duration() { return this.spans.length ? this.spans[this.spans.length - 1].end : this.vdur; }
-  get span() { return this.spans[this.i] || null; }
-  get video() { return this.span ? this.els[this.span.id] : null; }
+  get span() { return faceAt(this.spans, this.currentTime)?.span || null; }
+  get video() { return this.spans.length ? (this.gp && this.canvas) : null; }
   get readyState() { return this.video?.readyState || 0; }
   get paused() { return !this.playing; }
 
   get currentTime() {
-    const s = this.span;
-    const v = this.video;
     if (this.virtual) return this.playing ? Math.min(this.vdur, this.t + (performance.now() - this.vat) / 1000) : this.t;
-    if (!s || !v) return this.t;
-    return Math.min(s.end, s.start + Math.max(0, v.currentTime - s.in));
+    if (this.playing && this.player) return Math.min(this.duration, this.player.now());
+    return this.t;
   }
   set currentTime(t) { this.seek(t); }
 
   seek(t) {
-    const hit = faceAt(this.spans, Math.max(0, t));
     this.t = Math.max(0, Math.min(this.duration, t));
     this.vat = performance.now();
-    if (!hit) return;
-    const was = this.video;
-    this.i = hit.i;
-    const v = this.video;
-    if (was && was !== v) was.pause();
-    if (v) {
-      v.currentTime = hit.local;
-      if (this.playing) v.play().catch(() => {});
-    }
-    // The next clip ready at its in point, so the cut is quick.
-    const n = this.spans[this.i + 1];
-    if (n && this.els[n.id] && Math.abs(this.els[n.id].currentTime - n.in) > 0.05) this.els[n.id].currentTime = n.in;
+    if (!this.spans.length) return;
+    const p = this.gp;
+    if (!p) return;
+    if (this.playing) p.play(this.t); else p.show(this.t);
   }
 
   play() {
@@ -172,34 +184,28 @@ export class FaceDeck {
       return Promise.resolve();
     }
     if (!this.spans.length) return Promise.resolve();
-    if (this.currentTime >= this.duration - 0.05) this.seek(0);
+    if (this.t >= this.duration - 0.05) this.t = 0;
     this.playing = true;
-    return (this.video?.play() || Promise.resolve()).catch((e) => { this.playing = false; throw e; });
+    this.gp?.play(this.t);
+    return Promise.resolve();
   }
 
   pause() {
     if (this.virtual && this.playing) this.t = this.currentTime;
+    if (!this.virtual && this.playing && this.player) this.t = Math.min(this.duration, this.player.pause());
     this.playing = false;
-    Object.values(this.els).forEach((el) => el.pause());
   }
 
-  // At a clip's out: the next clip, or the end.
+  // The virtual clock's end (the player ends itself).
   tick() {
-    if (this.virtual) { if (this.playing && this.currentTime >= this.vdur) { this.pause(); this.t = this.vdur; } return; }
-    const s = this.span;
-    const v = this.video;
-    if (!this.playing || !s || !v) return;
-    if (v.currentTime >= s.out - 0.02 || v.ended) {
-      if (this.i >= this.spans.length - 1) { this.pause(); this.t = this.duration; return; }
-      v.pause();
-      this.seek(this.spans[this.i + 1].start);
-    }
+    if (this.virtual && this.playing && this.currentTime >= this.vdur) { this.pause(); this.t = this.vdur; }
   }
 
   destroy() {
-    this.pause();
-    Object.values(this.els).forEach((el) => { el.removeAttribute("src"); el.load(); });
-    this.els = {};
-    this.spans = [];
+    this.playing = false;
+    this.player?.destroy();
+    this.player = null;
+    this.canvas = null;
+    this.sig = "";
   }
 }

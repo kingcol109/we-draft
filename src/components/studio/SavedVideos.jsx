@@ -28,7 +28,7 @@ const label = { fontSize: 11, fontWeight: 900, letterSpacing: "0.08em", textTran
 const link = { border: "none", background: "none", padding: 0, cursor: "pointer", fontWeight: 900, fontSize: 11, color: UI_BLUE };
 
 // Script words, margin notes left out.
-const scriptWords = (text) => Object.entries(text || {}).filter(([k]) => !k.startsWith("note:")).reduce((s, [, v]) => s + wordCount(v), 0);
+const scriptWords = (text) => Object.entries(text || {}).filter(([k, v]) => !k.startsWith("note:") && typeof v === "string").reduce((s, [, v]) => s + wordCount(v), 0);
 const localThumb = (kind, id) => { try { return localStorage.getItem(`wd.vthumb.${kind}_${id}`) || ""; } catch { return ""; } };
 const takesOf = (id, kind) => { try { return JSON.parse(localStorage.getItem(`wd.studio2.${id}.${kind}`) || "null")?.clips?.length || 0; } catch { return 0; } };
 

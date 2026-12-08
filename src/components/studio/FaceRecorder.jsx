@@ -70,6 +70,13 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
   const pi = Math.max(0, parts.findIndex((p) => p.id === partId));
   const part = parts[pi];
   const [autoNext, setAutoNext] = useState(prefs.autoNext !== false);
+  // Roll on (user, 2026-12-08: "keep going and not click around"): reaching the end of a part
+  // while recording, the take ends and the next part's take starts on its own.
+  const [autoRoll, setAutoRoll] = useState(prefs.autoRoll !== false);
+  // The next part with words (else the very next one). Rolling on goes only to a part with words —
+  // the ones the prompter shows coming up — and stops after the last of them.
+  const nextWithWords = (p) => { const j = parts.findIndex((x) => x.id === p?.id); return parts.slice(j + 1).find((x) => wordCount(text?.[x.id])) || null; };
+  const nextOf = (p) => nextWithWords(p) || parts[parts.findIndex((x) => x.id === p?.id) + 1] || null;
   const [wpm, setWpm] = useState(prefs.wpm || WPM);
   const [font, setFont] = useState(prefs.font || 44);
   // How the prompter scrolls: "voice" (follows him), "steady" (the read speed) or "off".
@@ -86,7 +93,7 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
   const [camId, setCamId] = useState(prefs.camId || "");
   const [micId, setMicId] = useState(prefs.micId || "");
   const [msg, setMsg] = useState("");
-  useEffect(() => { try { localStorage.setItem(PREF_KEY, JSON.stringify({ camId, micId, autoNext, wpm, font, scrollMode, mirror })); } catch { /* private window */ } }, [camId, micId, autoNext, wpm, font, scrollMode, mirror]);
+  useEffect(() => { try { localStorage.setItem(PREF_KEY, JSON.stringify({ camId, micId, autoNext, autoRoll, wpm, font, scrollMode, mirror })); } catch { /* private window */ } }, [camId, micId, autoNext, autoRoll, wpm, font, scrollMode, mirror]);
   const startCam = async (cid = camId, mid = micId) => {
     try {
       const st = await openCamera({ camId: cid, micId: mid });
@@ -105,7 +112,7 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
     if (!d || !drop.write) setMsg(d ? "" : "Chrome didn't allow writing to Live Drop — click Allow Live Drop and pick “Allow on every visit”.");
     return d;
   };
-  const takesOf = (id) => (drop.takes || []).filter((t) => t.log?.part === id);
+  const takesOf = (id) => (drop.takes || []).filter((t) => t.log?.part === id || (t.log?.events || []).some((e) => e.type === "part" && e.part === id));
 
   // ── Recording ──
   const takeRef = useRef(null);
@@ -114,8 +121,21 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
   useEffect(() => { if (!rec?.on || rec.paused) return undefined; const id = setInterval(() => tick((x) => x + 1), 250); return () => clearInterval(id); }, [rec?.on, rec?.paused]);
   useEffect(() => { onRecording?.(!!rec?.on); }, [rec?.on]); // eslint-disable-line react-hooks/exhaustive-deps
   const recMs = rec ? (rec.on && !rec.paused ? Date.now() - rec.t0 : rec.el) : 0;
+  // A take starting (startTake is async): no second one meanwhile; a Stop pressed now ends it once it's up.
+  const startingRef = useRef(false);
+  const stopReq = useRef(false);
   async function recStart(forPart = part, replace = redo?.part === (forPart && forPart.id) ? redo.clipId : null) {
-    if (takeRef.current || !forPart) return;
+    if (takeRef.current || startingRef.current || !forPart) return;
+    startingRef.current = true;
+    stopReq.current = false;
+    try { await beginTake(forPart, replace); } finally {
+      startingRef.current = false;
+      // Didn't start (no camera / folder / an error): a roll-on that was holding "recording" lets go.
+      if (!takeRef.current) setRec((r) => (r?.rolling ? { ...r, on: false, rolling: false } : r));
+    }
+    if (stopReq.current && takeRef.current) { stopReq.current = false; recStop({ stay: true }); }
+  }
+  async function beginTake(forPart, replace) {
     if (!cam) { setMsg("Turn the camera + mic on first."); return; }
     const d = folderOk ? drop.dir : await allowDrop();
     if (!d) return;
@@ -127,7 +147,7 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
       });
       takeRef.current = take;
       take.part = forPart;
-      setRec({ n: take.n, on: true, paused: false, t0: Date.now(), el: 0, part: forPart.id });
+      setRec({ n: take.n, on: true, paused: false, t0: Date.now(), el: 0, part: forPart.id, first: forPart.id });
       setRedo(null);
       setMsg("");
       finalsRef.current = ""; // (the spot stays: a new take picks up where the last left off, or where he clicked)
@@ -135,9 +155,9 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
   }
   const recPause = () => { const t = takeRef.current; if (!t || t.paused) return; t.pause(); setRec((r) => ({ ...r, paused: true, el: t.elapsed() })); };
   const recResume = () => { const t = takeRef.current; if (!t || !t.paused) return; t.resume(); setRec((r) => ({ ...r, paused: false, t0: Date.now() - t.elapsed() })); };
-  async function recStop() {
+  async function recStop({ stay = false } = {}) {
     const t = takeRef.current;
-    if (!t) return;
+    if (!t) { if (startingRef.current) stopReq.current = true; return; }
     takeRef.current = null;
     setRec((r) => ({ ...r, on: false, paused: false, el: t.elapsed(), saving: true }));
     const done = t.stop();
@@ -146,20 +166,44 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
     // Following the voice: on to the next part only when he got to the end of this one's script
     // (a part takes several takes — user, 2026-12-03 — so a take that stops mid-script stays put).
     const finished = scrollMode !== "voice" || !followRef.current.n || followRef.current.pos >= followRef.current.n - 3;
-    if (autoNext && finished) {
-      const j = parts.findIndex((p) => p.id === forPart.id);
-      const next = parts.slice(j + 1).find((p) => wordCount(text?.[p.id])) || parts[j + 1];
+    if (!stay && autoNext && finished) {
+      const next = nextOf(forPart);
       if (next) setPartId(next.id);
     }
+    // (A rolled-on take may be recording by now — only this take's own state is touched.)
     try {
       await done;
-      setRec((r) => ({ ...r, saving: false, stem: t.stem }));
+      setRec((r) => (r && r.n === t.n ? { ...r, saving: false, stem: t.stem } : r));
       drop.saved(t.final);
     } catch (e) {
       setMsg(`Couldn't finish the take: ${e.message}`);
-      setRec((r) => ({ ...r, saving: false }));
+      setRec((r) => (r && r.n === t.n ? { ...r, saving: false } : r));
       drop.saved(t.final, false);
     }
+  }
+  // On to the next part without stopping (user, 2026-12-08: a roll-on mid-sentence
+  // lost the words between two files — Austin Simmons 3:14). The SAME take keeps
+  // recording; the moment is logged ("part") and the edit splits the take there
+  // (scriptTakes.partClips) — one file, no gap, nothing lost.
+  function rollNext() {
+    const t = takeRef.current;
+    if (!t || t.paused || startingRef.current) return;
+    const next = nextWithWords(t.part);
+    if (!next) { recStop(); return; }
+    if (typeof t.log === "function") {
+      t.log("part", { part: next.id, partLabel: partName(next) });
+      t.part = next;
+      setRec((r) => ({ ...r, part: next.id }));
+      finalsRef.current = ""; // the last part's words don't steer the next one
+      setPartId(next.id);
+      return;
+    }
+    // (A recorder without the log: the old way — this take ends, the next part's starts.)
+    recStop({ stay: true });
+    setRec((r) => ({ ...r, on: true, paused: false, saving: false, rolling: true, t0: Date.now(), el: 0, part: next.id }));
+    finalsRef.current = ""; // the last part's words don't steer the next one
+    setPartId(next.id);
+    recStart(next, null);
   }
   // ↻ Redo: the last take is thrown away; its part is recorded again in its place.
   async function redoTake() {
@@ -167,7 +211,8 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
     if (!window.confirm(`Throw away take ${rec.n} and record it again?`)) return;
     const t = (drop.takes || []).find((x) => x.stem === rec.stem);
     if (t) await drop.removeTake(t).catch(() => deleteTake(drop.dir, t));
-    const p = parts.find((x) => x.id === rec.part) || part;
+    // (A rolled-on take: from its first part — the whole take goes.)
+    const p = parts.find((x) => x.id === (rec.first || rec.part)) || part;
     setPartId(p.id);
     setRec(null);
     recStart(p, null);
@@ -223,6 +268,14 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
     onInterim: (t) => { if (t) hear(t); },
     onBlocked: (m) => setMsg(`${m} The prompter can't follow your voice — switch Scroll to Steady.`),
   });
+  // Following the voice to the end of the part: a beat later, on to the next one (still recording).
+  useEffect(() => {
+    if (!autoRoll || !voiceOn || rec?.rolling || !tokens.length || fpos < tokens.length - 1 || !nextWithWords(part)) return undefined;
+    // Every word heard: on at once (so the next part's first words land in its own take). The last
+    // word not caught (speech recognition misses some): a longer beat.
+    const id = setTimeout(rollNext, fpos >= tokens.length ? 250 : 2500);
+    return () => clearTimeout(id);
+  }, [autoRoll, voiceOn, fpos, tokens.length, part?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // The line he's on, brought to the top (eased).
   const followAnim = useRef(0);
   useEffect(() => {
@@ -277,9 +330,10 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
     if (!active) return undefined;
     const onKey = (e) => {
       if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+      if (e.key === "PageDown" && (takeRef.current || startingRef.current)) { e.preventDefault(); rollNext(); return; }
       if (e.key === "PageDown" && !takeRef.current) { e.preventDefault(); setPartId(parts[Math.min(parts.length - 1, pi + 1)]?.id); }
       if (e.key === "PageUp" && !takeRef.current) { e.preventDefault(); setPartId(parts[Math.max(0, pi - 1)]?.id); }
-      if (e.key === "Enter") { e.preventDefault(); if (takeRef.current) recStop(); else if (!rec?.saving) recStart(); }
+      if (e.key === "Enter") { e.preventDefault(); if (takeRef.current || startingRef.current) recStop(); else if (!rec?.saving) recStart(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -339,7 +393,7 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
           ? <button type="button" style={{ ...btn(true, RED), minWidth: 130, fontSize: 16 }} onClick={() => recStart()} disabled={!sup.ok || rec?.saving || !part} title="Record this part (Enter)">● REC{redo ? " redo" : ""}</button>
           : <>
             <button type="button" style={btn(false)} onClick={rec.paused ? recResume : recPause}>{rec.paused ? "▶ Resume" : "❚❚ Pause"}</button>
-            <button type="button" style={{ ...btn(true, RED), fontSize: 16, minWidth: 110 }} onClick={recStop} title="Stop (Enter)">■ Stop</button>
+            <button type="button" style={{ ...btn(true, RED), fontSize: 16, minWidth: 110 }} onClick={() => recStop()} title="Stop (Enter)">■ Stop</button>
           </>}
       </div>
       {(msg || rec) && (
@@ -393,7 +447,16 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
                 </p>
               )) : <p style={{ fontSize: 24, fontWeight: 800, color: "#7f93b3" }}>No script for this part yet — write it in the Script tab, or just talk.</p>}
               {note && <div style={{ marginTop: 14, padding: "8px 14px", borderLeft: `4px solid ${GOLD}`, fontSize: Math.max(16, font * 0.5), fontWeight: 700, color: "#f6c66b", whiteSpace: "pre-wrap" }}>{note}</div>}
-              {nextPart && <div style={{ marginTop: 30, fontSize: 15, fontWeight: 800, color: "#5d7192", textTransform: "uppercase" }}>Next: {partName(nextPart)}</div>}
+              {/* What comes after, right under it — read straight on (user, 2026-12-08). */}
+              {parts.slice(pi + 1).filter((p) => wordCount(text?.[p.id])).slice(0, 4).map((p, k) => (
+                <div key={p.id} style={{ marginTop: k ? 22 : 34, paddingTop: 14, borderTop: "2px dashed #2a3a58" }}>
+                  <div style={{ fontSize: 15, fontWeight: 900, color: "#9fc4ff", textTransform: "uppercase", letterSpacing: 0.6, marginBottom: 8 }}>{k ? "Then" : "Next"} · {partName(p)}{recording && !k ? <span style={{ color: "#7f93b3", fontWeight: 800 }}>{autoRoll && scrollMode === "voice" ? "  — rolls on as you finish the part above (take a breath)" : "  — Page Down to roll on"}</span> : null}</div>
+                  {String(text[p.id]).trim().split(/\n{2,}/).map((para, i) => (
+                    <p key={i} style={{ margin: "0 0 0.7em", fontSize: font, lineHeight: 1.35, fontWeight: 700, color: "#8b9bb7", whiteSpace: "pre-wrap" }}>{para}</p>
+                  ))}
+                </div>
+              ))}
+              {!parts.slice(pi + 1).some((p) => wordCount(text?.[p.id])) && nextPart && <div style={{ marginTop: 30, fontSize: 15, fontWeight: 800, color: "#5d7192", textTransform: "uppercase" }}>Next: {partName(nextPart)}</div>}
               <div style={{ height: "70vh" }} />
             </div>
             <div style={{ position: "absolute", right: 16, top: 16, width: "28%", maxWidth: 420, aspectRatio: "16 / 9", borderRadius: 10, overflow: "hidden", background: "#000", border: `2px solid ${GOLD}`, zIndex: 3 }}>
@@ -403,7 +466,7 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
 
           <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", fontSize: 12, fontWeight: 800, color: "#33415a" }}>
             <button type="button" style={mini} disabled={recording || pi === 0} onClick={() => setPartId(parts[pi - 1].id)} title="Page Up">◀ Last part</button>
-            <button type="button" style={mini} disabled={recording || pi >= parts.length - 1} onClick={() => setPartId(parts[pi + 1].id)} title="Page Down">Next part ▶</button>
+            <button type="button" style={mini} disabled={recording ? rec.paused || !nextWithWords(part) : pi >= parts.length - 1} onClick={() => (recording ? rollNext() : setPartId(parts[pi + 1].id))} title={recording ? "Page Down — keep recording, on to the next part (the same take, split there in the edit)" : "Page Down"}>{recording ? "Roll on to next part ▶" : "Next part ▶"}</button>
             <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }} title="Follow my voice: the line you're on comes to the top as you read (Chrome's speech recognition; ad-libs are fine — it waits, then picks up). Click a word to put it there.">Scroll
               <select value={scrollMode} onChange={(e) => setScrollMode(e.target.value)} style={sel}>
                 <option value="voice">Follow my voice</option>
@@ -422,7 +485,8 @@ export default function FaceRecorder({ bd, drop, access, onAllowFolder, parts, t
             <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>Speed <input type="range" min={100} max={210} step={5} value={wpm} onChange={(e) => setWpm(Number(e.target.value))} /> {wpm} wpm</label>
             <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>Text size <input type="range" min={24} max={80} step={2} value={font} onChange={(e) => setFont(Number(e.target.value))} /></label>
             <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} /> Next part after Stop{scrollMode === "voice" ? " (once you reach its end)" : ""}</label>
-            <span style={{ color: "#7a8597", fontWeight: 700 }}>Enter REC / Stop · Page Up / Down part</span>
+            {scrollMode === "voice" && <label style={{ display: "inline-flex", gap: 5, alignItems: "center" }} title="Reading to the end of a part while recording ends that take and starts the next part's — no stopping"><input type="checkbox" checked={autoRoll} onChange={(e) => setAutoRoll(e.target.checked)} /> Roll on to the next part</label>}
+            <span style={{ color: "#7a8597", fontWeight: 700 }}>Enter REC / Stop · Page Up / Down part (Down while recording rolls on)</span>
           </div>
 
           {/* This part's takes: which is in the video; use another; delete. */}

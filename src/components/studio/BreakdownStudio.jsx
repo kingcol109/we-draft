@@ -31,9 +31,11 @@
 // folder — nothing is picked again). The recording is picked each time;
 // the sections and the plays' layout are kept in this browser (per player).
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { assetAt, autoAssign, chaptersText, filmAt, fillMarks, filmLayout, markOrder, overlayViewAt, segmentAt, tagAt, ASSET_SECONDS } from "../../utils/studio/timeline";
 import { drawPlayTag, TAG_SEGS } from "../../utils/studio/playTag";
 import { drawCover, exportMp4, EXPORT } from "../../utils/studio/exportMp4";
+import { FPS_CHOICES, getExportFps, setExportFps } from "../../utils/studio/exportFps";
 import { cleanWash, editTag, gamesByIds, LABEL_COLORS, playsForPlayer } from "../../utils/film/data";
 import { clipFile, gameFile, pickRoot, rootAccess, savedRoot, saveFileHandle, savedFileHandle } from "../../utils/film/library";
 import { exportClips, FaceDeck, faceAt, faceSpans, faceTotal, remapMarks, splitClip } from "../../utils/studio/faceCam";
@@ -76,6 +78,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // from its clip, which plays shifted by the clip's offset (fv.dataset.off).
 const ft = (fv) => (fv?.currentTime || 0) + (Number(fv?.dataset.off) || 0);
 const fseek = (fv, t) => { fv.currentTime = Math.max(0, t - (Number(fv.dataset.off) || 0)); };
+// A play's place on the timeline (which one a film player holds).
+const itemKey = (x) => `${x.src?.path}|${x.seg}|${x.index}|${x.pass || 0}|${Math.round((x.start || 0) * 1000)}`;
 const setSrc = (fv, url, off) => { if (fv.dataset.src !== url) { fv.src = url; fv.dataset.src = url; } fv.dataset.off = String(off || 0); };
 
 // The wash badge: clear at a glance which plays are washed.
@@ -134,12 +138,12 @@ async function wavePeaks(file) {
 
 // A play, shown cleanly (user, 2026-11-28): the opponent's logo and the
 // year, his label (Good / Bad …) and the trait tags on it — not the file name.
-export function PlayTag({ p, dark = false, compact = false }) {
+export function PlayTag({ p, dark = false, compact = false, wrap = false }) {
   const logo = dark ? p.oppLogoDark || p.oppLogo : p.oppLogo || p.oppLogoDark;
   const ink = dark ? "#fff" : "#1d2433";
   const traits = compact ? p.traits.slice(0, 2) : p.traits;
   return (
-    <span style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, overflow: "hidden", whiteSpace: "nowrap" }}>
+    <span style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, ...(wrap ? { flexWrap: "wrap", rowGap: 2 } : { overflow: "hidden", whiteSpace: "nowrap" }) }}>
       {logo ? <img src={logo} alt="" title={p.opp ? `vs ${p.opp}` : ""} style={{ width: compact ? 28 : 34, height: compact ? 28 : 34, objectFit: "contain", flexShrink: 0 }} />
         : <span style={{ fontSize: 10, fontWeight: 900, color: ink, flexShrink: 0 }}>{p.opp ? `vs ${p.opp}` : ""}</span>}
       {/* Its number in its game (Ice Cold Cut-Ups sets it): vs NMSU 1, 2, 3 … */}
@@ -182,6 +186,28 @@ function WhoPicker({ who, players, fallbackSchool, onPick }) {
 
 // The wash button is the wash status (user, 2026-11-28): "Wash it" (orange)
 // until it's washed, then "Washed" (blue) — still a click to fix the wash.
+// A window of its own for part of the studio (rendered into it with a portal — it closes with the studio).
+function PopWindow({ name, title, onWin, onClose, children }) {
+  const [win, setWin] = useState(null);
+  useEffect(() => {
+    const w = window.open("", name, "width=1500,height=1050");
+    if (!w) { onClose?.(); return undefined; }
+    w.document.title = title;
+    w.document.body.innerHTML = "";
+    Object.assign(w.document.body.style, { margin: "0", background: "#f3f6fb", fontFamily: "'Barlow', 'Segoe UI', Arial, sans-serif", color: "#1d2433" });
+    const root = w.document.createElement("div");
+    w.document.body.appendChild(root);
+    const gone = () => onClose?.();
+    w.addEventListener("beforeunload", gone);
+    const iv = setInterval(() => { if (w.closed) { clearInterval(iv); gone(); } }, 500); // (closed some other way)
+    setWin({ w, root });
+    onWin?.(w);
+    return () => { clearInterval(iv); w.removeEventListener("beforeunload", gone); onWin?.(null); w.close(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!win) return null;
+  return createPortal(children, win.root);
+}
+
 const WashButton = ({ washed, onClick }) => (
   <button type="button" onClick={onClick} title={washed ? "Washed — click to edit the wash (saved to the play)" : "Not washed — wash it here, on the graphic (saved to the play)"}
     style={{ ...mini, flexShrink: 0, fontWeight: 900, background: washed ? WASHED : UNWASHED, borderColor: washed ? WASHED : UNWASHED, color: "#fff" }}>{washed ? "Washed" : "Wash it"}</button>
@@ -209,7 +235,7 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
  * plays), seg.noFilm (a card covers the film window: not offered for plays).
  * scriptReference: the Script tab's reference column; fileBase: the MP4's name.
  */
-export default function BreakdownStudio({ bd, branding = null, barLook = null, side = null, draw, segs, entries, animSec, boxes, times, onClose, startTab = "facecam", gradeText = "", statOpts = [], players = [], owners = null, scriptReference = null, fileBase = "" }) {
+export default function BreakdownStudio({ bd, branding = null, barLook = null, side = null, sidePanel = null, draw, segs, entries, animSec, boxes, times, onClose, startTab = "facecam", gradeText = "", statOpts = [], players = [], owners = null, scriptReference = null, fileBase = "" }) {
   const [tab, setTab] = useState(startTab); // script | facecam | plays
   // The reference pop-out window (Player / Team), open or not.
   const [refOpen, setRefOpen] = useState(false);
@@ -244,6 +270,20 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   const [fxTool, setFxTool] = useState(null); // circle | draw | null
   const fxClock = useRef({ t: 0, playing: false, last: 0 });
   const fxDraft = useRef(null); // a circle / line being drawn on the preview
+  // Trimming a play by dragging an end (user, 2026-12-08: "dragging one end or the
+  // other should work to trim that side") — the edge's frame shows on the graphic.
+  const fxEdge = useRef(null); // "in" | "out" — the play editor's trim bar
+  const fxTrim = useRef(null); // { side, lo, hi, x0, v0, w }
+  const [fxDom, setFxDom] = useState(null); // the trim bar's range, held while dragging
+  const playEdge = useRef(null); // the plays timeline: { path, at, keys, seg, side }
+  // Dragging a START edge (user, 2026-12-08: "it should feel like it is getting
+  // clipped … how it feels like it shrinks is stupid"): the new start is held
+  // in the drag (d.pending) and the block is drawn cut from the left — its end
+  // stays put — then saved on let go (the takes / plays after it close up then).
+  const [, setTrimTick] = useState(0);
+  // A play's preview (user, 2026-12-08): ▶ Preview next to Wash plays it in the
+  // preview, in its section's film window, once through. { id, seg }
+  const [preview, setPreview] = useState(null);
   const [dragOverSeg, setDragOverSeg] = useState(null);
   // The timeline's tool, Premiere's keys (user, 2026-11-28): V selection, C razor (click a take to cut it there).
   const [tool, setTool] = useState("select");
@@ -253,6 +293,11 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   // Section pins (user, 2026-11-28): nothing is placed for you — each section
   // starts where it's pinned (Intro at 0); an unpinned one has no time yet.
   const [pins, setPins] = useState(stored?.pins || stored?.marks || {});
+  // The section pins the recording last set (user, 2026-12-08: a section moved by hand —
+  // Community on Austin Simmons — must stay put): the recording only moves a pin
+  // still where it put it. null = saved before this (all treated as the recording's).
+  const autoPinsRef = useRef(stored?.autoPins ?? null);
+  const [autoTick, setAutoTick] = useState(0); // (saves it)
   const [assign, setAssign] = useState(stored?.assign || {});
   // Plays set aside per section (user, 2026-11-28): kicked out of the video, kept to bring back.
   const [aside, setAside] = useState(stored?.aside || {});
@@ -275,8 +320,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   const [root, setRoot] = useState(null);
   const [access, setAccess] = useState("none");
   const [files, setFiles] = useState({}); // gameId → File | null
-  const [addTo0, setAddTo] = useState("intro");
-  const addTo = segKeys.includes(addTo0) ? addTo0 : segKeys[0];
+  // "" = at the playhead (user, 2026-12-08: "when clicking add play default should be where the playhead is").
+  const [addTo0, setAddTo] = useState("");
   const [binF, setBinF] = useState("all"); // all | washed | unwashed
   // A several-player video: whose plays the bin shows — "auto" (the Add to section's player, else all), "all", or an owner key.
   const [ownF, setOwnF] = useState("auto");
@@ -291,7 +336,40 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   const deckRef = useRef(null);
   if (!deckRef.current) deckRef.current = new FaceDeck();
   const faceRef = deckRef; // the face cam "video": the takes back to back
+  // The film: two players (user, 2026-12-08: "a weird pause in between plays
+  // where it shows a random frame — it should be seamless"). The one on screen
+  // (filmRef) and the spare, holding the NEXT play parked on its first frame;
+  // at the cut they swap, so the next play is already there — no seek, no load.
+  const rootRef = useRef(null);
+  // The editor pop-out (user, 2026-12-08: "a popout that only shows the video timeline and film editor").
+  const [popOpen, setPopOpen] = useState(false);
+  const [popWin, setPopWin] = useState(null); // its window
+  const popWinRef = useRef(null);
+  popWinRef.current = popOpen ? popWin : null;
+  // The studio spreads into the page's side margins (user, 2026-12-08: "use more of the
+  // margins on either side so we have more space") — the page's width less 16 px a side.
+  const [spread, setSpread] = useState(null); // { width, left } or null (no room to gain)
+  useEffect(() => {
+    const m = () => {
+      const p = rootRef.current?.parentElement;
+      if (!p) return;
+      const r = p.getBoundingClientRect();
+      const vw = document.documentElement.clientWidth;
+      const w = vw - 32;
+      const next = w > r.width + 8 ? { width: w, left: Math.round(16 - r.left) } : null;
+      setSpread((o) => (o?.width === next?.width && o?.left === next?.left ? o : next));
+    };
+    m();
+    window.addEventListener("resize", m);
+    const iv = setInterval(m, 1500); // (the page's own layout can move it)
+    return () => { window.removeEventListener("resize", m); clearInterval(iv); };
+  }, []);
   const filmRef = useRef(null);
+  const spareRef = useRef(null);
+  const filmA = useRef(null);
+  const filmB = useRef(null);
+  if (!filmRef.current && filmA.current) { filmRef.current = filmA.current; spareRef.current = filmB.current; }
+  useEffect(() => { if (!filmRef.current) { filmRef.current = filmA.current; spareRef.current = filmB.current; } }, []);
   const cancelRef = useRef(false);
 
   useEffect(() => { import("../AdminVideoAssets").then(setAv).catch(() => {}); }, []);
@@ -310,18 +388,18 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     if (v) saveCloudEdits(bd, v).then(setCloud);
   };
   useEffect(() => {
-    const json = JSON.stringify({ pins, assign, aside, loop, clips, barOn, barIcons, featuredPick });
+    const json = JSON.stringify({ pins, autoPins: autoPinsRef.current, assign, aside, loop, clips, barOn, barIcons, featuredPick });
     if (json === lastJson.current) return;
     lastJson.current = json;
     const came = fromCloud.current;
     fromCloud.current = false;
     if (!came) stamp.current = Date.now();
-    save(storeKey(bd), { pins, assign, aside, loop, clips, barOn, barIcons, featured: featuredPick, updatedAt: stamp.current });
+    save(storeKey(bd), { pins, autoPins: autoPinsRef.current, assign, aside, loop, clips, barOn, barIcons, featured: featuredPick, updatedAt: stamp.current });
     if (came) return;
     cloudNext.current = { pins, assign, aside, loop, hasFace: clips.length > 0, updatedAt: stamp.current };
     clearTimeout(cloudTimer.current);
     cloudTimer.current = setTimeout(pushCloud, 1500);
-  }, [pins, assign, aside, loop, clips, barOn, barIcons, featuredPick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pins, autoTick, assign, aside, loop, clips, barOn, barIcons, featuredPick]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => pushCloud(), []); // eslint-disable-line react-hooks/exhaustive-deps
   // On open: the cloud's plays when they're newer than this browser's (another computer, or weeks ago).
   useEffect(() => {
@@ -381,7 +459,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       // path: where its film comes from — the full game, or (the game not on
       // this computer: a condensed season) its clip.
       id: p.id, gameId: p.gameId, path: files[p.gameId] === null && p.clip?.path ? `clip:${p.clip.path}` : p.gameId, file: g?.file || p.file || p.gameId, name: g ? filmName(g) : p.gameId, date: g?.date || String(g?.season || ""),
-      in: tg.trim?.in ?? p.in, out: tg.trim?.out ?? p.out, label: tg.label || "", keys: tg.wash?.keys || [], traits: tg.traits || [], raw: p, owner: ok,
+      in: tg.trim?.in ?? p.in, out: tg.trim?.out ?? p.out, label: tg.label || "", keys: tg.wash?.keys || [], keyed: !!tg.wash?.keyed, traits: tg.traits || [], raw: p, owner: ok,
       // The other team: the side of the film that isn't his.
       ...(() => {
         const mine = String(cfbdTeam(tg.team || ownerByKey[ok]?.school || bd.school || "")).toLowerCase();
@@ -526,10 +604,76 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   }, [segKeys, estSecs]);
   const duration = est ? Math.round(segKeys.reduce((s0, k) => s0 + estSecs[k].sec, 0) * 10) / 10 : faceTotal(clips);
   // The section pins in use: the estimate's, else the admin's.
-  const P = est ? estPins : pins;
+  // (Reveals timed before the face cam is in count on the estimate too.)
+  const P = useMemo(() => (est ? { ...estPins, ...Object.fromEntries(Object.entries(pins || {}).filter(([k]) => k.startsWith("reveal"))) } : pins), [est, estPins, pins]);
   useEffect(() => { deckRef.current.setVirtual(est ? duration : 0); }, [est, duration]);
   // Every section's start for the timing math: its pin, else (not pinned) the next pinned one's — no time on screen.
-  const marks = useMemo(() => (duration ? fillMarks(segKeys, P, duration) : null), [segKeys, P, duration]);
+  // The verdict's reveals (user, 2026-12-08: "choose when things like the verdict reveals happen"):
+  // a pinned reveal where it's pinned; one not pinned spread evenly through the verdict, after
+  // its coming-in clip — so they always happen. revealAuto: which ones are auto.
+  const verdictIn = animSec("verdict") || 2;
+  const { marks, revealAuto } = useMemo(() => {
+    if (!duration) return { marks: null, revealAuto: {} };
+    const m = fillMarks(segKeys, P, duration);
+    const auto = {};
+    const vi = segKeys.indexOf("verdict");
+    if (vi > 0 && reveals) {
+      const v = m.verdict;
+      const end = vi < segKeys.length - 1 ? m[segKeys[vi + 1]] ?? duration : duration;
+      const from = v + Math.min(verdictIn + 0.5, (end - v) * 0.4);
+      // Runs of auto ones spread evenly between the timed ones around them.
+      let i = 1;
+      while (end - v >= 0.5 && i <= reveals) {
+        if (P[`reveal${i}`] != null) { i += 1; continue; }
+        let j = i;
+        while (j < reveals && P[`reveal${j + 1}`] == null) j += 1;
+        const len = j - i + 1;
+        const n0 = j === reveals ? end : P[`reveal${j + 1}`];
+        // Before the first timed one: from after the verdict comes in — or, timed earlier than that, from the verdict's start.
+        const early = i === 1 && n0 < from + 0.3 * len;
+        const p0 = i === 1 ? (early ? v : from) : P[`reveal${i - 1}`];
+        const off = i > 1 || early ? 1 : 0;
+        for (let k = 0; k < len; k += 1) {
+          m[`reveal${i + k}`] = Math.round((p0 + ((n0 - p0) * (k + off)) / (len + off)) * 10) / 10;
+          auto[`reveal${i + k}`] = true;
+        }
+        i = j + 1;
+      }
+    }
+    return { marks: m, revealAuto: auto };
+  }, [segKeys, P, duration, reveals, verdictIn]);
+  const revealName = (i) => (entries.find((e) => e.kind === "png" && e.seg === "verdict" && e.step === i)?.label || `Reveal ${i}`).replace(/^Verdict /, "");
+  const revealIds = Array.from({ length: reveals }, (_, i) => `reveal${i + 1}`);
+  // A reveal stays inside the verdict, in order with the other timed ones (auto ones make room).
+  const setReveal = (id, at) => {
+    if (!marks) return;
+    const i = revealIds.indexOf(id);
+    const vi = segKeys.indexOf("verdict");
+    const prev = revealIds.slice(0, i).reverse().find((x) => P[x] != null);
+    const next = revealIds.slice(i + 1).find((x) => P[x] != null);
+    const lo = prev ? Math.max(marks.verdict, P[prev] + 0.3 * (i - revealIds.indexOf(prev))) : marks.verdict + 0.3 * i;
+    const end = vi < segKeys.length - 1 ? marks[segKeys[vi + 1]] ?? duration : duration;
+    const hi = next ? Math.min(end - 0.1, P[next] - 0.3) : end - 0.1;
+    setPins((m) => ({ ...m, [id]: Math.round(clamp(at, lo, Math.max(lo, hi)) * 10) / 10 }));
+  };
+  const revDrag = useRef(null);
+  const onRevDown = (e, id) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    revDrag.current = { id, x0: e.clientX, at0: marks[id] ?? 0, moved: false };
+  };
+  const onRevMove = (e) => {
+    const d = revDrag.current;
+    if (!d) return;
+    if (!d.moved && Math.abs(e.clientX - d.x0) < 3) return;
+    d.moved = true;
+    setReveal(d.id, d.at0 + (e.clientX - d.x0) / pps);
+  };
+  const onRevUp = () => {
+    const d = revDrag.current;
+    revDrag.current = null;
+    if (d && !d.moved) seek(marks?.[d.id] ?? 0);
+  };
   const faceReady = clips.length > 0 && clips.every((c) => faceFiles[c.fileId]?.url);
   const face = faceReady ? { duration } : null;
   const canPlay = faceReady || (est && duration > 0);
@@ -547,7 +691,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   });
   // The deck follows the takes (and their files).
   useEffect(() => {
-    deckRef.current.setClips(clips.filter((c) => faceFiles[c.fileId]?.url).map((c) => ({ id: c.id, url: faceFiles[c.fileId].url, in: c.in, out: c.out })));
+    deckRef.current.setClips(clips.filter((c) => faceFiles[c.fileId]?.url).map((c) => ({ id: c.id, url: faceFiles[c.fileId].url, file: faceFiles[c.fileId].file, in: c.in, out: c.out })));
   }, [clips, faceFiles]);
   useEffect(() => () => deckRef.current?.destroy(), []);
   // The sound waves: each file decoded once, one at a time.
@@ -673,7 +817,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   // the Live Editor pop-out (Game Review's) in SCRIPT ORDER (useScriptDrop).
   // The face cam here FOLLOWS the Live Editor: its clips are the recorded
   // takes (clip.live), and each section is pinned where its first part starts.
-  const scriptPartsList = useMemo(() => segs.flatMap((seg) => scriptParts(seg, bd).map((p) => ({ id: p.id, seg: seg.key, segLabel: seg.label, label: p.label }))), [segs, bd]);
+  const scriptPartsList = useMemo(() => segs.flatMap((seg) => scriptParts(seg, bd, scriptTxt || {}).map((p) => ({ id: p.id, seg: seg.key, segLabel: seg.label, label: p.label }))), [segs, bd, scriptTxt]);
   const partOrder = useMemo(() => scriptPartsList.map((p) => p.id), [scriptPartsList]);
   const partSeg = useMemo(() => Object.fromEntries(scriptPartsList.map((p) => [p.id, p.seg])), [scriptPartsList]);
   const who = useMemo(() => ({ key: `wd_${bd.playerId}`, name: `${bd.first || ""} ${bd.last || ""}`.trim() || "Player" }), [bd.playerId, bd.first, bd.last]);
@@ -726,9 +870,19 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       const starts = sectionStarts(mapped, partSeg);
       setPins((pm) => {
         const out = { ...pm };
-        order.forEach((o) => { if (!o.reveal && starts[o.seg] != null && o.seg !== segKeys[0]) out[o.id] = Math.round((offset + starts[o.seg]) * 10) / 10; });
+        const was = autoPinsRef.current;
+        const auto = { ...(was || {}) };
+        order.forEach((o) => {
+          if (o.reveal || starts[o.seg] == null || o.seg === segKeys[0]) return;
+          const v = Math.round((offset + starts[o.seg]) * 10) / 10;
+          const byHand = was && pm[o.id] != null && (was[o.id] == null || Math.abs(was[o.id] - pm[o.id]) > 0.05);
+          if (!byHand) out[o.id] = v;
+          auto[o.id] = v;
+        });
+        autoPinsRef.current = auto;
         return out;
       });
+      setAutoTick((n) => n + 1);
     })();
     return () => { c = true; };
   }, [scriptDrop.edit, scriptDrop.dir, scriptDrop.saving.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -810,7 +964,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     const ds = (e.clientX - d.x0) / pps;
     if (d.side === "in") {
       const v = clamp(Math.round((d.in0 + ds) * 100) / 100, 0, d.out0 - 0.2);
-      editClip(d.id, { in: v });
+      d.pending = v;
+      setTrimTick((n) => n + 1);
       showEdge(d.url, v);
     } else {
       const v = clamp(Math.round((d.out0 + ds) * 100) / 100, d.in0 + 0.2, d.dur);
@@ -818,7 +973,12 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       showEdge(d.url, Math.max(d.in0, v - 0.03));
     }
   };
-  const onEdgeUp = () => { edgeRef.current = null; };
+  const onEdgeUp = () => {
+    const d = edgeRef.current;
+    edgeRef.current = null;
+    if (d && d.side === "in" && d.pending != null && d.pending !== d.in0) editClip(d.id, { in: d.pending });
+    else setTrimTick((n) => n + 1);
+  };
   // Dragging a section's pin along the timeline.
   const pinDrag = useRef(null);
   const onPinDown = (e, id) => {
@@ -856,16 +1016,27 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     if (!duration || est) return;
     const now = faceRef.current?.currentTime ?? t;
     // The next section not yet started by now (unpinned, or pinned later).
-    const next = order.find((o) => (pins[o.id] ?? Infinity) > now + 0.05);
+    // (Not the verdict's reveals — they're timed in the Graphics lane.)
+    const next = order.find((o) => !o.reveal && (pins[o.id] ?? Infinity) > now + 0.05);
     if (next) setMark(next.id, now);
   };
 
   // ── Playback ──
   const toggle = () => {
     if (washing) { toggleWash(); return; }
+    if (preview) { stopPreview(); return; }
     const v = faceRef.current;
     if (!v || !canPlay) return;
     if (v.paused) { v.play().then(() => setPlaying(true)).catch(() => {}); } else { v.pause(); setPlaying(false); }
+  };
+  // The video's own Play (under the preview): leaves a play's editor / wash / preview first.
+  const mainPlay = () => {
+    if (!fxEdit && !washing && !preview) { toggle(); return; }
+    setFxEdit(null);
+    setWashing(null);
+    setPreview(null);
+    const v = faceRef.current;
+    if (v && canPlay) v.play().then(() => setPlaying(true)).catch(() => {});
   };
   const seek = (s) => {
     const v = faceRef.current;
@@ -877,6 +1048,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
       if (tab === "script") return;
       if (tab === "record") return; // the Record page has its own keys
+      if (washing && (e.key === "q" || e.key === "Q") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!e.repeat) keyHere(); return; }
       if (tab === "plays" && !washing && selPlay && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); remove(selPlay.seg, selPlay.index); setSelPlay(null); return; }
       if (tab === "facecam" && !washing && clips.length) {
         const k = e.key.toLowerCase();
@@ -899,14 +1071,19 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       }
       if (e.key === " ") { e.preventDefault(); toggle(); }
       if (washing && e.key === "Escape") setWashing(null);
+      if (preview && e.key === "Escape") stopPreview();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const pw = popWinRef.current;
+    pw?.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); pw?.removeEventListener("keydown", onKey); };
   });
 
   // ── 4 · Wash, on the graphic ──
   const washPlay = washing ? byId[washing.id] : null;
-  const startWash = (id, seg) => {
+  // back: the play editor it was opened from (Done goes back to it). The play
+  // editor closes while washing — its pointer handling took the pan (user, 2026-12-08).
+  const startWash = (id, seg, back = null) => {
     const p = byId[id];
     if (!p) return;
     if (!urls[p.path]) { setMsg(access === "granted" ? `Can't find ${p.file} in the film folder.` : "Allow the film folder first."); return; }
@@ -914,12 +1091,33 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     setPlaying(false);
     setSpotFor(null);
     draftRef.current = null;
-    setWashing({ id, seg: seg || addTo });
+    setPreview(null);
+    setFxEdit(null);
+    setFxTool(null);
+    fxDrag.current = null;
+    fxDraft.current = null;
+    setWashing({ id, seg: seg || addTo, back });
     setWashPlaying(false);
     setWashT(p.in);
     const fv = filmRef.current;
     if (fv) { setSrc(fv, urls[p.path], offs[p.path]); fv.pause(); fseek(fv, p.in); }
   };
+  const previewPlay = preview ? byId[preview.id] : null;
+  const startPreview = (id, seg, range = null) => {
+    const p = byId[id];
+    if (!p) return;
+    if (!urls[p.path]) { setMsg(access === "granted" ? `Can't find ${p.file} in the film folder.` : "Allow the film folder first."); return; }
+    faceRef.current?.pause();
+    setPlaying(false);
+    setWashing(null);
+    setFxEdit(null);
+    setSpotFor(null);
+    const r = range || { in: p.in, out: p.out };
+    setPreview({ id, seg: seg || addTo, in: r.in, out: r.out });
+    const fv = filmRef.current;
+    if (fv) { setSrc(fv, urls[p.path], offs[p.path]); fseek(fv, r.in); fv.play().catch(() => {}); }
+  };
+  const stopPreview = () => { filmRef.current?.pause(); setPreview(null); };
   const toggleWash = () => {
     const fv = filmRef.current;
     if (!fv || !washPlay) return;
@@ -927,9 +1125,9 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   };
   const washSeek = (s) => { const fv = filmRef.current; if (fv && washPlay) fseek(fv, clamp(s, washPlay.in, washPlay.out - 0.04)); };
   // Saved straight to the play (the Film Manager's wash): the local copy first, so the preview follows at once.
-  const saveWash = async (p, keys) => {
+  const saveWash = async (p, keys, keyed = p.keyed) => {
     // Only a zoomed framing is a wash (user, 2026-11-29).
-    const wash = cleanWash(keys.length ? { keys } : null);
+    const wash = cleanWash(keys.length ? { keys, ...(keyed ? { keyed: true } : {}) } : null);
     const k = p.owner || key;
     setRaw((rs) => (rs || []).map((r) => (r.id === p.id ? { ...r, players: { ...r.players, [k]: { ...(r.players?.[k] || {}), wash } } } : r)));
     try { await editTag(p.raw, k, { wash }); } catch (e) { setMsg(`Couldn't save the wash: ${e.message}`); }
@@ -938,15 +1136,39 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     const fv = filmRef.current;
     return draftRef.current || (washPlay?.keys.length ? washAt(washPlay.keys, ft(fv)) : FULL);
   };
-  // The framing becomes a keyframe at this moment of the play.
+  // Premiere's way (user, 2026-12-08: "clicking q sets the key frame the same
+  // way it works in premier pro" — the Film Manager's wash, its C). Before Q:
+  // a zoom / pan is ONE framing for the whole play. Q: keyframing on, a
+  // keyframe at the playhead from what's on screen. From then on a zoom / pan
+  // makes a keyframe at the playhead (or changes the one it's on) — and the
+  // view moves smoothly from one keyframe to the next.
+  const keyFlash = useRef(null); // { text, until } — shown on the film window
+  const flashKey = (text) => { keyFlash.current = { text, until: performance.now() + 1300 }; };
   const commitKey = () => {
     const v = draftRef.current;
     const fv = filmRef.current;
     if (!v || !fv || !washPlay) return;
     const tm = Math.round(ft(fv) * 100) / 100;
-    const keys = [...washPlay.keys.filter((k) => Math.abs(k.t - tm) > 0.1), { t: tm, x: v.x, y: v.y, z: v.z }].sort((a, b) => a.t - b.t);
     draftRef.current = null;
-    saveWash(washPlay, keys);
+    if (!washPlay.keyed) { saveWash(washPlay, [{ t: tm, x: v.x, y: v.y, z: v.z }], false); return; }
+    const had = washPlay.keys.some((k) => Math.abs(k.t - tm) <= 0.1);
+    const keys = [...washPlay.keys.filter((k) => Math.abs(k.t - tm) > 0.1), { t: tm, x: v.x, y: v.y, z: v.z }].sort((a, b) => a.t - b.t);
+    saveWash(washPlay, keys, true);
+    flashKey(`${had ? "KEYFRAME CHANGED" : "KEYFRAME"} · ${clock(Math.max(0, tm - washPlay.in))} · ${v.z.toFixed(2)}×`);
+  };
+  // Q: a keyframe at the playhead (keyframing on).
+  const keyHere = () => {
+    const fv = filmRef.current;
+    if (!fv || !washPlay) return;
+    clearTimeout(wheelTimer.current);
+    const tm = Math.round(ft(fv) * 100) / 100;
+    const v = draftRef.current || (washPlay.keys.length ? washAt(washPlay.keys, tm) : FULL);
+    if ((v.z || 1) <= 1.001 && !washPlay.keyed) { flashKey("SCROLL TO ZOOM IN FIRST — A WASH STARTS WITH A ZOOM"); return; }
+    draftRef.current = null;
+    const had = washPlay.keyed && washPlay.keys.some((k) => Math.abs(k.t - tm) <= 0.1);
+    const keys = [...(washPlay.keyed ? washPlay.keys : []).filter((k) => Math.abs(k.t - tm) > 0.1), { t: tm, x: v.x, y: v.y, z: v.z || 1 }].sort((a, b) => a.t - b.t);
+    saveWash(washPlay, keys, true);
+    flashKey(`${had ? "KEYFRAME CHANGED" : "KEYFRAME"} · ${clock(Math.max(0, tm - washPlay.in))} · ${(v.z || 1).toFixed(2)}×`);
   };
   const canvasPt = (e) => {
     const r = canvasRef.current.getBoundingClientRect();
@@ -976,6 +1198,13 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   };
   const fxDrag = useRef(null);
   const onDown = (e) => {
+    if (washing) {
+      const pt = canvasPt(e);
+      if (!inBox(pt, washBox())) return;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      dragRef.current = { ...pt, view: viewNow() };
+      return;
+    }
     if (fxEdit && !fxTool) {
       const h = fxHit(e);
       if (!h) return;
@@ -994,11 +1223,6 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       fxDraft.current = fxTool === "circle" ? { kind: "circle", x: q.x, y: q.y, r: 0 } : { kind: "draw", pts: [[q.x, q.y]], color: FX_DEFAULTS.draw.color };
       return;
     }
-    if (!washing) return;
-    const pt = canvasPt(e);
-    if (!inBox(pt, washBox())) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    dragRef.current = { ...pt, view: viewNow() };
   };
   const onMove = (e) => {
     const g = fxDrag.current;
@@ -1065,7 +1289,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     };
     c.addEventListener("wheel", onWheel, { passive: false });
     return () => { c.removeEventListener("wheel", onWheel); clearTimeout(wheelTimer.current); };
-  }, []);
+  }, [popOpen, popWin, tab]);
 
   // ── Graphics on plays ──
   const assetBase = useMemo(() => ({
@@ -1185,12 +1409,10 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     }
     return c;
   };
-  // The side ads' rotation starts as the intro ends (the second section's mark).
-  const sideStart = marks?.[segKeys[1]] ?? 0;
   const viewAt = (s) => {
     const v = marks && duration ? overlayViewAt({ segKeys, marks, duration, entries, animSec }, s) : { seg: segKeys[0], step: 0 };
-    // A clip (the zoom out draws the side in the frame) — where the rotation is.
-    return v.anim ? { ...v, sideLocal: s - sideStart } : v;
+    // A clip (the zoom out draws the side in the frame) — the side ads at this moment, on these sections.
+    return v.anim ? { ...v, sideAt: s, sideStarts: marks || undefined } : v;
   };
 
   // A play's frame in a window — washed when it has a wash (or the framing being set).
@@ -1229,9 +1451,9 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   // The side, live — wherever the bar would show (the film window in its place).
   const drawSideLive = (ctx, view, s) => {
     if (!sideFn || !barShows(view)) return;
-    sideFn(ctx, s - sideStart);
+    sideFn(ctx, s, marks || {});
   };
-  live.current = { drawPids, fxItem, fxPlay, fxEdit, tab, segs, spans, face, marks, layout, urls, offs, playing, spotFor, av, duration, viewAt, overlayCanvas, drawAsset, boxes, washing, washPlay, drawFilm, barOn: barOn && !!barLook, drawBar, drawSideLive };
+  live.current = { drawPids, fxItem, fxPlay, fxEdit, tab, segs, spans, face, marks, layout, urls, offs, playing, spotFor, av, duration, viewAt, overlayCanvas, drawAsset, boxes, washing, washPlay, preview, previewPlay, drawFilm, barOn: barOn && !!barLook, drawBar, drawSideLive };
   useEffect(() => {
     let raf = 0;
     let stop = false;
@@ -1273,10 +1495,26 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       }
       return bufOk ? buf : null;
     };
+    let lastTick = 0;
+    let once = false; // a tick from the timer: no new frame asked for
+    let rafW = window; // the window the frame was asked of
     const tick = () => {
       if (stop) return;
+      lastTick = performance.now();
       const L = live.current;
       const c = canvasRef.current;
+      // The cut to the next play: the spare's been holding it — it goes on screen.
+      if (!L.fxEdit && !L.washing && !L.preview && !playEdge.current && L.marks && L.duration && L.tab !== "facecam") {
+        const h0 = filmAt(L.layout, faceRef.current.currentTime);
+        const sp = spareRef.current;
+        const cur = filmRef.current;
+        const k0 = h0 ? itemKey(h0.item) : "";
+        if (h0 && sp && cur && sp.dataset.for === k0 && cur.dataset.for !== k0 && sp.readyState >= 2 && !sp.seeking) {
+          filmRef.current = sp;
+          spareRef.current = cur;
+          cur.pause();
+        }
+      }
       const fv = filmRef.current;
       const deck = faceRef.current;
       deck.tick();
@@ -1315,6 +1553,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
             }
             if (C.t >= len - 0.001) C.t = 0;
           }
+          if (fxEdge.current) C.t = fxEdge.current === "in" ? 0 : Math.max(0, len - 0.04);
           C.last = nowMs;
           const sNow = srcAt(it, C.t);
           view = { seg: L.fxEdit.seg, step: 0 };
@@ -1371,6 +1610,33 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           const fr = grab(fv);
           if (fr) L.drawFilm(ctx, fr, bx.VID, p.keys, ft(fv), draftRef.current);
           if (v && v.readyState >= 2) drawCover(ctx, v.video, bx.FACE);
+        } else if (L.preview && L.previewPlay && L.urls[L.previewPlay.path]) {
+          // ▶ Preview: the play once through, in its section's film window (washed if it is).
+          const p = { ...L.previewPlay, in: L.preview.in, out: L.preview.out };
+          view = { seg: L.preview.seg, step: 0 };
+          const bx = L.boxes(view);
+          if (fv) {
+            setSrc(fv, L.urls[p.path], L.offs[p.path]);
+            if (fv.readyState >= 1 && !fv.seeking && ft(fv) < p.in - 0.3) fseek(fv, p.in);
+            if (fv.readyState >= 2 && fv.paused && ft(fv) < p.out - 0.05) fv.play().catch(() => {});
+            if (ft(fv) >= p.out - 0.03 && !fv.seeking) { fv.pause(); setPreview((x) => (x && x.id === p.id ? null : x)); }
+          }
+          const fr = grab(fv);
+          if (fr) L.drawFilm(ctx, fr, bx.VID, p.keys, fv ? ft(fv) : p.in, null);
+          if (v && v.readyState >= 2) drawCover(ctx, v.video, bx.FACE);
+        } else if (playEdge.current && L.urls[playEdge.current.path]) {
+          // A play's end being dragged on the plays timeline: that frame, in its section's film window.
+          const pe = playEdge.current;
+          view = { seg: pe.seg, step: 0 };
+          const bx = L.boxes(view);
+          if (fv) {
+            setSrc(fv, L.urls[pe.path], L.offs[pe.path]);
+            if (!fv.paused) fv.pause();
+            if (fv.readyState >= 1 && !fv.seeking && Math.abs(ft(fv) - pe.at) > 0.02) fseek(fv, pe.at);
+          }
+          const fr = grab(fv);
+          if (fr) L.drawFilm(ctx, fr, bx.VID, pe.keys, pe.at, null);
+          if (v && v.readyState >= 2) drawCover(ctx, v.video, bx.FACE);
         } else if (L.marks && L.duration) {
           const now = deck.currentTime;
           // The film: the play at now, at its source time.
@@ -1385,8 +1651,21 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
               if (off > (L.playing && fwd ? 0.35 : 0.04) && !fv.seeking) fseek(fv, hit.srcTime);
               if (L.playing && fwd && fv.paused) fv.play().catch(() => {});
               if (!fwd && !fv.paused) fv.pause();
+              fv.dataset.for = itemKey(hit.item);
             }
             if (!L.playing && !fv.paused) fv.pause();
+            // The next play, parked in the spare on its first frame (from 4 s before its cut).
+            const sp = spareRef.current;
+            const after = hit ? hit.item.end - 0.0005 : now;
+            const nx = L.layout.filter((x) => x.start >= after && x.start - now < 4).sort((a2, b2) => a2.start - b2.start)[0];
+            const nurl = nx ? L.urls[nx.src.path] : "";
+            if (sp && nx && nurl) {
+              const nh = filmAt(L.layout, nx.start + 0.0005);
+              setSrc(sp, nurl, L.offs[nx.src.path]);
+              sp.dataset.for = itemKey(nx);
+              if (!sp.paused) sp.pause();
+              if (nh && sp.readyState >= 1 && !sp.seeking && Math.abs(ft(sp) - nh.srcTime) > 0.04) fseek(sp, nh.srcTime);
+            }
           }
           view = L.viewAt(now);
           const bx = L.boxes(view);
@@ -1458,6 +1737,17 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           if (asImg) ctx.drawImage(asImg, 0, 0);
         }
         if (tg && !big) drawPlayTag(ctx, tg.box, tg);
+        const edgeSide = (L.fxEdit && fxEdge.current) || playEdge.current?.side;
+        if (edgeSide && view) {
+          const { VID } = L.boxes({ seg: L.fxEdit ? L.fxEdit.seg : playEdge.current.seg, step: 0 });
+          ctx.save();
+          ctx.fillStyle = "rgba(0,0,0,0.65)";
+          ctx.fillRect(VID.x, VID.y + VID.h - 64, 440, 64);
+          ctx.fillStyle = "#fff";
+          ctx.font = "800 30px Arial";
+          ctx.fillText(edgeSide === "in" ? "TRIMMING THE START" : "TRIMMING THE END", VID.x + 18, VID.y + VID.h - 22);
+          ctx.restore();
+        }
         if (L.washing && L.washPlay) {
           // The wash's hints on the film window.
           const { VID } = L.boxes({ seg: L.washing.seg, step: 0 });
@@ -1467,10 +1757,19 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           ctx.lineWidth = 6;
           ctx.strokeRect(VID.x + 3, VID.y + 3, VID.w - 6, VID.h - 6);
           ctx.fillStyle = "rgba(0,0,0,0.6)";
-          ctx.fillRect(VID.x, VID.y, 620, 50);
+          ctx.fillRect(VID.x, VID.y, 790, 50);
           ctx.fillStyle = UI_GOLD;
           ctx.font = "800 26px Arial";
-          ctx.fillText(`WASHING · ${z.toFixed(2)}× · drag = pan · scroll = zoom`, VID.x + 14, VID.y + 34);
+          ctx.fillText(`WASHING · ${z.toFixed(2)}× · drag = pan · scroll = zoom · Q = keyframe`, VID.x + 14, VID.y + 34);
+          const kf = keyFlash.current;
+          if (kf && performance.now() < kf.until) {
+            ctx.font = "900 34px Arial";
+            const kw = ctx.measureText(kf.text).width;
+            ctx.fillStyle = "rgba(0,0,0,0.72)";
+            ctx.fillRect(VID.x + VID.w / 2 - kw / 2 - 22, VID.y + VID.h - 96, kw + 44, 62);
+            ctx.fillStyle = UI_GOLD;
+            ctx.fillText(kf.text, VID.x + VID.w / 2 - kw / 2, VID.y + VID.h - 52);
+          }
           ctx.restore();
         } else if (L.spotFor) {
           // Placing a graphic: a hint.
@@ -1485,10 +1784,21 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           if (L.fxEdit) { setFxT(fxClock.current.t); } else if (L.washing) { if (fv) { setWashT(ft(fv)); if (fv.paused) setWashPlaying(false); } } else if (v || deck.virtual) { setT(deck.currentTime); if (deck.paused && L.playing) setPlaying(false); }
         }
       }
-      raf = requestAnimationFrame(tick);
+      if (!once) schedule();
     };
-    raf = requestAnimationFrame(tick);
-    return () => { stop = true; cancelAnimationFrame(raf); };
+    const rafWin = () => (popWinRef.current && !popWinRef.current.closed ? popWinRef.current : window);
+    function schedule() { rafW = rafWin(); raf = rafW.requestAnimationFrame(tick); }
+    schedule();
+    // (A covered window's frames stop — a slow timer keeps the preview going either way.)
+    const iv = setInterval(() => {
+      if (stop || performance.now() - lastTick <= 120) return;
+      try { rafW.cancelAnimationFrame(raf); } catch { /* gone */ }
+      once = true;
+      tick();
+      once = false;
+      schedule();
+    }, 100);
+    return () => { stop = true; try { rafW.cancelAnimationFrame(raf); } catch { /* gone */ } clearInterval(iv); };
   }, [av]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A click on the preview: put the waiting graphic on the player.
@@ -1547,6 +1857,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     faceRef.current?.pause();
     setPlaying(false);
     setWashing(null);
+    setPreview(null);
     setFxEdit({ seg, index });
     setFxTool(null);
     fxClock.current = { t: 0, playing: false, last: 0 };
@@ -1585,6 +1896,31 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     return { ...it, out: r2(clamp(v, it.in + 0.3, Math.min(fxPlay.out + 30, fileEnd))) };
   });
   const reachHere = (side) => { const now = fxNow(); if (now) reach(side, now.src); };
+  const fxRange = () => (fxDom || [Math.max(0, Math.min(fxPlay.in, fxItem.in) - 5), Math.max(fxPlay.out, fxItem.out) + 5]);
+  const onFxTrimDown = (e, side) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const bar = e.currentTarget.parentElement.getBoundingClientRect();
+    const [lo, hi] = fxRange();
+    fxTrim.current = { side, lo, hi, x0: e.clientX, v0: fxItem[side], w: bar.width };
+    setFxDom([lo, hi]);
+    fxClock.current.playing = false;
+    setFxPlaying(false);
+    fxEdge.current = side;
+  };
+  const onFxTrimMove = (e) => {
+    const d = fxTrim.current;
+    if (!d) return;
+    reach(d.side, clamp(d.v0 + ((e.clientX - d.x0) / Math.max(1, d.w)) * (d.hi - d.lo), d.lo, d.hi));
+  };
+  const onFxTrimUp = () => {
+    const d = fxTrim.current;
+    fxTrim.current = null;
+    fxEdge.current = null;
+    setFxDom(null);
+    if (d) fxSeek(d.side === "in" ? 0 : Math.max(0, fxLen - 1.5)); // the start / the last moment and a half, to watch it
+  };
   // The marks saved on this play in the Film Manager (his, and anyone else tagged on it) — to bring in.
   const fmMarks = fxPlay ? Object.entries(fxPlay.raw.players || {}).filter(([, tg]) => tg?.spot).map(([k, tg]) => {
     const [first, ...rest] = String(tg.name || "").split(" ");
@@ -1614,6 +1950,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     setPlaying(false);
     setSelPlay({ seg: x.seg, index: x.index });
     playDrag.current = { seg: x.seg, index: x.index, mode, x0: e.clientX, in0: x.in, out0: x.out, src: x.src, start: x.start, moved: false };
+    if (mode !== "move") playEdge.current = { path: x.src.path, keys: x.src.keys, seg: x.seg, side: mode, at: mode === "in" ? x.in : x.out - 0.04 };
   };
   // The section a timeline spot belongs to: a play running over from the section before stays that section's.
   const segUnder = (tt) => layout.find((l) => l.pass === 0 && tt >= l.start && tt < l.end)?.seg || segmentAt(segKeys, marks, duration, tt).key;
@@ -1624,8 +1961,18 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     if (!d.moved && Math.abs(dx) < 4) return;
     d.moved = true;
     const r2 = (v) => Math.round(v * 100) / 100;
-    if (d.mode === "in") editItem(d.seg, d.index, (it) => ({ ...it, in: clamp(r2(d.in0 + dx / pps), Math.max(0, d.src.in - 30), it.out - 0.3) }));
-    else if (d.mode === "out") editItem(d.seg, d.index, (it) => ({ ...it, out: clamp(r2(d.out0 + dx / pps), it.in + 0.3, d.src.out + 30) }));
+    if (d.mode === "in") {
+      const v = clamp(r2(d.in0 + dx / pps), Math.max(0, d.src.in - 30), d.out0 - 0.3);
+      d.pending = v;
+      if (playEdge.current) playEdge.current.at = v;
+      setTrimTick((n) => n + 1);
+    } else if (d.mode === "out") {
+      editItem(d.seg, d.index, (it) => {
+        const v = clamp(r2(d.out0 + dx / pps), it.in + 0.3, d.src.out + 30);
+        if (playEdge.current) playEdge.current.at = Math.max(it.in, v - 0.04);
+        return { ...it, out: v };
+      });
+    }
     else {
       // Where it would land: the section under the mouse, between its plays.
       const tt = tlX(e);
@@ -1641,12 +1988,15 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   const onPlayUp = () => {
     const d = playDrag.current;
     playDrag.current = null;
+    playEdge.current = null;
     const drop = dropRef.current;
     dropRef.current = null;
     setDropAt(null);
     if (!d) return;
+    if (d.mode === "in" && d.pending != null && d.pending !== d.in0) { editItem(d.seg, d.index, (it) => ({ ...it, in: d.pending })); return; }
+    if (d.mode === "in") setTrimTick((n) => n + 1);
     if (d.mode === "move" && d.moved && drop) { moveItem(d.seg, d.index, drop.seg, drop.j); setSelPlay({ seg: drop.seg, index: drop.j }); return; }
-    if (!d.moved) seek(d.start + 0.05);
+    if (!d.moved) { seek(d.start + 0.05); if (d.mode === "move") openFx(d.seg, d.index); }
   };
 
   // Drag & drop from the lists (user, 2026-11-28: easier to get plays into sections):
@@ -1740,6 +2090,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   };
 
   // ── 5 · Export ──
+  // The frame rate (user, 2026-12-08: 60 by default; 30 to go faster) — kept on this computer, the camera follows it.
+  const [fps, setFps] = useState(getExportFps);
   const doExport = async () => {
     if (!faceReady || !marks) return;
     if (missing.length) { setMsg(`${missing.length} game file${missing.length > 1 ? "s" : ""} not found in the film folder.`); return; }
@@ -1764,7 +2116,9 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     asC.height = H;
     try {
       const writable = await handle.createWritable();
-      await exportMp4(writable, {
+      const res = await exportMp4(writable, {
+        audioOnly: true,
+        fps,
         duration, faceClips: exportClips(clips, faceFiles), files, layout,
         boxesAt: (s) => boxes(viewAt(s)),
         // The frame, then the progress bar over it (every moment).
@@ -1793,7 +2147,17 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
         onProgress: (p) => setProg(p),
         isCancelled: () => cancelRef.current,
       });
-      setMsg(`Exported ${handle.name} in ${Math.round((Date.now() - started) / 1000)} s.`);
+      // The audio-only version (user, 2026-12-08): downloaded beside it, same name + "-Audio.wav".
+      let audioName = "";
+      if (res?.audio) {
+        audioName = handle.name.replace(/.mp4$/i, "") + "-Audio.wav";
+        const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(res.audio), download: audioName });
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      }
+      setMsg(`Exported ${handle.name}${audioName ? ` + ${audioName} (in Downloads)` : ""} in ${Math.round((Date.now() - started) / 1000)} s.`);
     } catch (e) {
       setMsg(e.message === "cancelled" ? "Export cancelled." : `Export failed: ${e.message}`);
     }
@@ -1801,80 +2165,374 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   };
 
   const segOf = (k) => segs.find((s) => s.key === k) || {};
+  // The section under the playhead (one that takes film), and where in it a play would go.
+  const filmSeg = (k) => !!k && segKeys.includes(k) && !segOf(k).noFilm;
+  const headSeg = (() => {
+    let k = null;
+    try { k = duration && marks ? segUnder(t) : null; } catch { k = null; }
+    return filmSeg(k) ? k : segKeys.find(filmSeg) || segKeys[0];
+  })();
+  const addTo = segKeys.includes(addTo0) ? addTo0 : headSeg;
+  const addHere = (id) => {
+    if (addTo0) { addPlay(addTo0, id); return; }
+    const p = byId[id];
+    if (!p) return;
+    const seg = headSeg;
+    const j = layout.filter((l) => l.seg === seg && l.pass === 0 && (l.start + l.end) / 2 < t).length;
+    setAssign((a) => { const l = [...(a[seg] || [])]; l.splice(j, 0, { play: id, in: p.in, out: p.out, overlay: { kind: "none" } }); return { ...a, [seg]: l }; });
+    setMsg(`Play ${playNo[id]} added at the playhead — ${segLabel(seg)}, play ${j + 1}.`);
+  };
   const filmSegs = segKeys.filter((k, i) => !segOf(k).noFilm && (i === 0 || P[k] != null || (assign[k] || []).length || segOf(k).film || ["intro", "strengths", "weaknesses"].includes(k)));
   const cur = marks && duration ? segmentAt(segKeys, marks, duration, t) : null;
   const washedCount = plays.filter((p) => p.keys.length).length;
   const ownSel = !owners ? "all" : ownF === "auto" ? owners[addTo]?.key || "all" : ownF;
   const ownPlays = ownSel === "all" ? plays : plays.filter((p) => p.owner === ownSel);
-  const bin = ownPlays.filter((p) => binF === "all" || (binF === "washed" ? p.keys.length : !p.keys.length));
+  const bin = ownPlays.filter((p) => binF === "all" || (binF === "unused" ? !used[p.id] : binF === "washed" ? p.keys.length : !p.keys.length));
   const playLine = (p) => `${p.name.replace(/^\d{4} · /, "")}`;
   const segLabel = (k) => segs.find((s) => s.key === k)?.label || k;
+  // Which sections each play is in (the left list: in the video yet or not).
+  const usedIn = {};
+  Object.entries(assign).forEach(([k, l]) => (l || []).forEach((it) => { usedIn[it.play] = [...(usedIn[it.play] || []), segLabel(k)]; }));
 
-  const TABS = [["script", "Script"], ["record", "● Record"], ["facecam", "Face cam"], ["plays", "Plays & export"]];
-  return (
-    <div style={{ display: "grid", gap: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <div style={{ fontSize: 18, fontWeight: 900, color: "#1d2433" }}>Edit · {bd.first} {bd.last}</div>
-        <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: 10, background: "#eef2f7" }}>
-          {TABS.map(([k, l]) => (
-            <button key={k} type="button" onClick={() => { if (k === "script" || k === "record") { faceRef.current?.pause(); setPlaying(false); } if (k === "record") setRecSeen(true); setTab(k); }}
-              style={{ border: "none", borderRadius: 8, padding: "6px 14px", fontWeight: 900, fontSize: 13, cursor: "pointer", background: tab === k ? UI_BLUE : "transparent", color: tab === k ? "#fff" : "#1d2433" }}>{l}</button>
-          ))}
-        </div>
-        <span style={{ flex: 1 }} />
-        <button type="button" style={btn(refOpen)} onClick={() => setRefOpen((o) => !o)} title="His stats and his team in their own window — keep it beside the script">{refOpen ? "Close pop-out" : "Stats pop-out ↗"}</button>
-        {onClose && <button type="button" style={btn(false)} onClick={onClose}>Back to the graphics</button>}
-        {refOpen && <ReferencePopout bd={bd} statOpts={statOpts} players={players} onClose={(why) => { setRefOpen(false); if (why === "blocked") setMsg("The browser blocked the pop-out — allow pop-ups for this site."); }} />}
-      </div>
-
-      {tab === "script" && <ScriptEditor onPopout={() => setRefOpen(true)} popoutOpen={refOpen} bd={bd} segs={segs} times={{ ...times, ...(bd.times || {}) }} recorded={clips.length ? recorded : null} gradeText={gradeText} reference={scriptReference} />}
-
-      {/* Record: its own page (kept mounted once opened — the camera stays warm, a take keeps going). */}
-      {recSeen && (
-        <div style={{ display: tab === "record" ? "block" : "none" }}>
-          <FaceRecorder bd={bd} drop={scriptDrop} access={access} onAllowFolder={allowFolder} parts={scriptPartsList} text={scriptTxt || {}}
-            active={tab === "record"} redoReq={redoReq} onRecording={setRecOn} liveOpen={liveOpen} onOpenEditor={() => setLiveOpen(true)} />
-        </div>
-      )}
-      {liveOpen && (
-        <LiveEditor faceOnly drop={scriptDrop} who={who} recording={recOn} onRerecord={rerecord}
-          onClose={(why) => { setLiveOpen(false); if (why === "blocked") setMsg("The pop-up was blocked — allow pop-ups for this site, then ✂ Live Editor again."); }} />
-      )}
-
-      <div style={{ display: tab === "script" || tab === "record" ? "none" : "grid", gap: 12 }}>
-      {tab === "plays" && (
-        <div style={box}>
-          <div style={head}>Film · his plays from the Film Manager</div>
-          <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
-            {raw === null ? "Loading his plays…" : !plays.length ? "No plays of his in the Film Manager yet — cut or import them there (Import from Premiere)."
-              : <>{plays.length} plays · <b style={{ color: WASHED }}>{washedCount} washed</b> · <b style={{ color: UNWASHED }}>{plays.length - washedCount} not washed</b></>}
-          </div>
-          {est && (
-            <div style={{ fontSize: 12, fontWeight: 800, color: "#6d28d9", background: "#f5f0ff", border: "1px solid #e6dcfb", borderRadius: 8, padding: "6px 10px" }}>
-              No face cam yet — the sections are timed from the script ({clock(duration).replace(/\.\d$/, "")} at 150 words a minute{segKeys.some((k) => !estSecs[k].scripted) ? `; ${segKeys.filter((k) => !estSecs[k].scripted).map(segLabel).join(", ")} not scripted yet, so their usual length` : ""}).
-              Put in as many plays as you like — what runs over is shaded. Once the face cam is in, set the sections and the plays fall in place.
+  const TABS = [["script", "Script"], ["record", "● Record"], ["facecam", "Face cam"], ...(sidePanel ? [["side", "Side panel"]] : []), ["plays", "Plays & export"]];
+  // The side panel's sections on the video's real times (every section, pinned or filled in).
+  const sideChapters = marks && duration ? segs.filter((x) => !x.sub).map((x, i) => ({ id: x.key, label: x.label, t: i === 0 ? 0 : marks[x.key] ?? 0 })) : null;
+  // His plays (user, 2026-12-08) — always the left column of the Plays tab.
+  const hisPlaysBox = (
+    <>
+            {/* Every play of his — washed or not, in the video yet or not (user, 2026-12-08: in the left margin). */}
+            <div style={box}>
+              <div style={head}>{owners ? "Their plays" : "His plays"} · {plays.length}</div>
+              {owners && (
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                  {[["auto", `${segLabel(addTo)}'s`], ["all", "Everyone"], ...Object.values(ownerByKey).map((o) => [o.key, `${o.first || ""} ${o.last || ""}`.trim() || o.key])].map(([k, l]) => {
+                    const n = k === "auto" ? null : k === "all" ? plays.length : plays.filter((p) => p.owner === k).length;
+                    const on = ownF === k;
+                    if (k === "auto" && !owners[addTo]) return null;
+                    return <button key={k} type="button" onClick={() => setOwnF(k)} title={k === "auto" ? "Follows the Add to section's player" : undefined}
+                      style={{ ...mini, ...(on ? { background: "#1d2433", borderColor: "transparent", color: "#fff" } : {}) }}>{l}{n != null ? ` ${n}` : ""}</button>;
+                  })}
+                </div>
+              )}
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                {[["all", `All ${ownPlays.length}`], ["unused", `Not used ${ownPlays.filter((p) => !used[p.id]).length}`], ["washed", `Washed ${ownPlays.filter((p) => p.keys.length).length}`], ["unwashed", `Not washed ${ownPlays.filter((p) => !p.keys.length).length}`]].map(([k, l]) => (
+                  <button key={k} type="button" onClick={() => setBinF(k)}
+                    style={{ ...mini, ...(binF === k ? { background: k === "unwashed" ? UNWASHED : k === "washed" ? WASHED : "#1d2433", borderColor: "transparent", color: "#fff" } : {}) }}>{l}</button>
+                ))}
+                <span style={{ flex: 1 }} />
+                <span style={{ fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>Add to</span>
+                <select value={addTo0} onChange={(e) => setAddTo(e.target.value)} style={{ ...field, padding: "2px 5px", fontSize: 11 }}>
+                  <option value="">At the playhead ({segLabel(headSeg)})</option>
+                  {segKeys.filter((k) => !segOf(k).noFilm).map((k) => <option key={k} value={k}>{segLabel(k)}</option>)}
+                </select>
+              </div>
+              <div style={{ display: "grid", gap: 4, maxHeight: "calc(100vh - 220px)", overflowY: "auto" }}>
+                {bin.map((p) => {
+                  const washed = p.keys.length > 0;
+                  return (
+                    // Two lines (user, 2026-12-08: "so they fit everything"): no. + the play's tag, then length · used · buttons.
+                    <div key={p.id} draggable onDragStart={(e) => startDrag(e, { play: p.id })} onDragEnd={endDrag} title="Drag into a section (or onto the timeline)"
+                      style={{ cursor: "grab", display: "grid", gap: 4, padding: "5px 6px", borderRadius: 6, background: washing?.id === p.id ? "#fff8ea" : "#f6f8fb", borderLeft: `4px solid ${washed ? WASHED : UNWASHED}`, opacity: used[p.id] ? 0.78 : 1 }}>
+                      <div style={{ display: "flex", gap: 6, alignItems: "center", minWidth: 0 }}>
+                        <span style={{ fontSize: 11, fontWeight: 900, color: "#7a8597", width: 22, flexShrink: 0, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{playNo[p.id]}</span>
+                        <span title={p.name} style={{ flex: 1, minWidth: 0 }}><PlayTag p={p} wrap /></span>
+                      </div>
+                      <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap", paddingLeft: 28, fontSize: 10, fontWeight: 700, color: "#7a8597" }}>
+                        <span style={{ fontVariantNumeric: "tabular-nums" }}>{(p.out - p.in).toFixed(1)}s</span>
+                        {usedIn[p.id]
+                              ? <span title="Already in this video" style={{ fontSize: 9, fontWeight: 900, color: "#fff", background: "#15803d", borderRadius: 3, padding: "1px 5px" }}>✓ IN VIDEO · {usedIn[p.id].join(", ")}</span>
+                              : <span title="Not in this video yet" style={{ fontSize: 9, fontWeight: 900, color: "#5b6b84", background: "#e6ebf3", borderRadius: 3, padding: "1px 5px" }}>NOT USED YET</span>}
+                        <span style={{ flex: 1 }} />
+                        <WashButton washed={washed} onClick={() => startWash(p.id, addTo)} />
+                        <button type="button" style={{ ...mini, flexShrink: 0, fontWeight: 900, ...(preview?.id === p.id ? { background: UI_BLUE, borderColor: UI_BLUE, color: "#fff" } : {}) }} onClick={() => (preview?.id === p.id ? stopPreview() : startPreview(p.id, addTo))} title="Play it in the preview, in the section's film window">{preview?.id === p.id ? "■ Stop" : "▶ Preview"}</button>
+                        <button type="button" style={{ ...mini, background: UI_BLUE, borderColor: UI_BLUE, color: "#fff" }} onClick={() => addHere(p.id)} title={addTo0 ? `Add to ${segLabel(addTo)}` : `Add at the playhead (${segLabel(addTo)})`}>+ Add</button>
+                      </div>
+                    </div>
+                  );
+                })}
+                {raw !== null && !bin.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#9aa5b5" }}>{plays.length ? "None here." : "No plays yet."}</div>}
+              </div>
             </div>
-          )}
-          {cloud && <div style={{ fontSize: 11, fontWeight: 700, color: cloud === "cloud" ? "#15803d" : "#b7791f" }}>{cloud === "cloud" ? "Plays saved to the cloud — they'll be here on any computer." : "Plays saved on this computer only — the cloud refused (deploy the Firestore rules)."}</div>}
-          {access !== "granted" ? (
-            <button type="button" style={{ ...btn(true), justifySelf: "start" }} onClick={allowFolder}>{root ? `Allow the film folder (${root.name})` : "Choose the film folder"}</button>
-          ) : (
-            <div style={{ fontSize: 12, fontWeight: 700, color: missing.length ? "#a52a1e" : "#15803d" }}>
-              Film folder: {root?.name} · {Object.values(files).filter(Boolean).length} of {gameIds ? gameIds.split("|").length : 0} games found{missing.length ? ` · ${missing.length} used here not found` : ""}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 380px", gap: 12, alignItems: "start" }}>
-        {/* Preview + transport + timeline */}
-        <div style={{ display: "grid", gap: 8 }}>
+    </>
+  );
+  // The preview, the play editor (wash / circles / edits) and the timeline — here, or in the pop-out.
+  const editBlock = (
+    <>
           <canvas ref={canvasRef} width={W} height={H} onClick={onCanvasClick}
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
-            style={{ width: "100%", aspectRatio: "16 / 9", borderRadius: 10, background: "#0b1426", cursor: fxEdit && fxTool ? "crosshair" : fxEdit ? "grab" : washing ? "grab" : spotFor ? "crosshair" : "default", touchAction: "none" }} />
-          <video ref={trimRef} muted playsInline preload="auto" style={{ display: "none" }} />
-          <video ref={filmRef} muted playsInline style={{ display: "none" }} />
+            style={{ ...(popOpen && tab === "plays" ? { maxHeight: (fxEdit && fxItem) || (washing && washPlay) ? "40vh" : "52vh", maxWidth: "100%", justifySelf: "center" } : { width: "100%" }), aspectRatio: "16 / 9", borderRadius: 10, background: "#0b1426", cursor: fxEdit && fxTool ? "crosshair" : fxEdit ? "grab" : washing ? "grab" : spotFor ? "crosshair" : "default", touchAction: "none" }} />
 
+          {/* The transport + timeline stay up; a play's editor opens under them (user, 2026-12-08). */}
+            <>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <button type="button" style={btn(true)} onClick={mainPlay} disabled={!canPlay}>{playing ? "❚❚ Pause" : "▶ Play"}</button>
+                <button type="button" style={btn(false)} onClick={markNow} disabled={!face} title="Pin the next section here (key: M)">Pin next section (M)</button>
+                <span style={{ fontSize: 13, fontWeight: 900, color: "#1d2433", fontVariantNumeric: "tabular-nums" }}>{clock(t)} / {clock(duration)}</span>
+                {cur && <span style={{ fontSize: 12, fontWeight: 900, color: SEG_COLORS[cur.index % SEG_COLORS.length], textTransform: "uppercase" }}>{segs[cur.index]?.label}</span>}
+                <span style={{ flex: 1 }} />
+                <span style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>{!face ? (clips.length ? "Open the takes to play" : est && duration ? "No face cam yet — playing the script's estimated timing" : "Add your face cam takes first")
+                  : tab === "side" ? "Space: play/pause · click the side timeline to jump there · drag an ad to move it, its right edge to change its length"
+                  : tab === "facecam" ? "Space play · C razor / V select · Ctrl+K cut at playhead · Q / W trim to playhead · Delete take out · ← → frame · M pin the next section" : "Space: play/pause · M: pin the next section here"}</span>
+              </div>
+              {/* Side panel (user, 2026-12-08): its own tab — the ads on the video's timeline, the playhead the gold line. */}
+              {tab === "side" && sidePanel && (sideChapters
+                ? sidePanel({ chapters: sideChapters, total: duration, scrub: t, setScrub: (s) => seek(s) })
+                : <div style={{ ...box, fontSize: 12, fontWeight: 800, color: "#5b6b84" }}>Add your face cam takes (or write the script) to lay the side ads on the video's timeline.</div>)}
+              {tab === "facecam" && duration > 0 && (
+                /* The face cam timeline (user, 2026-11-28 — like Premiere): the takes end to end;
+                   drag either end of a take to trim it; section pins above, dragged to move. */
+                <div style={{ ...box, padding: 8, gap: 6 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>
+                    {[["select", "↖ Selection (V)"], ["razor", "✂ Razor (C)"]].map(([k, l]) => (
+                      <button key={k} type="button" onClick={() => { setTool(k); setRazorAt(null); }} title={k === "razor" ? "Click a take to cut it there" : "Click to select, drag an end to trim"}
+                        style={{ ...mini, ...(tool === k ? { background: "#1d2433", border: "1px solid #1d2433", color: "#fff" } : {}) }}>{l}</button>
+                    ))}
+                    <span style={{ width: 8 }} />
+                    <span>Zoom</span>
+                    <input type="range" min={3} max={100} value={pps} onChange={(e) => setPps(Number(e.target.value))} style={{ width: 140 }} />
+                    <button type="button" style={mini} onClick={() => setPps(Math.max(3, Math.min(100, ((tlRef.current?.clientWidth || 1000) - 60) / Math.max(1, duration))))}>Fit</button>
+                    <span style={{ flex: 1 }} />
+                    {(() => {
+                      const i = clips.findIndex((c) => c.id === selClip);
+                      if (i < 0) return <span style={{ color: "#9aa5b5" }}>Click a take to select it · drag its ends to trim</span>;
+                      const c = clips[i];
+                      return (
+                        <>
+                          <span style={{ color: "#1d2433" }}>Take {i + 1} · {c.name} · {clock(c.out - c.in)} of {clock(c.dur)}</span>
+                          <button type="button" style={mini} onClick={() => moveClip(c.id, -1)} disabled={i === 0} title="Move it earlier">◀</button>
+                          <button type="button" style={mini} onClick={() => moveClip(c.id, 1)} disabled={i === clips.length - 1} title="Move it later">▶</button>
+                          <button type="button" style={{ ...mini, color: "#a52a1e" }} onClick={() => removeClip(c.id)} title="Take it out (Delete)">✕</button>
+                        </>
+                      );
+                    })()}
+                  </div>
+                  <div ref={tlRef} style={{ overflowX: "auto", overflowY: "hidden", borderRadius: 8, background: "#1b2230" }}>
+                    {(() => {
+                      const tw = Math.max(duration * pps + 60, 200);
+                      const stepS = pps >= 40 ? 1 : pps >= 15 ? 5 : pps >= 6 ? 10 : 30;
+                      const ticks = [];
+                      for (let x = 0; x <= duration; x += stepS) ticks.push(x);
+                      const xOf = (e) => { const r = e.currentTarget.closest("[data-tl]").getBoundingClientRect(); return clamp((e.clientX - r.left) / pps, 0, duration); };
+                      return (
+                        <div data-tl="" style={{ position: "relative", width: tw, height: 176, userSelect: "none", touchAction: "none" }}
+                          onPointerMove={(e) => { onEdgeMove(e); onPinMove(e); if (tlScrub.current) seek(xOf(e)); if (tool === "razor") setRazorAt(xOf(e)); }}
+                          onPointerLeave={() => setRazorAt(null)}
+                          onPointerUp={() => { onEdgeUp(); onPinUp(); tlScrub.current = false; }} onPointerCancel={() => { onEdgeUp(); onPinUp(); tlScrub.current = false; }}>
+                          {/* The ruler: click / drag to move the playhead. */}
+                          <div style={{ position: "absolute", left: 0, top: 0, width: tw, height: 22, background: "#232c3d", cursor: "pointer" }}
+                            onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); tlScrub.current = true; faceRef.current.pause(); setPlaying(false); seek(xOf(e)); }}>
+                            {ticks.map((x) => (
+                              <div key={x} style={{ position: "absolute", left: x * pps, top: 0, height: 22, borderLeft: "1px solid #4a566b", paddingLeft: 3, fontSize: 10, fontWeight: 800, color: "#9aa5b5", whiteSpace: "nowrap" }}>{clock(x).replace(/\.\d$/, "")}</div>
+                            ))}
+                          </div>
+                          {/* Sections: a band from each pin; the pin is the flag at its start. */}
+                          {segKeys.map((k, i) => {
+                            // Nothing until a section's pinned (user, 2026-11-28); then Intro runs to the first pin, the last pin to the end.
+                            if (!segKeys.some((k2, j) => j > 0 && pins[k2] != null)) return null;
+                            if (i > 0 && pins[k] == null) return null;
+                            const st = marks[k] ?? 0;
+                            const nx = segKeys.slice(i + 1).find((k2) => pins[k2] != null);
+                            const en = nx ? marks[nx] : duration;
+                            const col = SEG_COLORS[i % SEG_COLORS.length];
+                            return (
+                              <div key={k} style={{ position: "absolute", left: st * pps, width: Math.max(2, (en - st) * pps), top: 24, height: 26, background: `${col}55`, borderLeft: `3px solid ${col}`, boxSizing: "border-box" }}>
+                                <div onPointerDown={i > 0 ? (e) => onPinDown(e, k) : undefined} title={i > 0 ? "Drag to move where this section starts" : "The video starts here"}
+                                  style={{ position: "absolute", left: -3, top: 0, height: 26, padding: "0 8px", display: "flex", alignItems: "center", gap: 4, background: col, color: "#fff", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap", cursor: i > 0 ? "ew-resize" : "default", borderRadius: "0 6px 6px 0" }}>
+                                  {i > 0 ? "📍 " : ""}{segs[i].label}
+                                </div>
+                              </div>
+                            );
+                          })}
+                          {/* The takes. */}
+                          {spans.map((c, i) => {
+                            const f = faceFiles[c.fileId];
+                            const on = selClip === c.id;
+                            const ed = edgeRef.current;
+                            const sh = ed && ed.id === c.id && ed.side === "in" && ed.pending != null ? ed.pending - ed.in0 : 0; // cut from the left while dragging
+                            const wpx = (c.end - c.start - sh) * pps;
+                            const handle = (side) => (
+                              <div onPointerDown={(e) => onEdgeDown(e, c, side)} title={side === "in" ? "Drag to trim the start" : "Drag to trim the end"}
+                                style={{ position: "absolute", top: 0, bottom: 0, [side === "in" ? "left" : "right"]: 0, width: Math.min(12, Math.max(6, wpx / 4)), cursor: "ew-resize", background: on ? UI_GOLD : "rgba(255,255,255,0.35)", borderRadius: side === "in" ? "6px 0 0 6px" : "0 6px 6px 0" }} />
+                            );
+                            return (
+                              <div key={c.id} onPointerDown={(e) => { if (tool === "razor") { cutAt(xOf(e)); return; } setSelClip(c.id); faceRef.current.pause(); setPlaying(false); seek(xOf(e)); }}
+                                style={{ position: "absolute", left: (c.start + sh) * pps, width: Math.max(4, wpx - 2), top: 56, height: 64, borderRadius: 6, overflow: "hidden", cursor: tool === "razor" ? `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><text x="2" y="19" font-size="18">✂</text></svg>')}") 6 12, crosshair` : "pointer",
+                                  background: !f?.url ? "#a5483f" : i % 2 ? "#0e7490" : "#14a3c2", boxShadow: on ? `0 0 0 2px ${UI_GOLD} inset` : "none" }}>
+                                <div style={{ padding: "6px 14px", color: "#fff", fontSize: 11, fontWeight: 900, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i + 1} · {c.name}</div>
+                                <div style={{ padding: "0 14px", color: "rgba(255,255,255,0.8)", fontSize: 10, fontWeight: 800, whiteSpace: "nowrap" }}>{clock(c.end - c.start - sh)}{c.in > 0.05 || c.out < c.dur - 0.05 || sh ? " · trimmed" : ""}</div>
+                                {tool !== "razor" && handle("in")}
+                                {tool !== "razor" && handle("out")}
+                              </div>
+                            );
+                          })}
+                          {/* The sound, under each take. */}
+                          {spans.map((c) => (
+                            <div key={`w-${c.id}`} onPointerDown={(e) => { if (tool === "razor") { cutAt(xOf(e)); return; } setSelClip(c.id); faceRef.current.pause(); setPlaying(false); seek(xOf(e)); }}
+                              style={{ position: "absolute", left: c.start * pps, width: Math.max(4, (c.end - c.start) * pps - 2), top: 124, height: 46, borderRadius: 6, overflow: "hidden", background: "#123a35", cursor: tool === "razor" ? `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><text x="2" y="19" font-size="18">✂</text></svg>')}") 6 12, crosshair` : "pointer" }}>
+                              {waves[c.fileId] ? <Wave wave={waves[c.fileId]} from={c.in} to={c.out} width={Math.max(4, (c.end - c.start) * pps - 2)} height={46} />
+                                : <div style={{ padding: "14px 8px", fontSize: 10, fontWeight: 800, color: "#5e8f86", whiteSpace: "nowrap" }}>{c.fileId in waves && waves[c.fileId] === null && faceFiles[c.fileId]?.file ? "reading the sound…" : ""}</div>}
+                            </div>
+                          ))}
+                          {/* The razor's line: where a click cuts. */}
+                          {tool === "razor" && razorAt != null && (
+                            <div style={{ position: "absolute", left: razorAt * pps, top: 54, height: 118, width: 0, borderLeft: "2px dashed #ffd166", pointerEvents: "none" }} />
+                          )}
+                          {/* The playhead. */}
+                          <div style={{ position: "absolute", left: t * pps - 1, top: 0, height: 176, width: 2, background: "#ff5a4f", pointerEvents: "none" }}>
+                            <div style={{ position: "absolute", top: 0, left: -6, width: 14, height: 10, background: "#ff5a4f", clipPath: "polygon(0 0, 100% 0, 50% 100%)" }} />
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </div>
+              )}
+              {tab === "plays" && marks && duration > 0 && (
+                /* The plays timeline (user, 2026-11-28 — like the face cam's): drag a play to move it
+                   (to any section), drag either end to trim it for this video; Delete takes the selected one out. */
+                <div style={{ ...box, padding: 8, gap: 6 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>
+                    <span>Zoom</span>
+                    <input type="range" min={3} max={100} value={pps} onChange={(e) => setPps(Number(e.target.value))} style={{ width: 140 }} />
+                    <button type="button" style={mini} onClick={() => setPps(Math.max(3, Math.min(100, ((tlRef.current?.clientWidth || 1000) - 60) / Math.max(1, duration))))}>Fit</button>
+                    <span style={{ flex: 1 }} />
+                    {(() => {
+                      const it = selPlay && (assignFx[selPlay.seg] || [])[selPlay.index];
+                      const p = it && byId[it.play];
+                      if (!p) return <span style={{ color: "#9aa5b5" }}>Drag a play to move it · drag its ends to trim · Delete takes it out</span>;
+                      return (
+                        <>
+                          <PlayTag p={p} />
+                          <span style={{ color: "#1d2433" }}>{editLen(it).toFixed(1)}s in {segLabel(selPlay.seg)}</span>
+                          {tagPicker(selPlay.seg, selPlay.index, it, p)}
+                          <button type="button" style={mini} onClick={() => setAsidePlay(selPlay.seg, selPlay.index)} title="Out of the video — kept under its section to bring back">Set aside</button>
+                          <button type="button" style={{ ...mini, background: "#6d28d9", border: "1px solid #6d28d9", color: "#fff" }} onClick={() => openFx(selPlay.seg, selPlay.index)} title="Pause, rewind & replay, circles, drawings">✎ Edit play{(it.fx || []).length ? ` (${it.fx.length})` : ""}</button>
+                          {(Math.abs(it.in - p.in) > 0.01 || Math.abs(it.out - p.out) > 0.01) && <button type="button" style={mini} onClick={() => editItem(selPlay.seg, selPlay.index, (x) => ({ ...x, in: p.in, out: p.out }))} title="Back to the play's own cut">Reset trim</button>}
+                          <button type="button" style={{ ...mini, color: "#a52a1e" }} onClick={() => { remove(selPlay.seg, selPlay.index); setSelPlay(null); }} title="Take it out (Delete)">✕</button>
+                        </>
+                      );
+                    })()}
+                  </div>
+                  <div ref={tlRef} style={{ overflowX: "auto", overflowY: "hidden", borderRadius: 8, background: "#1b2230" }}>
+                    {(() => {
+                      const tw = Math.max(duration * pps + 60, 200);
+                      const stepS = pps >= 40 ? 1 : pps >= 15 ? 5 : pps >= 6 ? 10 : 30;
+                      const ticks = [];
+                      for (let x = 0; x <= duration; x += stepS) ticks.push(x);
+                      return (
+                        <div data-tl="" style={{ position: "relative", width: tw, height: 178, userSelect: "none", touchAction: "none" }}
+                          onDragOver={(e) => { if (!dragPayload.current) return; e.preventDefault(); const tt = tlX(e); const seg = segUnder(tt); const items = layout.filter((l) => l.seg === seg && l.pass === 0 && !(!dragPayload.current.aside && dragPayload.current.seg === seg && l.index === dragPayload.current.index)); const j = items.filter((l) => (l.start + l.end) / 2 < tt).length; const x0 = j < items.length ? items[j].start : items.length ? items[items.length - 1].end : (seg === segKeys[0] ? 0 : marks[seg]); dropRef.current = { seg, j, x: x0 }; setDropAt(dropRef.current); }}
+                          onDragLeave={() => { setDropAt(null); }}
+                          onDrop={(e) => { e.preventDefault(); const d = dropRef.current; dropRef.current = null; setDropAt(null); if (d) dropPayload(d.seg, d.j); }}
+                          onPointerMove={(e) => { onPlayMove(e); onRevMove(e); if (tlScrub.current) seek(tlX(e)); }}
+                          onPointerUp={() => { onPlayUp(); onRevUp(); tlScrub.current = false; }} onPointerCancel={() => { onPlayUp(); onRevUp(); tlScrub.current = false; }}>
+                          <div style={{ position: "absolute", left: 0, top: 0, width: tw, height: 22, background: "#232c3d", cursor: "pointer" }}
+                            onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); tlScrub.current = true; faceRef.current.pause(); setPlaying(false); seek(tlX(e)); }}>
+                            {ticks.map((x) => (
+                              <div key={x} style={{ position: "absolute", left: x * pps, top: 0, height: 22, borderLeft: "1px solid #4a566b", paddingLeft: 3, fontSize: 10, fontWeight: 800, color: "#9aa5b5", whiteSpace: "nowrap" }}>{clock(x).replace(/\.\d$/, "")}</div>
+                            ))}
+                          </div>
+                          {/* Sections (pinned ones). */}
+                          {segKeys.map((k, i) => {
+                            if (!segKeys.some((k2, j) => j > 0 && P[k2] != null)) return null;
+                            if (i > 0 && P[k] == null) return null;
+                            const st = marks[k] ?? 0;
+                            const nx = segKeys.slice(i + 1).find((k2) => P[k2] != null);
+                            const en = nx ? marks[nx] : duration;
+                            const col = SEG_COLORS[i % SEG_COLORS.length];
+                            const fit2 = fitText(k);
+                            return (
+                              <div key={k} style={{ position: "absolute", left: st * pps, width: Math.max(2, (en - st) * pps), top: 24, height: 24, background: `${col}55`, borderLeft: `3px solid ${col}`, boxSizing: "border-box" }}>
+                                <span style={{ position: "absolute", left: 0, top: 0, height: 24, padding: "0 8px", display: "flex", alignItems: "center", gap: 6, background: col, color: "#fff", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap", borderRadius: "0 6px 6px 0" }}>
+                                  {segs[i].label}{est ? " · est." : ""}
+                                  {fit2 && <span style={{ color: fit2[1], background: "rgba(0,0,0,0.45)", borderRadius: 3, padding: "0 4px" }}>{fit2[0]}</span>}
+                                </span>
+                              </div>
+                            );
+                          })}
+                          {/* Graphics (user, 2026-12-08: timed right): each section's coming-in clip from its
+                              start, and the verdict's reveals — drag one to time it, double-click = back to auto. */}
+                          <div style={{ position: "absolute", left: 0, top: 50, width: tw, height: 24, background: "#141a25" }} />
+                          {segKeys.map((k, i) => {
+                            if (i > 0 && P[k] == null) return null;
+                            const len = animSec(entries.find((e) => e.kind === "mov" && e.seg === k && e.step === 0)?.anim) || 0;
+                            if (!len) return null;
+                            const st = marks[k] ?? 0;
+                            return <div key={`g-${k}`} title={`${segLabel(k)} comes in · ${len.toFixed(1)}s`} style={{ position: "absolute", left: st * pps, width: Math.max(2, len * pps), top: 56, height: 12, borderRadius: 3, background: "rgba(255,255,255,0.14)", borderLeft: `2px solid ${SEG_COLORS[i % SEG_COLORS.length]}`, pointerEvents: "none" }} />;
+                          })}
+                          {revealIds.map((id, i) => {
+                            const at = marks[id];
+                            if (at == null) return null;
+                            const auto = !!revealAuto[id];
+                            const len = animSec("reveal") || 0;
+                            return (
+                              <div key={id}>
+                                {len > 0 && <div style={{ position: "absolute", left: at * pps, width: Math.max(2, len * pps), top: 56, height: 12, borderRadius: 3, background: "rgba(246,162,29,0.28)", pointerEvents: "none" }} />}
+                                <div onPointerDown={(e) => onRevDown(e, id)} onDoubleClick={() => unpin(id)}
+                                  title={`${revealName(i + 1)} reveal at ${clock(at)}${auto ? " (auto)" : ""} — drag to time it · click to jump there · double-click: back to auto`}
+                                  style={{ position: "absolute", left: at * pps - 7, top: 52, height: 20, display: "flex", alignItems: "center", gap: 4, padding: "0 7px 0 4px", borderRadius: 10, cursor: "ew-resize", whiteSpace: "nowrap", fontSize: 10, fontWeight: 900,
+                                    background: auto ? "rgba(246,162,29,0.18)" : UI_GOLD, color: auto ? UI_GOLD : "#1d2433", border: `1px ${auto ? "dashed" : "solid"} ${UI_GOLD}`, boxSizing: "border-box", zIndex: 2 }}>
+                                  <span>◆</span>{revealName(i + 1).toUpperCase()}{auto ? " · AUTO" : ""}
+                                </div>
+                              </div>
+                            );
+                          })}
+                          {/* The plays. */}
+                          {layout.map((x, i) => {
+                            const p = x.src;
+                            const loop = x.pass > 0;
+                            const on = !loop && selPlay?.seg === x.seg && selPlay?.index === x.index;
+                            const dragging = playDrag.current?.moved && playDrag.current.mode === "move" && playDrag.current.seg === x.seg && playDrag.current.index === x.index && !loop;
+                            const pd = playDrag.current;
+                            const sh = !loop && pd && pd.mode === "in" && pd.pending != null && pd.seg === x.seg && pd.index === x.index ? pd.pending - pd.in0 : 0; // cut from the left while dragging
+                            const wpx = (x.end - x.start - sh) * pps;
+                            const handle = (side) => (
+                              <div onPointerDown={(e) => onPlayDown(e, x, side)} title={side === "in" ? "Drag to trim its start" : "Drag to trim its end"}
+                                style={{ position: "absolute", top: 0, bottom: 0, [side === "in" ? "left" : "right"]: 0, width: Math.min(10, Math.max(5, wpx / 5)), cursor: "ew-resize", background: on ? UI_GOLD : "rgba(255,255,255,0.3)" }} />
+                            );
+                            return (
+                              <div key={i} onPointerDown={loop ? (e) => { faceRef.current.pause(); setPlaying(false); seek(tlX(e)); } : (e) => onPlayDown(e, x, "move")} onDoubleClick={loop ? undefined : () => openFx(x.seg, x.index)}
+                                title={loop ? "A loop of the section's plays" : `${p.opp ? `vs ${p.opp} ` : ""}${p.year || ""}${p.label ? ` · ${p.label}` : ""}${p.traits.length ? ` · ${p.traits.join(", ")}` : ""} · ${p.keys.length ? "washed" : "not washed"}`}
+                                style={{ position: "absolute", left: (x.start + sh) * pps, width: Math.max(4, wpx - 2), top: 78, height: 72, borderRadius: 6, overflow: "hidden", cursor: loop ? "pointer" : "grab", opacity: loop ? 0.4 : dragging ? 0.5 : 1,
+                                  background: !files[p.path] ? "#5a2a26" : "#2b3a55", borderTop: `4px solid ${loop ? "#8a97ab" : p.keys.length ? "#4f9bff" : UNWASHED}`, boxShadow: on ? `0 0 0 2px ${UI_GOLD} inset` : "none", boxSizing: "border-box" }}>
+                                {!loop && (
+                                  <div style={{ padding: "5px 10px", display: "grid", gap: 3 }}>
+                                    <PlayTag p={{ ...p, traits: [] }} dark compact />
+                                    {x.tagText && wpx > 40 && <span style={{ alignSelf: "start", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 9, fontWeight: 900, color: "#fff", background: x.seg === "weaknesses" ? "#d23c3c" : "#1e9e57", borderRadius: 3, padding: "1px 5px" }}>{x.seg === "weaknesses" ? "✕" : "✓"} {x.tagText.toUpperCase()}</span>}
+                                    {p.traits.length > 0 && wpx > 60 && (
+                                      <span style={{ display: "flex", gap: 3, overflow: "hidden", whiteSpace: "nowrap" }}>
+                                        {p.traits.map((tr) => <span key={tr} style={{ flexShrink: 0, fontSize: 9, fontWeight: 800, color: "#cfe0f5", background: "rgba(255,255,255,0.14)", borderRadius: 3, padding: "1px 5px" }}>{tr}</span>)}
+                                      </span>
+                                    )}
+                                    <span style={{ fontSize: 9, fontWeight: 800, color: "rgba(255,255,255,0.55)" }}>{(x.end - x.start - sh).toFixed(1)}s{x.overlay?.kind && x.overlay.kind !== "none" ? " · ●" : ""}{(x.fx || []).length ? ` · ✎${x.fx.length}` : ""}</span>
+                                  </div>
+                                )}
+                                {!loop && x.end > secEnd(x.seg) + 0.01 && (
+                                  <div title={`Runs ${(x.end - Math.max(x.start, secEnd(x.seg))).toFixed(1)}s into the next section`}
+                                    style={{ position: "absolute", top: 0, bottom: 0, right: 0, left: Math.max(0, (secEnd(x.seg) - x.start) * pps), pointerEvents: "none", borderLeft: "2px solid #ff6b5b",
+                                      background: "repeating-linear-gradient(135deg, rgba(255,90,79,0.42) 0 6px, rgba(255,90,79,0.14) 6px 12px)" }} />
+                                )}
+                                {!loop && handle("in")}
+                                {!loop && handle("out")}
+                              </div>
+                            );
+                          })}
+                          {/* The face cam, thin, for context. */}
+                          {spans.map((c, i) => (
+                            <div key={`f-${c.id}`} style={{ position: "absolute", left: c.start * pps, width: Math.max(2, (c.end - c.start) * pps - 2), top: 156, height: 12, borderRadius: 3, background: i % 2 ? "#0e7490" : "#14a3c2", opacity: 0.7, pointerEvents: "none" }} />
+                          ))}
+                          {/* Where a dragged play lands. */}
+                          {dropAt && <div style={{ position: "absolute", left: dropAt.x * pps - 2, top: 76, height: 80, width: 4, borderRadius: 2, background: UI_GOLD, pointerEvents: "none" }} />}
+                          <div style={{ position: "absolute", left: t * pps - 1, top: 0, height: 178, width: 2, background: "#ff5a4f", pointerEvents: "none" }}>
+                            <div style={{ position: "absolute", top: 0, left: -6, width: 14, height: 10, background: "#ff5a4f", clipPath: "polygon(0 0, 100% 0, 50% 100%)" }} />
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </div>
+              )}
+            </>
           {fxEdit && fxItem && fxPlay ? (
             /* Editing a play's edits (user, 2026-11-28). */
             <div style={{ ...box, borderColor: "#6d28d9", background: "#faf7ff" }}>
@@ -1884,6 +2542,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                 {tagPicker(fxEdit.seg, fxEdit.index, fxItem, fxPlay)}
                 <span style={{ flex: 1 }} />
                 <span style={{ fontSize: 12, fontWeight: 900, color: "#6d28d9" }}>{fxLen.toFixed(1)}s with edits</span>
+                {/* Wash it from here (user, 2026-12-08); Done in the wash comes back. */}
+                <WashButton washed={fxPlay.keys.length > 0} onClick={() => startWash(fxPlay.id, fxEdit.seg, { seg: fxEdit.seg, index: fxEdit.index })} />
                 <button type="button" style={btn(true)} onClick={() => { setFxEdit(null); setFxTool(null); }}>Done</button>
               </div>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -1898,6 +2558,31 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                 <button type="button" style={{ ...btn(fxTool === "draw"), ...(fxTool === "draw" ? { background: "#6d28d9", borderColor: "#6d28d9" } : {}) }} onClick={() => setFxTool(fxTool === "draw" ? null : "draw")} title="Draw on the film — it animates on (add an arrowhead in its row)">✎ Draw</button>
                 <span style={{ fontSize: 11, fontWeight: 700, color: "#5b6b84" }}>{fxTool === "circle" ? "Stop where it should disappear, then click the player and drag out to size it — it shows from the play's start until here (like the Film Manager)." : fxTool === "draw" ? "Drag on the film window to draw the route — it animates on. Tick Arrow on it for an arrowhead." : "Stop on a moment, then add an edit there. Circles: drag one (or its name tag) to move it, scroll over it to size it — any time before it disappears. Space: play/pause · Esc: done."}</span>
               </div>
+              {(() => {
+                /* The trim bar: drag the left end to trim the start, the right end to trim the end. */
+                const [lo, hi] = fxRange();
+                const pc = (x) => `${clamp((x - lo) / Math.max(0.01, hi - lo), 0, 1) * 100}%`;
+                const nowSrc = fxNow()?.src;
+                const handle = (side) => (
+                  <div key={side} onPointerDown={(e) => onFxTrimDown(e, side)} onPointerMove={onFxTrimMove} onPointerUp={onFxTrimUp} onPointerCancel={onFxTrimUp}
+                    title={side === "in" ? "Drag to trim the start" : "Drag to trim the end"}
+                    style={{ position: "absolute", top: 0, bottom: 0, left: `calc(${pc(fxItem[side])} - 7px)`, width: 14, borderRadius: 4, background: "#fff", border: "2px solid #6d28d9", boxSizing: "border-box", cursor: "ew-resize", touchAction: "none", zIndex: 2 }} />
+                );
+                return (
+                  <div style={{ display: "grid", gap: 3 }}>
+                    <div style={{ position: "relative", height: 36, borderRadius: 6, background: "#241c38", userSelect: "none" }}>
+                      <div title="The play's own cut" style={{ position: "absolute", bottom: 3, height: 4, left: pc(fxPlay.in), width: `calc(${pc(fxPlay.out)} - ${pc(fxPlay.in)})`, background: "rgba(255,255,255,0.4)", borderRadius: 2 }} />
+                      <div style={{ position: "absolute", top: 4, bottom: 10, left: pc(fxItem.in), width: `calc(${pc(fxItem.out)} - ${pc(fxItem.in)})`, background: "#6d28d9", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 10, fontWeight: 900, overflow: "hidden", whiteSpace: "nowrap" }}>
+                        {(fxItem.out - fxItem.in).toFixed(1)}s
+                      </div>
+                      {nowSrc != null && !fxTrim.current && <div style={{ position: "absolute", top: 0, bottom: 0, left: pc(nowSrc), width: 2, background: UI_GOLD, pointerEvents: "none" }} />}
+                      {handle("in")}
+                      {handle("out")}
+                    </div>
+                    <div style={{ fontSize: 10, fontWeight: 700, color: "#9aa5b5" }}>Drag the left end to trim the start, the right end to trim the end — the frame shows on the graphic. The thin line is the play's own cut.</div>
+                  </div>
+                );
+              })()}
               <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", padding: "6px 8px", borderRadius: 6, background: "#fff", border: "1px solid #e6dcfb" }}>
                 {[["in", "Start", fxItem.in - fxPlay.in], ["out", "End", fxItem.out - fxPlay.out]].map(([side, l, d]) => (
                   <span key={side} style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>
@@ -1983,22 +2668,33 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
             <div style={{ ...box, borderColor: UI_GOLD, background: "#fffaf0" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <div style={{ ...head, color: "#8a5a00", flex: 1 }}>4 · Washing play {playNo[washPlay.id]} on the {segLabel(washing.seg)} graphic</div>
-                <button type="button" style={btn(true)} onClick={() => { draftRef.current = null; setWashing(null); setMsg(washPlay.keys.length ? `Play ${playNo[washPlay.id]} washed — saved to the play.` : ""); }}>Done</button>
+                <button type="button" style={btn(true)} onClick={() => { const back = washing.back; draftRef.current = null; setWashing(null); setMsg(washPlay.keys.length ? `Play ${playNo[washPlay.id]} washed — saved to the play.` : ""); if (back) openFx(back.seg, back.index); }}>{washing.back ? "Done · back to the play" : "Done"}</button>
               </div>
               <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>{playLine(washPlay)}{washPlay.label ? ` · ${washPlay.label}` : ""}</div>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <button type="button" style={btn(true)} onClick={toggleWash}>{washPlaying ? "❚❚ Pause" : "▶ Play"}</button>
                 <button type="button" style={btn(false)} onClick={() => washSeek(washPlay.in)}>↺ Start</button>
-                <input type="range" min={washPlay.in} max={washPlay.out} step={0.01} value={clamp(washT, washPlay.in, washPlay.out)} onChange={(e) => washSeek(Number(e.target.value))} style={{ flex: 1 }} />
+                <div style={{ position: "relative", flex: 1, display: "flex", alignItems: "center" }}>
+                  <input type="range" min={washPlay.in} max={washPlay.out} step={0.01} value={clamp(washT, washPlay.in, washPlay.out)} onChange={(e) => washSeek(Number(e.target.value))} style={{ flex: 1 }} />
+                  {/* The keyframes on the play's timeline (click one to go to it). */}
+                  {washPlay.keyed && washPlay.keys.map((k, i) => (
+                    <button key={i} type="button" title={`Keyframe · ${clock(Math.max(0, k.t - washPlay.in))} · ${k.z.toFixed(2)}×`} onClick={() => washSeek(k.t)}
+                      style={{ position: "absolute", left: `calc(${(clamp((k.t - washPlay.in) / Math.max(0.01, washPlay.out - washPlay.in), 0, 1)) * 100}% - 6px)`, top: -12, width: 12, height: 12, padding: 0, border: "none", background: Math.abs(k.t - washT) <= 0.1 ? UI_GOLD : "#8a5a00", transform: "rotate(45deg)", cursor: "pointer" }} />
+                  ))}
+                </div>
                 <span style={{ fontSize: 12, fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>{clock(Math.max(0, washT - washPlay.in))} / {clock(washPlay.out - washPlay.in)}</span>
+                <button type="button" style={btn(false)} onClick={keyHere} title="A keyframe at the playhead from what's on screen (key: Q)">◆ Keyframe (Q)</button>
               </div>
               <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
-                Drag in the film window to pan, scroll to zoom — each move is saved as a keyframe at that moment of the play (it moves smoothly between them). Play it and adjust as it runs to follow him. Saved to the play itself: the Film Manager, the Viewer and every later video use it.
+                {washPlay.keyed
+                  ? "Keyframing on: move the playhead, then zoom / pan — a keyframe lands there by itself (on a keyframe, it changes that one), or press Q to key what's on screen. The view moves smoothly between keyframes."
+                  : "Scroll to zoom, drag to pan — that framing holds the whole play. Want it to move? Press Q to start keyframing here, then move the playhead and reframe (like Premiere)."}
+                {" "}Saved to the play itself: the Film Manager, the Viewer and every later video use it.
               </div>
               <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
                 {washPlay.keys.map((k, i) => (
                   <span key={i} style={{ display: "inline-flex", gap: 4, alignItems: "center", border: "1px solid #e3d3b0", borderRadius: 999, padding: "1px 8px", fontSize: 11, fontWeight: 800, background: "#fff" }}>
-                    <button type="button" style={{ border: "none", background: "none", cursor: "pointer", fontWeight: 800, padding: 0 }} onClick={() => washSeek(k.t)}>{clock(Math.max(0, k.t - washPlay.in))} · {k.z.toFixed(2)}×</button>
+                    <button type="button" style={{ border: "none", background: "none", cursor: "pointer", fontWeight: 800, padding: 0 }} onClick={() => washSeek(k.t)}>{washPlay.keyed ? `◆ ${clock(Math.max(0, k.t - washPlay.in))}` : "Whole play"} · {k.z.toFixed(2)}×</button>
                     <button type="button" style={{ border: "none", background: "none", cursor: "pointer", color: "#a52a1e", padding: 0 }} onClick={() => saveWash(washPlay, washPlay.keys.filter((_, j) => j !== i))}>✕</button>
                   </span>
                 ))}
@@ -2006,257 +2702,112 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                 {washPlay.keys.length > 0 && <button type="button" style={{ ...mini, color: "#a52a1e" }} onClick={() => { if (window.confirm("Clear this play's wash (for every video)?")) saveWash(washPlay, []); }}>Clear the wash</button>}
               </div>
             </div>
-          ) : (
-            <>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <button type="button" style={btn(true)} onClick={toggle} disabled={!canPlay}>{playing ? "❚❚ Pause" : "▶ Play"}</button>
-                <button type="button" style={btn(false)} onClick={markNow} disabled={!face} title="Pin the next section here (key: M)">Pin next section (M)</button>
-                <span style={{ fontSize: 13, fontWeight: 900, color: "#1d2433", fontVariantNumeric: "tabular-nums" }}>{clock(t)} / {clock(duration)}</span>
-                {cur && <span style={{ fontSize: 12, fontWeight: 900, color: SEG_COLORS[cur.index % SEG_COLORS.length], textTransform: "uppercase" }}>{segs[cur.index]?.label}</span>}
-                <span style={{ flex: 1 }} />
-                <span style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>{!face ? (clips.length ? "Open the takes to play" : est && duration ? "No face cam yet — playing the script's estimated timing" : "Add your face cam takes first")
-                  : tab === "facecam" ? "Space play · C razor / V select · Ctrl+K cut at playhead · Q / W trim to playhead · Delete take out · ← → frame · M pin the next section" : "Space: play/pause · M: pin the next section here"}</span>
-              </div>
-              {tab === "facecam" && duration > 0 && (
-                /* The face cam timeline (user, 2026-11-28 — like Premiere): the takes end to end;
-                   drag either end of a take to trim it; section pins above, dragged to move. */
-                <div style={{ ...box, padding: 8, gap: 6 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>
-                    {[["select", "↖ Selection (V)"], ["razor", "✂ Razor (C)"]].map(([k, l]) => (
-                      <button key={k} type="button" onClick={() => { setTool(k); setRazorAt(null); }} title={k === "razor" ? "Click a take to cut it there" : "Click to select, drag an end to trim"}
-                        style={{ ...mini, ...(tool === k ? { background: "#1d2433", border: "1px solid #1d2433", color: "#fff" } : {}) }}>{l}</button>
-                    ))}
-                    <span style={{ width: 8 }} />
-                    <span>Zoom</span>
-                    <input type="range" min={3} max={100} value={pps} onChange={(e) => setPps(Number(e.target.value))} style={{ width: 140 }} />
-                    <button type="button" style={mini} onClick={() => setPps(Math.max(3, Math.min(100, ((tlRef.current?.clientWidth || 1000) - 60) / Math.max(1, duration))))}>Fit</button>
-                    <span style={{ flex: 1 }} />
-                    {(() => {
-                      const i = clips.findIndex((c) => c.id === selClip);
-                      if (i < 0) return <span style={{ color: "#9aa5b5" }}>Click a take to select it · drag its ends to trim</span>;
-                      const c = clips[i];
-                      return (
-                        <>
-                          <span style={{ color: "#1d2433" }}>Take {i + 1} · {c.name} · {clock(c.out - c.in)} of {clock(c.dur)}</span>
-                          <button type="button" style={mini} onClick={() => moveClip(c.id, -1)} disabled={i === 0} title="Move it earlier">◀</button>
-                          <button type="button" style={mini} onClick={() => moveClip(c.id, 1)} disabled={i === clips.length - 1} title="Move it later">▶</button>
-                          <button type="button" style={{ ...mini, color: "#a52a1e" }} onClick={() => removeClip(c.id)} title="Take it out (Delete)">✕</button>
-                        </>
-                      );
-                    })()}
-                  </div>
-                  <div ref={tlRef} style={{ overflowX: "auto", overflowY: "hidden", borderRadius: 8, background: "#1b2230" }}>
-                    {(() => {
-                      const tw = Math.max(duration * pps + 60, 200);
-                      const stepS = pps >= 40 ? 1 : pps >= 15 ? 5 : pps >= 6 ? 10 : 30;
-                      const ticks = [];
-                      for (let x = 0; x <= duration; x += stepS) ticks.push(x);
-                      const xOf = (e) => { const r = e.currentTarget.closest("[data-tl]").getBoundingClientRect(); return clamp((e.clientX - r.left) / pps, 0, duration); };
-                      return (
-                        <div data-tl="" style={{ position: "relative", width: tw, height: 176, userSelect: "none", touchAction: "none" }}
-                          onPointerMove={(e) => { onEdgeMove(e); onPinMove(e); if (tlScrub.current) seek(xOf(e)); if (tool === "razor") setRazorAt(xOf(e)); }}
-                          onPointerLeave={() => setRazorAt(null)}
-                          onPointerUp={() => { onEdgeUp(); onPinUp(); tlScrub.current = false; }} onPointerCancel={() => { onEdgeUp(); onPinUp(); tlScrub.current = false; }}>
-                          {/* The ruler: click / drag to move the playhead. */}
-                          <div style={{ position: "absolute", left: 0, top: 0, width: tw, height: 22, background: "#232c3d", cursor: "pointer" }}
-                            onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); tlScrub.current = true; faceRef.current.pause(); setPlaying(false); seek(xOf(e)); }}>
-                            {ticks.map((x) => (
-                              <div key={x} style={{ position: "absolute", left: x * pps, top: 0, height: 22, borderLeft: "1px solid #4a566b", paddingLeft: 3, fontSize: 10, fontWeight: 800, color: "#9aa5b5", whiteSpace: "nowrap" }}>{clock(x).replace(/\.\d$/, "")}</div>
-                            ))}
-                          </div>
-                          {/* Sections: a band from each pin; the pin is the flag at its start. */}
-                          {segKeys.map((k, i) => {
-                            // Nothing until a section's pinned (user, 2026-11-28); then Intro runs to the first pin, the last pin to the end.
-                            if (!segKeys.some((k2, j) => j > 0 && pins[k2] != null)) return null;
-                            if (i > 0 && pins[k] == null) return null;
-                            const st = marks[k] ?? 0;
-                            const nx = segKeys.slice(i + 1).find((k2) => pins[k2] != null);
-                            const en = nx ? marks[nx] : duration;
-                            const col = SEG_COLORS[i % SEG_COLORS.length];
-                            return (
-                              <div key={k} style={{ position: "absolute", left: st * pps, width: Math.max(2, (en - st) * pps), top: 24, height: 26, background: `${col}55`, borderLeft: `3px solid ${col}`, boxSizing: "border-box" }}>
-                                <div onPointerDown={i > 0 ? (e) => onPinDown(e, k) : undefined} title={i > 0 ? "Drag to move where this section starts" : "The video starts here"}
-                                  style={{ position: "absolute", left: -3, top: 0, height: 26, padding: "0 8px", display: "flex", alignItems: "center", gap: 4, background: col, color: "#fff", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap", cursor: i > 0 ? "ew-resize" : "default", borderRadius: "0 6px 6px 0" }}>
-                                  {i > 0 ? "📍 " : ""}{segs[i].label}
-                                </div>
-                              </div>
-                            );
-                          })}
-                          {/* The takes. */}
-                          {spans.map((c, i) => {
-                            const f = faceFiles[c.fileId];
-                            const on = selClip === c.id;
-                            const wpx = (c.end - c.start) * pps;
-                            const handle = (side) => (
-                              <div onPointerDown={(e) => onEdgeDown(e, c, side)} title={side === "in" ? "Drag to trim the start" : "Drag to trim the end"}
-                                style={{ position: "absolute", top: 0, bottom: 0, [side === "in" ? "left" : "right"]: 0, width: Math.min(12, Math.max(6, wpx / 4)), cursor: "ew-resize", background: on ? UI_GOLD : "rgba(255,255,255,0.35)", borderRadius: side === "in" ? "6px 0 0 6px" : "0 6px 6px 0" }} />
-                            );
-                            return (
-                              <div key={c.id} onPointerDown={(e) => { if (tool === "razor") { cutAt(xOf(e)); return; } setSelClip(c.id); faceRef.current.pause(); setPlaying(false); seek(xOf(e)); }}
-                                style={{ position: "absolute", left: c.start * pps, width: Math.max(4, wpx - 2), top: 56, height: 64, borderRadius: 6, overflow: "hidden", cursor: tool === "razor" ? `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><text x="2" y="19" font-size="18">✂</text></svg>')}") 6 12, crosshair` : "pointer",
-                                  background: !f?.url ? "#a5483f" : i % 2 ? "#0e7490" : "#14a3c2", boxShadow: on ? `0 0 0 2px ${UI_GOLD} inset` : "none" }}>
-                                <div style={{ padding: "6px 14px", color: "#fff", fontSize: 11, fontWeight: 900, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i + 1} · {c.name}</div>
-                                <div style={{ padding: "0 14px", color: "rgba(255,255,255,0.8)", fontSize: 10, fontWeight: 800, whiteSpace: "nowrap" }}>{clock(c.end - c.start)}{c.in > 0.05 || c.out < c.dur - 0.05 ? " · trimmed" : ""}</div>
-                                {tool !== "razor" && handle("in")}
-                                {tool !== "razor" && handle("out")}
-                              </div>
-                            );
-                          })}
-                          {/* The sound, under each take. */}
-                          {spans.map((c) => (
-                            <div key={`w-${c.id}`} onPointerDown={(e) => { if (tool === "razor") { cutAt(xOf(e)); return; } setSelClip(c.id); faceRef.current.pause(); setPlaying(false); seek(xOf(e)); }}
-                              style={{ position: "absolute", left: c.start * pps, width: Math.max(4, (c.end - c.start) * pps - 2), top: 124, height: 46, borderRadius: 6, overflow: "hidden", background: "#123a35", cursor: tool === "razor" ? `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><text x="2" y="19" font-size="18">✂</text></svg>')}") 6 12, crosshair` : "pointer" }}>
-                              {waves[c.fileId] ? <Wave wave={waves[c.fileId]} from={c.in} to={c.out} width={Math.max(4, (c.end - c.start) * pps - 2)} height={46} />
-                                : <div style={{ padding: "14px 8px", fontSize: 10, fontWeight: 800, color: "#5e8f86", whiteSpace: "nowrap" }}>{c.fileId in waves && waves[c.fileId] === null && faceFiles[c.fileId]?.file ? "reading the sound…" : ""}</div>}
-                            </div>
-                          ))}
-                          {/* The razor's line: where a click cuts. */}
-                          {tool === "razor" && razorAt != null && (
-                            <div style={{ position: "absolute", left: razorAt * pps, top: 54, height: 118, width: 0, borderLeft: "2px dashed #ffd166", pointerEvents: "none" }} />
-                          )}
-                          {/* The playhead. */}
-                          <div style={{ position: "absolute", left: t * pps - 1, top: 0, height: 176, width: 2, background: "#ff5a4f", pointerEvents: "none" }}>
-                            <div style={{ position: "absolute", top: 0, left: -6, width: 14, height: 10, background: "#ff5a4f", clipPath: "polygon(0 0, 100% 0, 50% 100%)" }} />
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </div>
-              )}
-              {tab === "plays" && marks && duration > 0 && (
-                /* The plays timeline (user, 2026-11-28 — like the face cam's): drag a play to move it
-                   (to any section), drag either end to trim it for this video; Delete takes the selected one out. */
-                <div style={{ ...box, padding: 8, gap: 6 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>
-                    <span>Zoom</span>
-                    <input type="range" min={3} max={100} value={pps} onChange={(e) => setPps(Number(e.target.value))} style={{ width: 140 }} />
-                    <button type="button" style={mini} onClick={() => setPps(Math.max(3, Math.min(100, ((tlRef.current?.clientWidth || 1000) - 60) / Math.max(1, duration))))}>Fit</button>
-                    <span style={{ flex: 1 }} />
-                    {(() => {
-                      const it = selPlay && (assignFx[selPlay.seg] || [])[selPlay.index];
-                      const p = it && byId[it.play];
-                      if (!p) return <span style={{ color: "#9aa5b5" }}>Drag a play to move it · drag its ends to trim · Delete takes it out</span>;
-                      return (
-                        <>
-                          <PlayTag p={p} />
-                          <span style={{ color: "#1d2433" }}>{editLen(it).toFixed(1)}s in {segLabel(selPlay.seg)}</span>
-                          {tagPicker(selPlay.seg, selPlay.index, it, p)}
-                          <button type="button" style={mini} onClick={() => setAsidePlay(selPlay.seg, selPlay.index)} title="Out of the video — kept under its section to bring back">Set aside</button>
-                          <button type="button" style={{ ...mini, background: "#6d28d9", border: "1px solid #6d28d9", color: "#fff" }} onClick={() => openFx(selPlay.seg, selPlay.index)} title="Pause, rewind & replay, circles, drawings">✎ Edit play{(it.fx || []).length ? ` (${it.fx.length})` : ""}</button>
-                          {(Math.abs(it.in - p.in) > 0.01 || Math.abs(it.out - p.out) > 0.01) && <button type="button" style={mini} onClick={() => editItem(selPlay.seg, selPlay.index, (x) => ({ ...x, in: p.in, out: p.out }))} title="Back to the play's own cut">Reset trim</button>}
-                          <button type="button" style={{ ...mini, color: "#a52a1e" }} onClick={() => { remove(selPlay.seg, selPlay.index); setSelPlay(null); }} title="Take it out (Delete)">✕</button>
-                        </>
-                      );
-                    })()}
-                  </div>
-                  <div ref={tlRef} style={{ overflowX: "auto", overflowY: "hidden", borderRadius: 8, background: "#1b2230" }}>
-                    {(() => {
-                      const tw = Math.max(duration * pps + 60, 200);
-                      const stepS = pps >= 40 ? 1 : pps >= 15 ? 5 : pps >= 6 ? 10 : 30;
-                      const ticks = [];
-                      for (let x = 0; x <= duration; x += stepS) ticks.push(x);
-                      return (
-                        <div data-tl="" style={{ position: "relative", width: tw, height: 150, userSelect: "none", touchAction: "none" }}
-                          onDragOver={(e) => { if (!dragPayload.current) return; e.preventDefault(); const tt = tlX(e); const seg = segUnder(tt); const items = layout.filter((l) => l.seg === seg && l.pass === 0 && !(!dragPayload.current.aside && dragPayload.current.seg === seg && l.index === dragPayload.current.index)); const j = items.filter((l) => (l.start + l.end) / 2 < tt).length; const x0 = j < items.length ? items[j].start : items.length ? items[items.length - 1].end : (seg === segKeys[0] ? 0 : marks[seg]); dropRef.current = { seg, j, x: x0 }; setDropAt(dropRef.current); }}
-                          onDragLeave={() => { setDropAt(null); }}
-                          onDrop={(e) => { e.preventDefault(); const d = dropRef.current; dropRef.current = null; setDropAt(null); if (d) dropPayload(d.seg, d.j); }}
-                          onPointerMove={(e) => { onPlayMove(e); if (tlScrub.current) seek(tlX(e)); }}
-                          onPointerUp={() => { onPlayUp(); tlScrub.current = false; }} onPointerCancel={() => { onPlayUp(); tlScrub.current = false; }}>
-                          <div style={{ position: "absolute", left: 0, top: 0, width: tw, height: 22, background: "#232c3d", cursor: "pointer" }}
-                            onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); tlScrub.current = true; faceRef.current.pause(); setPlaying(false); seek(tlX(e)); }}>
-                            {ticks.map((x) => (
-                              <div key={x} style={{ position: "absolute", left: x * pps, top: 0, height: 22, borderLeft: "1px solid #4a566b", paddingLeft: 3, fontSize: 10, fontWeight: 800, color: "#9aa5b5", whiteSpace: "nowrap" }}>{clock(x).replace(/\.\d$/, "")}</div>
-                            ))}
-                          </div>
-                          {/* Sections (pinned ones). */}
-                          {segKeys.map((k, i) => {
-                            if (!segKeys.some((k2, j) => j > 0 && P[k2] != null)) return null;
-                            if (i > 0 && P[k] == null) return null;
-                            const st = marks[k] ?? 0;
-                            const nx = segKeys.slice(i + 1).find((k2) => P[k2] != null);
-                            const en = nx ? marks[nx] : duration;
-                            const col = SEG_COLORS[i % SEG_COLORS.length];
-                            const fit2 = fitText(k);
-                            return (
-                              <div key={k} style={{ position: "absolute", left: st * pps, width: Math.max(2, (en - st) * pps), top: 24, height: 24, background: `${col}55`, borderLeft: `3px solid ${col}`, boxSizing: "border-box" }}>
-                                <span style={{ position: "absolute", left: 0, top: 0, height: 24, padding: "0 8px", display: "flex", alignItems: "center", gap: 6, background: col, color: "#fff", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap", borderRadius: "0 6px 6px 0" }}>
-                                  {segs[i].label}{est ? " · est." : ""}
-                                  {fit2 && <span style={{ color: fit2[1], background: "rgba(0,0,0,0.45)", borderRadius: 3, padding: "0 4px" }}>{fit2[0]}</span>}
-                                </span>
-                              </div>
-                            );
-                          })}
-                          {/* The plays. */}
-                          {layout.map((x, i) => {
-                            const p = x.src;
-                            const loop = x.pass > 0;
-                            const on = !loop && selPlay?.seg === x.seg && selPlay?.index === x.index;
-                            const dragging = playDrag.current?.moved && playDrag.current.mode === "move" && playDrag.current.seg === x.seg && playDrag.current.index === x.index && !loop;
-                            const wpx = (x.end - x.start) * pps;
-                            const handle = (side) => (
-                              <div onPointerDown={(e) => onPlayDown(e, x, side)} title={side === "in" ? "Drag to trim its start" : "Drag to trim its end"}
-                                style={{ position: "absolute", top: 0, bottom: 0, [side === "in" ? "left" : "right"]: 0, width: Math.min(10, Math.max(5, wpx / 5)), cursor: "ew-resize", background: on ? UI_GOLD : "rgba(255,255,255,0.3)" }} />
-                            );
-                            return (
-                              <div key={i} onPointerDown={loop ? (e) => { faceRef.current.pause(); setPlaying(false); seek(tlX(e)); } : (e) => onPlayDown(e, x, "move")} onDoubleClick={loop ? undefined : () => openFx(x.seg, x.index)}
-                                title={loop ? "A loop of the section's plays" : `${p.opp ? `vs ${p.opp} ` : ""}${p.year || ""}${p.label ? ` · ${p.label}` : ""}${p.traits.length ? ` · ${p.traits.join(", ")}` : ""} · ${p.keys.length ? "washed" : "not washed"}`}
-                                style={{ position: "absolute", left: x.start * pps, width: Math.max(4, wpx - 2), top: 54, height: 72, borderRadius: 6, overflow: "hidden", cursor: loop ? "pointer" : "grab", opacity: loop ? 0.4 : dragging ? 0.5 : 1,
-                                  background: !files[p.path] ? "#5a2a26" : "#2b3a55", borderTop: `4px solid ${loop ? "#8a97ab" : p.keys.length ? "#4f9bff" : UNWASHED}`, boxShadow: on ? `0 0 0 2px ${UI_GOLD} inset` : "none", boxSizing: "border-box" }}>
-                                {!loop && (
-                                  <div style={{ padding: "5px 10px", display: "grid", gap: 3 }}>
-                                    <PlayTag p={{ ...p, traits: [] }} dark compact />
-                                    {x.tagText && wpx > 40 && <span style={{ alignSelf: "start", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 9, fontWeight: 900, color: "#fff", background: x.seg === "weaknesses" ? "#d23c3c" : "#1e9e57", borderRadius: 3, padding: "1px 5px" }}>{x.seg === "weaknesses" ? "✕" : "✓"} {x.tagText.toUpperCase()}</span>}
-                                    {p.traits.length > 0 && wpx > 60 && (
-                                      <span style={{ display: "flex", gap: 3, overflow: "hidden", whiteSpace: "nowrap" }}>
-                                        {p.traits.map((tr) => <span key={tr} style={{ flexShrink: 0, fontSize: 9, fontWeight: 800, color: "#cfe0f5", background: "rgba(255,255,255,0.14)", borderRadius: 3, padding: "1px 5px" }}>{tr}</span>)}
-                                      </span>
-                                    )}
-                                    <span style={{ fontSize: 9, fontWeight: 800, color: "rgba(255,255,255,0.55)" }}>{(x.end - x.start).toFixed(1)}s{x.overlay?.kind && x.overlay.kind !== "none" ? " · ●" : ""}{(x.fx || []).length ? ` · ✎${x.fx.length}` : ""}</span>
-                                  </div>
-                                )}
-                                {!loop && x.end > secEnd(x.seg) + 0.01 && (
-                                  <div title={`Runs ${(x.end - Math.max(x.start, secEnd(x.seg))).toFixed(1)}s into the next section`}
-                                    style={{ position: "absolute", top: 0, bottom: 0, right: 0, left: Math.max(0, (secEnd(x.seg) - x.start) * pps), pointerEvents: "none", borderLeft: "2px solid #ff6b5b",
-                                      background: "repeating-linear-gradient(135deg, rgba(255,90,79,0.42) 0 6px, rgba(255,90,79,0.14) 6px 12px)" }} />
-                                )}
-                                {!loop && handle("in")}
-                                {!loop && handle("out")}
-                              </div>
-                            );
-                          })}
-                          {/* The face cam, thin, for context. */}
-                          {spans.map((c, i) => (
-                            <div key={`f-${c.id}`} style={{ position: "absolute", left: c.start * pps, width: Math.max(2, (c.end - c.start) * pps - 2), top: 132, height: 12, borderRadius: 3, background: i % 2 ? "#0e7490" : "#14a3c2", opacity: 0.7, pointerEvents: "none" }} />
-                          ))}
-                          {/* Where a dragged play lands. */}
-                          {dropAt && <div style={{ position: "absolute", left: dropAt.x * pps - 2, top: 50, height: 80, width: 4, borderRadius: 2, background: UI_GOLD, pointerEvents: "none" }} />}
-                          <div style={{ position: "absolute", left: t * pps - 1, top: 0, height: 150, width: 2, background: "#ff5a4f", pointerEvents: "none" }}>
-                            <div style={{ position: "absolute", top: 0, left: -6, width: 14, height: 10, background: "#ff5a4f", clipPath: "polygon(0 0, 100% 0, 50% 100%)" }} />
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </div>
-              )}
-            </>
+          ) : null}
+    </>
+  );
+  return (
+    <div ref={rootRef} style={{ display: "grid", gap: 12, position: "relative", ...(spread ? { width: spread.width, marginLeft: spread.left } : null) }}>
+      {popOpen && tab === "plays" && (
+        <PopWindow name="wd-breakdown-edit" title={`${bd.first} ${bd.last} · Edit`} onWin={setPopWin} onClose={() => setPopOpen(false)}>
+          <div style={{ display: "grid", gap: 8, padding: 10 }}>{editBlock}</div>
+        </PopWindow>
+      )}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ fontSize: 18, fontWeight: 900, color: "#1d2433" }}>Edit · {bd.first} {bd.last}</div>
+        <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: 10, background: "#eef2f7" }}>
+          {TABS.map(([k, l]) => (
+            <button key={k} type="button" onClick={() => { if (k === "script" || k === "record") { faceRef.current?.pause(); setPlaying(false); } if (k === "record") setRecSeen(true); setTab(k); }}
+              style={{ border: "none", borderRadius: 8, padding: "6px 14px", fontWeight: 900, fontSize: 13, cursor: "pointer", background: tab === k ? UI_BLUE : "transparent", color: tab === k ? "#fff" : "#1d2433" }}>{l}</button>
+          ))}
+        </div>
+        <span style={{ flex: 1 }} />
+        {tab === "plays" && <button type="button" style={btn(popOpen)} onClick={() => setPopOpen((x) => !x)} title="The preview, the play editor and the timeline in their own window">{popOpen ? "Close the pop-out" : "Editor pop-out ↗"}</button>}
+        <button type="button" style={btn(refOpen)} onClick={() => setRefOpen((o) => !o)} title="His stats and his team in their own window — keep it beside the script">{refOpen ? "Close pop-out" : "Stats pop-out ↗"}</button>
+        {onClose && <button type="button" style={btn(false)} onClick={onClose}>Back to the graphics</button>}
+        {refOpen && <ReferencePopout bd={bd} statOpts={statOpts} players={players} onClose={(why) => { setRefOpen(false); if (why === "blocked") setMsg("The browser blocked the pop-out — allow pop-ups for this site."); }} />}
+      </div>
+
+      {tab === "script" && <ScriptEditor onPopout={() => setRefOpen(true)} popoutOpen={refOpen} bd={bd} segs={segs} times={{ ...times, ...(bd.times || {}) }} recorded={clips.length ? recorded : null} gradeText={gradeText} reference={scriptReference} />}
+
+      {/* Record: its own page (kept mounted once opened — the camera stays warm, a take keeps going). */}
+      {recSeen && (
+        <div style={{ display: tab === "record" ? "block" : "none" }}>
+          <FaceRecorder bd={bd} drop={scriptDrop} access={access} onAllowFolder={allowFolder} parts={scriptPartsList} text={scriptTxt || {}}
+            active={tab === "record"} redoReq={redoReq} onRecording={setRecOn} liveOpen={liveOpen} onOpenEditor={() => setLiveOpen(true)} />
+        </div>
+      )}
+      {liveOpen && (
+        <LiveEditor faceOnly drop={scriptDrop} who={who} recording={recOn} onRerecord={rerecord}
+          onClose={(why) => { setLiveOpen(false); if (why === "blocked") setMsg("The pop-up was blocked — allow pop-ups for this site, then ✂ Live Editor again."); }} />
+      )}
+
+      <div style={{ display: tab === "script" || tab === "record" ? "none" : "grid", gap: 12 }}>
+      {tab === "plays" && (
+        <div style={box}>
+          <div style={head}>Film · his plays from the Film Manager</div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
+            {raw === null ? "Loading his plays…" : !plays.length ? "No plays of his in the Film Manager yet — cut or import them there (Import from Premiere)."
+              : <>{plays.length} plays · <b style={{ color: WASHED }}>{washedCount} washed</b> · <b style={{ color: UNWASHED }}>{plays.length - washedCount} not washed</b></>}
+          </div>
+          {est && (
+            <div style={{ fontSize: 12, fontWeight: 800, color: "#6d28d9", background: "#f5f0ff", border: "1px solid #e6dcfb", borderRadius: 8, padding: "6px 10px" }}>
+              No face cam yet — the sections are timed from the script ({clock(duration).replace(/\.\d$/, "")} at 150 words a minute{segKeys.some((k) => !estSecs[k].scripted) ? `; ${segKeys.filter((k) => !estSecs[k].scripted).map(segLabel).join(", ")} not scripted yet, so their usual length` : ""}).
+              Put in as many plays as you like — what runs over is shaded. Once the face cam is in, set the sections and the plays fall in place.
+            </div>
           )}
+          {cloud && <div style={{ fontSize: 11, fontWeight: 700, color: cloud === "cloud" ? "#15803d" : "#b7791f" }}>{cloud === "cloud" ? "Plays saved to the cloud — they'll be here on any computer." : "Plays saved on this computer only — the cloud refused (deploy the Firestore rules)."}</div>}
+          {access !== "granted" ? (
+            <button type="button" style={{ ...btn(true), justifySelf: "start" }} onClick={allowFolder}>{root ? `Allow the film folder (${root.name})` : "Choose the film folder"}</button>
+          ) : (
+            <div style={{ fontSize: 12, fontWeight: 700, color: missing.length ? "#a52a1e" : "#15803d" }}>
+              Film folder: {root?.name} · {Object.values(files).filter(Boolean).length} of {gameIds ? gameIds.split("|").length : 0} games found{missing.length ? ` · ${missing.length} used here not found` : ""}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div style={{ display: "grid", gridTemplateColumns: tab === "plays" ? "minmax(300px, 380px) minmax(0, 1fr) 380px" : "minmax(0, 1fr) 380px", gap: 12, alignItems: "start" }}>
+        {/* His plays: the left column (user, 2026-12-08: "it is supposed to be on the left"). */}
+        {tab === "plays" && (
+          <div style={{ position: "sticky", top: 8, maxHeight: "calc(100vh - 16px)", overflowY: "auto", display: "grid", gap: 8, alignContent: "start" }}>{hisPlaysBox}</div>
+        )}
+        {/* Preview + transport + timeline */}
+        <div style={{ display: "grid", gap: 8 }}>
+          <video ref={trimRef} muted playsInline preload="auto" style={{ display: "none" }} />
+          <video ref={filmA} muted playsInline preload="auto" style={{ display: "none" }} />
+          <video ref={filmB} muted playsInline preload="auto" style={{ display: "none" }} />
+          {popOpen && tab === "plays" ? (
+            <div style={{ ...box, fontSize: 13, fontWeight: 800, color: "#5b6b84" }}>
+              The preview, the play editor and the timeline are in the pop-out window.
+              <button type="button" style={{ ...btn(false), justifySelf: "start" }} onClick={() => { setPopOpen(false); }}>Bring them back here</button>
+            </div>
+          ) : editBlock}
 
           {/* Export */}
           <div style={{ ...box, gridTemplateColumns: "1fr auto", alignItems: "center" }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
-              {prog ? `${prog.status}` : `5 · Export: 1080p · ${EXPORT.fps} fps · H.264 ${EXPORT.videoBitrate / 1e6} Mbps + AAC, rendered on this computer and saved where you choose. Washed plays export washed.`}
+              {prog ? `${prog.status}` : `5 · Export: 1080p · ${fps} fps · H.264 ${EXPORT.videoBitrate / 1e6} Mbps + AAC, rendered on this computer and saved where you choose. Washed plays export washed.`}
               {prog && <div style={{ height: 6, background: "#eef2f7", borderRadius: 3, marginTop: 6 }}><div style={{ height: 6, width: `${(prog.i / prog.n) * 100}%`, background: UI_BLUE, borderRadius: 3 }} /></div>}
             </div>
             {prog ? <button type="button" style={btn(false)} onClick={() => { cancelRef.current = true; }}>Cancel</button>
-              : <button type="button" style={btn(true)} onClick={doExport} disabled={!faceReady || !marks} title={faceReady ? "" : "Record the face cam first"}>Export MP4</button>}
+              : (
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <div style={{ display: "flex", gap: 2, padding: 2, borderRadius: 8, background: "#eef2f7" }} title="Frames a second — 60 is smoother (the graphics, 60 fps film); 30 exports about twice as fast. The Record page's camera asks for the same.">
+                    {FPS_CHOICES.map((f) => (
+                      <button key={f} type="button" onClick={() => { setExportFps(f); setFps(f); }}
+                        style={{ border: "none", borderRadius: 6, padding: "5px 9px", fontSize: 11, fontWeight: 900, cursor: "pointer", background: fps === f ? UI_BLUE : "transparent", color: fps === f ? "#fff" : "#5b6b84" }}>{f} fps</button>
+                    ))}
+                  </div>
+                  <button type="button" style={btn(true)} onClick={doExport} disabled={!faceReady || !marks} title={faceReady ? "" : "Record the face cam first"}>Export MP4</button>
+                </div>
+              )}
           </div>
           {msg && <div style={{ fontSize: 13, fontWeight: 800, color: "#1d2433" }}>{msg}</div>}
         </div>
 
-        {/* Face cam tab: the takes, the sections. Plays tab: plays in sections, his plays. */}
-        <div style={{ display: "grid", gap: 10 }}>
+        {/* Face cam tab: the takes, the sections. Plays tab: plays in sections, his plays.
+            Its own scroll (user, 2026-12-08: "the right section needs to be scrollable"). */}
+        <div style={{ display: "grid", gap: 10, alignContent: "start", position: "sticky", top: 8, maxHeight: "calc(100vh - 16px)", overflowY: "auto", paddingRight: 4 }}>
           {tab === "facecam" && (
           <div style={{ ...box, border: dropOver ? "1px dashed #0e7490" : "1px solid #e3e8ef", background: dropOver ? "#f0fafc" : "#fff" }}
             onDragOver={(e) => { e.preventDefault(); setDropOver(true); }} onDragLeave={() => setDropOver(false)} onDrop={onDrop}>
@@ -2319,7 +2870,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                     <span style={{ flex: 1, textTransform: "uppercase" }}>{o.reveal ? `↳ Reveal ${o.reveal}` : segLabel(o.seg)}</span>
                     {pins[o.id] == null ? (
                       <>
-                        <span style={{ fontSize: 11, fontWeight: 800, color: "#9aa5b5" }}>not pinned</span>
+                        <span style={{ fontSize: 11, fontWeight: 800, color: "#9aa5b5" }}>{o.reveal && marks?.[o.id] != null ? `auto ${clock(marks[o.id])}` : "not pinned"}</span>
                         <button type="button" style={{ ...mini, background: UI_BLUE, border: `1px solid ${UI_BLUE}`, color: "#fff" }} onClick={() => setMark(o.id, faceRef.current?.currentTime ?? t)} title="This section starts at the playhead">📍 Pin here</button>
                       </>
                     ) : (
@@ -2372,6 +2923,24 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           </div>
           )}
           {tab === "plays" && (<>
+          {reveals > 0 && marks && (
+            <div style={box}>
+              <div style={head}>Graphics · the verdict's reveals</div>
+              {revealIds.map((id, i) => (
+                <div key={id} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 800 }}>
+                  <span style={{ color: UI_GOLD }}>◆</span>
+                  <span style={{ flex: 1, textTransform: "uppercase" }}>{revealName(i + 1)}</span>
+                  {revealAuto[id] && <span style={{ fontSize: 10, fontWeight: 900, color: "#9aa5b5" }}>AUTO</span>}
+                  <button type="button" style={mini} onClick={() => setReveal(id, marks[id] - 0.5)}>−½</button>
+                  <button type="button" style={{ ...mini, minWidth: 56, fontVariantNumeric: "tabular-nums" }} onClick={() => seek(marks[id])} title="Jump here">{clock(marks[id])}</button>
+                  <button type="button" style={mini} onClick={() => setReveal(id, marks[id] + 0.5)}>+½</button>
+                  <button type="button" style={mini} onClick={() => setReveal(id, faceRef.current?.currentTime ?? t)} title="Reveal it at the playhead">Here</button>
+                  {!revealAuto[id] && <button type="button" style={mini} onClick={() => unpin(id)} title="Back to auto (spread through the verdict)">Auto</button>}
+                </div>
+              ))}
+              <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Not timed = AUTO: spread through the verdict after it comes in. Drag a ◆ on the timeline (or Here at the playhead) to set it; each stays inside the verdict, in order. Faint bars = how long each graphic takes to come in.</div>
+            </div>
+          )}
 
           <div style={box}>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -2391,7 +2960,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                     <span style={{ flex: 1, textTransform: "uppercase" }}>{segLabel(k)}</span>
                     {marks && <span style={{ color: fitOf[k]?.over > 0.05 ? "#a52a1e" : f.len >= f.span || loop ? "#5b6b84" : "#b7791f" }}>{Math.round(f.len)}s of film / {Math.round(f.span)}s{est ? " est." : ""}{fitOf[k]?.over > 0.05 ? ` · +${fitOf[k].over.toFixed(1)}s over` : ""}</span>}
                   </div>
-                  {!list.length && <div style={{ fontSize: 11, fontWeight: 700, color: "#9aa5b5" }}>No plays — add from his plays below.</div>}
+                  {!list.length && <div style={{ fontSize: 11, fontWeight: 700, color: "#9aa5b5" }}>No plays — add from his plays.</div>}
                   {tagsOn(k) && list.length > 0 && (() => {
                     // The tags this section shows, in order (back-to-back plays with the same one keep it up).
                     const runs = (assignFx[k] || []).map((x) => x.tagText).filter((t, j, a) => t && t !== a[j - 1]);
@@ -2430,6 +2999,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                         </div>
                         <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
                           <WashButton washed={washed} onClick={() => startWash(p.id, k)} />
+                          <button type="button" style={{ ...mini, flexShrink: 0, fontWeight: 900, ...(preview?.id === p.id ? { background: UI_BLUE, borderColor: UI_BLUE, color: "#fff" } : {}) }} onClick={() => (preview?.id === p.id ? stopPreview() : startPreview(p.id, k, { in: it.in, out: it.out }))} title="Play it in the preview, in the section's film window">{preview?.id === p.id ? "■ Stop" : "▶ Preview"}</button>
                           <select value={ov.kind} style={{ ...field, padding: "2px 5px", fontSize: 11 }} onChange={(e) => editItem(k, i, (x) => ({ ...x, overlay: { ...(x.overlay || {}), kind: e.target.value } }))}>
                             {OVERLAYS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                           </select>
@@ -2477,52 +3047,6 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
             </select>
           </div>
 
-          {/* Every play of his — washed or not, at a glance. */}
-          <div style={box}>
-            <div style={head}>{owners ? "Their plays" : "His plays"} · {plays.length}</div>
-            {owners && (
-              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
-                {[["auto", `${segLabel(addTo)}'s`], ["all", "Everyone"], ...Object.values(ownerByKey).map((o) => [o.key, `${o.first || ""} ${o.last || ""}`.trim() || o.key])].map(([k, l]) => {
-                  const n = k === "auto" ? null : k === "all" ? plays.length : plays.filter((p) => p.owner === k).length;
-                  const on = ownF === k;
-                  if (k === "auto" && !owners[addTo]) return null;
-                  return <button key={k} type="button" onClick={() => setOwnF(k)} title={k === "auto" ? "Follows the Add to section's player" : undefined}
-                    style={{ ...mini, ...(on ? { background: "#1d2433", borderColor: "transparent", color: "#fff" } : {}) }}>{l}{n != null ? ` ${n}` : ""}</button>;
-                })}
-              </div>
-            )}
-            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
-              {[["all", `All ${ownPlays.length}`], ["washed", `Washed ${ownPlays.filter((p) => p.keys.length).length}`], ["unwashed", `Not washed ${ownPlays.filter((p) => !p.keys.length).length}`]].map(([k, l]) => (
-                <button key={k} type="button" onClick={() => setBinF(k)}
-                  style={{ ...mini, ...(binF === k ? { background: k === "unwashed" ? UNWASHED : k === "washed" ? WASHED : "#1d2433", borderColor: "transparent", color: "#fff" } : {}) }}>{l}</button>
-              ))}
-              <span style={{ flex: 1 }} />
-              <span style={{ fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>Add to</span>
-              <select value={addTo} onChange={(e) => setAddTo(e.target.value)} style={{ ...field, padding: "2px 5px", fontSize: 11 }}>
-                {segKeys.filter((k) => !segOf(k).noFilm).map((k) => <option key={k} value={k}>{segLabel(k)}</option>)}
-              </select>
-            </div>
-            <div style={{ display: "grid", gap: 4, maxHeight: 420, overflowY: "auto" }}>
-              {bin.map((p) => {
-                const washed = p.keys.length > 0;
-                return (
-                  <div key={p.id} draggable onDragStart={(e) => startDrag(e, { play: p.id })} onDragEnd={endDrag} title="Drag into a section (or onto the timeline)"
-                    style={{ cursor: "grab", display: "flex", gap: 6, alignItems: "center", padding: "5px 6px", borderRadius: 6, background: washing?.id === p.id ? "#fff8ea" : "#f6f8fb", borderLeft: `4px solid ${washed ? WASHED : UNWASHED}` }}>
-                    <span style={{ fontSize: 11, fontWeight: 900, color: "#7a8597", width: 22, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{playNo[p.id]}</span>
-                    <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 2 }}>
-                      <span title={p.name}><PlayTag p={p} /></span>
-                      <span style={{ display: "flex", gap: 4, alignItems: "center", fontSize: 10, fontWeight: 700, color: "#7a8597" }}>
-                        {(p.out - p.in).toFixed(1)}s{used[p.id] ? ` · used ×${used[p.id]}` : ""}
-                      </span>
-                    </div>
-                    <WashButton washed={washed} onClick={() => startWash(p.id, addTo)} />
-                    <button type="button" style={{ ...mini, background: UI_BLUE, borderColor: UI_BLUE, color: "#fff" }} onClick={() => addPlay(addTo, p.id)} title={`Add to ${segLabel(addTo)}`}>+ Add</button>
-                  </div>
-                );
-              })}
-              {raw !== null && !bin.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#9aa5b5" }}>{plays.length ? "None here." : "No plays yet."}</div>}
-            </div>
-          </div>
           </>)}
         </div>
       </div>

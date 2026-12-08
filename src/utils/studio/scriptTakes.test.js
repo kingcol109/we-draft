@@ -1,4 +1,4 @@
-import { addPartTake, partClip, sectionStarts } from "./scriptTakes";
+import { addPartTake, partClip, partClips, sectionStarts } from "./scriptTakes";
 
 const T = (n, part, dur = 10, extra = {}) => ({ stem: `D Portal Breakdown take ${n}`, n, film: `D Portal Breakdown take ${n}.mp4`, dur, log: { part, partLabel: `Label ${part}`, events: [], ...extra } });
 const ORDER = ["intro", "background", "strengths", "strengths:Touch", "weaknesses"];
@@ -44,4 +44,15 @@ test("sectionStarts: where each section's first clip starts", () => {
   ["intro", "background", "strengths", "strengths:Touch"].forEach((p, i) => { e = addPartTake(e, T(i + 1, p, 10), ORDER); });
   const seg = { intro: "intro", background: "background", strengths: "strengths", "strengths:Touch": "strengths" };
   expect(sectionStarts(e.clips, seg)).toEqual({ intro: 0, background: 10, strengths: 20 });
+});
+
+test("partClips: a rolled-on take splits at each roll, back to back in the one file", () => {
+  const t = T(9, "weaknesses", 20, { partLabel: "Pocket", events: [{ t: 0, type: "start" }, { t: 7317, type: "part", part: "weaknesses:Exp", partLabel: "Experience" }, { t: 20000, type: "stop" }] });
+  const cs = partClips(t);
+  expect(cs.map((c) => [c.part, c.in, c.out, c.name])).toEqual([["weaknesses", 0, 7.317, "Pocket"], ["weaknesses:Exp", 7.317, 20, "Experience"]]);
+  expect(new Set(cs.map((c) => c.id)).size).toBe(2);
+  let e = addPartTake({ v: 1, clips: [] }, T(1, "intro"), ORDER);
+  e = addPartTake(e, t, [...ORDER, "weaknesses:Exp"]);
+  expect(parts(e)).toEqual(["intro", "weaknesses", "weaknesses:Exp"]);
+  expect(addPartTake(e, t, ORDER)).toBe(e); // already in
 });

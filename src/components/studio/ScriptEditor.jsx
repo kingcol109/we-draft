@@ -3,12 +3,12 @@
 // The Script tab of the EDIT studio (user, 2026-11-28): the video's script,
 // laid out by its sections (the same sections as the graphics and chapters).
 // Type each section's script under its title — strengths and weaknesses
-// get a box per trait. His stats and background sit beside it for
+// open with their own box, then the sections you add and name under them. His stats and background sit beside it for
 // reference. The length is estimated at 150 words a minute: each box, a
 // subtotal per section, and the whole video at the bottom (it updates as
 // you type). Saves itself (utils/studio/script.js).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { loadScript, mmss, noteId, saveScript, scriptParts, scriptText, scriptTotals, WPM } from "../../utils/studio/script";
+import { loadScript, mmss, noteId, saveScript, scriptParts, scriptText, scriptTotals, subKey, subParts, SUB_SEGS, WPM } from "../../utils/studio/script";
 
 const UI_BLUE = "#0055a5";
 const UI_GOLD = "#f6a21d";
@@ -76,15 +76,36 @@ export default function ScriptEditor({ bd, segs, times = {}, recorded = null, gr
     saveScript(bd, t).then(setState);
   };
   useEffect(() => () => { clearTimeout(timer.current); flush(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const edit = (id, v) => {
+  // patch: { id: value } (undefined drops a key).
+  const editMany = (patch) => {
     setText((old) => {
-      const next = { ...(old || {}), [id]: v };
+      const next = { ...(old || {}), ...patch };
+      Object.keys(patch).forEach((k) => { if (patch[k] === undefined) delete next[k]; });
       pending.current = next;
       return next;
     });
     setState("saving");
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, 900);
+  };
+  const edit = (id, v) => editMany({ [id]: v });
+
+  // Strengths / weaknesses: the sections added under the section's own box (user, 2026-12-08).
+  const subs = (segKey) => subParts(segKey, text);
+  const setSubs = (segKey, list, extra = {}) => editMany({ [subKey(segKey)]: list, ...extra });
+  const addSub = (segKey, label = "") => setSubs(segKey, [...subs(segKey), { id: `${segKey}:s${Date.now().toString(36)}`, label }]);
+  const renameSub = (segKey, id, label) => setSubs(segKey, subs(segKey).map((x) => (x.id === id ? { ...x, label } : x)));
+  const moveSub = (segKey, id, d) => {
+    const l = [...subs(segKey)];
+    const i = l.findIndex((x) => x.id === id);
+    const j = i + d;
+    if (i < 0 || j < 0 || j >= l.length) return;
+    [l[i], l[j]] = [l[j], l[i]];
+    setSubs(segKey, l);
+  };
+  const removeSub = (segKey, id) => {
+    if (String(text?.[id] || "").trim() && !window.confirm("Remove this section and its script?")) return;
+    setSubs(segKey, subs(segKey).filter((x) => x.id !== id), { [id]: undefined, [noteId(id)]: undefined });
   };
 
   const totals = useMemo(() => scriptTotals(segs, bd, text || {}), [segs, bd, text]);
@@ -114,7 +135,11 @@ export default function ScriptEditor({ bd, segs, times = {}, recorded = null, gr
         {segs.map((seg, i) => {
           const tot = totals.sections[i];
           const color = SEG_COLORS[i % SEG_COLORS.length];
-          const parts = scriptParts(seg, bd);
+          const parts = scriptParts(seg, bd, text);
+          const canAdd = SUB_SEGS.includes(seg.key);
+          // His traits on that list not used as a section name yet — one click adds one.
+          const named = new Set(subs(seg.key).map((x) => String(x.label || "").trim().toLowerCase()));
+          const ideas = canAdd ? (bd?.[seg.key] || []).map((tr) => String(tr.title || "").trim()).filter((tr) => tr && !named.has(tr.toLowerCase())) : [];
           return (
             <div key={seg.key} style={{ display: "grid", gap: 8, padding: 14, border: "1px solid #e3e8ef", borderLeft: `5px solid ${color}`, borderRadius: 10, background: focus === seg.key ? "#fbfcfe" : "#fff" }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
@@ -126,7 +151,17 @@ export default function ScriptEditor({ bd, segs, times = {}, recorded = null, gr
                 const pt = tot.parts.find((x) => x.id === p.id);
                 return (
                   <div key={p.id} style={{ display: "grid", gap: 4, paddingLeft: p.label ? 12 : 0, borderLeft: p.label ? "2px solid #edf0f5" : "none" }}>
-                    {p.label && (
+                    {p.label && p.sub && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <input value={subs(seg.key).find((x) => x.id === p.id)?.label ?? p.label} placeholder="Name this section…" onChange={(e) => renameSub(seg.key, p.id, e.target.value)}
+                          onFocus={() => setFocus(seg.key)} style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 900, color: INK, border: "1px solid transparent", borderBottom: "1px dashed #cfd7e3", borderRadius: 4, padding: "3px 6px", background: "transparent" }} />
+                        <Time sec={(pt.words / WPM) * 60} words={pt.words} />
+                        <button type="button" style={{ ...mini, padding: "1px 7px" }} onClick={() => moveSub(seg.key, p.id, -1)} title="Up">↑</button>
+                        <button type="button" style={{ ...mini, padding: "1px 7px" }} onClick={() => moveSub(seg.key, p.id, 1)} title="Down">↓</button>
+                        <button type="button" style={{ ...mini, padding: "1px 7px", color: "#a52a1e" }} onClick={() => removeSub(seg.key, p.id)} title="Remove this section">✕</button>
+                      </div>
+                    )}
+                    {p.label && !p.sub && (
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span style={{ fontSize: 13, fontWeight: 900, color: INK, flex: 1 }}>{p.key && <span style={{ color: UI_GOLD }} title="Key trait">★ </span>}{p.label}</span>
                         <Time sec={(pt.words / WPM) * 60} words={pt.words} />
@@ -142,6 +177,13 @@ export default function ScriptEditor({ bd, segs, times = {}, recorded = null, gr
                   </div>
                 );
               })}
+              {canAdd && (
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <button type="button" style={{ ...mini, background: color, border: `1px solid ${color}`, color: "#fff" }} onClick={() => addSub(seg.key)}>+ Add section</button>
+                  {ideas.length > 0 && <span style={{ fontSize: 11, fontWeight: 800, color: SOFT }}>or one of his:</span>}
+                  {ideas.map((tr) => <button key={tr} type="button" style={{ ...mini, fontSize: 11, padding: "2px 8px", color }} onClick={() => addSub(seg.key, tr)}>+ {tr}</button>)}
+                </div>
+              )}
               <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, paddingTop: 6, borderTop: "1px dashed #e3e8ef" }}>
                 <span style={{ fontSize: 11, fontWeight: 900, color: SOFT, textTransform: "uppercase" }}>{seg.label} subtotal</span>
                 <Time sec={tot.sec} words={tot.words} strong />

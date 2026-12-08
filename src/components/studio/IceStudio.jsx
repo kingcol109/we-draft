@@ -21,7 +21,8 @@
 // frame rather than blanking while one seeks.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { filmAt } from "../../utils/studio/timeline";
-import { drawCover, exportMp4, EXPORT } from "../../utils/studio/exportMp4";
+import { drawCover, exportMp4 } from "../../utils/studio/exportMp4";
+import { getExportFps } from "../../utils/studio/exportFps";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../firebase";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
@@ -811,7 +812,7 @@ export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, f
           )}
           <div style={{ ...box, gridTemplateColumns: "1fr auto", alignItems: "center" }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
-              {prog ? prog.status : `Export: 1080p · ${EXPORT.fps} fps · H.264${music ? " + the music (AAC)" : ", no sound"} — rendered on this computer, saved where you choose.`}
+              {prog ? prog.status : `Export: 1080p · ${getExportFps()} fps · H.264${music ? " + the music (AAC)" : ", no sound"} — rendered on this computer, saved where you choose.`}
               {prog && <div style={{ height: 6, background: "#eef2f7", borderRadius: 3, marginTop: 6 }}><div style={{ height: 6, width: `${(prog.i / prog.n) * 100}%`, background: UI_BLUE, borderRadius: 3 }} /></div>}
             </div>
             {prog ? <button type="button" style={btn(false)} onClick={() => { cancelRef.current = true; }}>Cancel</button>
