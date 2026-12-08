@@ -289,7 +289,8 @@ function contain(ctx, img, x, y, w, h, a = 1, middle = true) {
   const dw = img.width * s;
   const dh = img.height * s;
   ctx.save();
-  ctx.globalAlpha = a;
+  // Times the fade it's drawn under (user, 2026-12-07: the name tag's logo hung on after the rest faded).
+  ctx.globalAlpha *= a;
   ctx.drawImage(img, x + (w - dw) / 2, middle ? y + (h - dh) / 2 : y + h - dh, dw, dh);
   ctx.restore();
 }
@@ -424,10 +425,6 @@ export const ANIM_HOLD = 0.5;
 
 const fullName = (bd) => `${bd.first || ""} ${bd.last || ""}`.trim().toUpperCase();
 const traitList = (bd, seg) => (bd[seg] || []).filter((x) => String(x.title || "").trim());
-const keyTraits = (bd) => [
-  ...traitList(bd, "strengths").filter((x) => x.key).map((x) => ["check", GREEN, x.title]),
-  ...traitList(bd, "weaknesses").filter((x) => x.key).map((x) => ["cross", RED, x.title]),
-];
 const verdictShown = (bd) => VERDICT_ITEMS.map(([k]) => k).filter((k) => bd.verdict?.[k] !== false);
 const compLine = (c) => (c?.year ? `${c.year} DRAFT · ${c.round ? `RD ${c.round}, PICK ${c.pick}` : "UNDRAFTED"}` : "");
 const playerUrl = (bd) => (bd.slug ? `we-draft.com/player/${bd.slug}` : "we-draft.com");
@@ -506,9 +503,9 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   const tileLogo = portalOn && bd.toSchool ? toLogoDark || logo : reaction ? pickLogo || logo : logo;
   // New Team Fit: his new school's room (Transfer Portal team page data).
   const teamFit = portalOn && view.seg === "verdict" ? await teamFitOf(bd).catch(() => null) : null;
-  // The Scouting Card element sits on cream: the school's light-background logo.
-  const logoLight = view.seg === "title" && bd.thumbEl === "card" ? await loadImage(bd.logoLight || bd.logo).catch(() => null) : null;
-  const img = { teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo, logoLight };
+  // The Draft Stage badge's stand-in when his class has no draft logo file.
+  const shield = view.seg === "title" && bd.thumbEl === "card" && !draft ? await loadImage("/logos/nfl-shield.png") : null;
+  const img = { shield, teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
   // Everything loaded — from here the drawing is synchronous, so the theme
   // can't leak into another frame being drawn at the same time.
   // A reaction's thumbnail is in the NFL team's colors.
@@ -565,7 +562,21 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   if (view.seg === "pickgrade") cardPickGrade(ctx, bd, img, tin);
   if (view.seg === "verdict") { if (portalOn) cardTeamFit(ctx, bd, img, tin); else cardVerdict(ctx, bd, view, img, tin); }
   if (view.seg === "community") cardCommunity(ctx, bd, img, tin);
-  drawPanel(ctx, bd, view, img, bt);
+  if (portalOn) drawPanel(ctx, bd, view, img, bt);
+  else if (!view.noSide || zo) {
+    // The side ads at this moment: view.sideLocal from the EDIT studio (its own sections' times),
+    // else where the section sits by its estimated times (the rotation starts after the intro).
+    // view.noSide: the studio draws them live over the frame (sideLayer) — except in the zoom, where
+    // they ride the frame.
+    let local = view.sideLocal;
+    if (local == null) {
+      const start = bar.chapters.find((c) => c.id === view.seg)?.t ?? 0;
+      const len = bar.times[view.seg] || 30;
+      const into = view.anim && view.t != null ? view.t * animSeconds(bd, view.anim) : Math.min(len - 0.5, 1.2 + (view.step || 0) * (len / 6));
+      local = start + into - (bar.chapters[1]?.t ?? 0);
+    }
+    drawSide(ctx, bd, img, local, view.sideLocal == null && !view.anim);
+  }
   // The bottom: the progress bar (its own here; the EDIT studio draws it live — view.scrub — over a
   // clear bottom), else the old tracker + logo (the bar turned off in EDIT).
   if (!view.scrub) {
@@ -601,8 +612,7 @@ export async function drawBreakdown(canvas, bd, view, branding) {
 
 // The cold open (the intro, not a portal's): transparent over the full-screen
 // clip — a soft vignette pulling the eye in, the face cam's thin gold ring,
-// the hook words (a hook thumbnail's) flashed over the first ~2 s, then a
-// name tag sliding in at ~1 s and away by ~5 s. t: the clip's time (0–1 over
+// then a name tag sliding in at ~1 s and away by ~5 s (no hook words). t: the clip's time (0–1 over
 // INTRO_WIDE_S); undefined is the still — just the vignette and the ring.
 function drawColdOpen(ctx, bd, { logo, pickLogo }, t, reaction) {
   const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, W * 0.62);
@@ -619,29 +629,7 @@ function drawColdOpen(ctx, bd, { logo, pickLogo }, t, reaction) {
   frameBox(ctx, FACE_INTRO, GOLD, 4, 14, true);
   const sec = t == null ? Infinity : t * INTRO_WIDE_S;
   const at = (a, b) => (t == null ? 1 : ease(clamp01((sec - a) / (b - a))));
-  // The hook: the thumbnail's words, so the click pays off at once.
-  const hook = bd.thumbMode === "hook" ? hookLines(bd.thumbHook) : [];
-  const hookP = hook.length && t != null ? Math.min(pop(sec, 0, 0.35), 1 - at(1.8, 2.2)) : 0;
-  if (hookP > 0) {
-    let sz = Math.min(190, Math.floor(620 / hook.length));
-    ctx.font = heavy(sz);
-    while (sz > 60 && hook.some((l) => ctx.measureText(l).width > 1400)) { sz -= 4; ctx.font = heavy(sz); }
-    const lh = sz * 0.96;
-    const top = H / 2 - (hook.length * lh) / 2;
-    ctx.save();
-    ctx.globalAlpha *= clamp01(hookP);
-    scaled(ctx, 0.85 + 0.15 * hookP, W / 2, H / 2, () => {
-      ctx.shadowColor = "rgba(0,10,30,0.7)";
-      ctx.shadowBlur = 40;
-      ctx.shadowOffsetY = 10;
-      ctx.fillStyle = "#ffffff";
-      ctx.textAlign = "center";
-      ctx.font = heavy(sz);
-      hook.forEach((l, i) => ctx.fillText(l, W / 2, top + sz * 0.76 + i * lh));
-      ctx.textAlign = "left";
-    });
-    ctx.restore();
-  }
+  // (No hook words over the cold open — user, 2026-12-07.)
   // The name tag, lower left: in at 1 s, out by 5.2 s.
   const p = at(1, 1.45) * (1 - (t == null ? 1 : at(4.8, 5.2)));
   if (p <= 0) return;
@@ -773,14 +761,79 @@ function panelShell(ctx, title, ribbon = GOLD, ribbonInk = NAVY, fill = "#ffffff
   return { x, y: y + (title ? rh : 0), w, h: h - (title ? rh : 0) };
 }
 function drawPanel(ctx, bd, view, img, t) {
-  const seg = view.seg;
-  // (Every intro is full screen now — no panel.) The subscribe pitch sits beside the background card.
-  if (portalMode(bd)) panelPortal(ctx, bd, view, img, t);
-  else if (seg === "background") panelSubscribe(ctx, bd, img, t);
-  else if (seg === "strengths" || seg === "weaknesses") panelList(ctx, bd, seg, view.step, t, view.anim === "swap");
-  else if (seg === "verdict" || seg === "pickgrade") panelKeyTraits(ctx, bd, t);
-  else panelYourTurn(ctx, bd, t);
+  // (Every intro is full screen now — no panel.) A portal's panel is its plugs per section;
+  // everyone else's is the side ads (drawSide).
+  panelPortal(ctx, bd, view, img, t);
   ctx.restore();
+}
+
+// ── The side panel's ads (user, 2026-12-07: "we are no longer showing stats or anything on the
+// sidebar — that will be for ads for things like We-Draft and the YouTube channel") ──
+// A playlist, the same for every player of the tab (config/draftBreakdowns.sideAds.{draft|reaction}):
+// each ad up for its secs, in order, looping from the end of the intro to the end of the video.
+// A new ad wipes down over the last one and builds in (SIDE_ANIM_S).
+export const SIDE_ANIM_S = 2.4;
+const SIDE_WIPE_S = 0.4;
+export const SIDE_KINDS = [["board", "Make your own board"], ["subscribe", "YouTube · Subscribe"], ["site", "We-Draft.com plug"], ["yourturn", "Grade him yourself"]];
+// A color per kind (the side timeline's blocks).
+export const SIDE_COLORS = { board: "#f6a21d", subscribe: "#e02424", site: "#0055a5", yourturn: "#1e9e57" };
+export const SIDE_PRESETS = [
+  { name: "YouTube channel", kind: "subscribe", secs: 30, title: "", line: "" },
+  { name: "Make your own board", kind: "board", secs: 30, url: "WE-DRAFT.COM" },
+  { name: "Draft Sim", kind: "site", secs: 25, lines: ["RUN THE", "DRAFT", "SIM"], small: "MAKE EVERY PICK YOURSELF", url: "WE-DRAFT.COM/DRAFTSIM" },
+  { name: "We-Draft+", kind: "site", secs: 25, lines: ["GET", "WE-DRAFT", "PLUS"], small: "SCOUTING TERMINAL · YOUR OWN GRADES", url: "WE-DRAFT.COM/PLUS" },
+  { name: "Grade him yourself", kind: "yourturn", secs: 25 },
+];
+export const DEFAULT_SIDE_ADS = [{ ...SIDE_PRESETS[0], id: "yt" }, { ...SIDE_PRESETS[1], id: "board" }];
+export const sideAdsOf = (bd) => (Array.isArray(bd?.sideAds) ? bd.sideAds : DEFAULT_SIDE_ADS).filter((a) => a && a.on !== false && Number(a.secs) > 0);
+// The ad up at s seconds into the rotation → { ad, prev, local } (local: seconds it's been up).
+export function sideAdAt(ads, s) {
+  const total = ads.reduce((n, a) => n + Number(a.secs), 0);
+  if (!ads.length || !total) return null;
+  if (s < 0) return { ad: ads[0], prev: null, local: 0 };
+  let u = s % total;
+  for (let i = 0; i < ads.length; i += 1) {
+    const len = Number(ads[i].secs);
+    // The ad before it (to wipe over) — none the very first time up.
+    if (u < len || i === ads.length - 1) return { ad: ads[i], prev: ads.length > 1 && s >= Number(ads[0].secs) ? ads[(i - 1 + ads.length) % ads.length] : null, local: u };
+    u -= len;
+  }
+  return null;
+}
+// One ad in the panel; t: its build (0–1), undefined = built; up: seconds it's been up (its idle
+// motion), undefined = a still. (Each panel leaves its clip on — closed here.)
+function sideAd(ctx, bd, img, ad, t, up) {
+  if (ad.kind === "board") panelBoard(ctx, bd, img, ad, t, up);
+  else if (ad.kind === "subscribe") panelSubscribe(ctx, { ...bd, subTitle: ad.title || bd.subTitle, subLine: ad.line || bd.subLine }, img, t);
+  else if (ad.kind === "yourturn") panelYourTurn(ctx, bd, t);
+  else panelSitePlug(ctx, img, t, (ad.lines || []).filter((l) => String(l || "").trim()).map((l) => String(l).toUpperCase()), String(ad.small || "").toUpperCase(), String(ad.url || "WE-DRAFT.COM").toUpperCase());
+  ctx.restore();
+}
+// The side at `local` seconds into the rotation. still: the ad built (a PNG — no wipe, no build).
+function drawSide(ctx, bd, img, local, still = false) {
+  const hit = sideAdAt(sideAdsOf(bd), local);
+  if (!hit) { panelShell(ctx, null, GOLD, NAVY, DEEP); ctx.restore(); return; }
+  if (still) { sideAd(ctx, bd, img, hit.ad, undefined); return; }
+  const w = hit.prev && hit.local < SIDE_WIPE_S ? ease(hit.local / SIDE_WIPE_S) : 1;
+  if (w < 1) sideAd(ctx, bd, img, hit.prev, undefined, Number(hit.prev.secs));
+  ctx.save();
+  if (w < 1) { ctx.beginPath(); ctx.rect(PANEL.x - 8, PANEL.y - 8, PANEL.w + 16, (PANEL.h + 16) * w); ctx.clip(); }
+  sideAd(ctx, bd, img, hit.ad, Math.min(1, hit.local / SIDE_ANIM_S), hit.local);
+  ctx.restore();
+}
+// The side drawn live over a frame (the EDIT studio's preview + export — the frame itself is drawn
+// with view.noSide): loads what it needs, then draws synchronously at (ctx, seconds into the rotation).
+export async function sideLayer(bd, branding) {
+  await ensureFonts();
+  const [wd, kcs] = await Promise.all([loadImage(WeDraftLogo), loadImage(KingColdLogo)]);
+  const th = reactionMode(bd) ? nflTheme(branding?.[bd.nflTeam]) : SITE;
+  return (ctx, local) => {
+    setTheme(th);
+    ctx.save();
+    ctx.textBaseline = "alphabetic";
+    drawSide(ctx, bd, { wd, kcs }, local);
+    ctx.restore();
+  };
 }
 
 // A portal breakdown's side panel is only plugs (user, 2026-12-02: "we wont use the sides for
@@ -790,10 +843,148 @@ function drawPanel(ctx, bd, view, img, t) {
 function panelPortal(ctx, bd, view, img, t) {
   const seg = view.seg;
   if (seg === "background" || seg === "verdict") panelSubscribe(ctx, bd, img, t);
-  else if (seg === "strengths") panelSitePlug(ctx, img, t, ["EVERY", "TRANSFER", "TRACKED"], "MOVES · RANKINGS · FILM", "WE-DRAFT.COM/PORTAL");
+  else if (seg === "strengths") panelSitePlug(ctx, img, t, ["EVERY", "TRANSFER", "TRACKED"], "MOVES · RANKINGS · TEAM NEEDS", "WE-DRAFT.COM/PORTAL");
   else if (seg === "weaknesses") panelSitePlug(ctx, img, t, ["PLAY THE", "PORTAL", "SIM"], "BUILD YOUR ROSTER · LAND TRANSFERS", "WE-DRAFT.COM/PORTALSIM");
   else panelYourTurn(ctx, bd, t);
 }
+// MAKE YOUR OWN BOARD (user, 2026-12-07: "make it say make your own board … make it look actually
+// enticing"): the site's pitch shown, not told — a mini big board on the panel where HIS row (this
+// video's player) gets picked up and dragged to No. 1, a cursor on it, a gold glow; the headline
+// over it and a pulsing WE-DRAFT.COM · FREE pill under. Built in over t; then the drag replays every
+// BOARD_LOOP s while it's up (up: seconds up; undefined = the still — him at No. 1).
+const BOARD_LOOP = 7;
+function panelBoard(ctx, bd, img, ad, t, up) {
+  const b = panelShell(ctx, null, GOLD, NAVY, DEEP);
+  const cx = b.x + b.w / 2;
+  // A gold glow from the top and a soft one behind the board.
+  const glow = ctx.createRadialGradient(cx, b.y - 40, 10, cx, b.y - 40, b.h * 0.75);
+  glow.addColorStop(0, alpha(GOLD, 0.32));
+  glow.addColorStop(1, alpha(GOLD, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(b.x, b.y, b.w, b.h);
+  // The headline (no We-Draft.com logo over it — user, 2026-12-07; the pill says it).
+  const hy = b.y + 30;
+  scaled(ctx, pop(t, 0.05, 0.3), cx, hy + 40, () => { ctx.fillStyle = "#ffffff"; fit(ctx, "MAKE YOUR", cx, hy + 66, b.w - 40, 78, 30, "center"); });
+  scaled(ctx, pop(t, 0.14, 0.4), cx, hy + 130, () => {
+    ctx.save();
+    ctx.shadowColor = alpha(GOLD, 0.55);
+    ctx.shadowBlur = 26;
+    ctx.fillStyle = GOLD;
+    fit(ctx, "OWN BOARD", cx, hy + 168, b.w - 30, 112, 40, "center");
+    ctx.restore();
+  });
+  // The board: five rows; his is the 4th, dragged up to the top.
+  const rows = 5;
+  const rh = 56;
+  const gap = 9;
+  const top = b.y + 226;
+  const rx = b.x + 22;
+  const rw = b.w - 44;
+  const me = 3;
+  // The drag's progress (0 = his row at No. 4, 1 = at No. 1).
+  // The loop: hold at No. 1, the board fades and resets (him back at No. 4), then the drag again.
+  let d = 1;
+  let ba = 1;
+  if (up != null) {
+    if (up < SIDE_ANIM_S) d = phase(up / SIDE_ANIM_S, 0.55, 0.95);
+    else {
+      const lt = (up - SIDE_ANIM_S) % BOARD_LOOP;
+      if (lt >= 3.5 && lt < 3.9) ba = 1 - (lt - 3.5) / 0.4;
+      else if (lt >= 3.9) { d = phase((lt - 4.6) / 1.8, 0, 1); ba = Math.min(1, (lt - 3.9) / 0.4); }
+    }
+  }
+  const lift = up == null ? 0 : Math.sin(Math.PI * Math.min(1, Math.max(0, d)));
+  // Where each row sits: the others step down as he passes them.
+  const slotOf = (i) => (i === me ? me - me * d : i < me ? i + Math.min(1, Math.max(0, d * me - (me - 1 - i))) : i);
+  const rowY = (slot) => top + slot * (rh + gap);
+  const drawRow = (i, slot, hot) => {
+    const y = rowY(slot);
+    ctx.save();
+    if (hot) { ctx.shadowColor = alpha(GOLD, 0.8); ctx.shadowBlur = 22 + 14 * lift; ctx.shadowOffsetY = 6 + 8 * lift; }
+    else { ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3; }
+    const grow = hot ? 1 + 0.05 * lift : 1;
+    scaled(ctx, grow, rx + rw / 2, y + rh / 2, () => {
+      rr(ctx, rx, y, rw, rh, 10);
+      ctx.fillStyle = hot ? "#ffffff" : "#e9eef6";
+      ctx.fill();
+    });
+    ctx.restore();
+    scaled(ctx, grow, rx + rw / 2, y + rh / 2, () => {
+      // The rank.
+      const rank = Math.round(slot) + 1;
+      rr(ctx, rx + 8, y + 8, 40, rh - 16, 7);
+      ctx.fillStyle = hot ? GOLD : NAVY;
+      ctx.fill();
+      ctx.fillStyle = hot ? NAVY : "#ffffff";
+      fit(ctx, String(rank), rx + 28, y + rh / 2 + 11, 34, 32, 16, "center");
+      if (hot) {
+        ctx.fillStyle = NAVY;
+        fit(ctx, (bd.last || "HIM").toUpperCase(), rx + 60, y + rh / 2 + 12, rw - 140, 34, 16, "left");
+        ctx.fillStyle = alpha(NAVY, 0.6);
+        fit(ctx, String(bd.pos || "").toUpperCase(), rx + rw - 14, y + rh / 2 + 9, 70, 24, 12, "right", (z) => body(z, 800));
+      } else {
+        ctx.fillStyle = "rgba(11,31,58,0.22)";
+        rr(ctx, rx + 60, y + rh / 2 - 9, rw * (0.42 + ((i * 37) % 20) / 100), 9, 4); ctx.fill();
+        ctx.fillStyle = "rgba(11,31,58,0.12)";
+        rr(ctx, rx + 60, y + rh / 2 + 5, rw * 0.26, 7, 3); ctx.fill();
+      }
+    });
+  };
+  ctx.save();
+  ctx.globalAlpha *= ba;
+  for (let i = 0; i < rows; i += 1) {
+    if (i === me) continue;
+    animIn(ctx, stagger(t, i, rows, 0.25, 0.55), 40, 0, () => drawRow(i, slotOf(i), false));
+  }
+  animIn(ctx, stagger(t, me, rows, 0.25, 0.55), 40, 0, () => {
+    drawRow(me, slotOf(me), true);
+    // The cursor on his row while it moves.
+    if (up != null && d > 0.02 && d < 0.98) {
+      const y = rowY(slotOf(me)) + rh * 0.62;
+      const px = rx + rw - 64;
+      ctx.save();
+      ctx.translate(px, y);
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(0, 30); ctx.lineTo(8, 23); ctx.lineTo(14, 36); ctx.lineTo(19, 34); ctx.lineTo(13, 21); ctx.lineTo(23, 21); ctx.closePath();
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#0b1f3a";
+      ctx.lineWidth = 2.5;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
+  ctx.restore();
+  // The pill: WE-DRAFT.COM, FREE on a tag; it pops, then pulses.
+  const ph = 72;
+  const py = b.y + b.h - ph - 26;
+  const beat = up != null && up > SIDE_ANIM_S ? 0.5 + 0.5 * Math.sin(up * 3) : 0;
+  scaled(ctx, pop(t, 0.6, 0.8) * (1 + 0.03 * beat), cx, py + ph / 2, () => {
+    ctx.save();
+    ctx.shadowColor = alpha(GOLD, 0.45 + 0.35 * beat);
+    ctx.shadowBlur = 18 + 18 * beat;
+    rr(ctx, b.x + 22, py, b.w - 44, ph, ph / 2);
+    ctx.fillStyle = GOLD;
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = NAVY;
+    fit(ctx, String(ad.url || "WE-DRAFT.COM").toUpperCase(), cx, py + ph / 2 + 13, b.w - 90, 40, 16, "center");
+    shine(ctx, { x: b.x + 22, y: py, w: b.w - 44, h: ph, r: ph / 2 }, up != null ? ((up % 4) / 1.2) : phase(t, 0.8, 1));
+  });
+  // The FREE tag, tipped on the pill's corner.
+  scaled(ctx, pop(t, 0.75, 0.92), b.x + b.w - 56, py - 6, () => {
+    ctx.save();
+    ctx.translate(b.x + b.w - 56, py - 6);
+    ctx.rotate(0.12);
+    rr(ctx, -44, -20, 88, 40, 8);
+    ctx.fillStyle = "#e02424";
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    fit(ctx, "FREE", 0, 11, 76, 32, 14, "center");
+    ctx.restore();
+  });
+}
+
 // A We-Draft.com plug: the logo, three big lines (the last two in the accent), a small line, the
 // address on an accent pill at the foot. Animated: the lines pop in, the pill pops and shines.
 function panelSitePlug(ctx, { wd }, t, lines, small, url) {
@@ -907,86 +1098,6 @@ function panelSubscribe(ctx, bd, { kcs }, t) {
     ctx.letterSpacing = "2px";
     fit(ctx, "TURN ON NOTIFICATIONS", cx, ny, b.w - 60, 22, 12, "center", (sz) => body(sz, 800));
     ctx.letterSpacing = "0px";
-  });
-}
-
-// Strengths / weaknesses, top down. Animated (the list's clip): the ribbon
-// drops and the traits file in one by one. The weaknesses' clip is the swap
-// from the strengths: they slide out, the red ribbon wipes over the green,
-// then the weaknesses file in.
-function panelList(ctx, bd, seg, step, t, swap) {
-  const items = traitList(bd, seg);
-  const color = seg === "strengths" ? GREEN : RED;
-  const kind = seg === "strengths" ? "check" : "cross";
-  const swapping = swap && t != null;
-  const b = panelShell(ctx, seg === "strengths" ? "STRENGTHS" : "WEAKNESSES", color, "#ffffff", "#ffffff", RIBBON_H, 40, swapping ? 1 : phase(t, 0.08, 0.3));
-  const pad = 16;
-  const rowFor = (list) => Math.min(118, (b.h - pad * 2) / Math.max(list.length, 1));
-  // One trait row (state "all": the list as it holds).
-  const row = (it, i, list, rowColor, rowKind) => {
-    const rh = rowFor(list);
-    const box = { x: b.x + 14, y: b.y + pad + i * rh + 4, w: b.w - 28, h: rh - 8 };
-    const r = Math.min(23, box.h / 2 - 8);
-    const cx = box.x + 24 + r;
-    const cy = box.y + box.h / 2;
-    mark(ctx, rowKind, cx, cy, r, "#ffffff", rowColor);
-    const tx = cx + r + 16;
-    const { size, lines } = wrapFit(ctx, String(it.title).toUpperCase(), box.x + box.w - tx - 12, 38, 22, 2);
-    ctx.fillStyle = INK;
-    const lh = size * 0.95;
-    drawLines(ctx, lines, tx, cy - (lines.length * lh) / 2 - size * 0.06, size, lh);
-  };
-  if (swapping) {
-    // The green ribbon, still over the part the red hasn't wiped yet.
-    const wipe = phase(t, 0.22, 0.45);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(b.x + b.w * wipe, PANEL.y, b.w * (1 - wipe), RIBBON_H);
-    ctx.clip();
-    ctx.fillStyle = GREEN;
-    ctx.fillRect(PANEL.x, PANEL.y, PANEL.w, RIBBON_H);
-    ctx.fillStyle = "#ffffff";
-    fit(ctx, "STRENGTHS", PANEL.x + PANEL.w / 2, PANEL.y + RIBBON_H / 2 + 14, PANEL.w - 40, 40, 18, "center");
-    ctx.restore();
-    // The strengths going out, top first.
-    const out = traitList(bd, "strengths");
-    out.forEach((it, i) => {
-      const gone = phase(t, 0.02 + i * 0.05, 0.22 + i * 0.05);
-      animIn(ctx, 1 - gone, -80, 0, () => row(it, i, out, GREEN, "check"));
-    });
-  }
-  if (!items.length) {
-    if (!swapping || t > 0.5) { ctx.fillStyle = "#9aa4b2"; fit(ctx, "ADD SOME IN THE EDITOR", b.x + b.w / 2, b.y + 70, b.w - 40, 30, 14, "center"); }
-    return;
-  }
-  items.forEach((it, i) => {
-    animIn(ctx, stagger(t, i, items.length, swapping ? 0.36 : 0.22, swapping ? 0.92 : 0.92), 70, 0, () => row(it, i, items, color, kind));
-  });
-  void step;
-}
-
-// Verdict: the key traits, picked by ★ in the editor, top down.
-function panelKeyTraits(ctx, bd, t) {
-  const rows = keyTraits(bd);
-  const b = panelShell(ctx, "KEY TRAITS", GOLD, NAVY, "#ffffff", RIBBON_H, 40, phase(t, 0.08, 0.3));
-  if (!rows.length) {
-    ctx.fillStyle = "#9aa4b2";
-    fit(ctx, "STAR SOME TRAITS", b.x + b.w / 2, b.y + 70, b.w - 40, 30, 14, "center");
-    return;
-  }
-  const pad = 18;
-  const rowH = Math.min(104, (b.h - pad * 2) / rows.length);
-  rows.forEach(([kind, color, title], i) => {
-    const ry = b.y + pad + i * rowH;
-    animIn(ctx, stagger(t, i, rows.length, 0.3, 0.95), 60, 0, () => {
-      if (i) { ctx.fillStyle = "#e3e8ef"; ctx.fillRect(b.x + 24, ry, b.w - 48, 2); }
-      const cy = ry + rowH / 2;
-      mark(ctx, kind, b.x + 46, cy, 20, "#ffffff", color);
-      const { size, lines } = wrapFit(ctx, String(title).toUpperCase(), b.w - 110, 38, 22, 2);
-      ctx.fillStyle = INK;
-      const lh = size * 0.95;
-      drawLines(ctx, lines, b.x + 82, cy - (lines.length * lh) / 2 - size * 0.06, size, lh);
-    });
   });
 }
 
@@ -1344,9 +1455,14 @@ function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogo
     g.addColorStop(0, compTeam.Color1);
     g.addColorStop(1, DEEP);
     ctx.fillStyle = g;
-  } else ctx.fillStyle = alpha("#ffffff", 0.06);
+  } else {
+    // Solid, so the card's stripes don't show through (user, 2026-12-07: no diagonals — cleaner).
+    ctx.fillStyle = DEEP;
+    ctx.fillRect(cx, top, cw, ch);
+    ctx.fillStyle = alpha("#ffffff", 0.06);
+  }
   ctx.fillRect(cx, top, cw, ch);
-  if (open && (look || compTeam)) stripes(ctx, cx, top, cw, ch, 0.06);
+  // (No diagonal stripes on the chips — user, 2026-12-07: cleaner.)
   if (open && key === "comp" && compLogo) animIn(ctx, phase(it, 0.45, 0.8), 0, 0, () => contain(ctx, compLogo, cx - cw * 0.15, top + ch * 0.18, cw * 1.3, ch * 0.75, 0.13));
   ctx.restore();
   ctx.save();
@@ -1722,7 +1838,7 @@ const TEXT_W = 860;
 export const THUMB_ELEMENTS = [
   { key: "", label: "None", tip: "The base thumbnail: school logo | position under the words" },
   { key: "plate", label: "ID Plate", tip: "A PROSPECT BREAKDOWN plate: school logo, position (rank) + school, the NFL Draft logo" },
-  { key: "card", label: "Scouting Card", tip: "A PROSPECT BREAKDOWN index card: the NFL Draft logo in a circle, position and school logo side by side" },
+  { key: "card", label: "Draft Stage", tip: "A big NFL Draft logo badge on a pick bar: ★ DRAFT BREAKDOWN ★ over the school logo and position" },
 ];
 const hexOr = (c, fb) => (isHex(c) ? `#${String(c).trim().replace("#", "")}` : fb);
 // "WR4" when he's on the community board, else "WR".
@@ -1814,86 +1930,109 @@ function drawIdPlate(ctx, bd, x, y, { logo, draft }) {
   return { w, h };
 }
 
-// 2. Scouting Card: a clean index card, tipped a touch — a navy PROSPECT
-// BREAKDOWN header; the NFL Draft logo in a round chip; then position and
-// school side by side (user, 2026-12-04): POSITION over "WR", SCHOOL over
-// his school's logo (its light-background version — the card is cream).
-function drawScoutCardEl(ctx, bd, x, y, { draft, logoLight, logo }) {
-  const w = 760;
-  const hh = 60;
-  const h = 236;
-  ctx.save();
-  ctx.translate(x + w / 2, y + h / 2);
-  ctx.rotate(-0.03);
-  ctx.translate(-w / 2, -h / 2);
-  // The card navy underneath (its tilted top edge stays navy — no cream
-  // flecks along it), the cream body laid over below the header.
-  ctx.save();
-  dropShadow(ctx, 34, 14, 0.5);
-  rr(ctx, 0, 0, w, h, 12);
-  ctx.fillStyle = NAVY;
-  ctx.fill();
-  ctx.restore();
-  ctx.save();
-  rr(ctx, 0, 0, w, h, 12);
-  ctx.clip();
-  ctx.fillStyle = "#fbf8f1";
-  ctx.fillRect(-2, hh + 6, w + 4, h);
-  ctx.fillStyle = GOLD;
-  ctx.fillRect(-2, hh, w + 4, 6);
-  ctx.restore();
-  ctx.fillStyle = "#ffffff";
+// 2. Draft Stage (user, 2026-12-07 — replaced the Scouting Card: "something that graphically has
+// draft vibes while also showing school and position. dont show any kind of ranks"; then: no
+// spotlights, no school name — the logo is enough, the draft logo bigger, "DRAFT BREAKDOWN" on
+// the strip): a big NFL Draft logo badge breaking out of a short pick bar — a gold
+// "★ DRAFT BREAKDOWN ★" strip over his school's logo chip and the position.
+function drawDraftStageEl(ctx, bd, x, y0, { draft, logo, shield }) {
+  const over = 34; // the badge's reach above and below the bar
+  const y = y0 + over;
+  const h = 176;
+  const sh = 50;
+  const bw = 250;
+  const bh = h + over * 2;
+  const bx = x + bw - 40;
+  // How wide the bar runs: the strip's words, or the chip + position, whichever needs more.
+  const r = 46;
+  const pos = String(bd.pos || "POS").toUpperCase();
+  const ps = 86;
+  ctx.font = heavy(ps);
+  const pw = Math.min(ctx.measureText(pos).width, 300);
+  ctx.font = disp(34);
   ctx.letterSpacing = "6px";
-  fit(ctx, EL_HEADER, 28, 45, w - 56, 40, 22, "left", disp);
+  const label = "★  DRAFT BREAKDOWN  ★";
+  const lw = ctx.measureText(label).width;
   ctx.letterSpacing = "0px";
-  // The NFL Draft logo in a round navy chip, a gold ring.
-  const r = 66;
-  const bodyTop = hh + 6;
-  const cy = bodyTop + (h - bodyTop) / 2;
-  const cx = 28 + r;
+  const cx0 = x + bw + 24;
+  const w = Math.max(cx0 + r * 2 + 24 + pw + 34, cx0 + lw + 30) - x;
+  const bar = x + w - bx;
+  // The bar: a white sticker edge and a heavy shadow, so it lifts off the blue (user, 2026-12-07).
+  const EDGE = 7;
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fillStyle = NAVY;
+  dropShadow(ctx, 40, 16, 0.65);
+  rr(ctx, bx - EDGE, y - EDGE, bar + EDGE * 2, h + EDGE * 2, 16 + EDGE);
+  ctx.fillStyle = "#ffffff";
   ctx.fill();
-  ctx.lineWidth = 5;
+  ctx.restore();
+  ctx.save();
+  rr(ctx, bx, y, bar, h, 16);
+  ctx.clip();
+  const g = ctx.createLinearGradient(0, y + sh, 0, y + h);
+  g.addColorStop(0, NAVY);
+  g.addColorStop(1, "#000d1f");
+  ctx.fillStyle = g;
+  ctx.fillRect(bx, y + sh, bar, h - sh);
+  ctx.fillStyle = GOLD;
+  ctx.fillRect(bx, y, bar, sh);
+  ctx.restore();
+  ctx.fillStyle = lum(GOLD) > 0.5 ? NAVY : "#ffffff";
+  ctx.letterSpacing = "6px";
+  fit(ctx, label, cx0, y + sh - 12, x + w - cx0 - 20, 34, 18, "left", disp);
+  ctx.letterSpacing = "0px";
+  // His school's logo chip, then the position.
+  const midY = y + sh + (h - sh) / 2;
+  logoChip(ctx, bd, logo, cx0 + r, midY, r);
+  ctx.fillStyle = highlight();
+  heavyFit(ctx, pos, cx0 + r * 2 + 24, midY + ps * 0.36, 300, ps, 40);
+  ctx.save();
+  rr(ctx, bx, y, bar, h, 16);
+  ctx.lineWidth = 3;
   ctx.strokeStyle = GOLD;
   ctx.stroke();
   ctx.restore();
-  if (draft) contain(ctx, draft, cx - r * 0.72, cy - r * 0.72, r * 1.44, r * 1.44);
-  // Position | school logo, side by side, no labels — each centered in its
-  // half and as big as the half allows (user, 2026-12-04).
-  const left = cx + r + 24;
-  const half = (w - 24 - left) / 2;
-  const bodyH = h - bodyTop;
-  const pcx = left + half / 2;
-  ctx.fillStyle = "#0b1f3a";
-  ctx.textAlign = "center";
-  let ps = 120;
-  const pos = String(bd.pos || "—").toUpperCase();
-  ctx.font = heavy(ps);
-  while (ps > 40 && ctx.measureText(pos).width > half - 36) { ps -= 2; ctx.font = heavy(ps); }
-  ctx.fillText(pos, pcx, cy + ps * 0.36);
-  ctx.textAlign = "left";
-  // The divider.
-  ctx.fillStyle = "rgba(11,31,58,0.14)";
-  ctx.fillRect(left + half - 1, cy - bodyH * 0.32, 3, bodyH * 0.64);
-  // The school's logo, centered in the right half.
-  const sl = logoLight || logo;
-  const lx = left + half + 22;
-  const lw = half - 44;
-  const lh = bodyH - 44;
-  if (sl) contain(ctx, sl, lx, cy - lh / 2, lw, lh);
-  else { ctx.textAlign = "center"; heavyFit(ctx, String(bd.school || "—").toUpperCase(), left + half * 1.5, cy + 14, lw, 40, 18); ctx.textAlign = "left"; }
+  // The draft badge, big, breaking out top and bottom — on its own white edge.
+  ctx.save();
+  dropShadow(ctx, 44, 18, 0.7);
+  rr(ctx, x - EDGE, y0 - EDGE, bw + EDGE * 2, bh + EDGE * 2, 24 + EDGE);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
   ctx.restore();
-  return { w, h };
+  rr(ctx, x, y0, bw, bh, 24);
+  ctx.fillStyle = NAVY;
+  ctx.fill();
+  ctx.save();
+  rr(ctx, x, y0, bw, bh, 24);
+  ctx.clip();
+  const rg = ctx.createRadialGradient(x + bw / 2, y0 + bh * 0.45, 10, x + bw / 2, y0 + bh * 0.45, bh * 0.7);
+  rg.addColorStop(0, alpha(BLUE, 0.9));
+  rg.addColorStop(1, alpha(DEEP, 0));
+  ctx.fillStyle = rg;
+  ctx.fillRect(x, y0, bw, bh);
+  ctx.restore();
+  ctx.save();
+  rr(ctx, x, y0, bw, bh, 24);
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = GOLD;
+  ctx.stroke();
+  ctx.restore();
+  if (draft) contain(ctx, draft, x + 16, y0 + 16, bw - 32, bh - 32);
+  else {
+    // No logo file for his class (public/logos has nfl-draft-2027 only): the NFL shield, DRAFT, the year.
+    const cxb = x + bw / 2;
+    if (shield) contain(ctx, shield, cxb - 46, y0 + 26, 92, 92);
+    ctx.fillStyle = "#ffffff";
+    fit(ctx, "DRAFT", cxb, y0 + 196, bw - 36, 92, 40, "center", disp);
+    if (bd.cls) { ctx.fillStyle = GOLD; ctx.letterSpacing = "4px"; fit(ctx, String(bd.cls), cxb, y0 + 230, bw - 60, 34, 18, "center", disp); ctx.letterSpacing = "0px"; }
+  }
+  return { w, h: bh };
 }
-const ELEMENT_DRAW = { plate: drawIdPlate, card: drawScoutCardEl };
-const ELEMENT_H = { plate: 174, card: 236 };
+const ELEMENT_DRAW = { plate: drawIdPlate, card: drawDraftStageEl };
+const ELEMENT_H = { plate: 174, card: 244 };
 // The corner NFL Draft logo: hidden while an element carries it, unless asked for.
 const cornerDraftOn = (bd) => (bd.thumbCorner != null ? bd.thumbCorner : !ELEMENT_DRAW[bd.thumbEl]);
 
-function drawTitle(ctx, bd, { logo, logoLight, cutout, draft, wd }) {
+function drawTitle(ctx, bd, { logo, cutout, draft, wd, shield }) {
   const g = ctx.createLinearGradient(0, 0, W * 0.7, H);
   g.addColorStop(0, BLUE);
   g.addColorStop(1, DEEP);
@@ -1960,7 +2099,7 @@ function drawTitle(ctx, bd, { logo, logoLight, cutout, draft, wd }) {
   const under = (iy, ih) => {
     if (!el) { info(iy, ih); return; }
     const ey = iy + 10;
-    piece("element", { x, y: ey, h: ELEMENT_H[bd.thumbEl] }, () => el(ctx, bd, x, ey, { logo, logoLight, draft }).w);
+    piece("element", { x, y: ey, h: ELEMENT_H[bd.thumbEl] }, () => el(ctx, bd, x, ey, { logo, draft, shield }).w);
   };
   const hook = bd.thumbMode === "hook" ? hookLines(bd.thumbHook) : [];
   if (hook.length) {
@@ -3898,6 +4037,166 @@ async function portalRecordOf(p) {
 
 // ── The editor ──
 const field = { padding: "6px 9px", border: "1px solid #d5dce6", borderRadius: "6px", fontSize: "13px", fontWeight: 700, width: "100%", boxSizing: "border-box" };
+// The side panel's timeline (user, 2026-12-07: "the sideplug interface is awful it should be similar
+// to how picking plays work in that it is easy to view the timeline"): the video laid out by its
+// sections (their estimated times), the ads as blocks on a lane — the first time through solid (drag one
+// to reorder, drag its right edge to change how long it's up), the loop after it faded. Click the
+// ruler to see that moment on the preview; click an ad to edit it below. Saved for every player of the tab.
+function SideTimeline({ bd, branding, ads, isDefault, onChange, scrub, setScrub }) {
+  const bar = barSetup(bd, branding);
+  const total = Math.max(bar.total, 30);
+  const rot0 = bar.chapters[1]?.t ?? 0;
+  const laneRef = useRef(null);
+  const drag = useRef(null);
+  const [sel, setSel] = useState(0);
+  const on = ads.map((a, i) => ({ a, i })).filter(({ a }) => a.on !== false && Number(a.secs) > 0);
+  const loop = on.reduce((n, { a }) => n + Number(a.secs), 0);
+  const pct = (t) => `${(Math.max(0, Math.min(total, t)) / total) * 100}%`;
+  const secAt = (clientX) => { const r = laneRef.current.getBoundingClientRect(); return ((clientX - r.left) / r.width) * total; };
+  // Every block across the video: [{ i, start, end, first }].
+  const blocks = [];
+  if (loop > 0) {
+    for (let t = rot0, k = 0; t < total && k < 400; k += 1) {
+      const { a, i } = on[k % on.length];
+      blocks.push({ i, start: t, end: Math.min(total, t + Number(a.secs)), first: k < on.length });
+      t += Number(a.secs);
+    }
+  }
+  const set = (i, patch) => onChange((l) => l.map((a, j) => (j === i ? { ...a, ...patch } : a)));
+  const showAd = (i) => {
+    const b = blocks.find((x) => x.i === i);
+    if (b) setScrub(b.start + Math.min(b.end - b.start - 0.1, SIDE_ANIM_S + 0.6));
+  };
+  const add = (k) => {
+    const pr = SIDE_PRESETS[k];
+    onChange((l) => [...l, { ...pr, lines: pr.lines ? [...pr.lines] : undefined, id: `ad${Date.now().toString(36)}` }]);
+    setSel(ads.length);
+  };
+  const down = (e, i, part) => {
+    e.stopPropagation();
+    setSel(i);
+    drag.current = { i, part, x0: e.clientX, secs0: Number(ads[i].secs), moved: false };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const move = (e) => {
+    const g = drag.current;
+    if (!g) return;
+    const r = laneRef.current.getBoundingClientRect();
+    const ds = ((e.clientX - g.x0) / r.width) * total;
+    if (Math.abs(e.clientX - g.x0) > 3) g.moved = true;
+    if (g.part === "edge") { set(g.i, { secs: Math.max(3, Math.min(600, Math.round(g.secs0 + ds))) }); return; }
+    // Reorder: where the pointer is among the first time through.
+    const t = secAt(e.clientX);
+    const firsts = blocks.filter((b) => b.first);
+    let to = firsts.findIndex((b) => t < (b.start + b.end) / 2);
+    if (to < 0) to = firsts.length - 1;
+    const from = firsts.findIndex((b) => b.i === g.i);
+    if (from >= 0 && to !== from) {
+      const order = firsts.map((b) => b.i);
+      order.splice(to, 0, order.splice(from, 1)[0]);
+      // Off ads keep their place at the end.
+      const next = [...order.map((j) => ads[j]), ...ads.filter((x, j) => !order.includes(j))];
+      g.i = next.indexOf(ads[g.i]);
+      setSel(g.i);
+      onChange(() => next);
+    }
+  };
+  const up = () => { const g = drag.current; drag.current = null; if (g && !g.moved) showAd(g.i); };
+  const a = ads[sel];
+  const lab = (x) => x.name || SIDE_KINDS.find(([k]) => k === x.kind)?.[1] || x.kind;
+  return (
+    <div style={{ ...section, gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div style={head}>Side panel</div>
+        <span style={{ fontSize: 11, fontWeight: 800, color: "#5f6b7a" }}>{loop ? `${loop}s loop` : "No ads on"}{isDefault ? " · defaults" : ""} · every player's video</span>
+        <span style={{ flex: 1 }} />
+        <span style={{ fontSize: 11, fontWeight: 800, color: "#5f6b7a" }}>Add</span>
+        {SIDE_PRESETS.map((p, k) => (
+          <button key={k} type="button" onClick={() => add(k)} style={{ border: `1px solid ${SIDE_COLORS[p.kind]}`, borderRadius: 999, background: "#fff", color: "#1b2230", fontSize: 11, fontWeight: 800, padding: "3px 9px", cursor: "pointer" }}>
+            <span style={{ color: SIDE_COLORS[p.kind] }}>●</span> {p.name}
+          </button>
+        ))}
+      </div>
+      <div ref={laneRef} style={{ position: "relative", userSelect: "none", borderRadius: 8, background: "#1b2230", padding: "4px 0 6px", cursor: "pointer" }}
+        onPointerDown={(e) => { if (!drag.current) setScrub(secAt(e.clientX)); }} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        {/* The sections. */}
+        <div style={{ position: "relative", height: 22 }}>
+          {bar.chapters.map((c, k) => {
+            const end = bar.chapters[k + 1]?.t ?? total;
+            return (
+              <div key={c.id} style={{ position: "absolute", left: pct(c.t), width: `calc(${pct(end - c.t)} - 2px)`, top: 0, bottom: 0, borderRadius: 4, background: k % 2 ? "#2a3446" : "#323e54", color: "#cfd8e6", fontSize: 10, fontWeight: 900, letterSpacing: 0.4, padding: "4px 6px", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>
+                {String(c.label).toUpperCase()}
+              </div>
+            );
+          })}
+        </div>
+        {/* The ads. */}
+        <div style={{ position: "relative", height: 46, marginTop: 4 }}>
+          {rot0 > 0 && <div style={{ position: "absolute", left: 0, width: pct(rot0), top: 0, bottom: 0, display: "grid", placeItems: "center", color: "#6b778c", fontSize: 10, fontWeight: 800 }}>no side (intro)</div>}
+          {blocks.map((b, k) => {
+            const x = ads[b.i];
+            const c = SIDE_COLORS[x.kind] || "#888";
+            const picked = b.i === sel;
+            return (
+              <div key={k} onPointerDown={(e) => down(e, b.i, "move")} title={`${lab(x)} · ${x.secs}s${b.first ? " — drag to reorder, drag the right edge to change its time" : " (the loop)"}`}
+                style={{ position: "absolute", left: pct(b.start), width: `calc(${pct(b.end - b.start)} - 2px)`, top: 0, bottom: 0, borderRadius: 6, background: c, opacity: b.first ? 1 : 0.4,
+                  outline: picked ? "2px solid #fff" : "none", outlineOffset: -2, color: "#fff", fontSize: 11, fontWeight: 900, padding: "5px 8px", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", cursor: b.first ? "grab" : "pointer", boxSizing: "border-box" }}>
+                {lab(x)}<div style={{ fontSize: 10, fontWeight: 800, opacity: 0.85 }}>{x.secs}s</div>
+                {b.first && <div onPointerDown={(e) => down(e, b.i, "edge")} title="Drag to change how long it's up" style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 8, cursor: "ew-resize", background: "rgba(255,255,255,0.35)" }} />}
+              </div>
+            );
+          })}
+        </div>
+        {scrub != null && <div style={{ position: "absolute", left: pct(scrub), top: 0, bottom: 0, width: 2, background: UI_GOLD, pointerEvents: "none" }} />}
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, fontWeight: 800, color: "#7a8597" }}>
+        <span>0:00</span>
+        <span>Click the timeline to see that moment · times are the script's estimate — EDIT lays them on your real sections</span>
+        <span>{Math.floor(total / 60)}:{String(Math.round(total % 60)).padStart(2, "0")}</span>
+      </div>
+      {/* The picked ad. */}
+      {a && (
+        <div style={{ display: "grid", gap: 6, padding: 10, borderRadius: 8, background: "#f6f8fb", borderLeft: `5px solid ${SIDE_COLORS[a.kind] || "#888"}` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <input value={a.name || ""} placeholder="Name" onChange={(e) => set(sel, { name: e.target.value })} style={{ ...field, width: 200, padding: "4px 8px" }} />
+            <select value={a.kind} onChange={(e) => set(sel, { kind: e.target.value })} style={{ ...field, width: "auto", padding: "4px 8px" }}>
+              {SIDE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+            <input type="number" min={3} max={600} value={a.secs} onChange={(e) => set(sel, { secs: Math.max(1, Math.min(600, Number(e.target.value) || 1)) })} style={{ ...field, width: 70, padding: "4px 8px" }} />
+            <span style={{ fontSize: 12, fontWeight: 800, color: "#5f6b7a" }}>seconds up</span>
+            <label style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 12, fontWeight: 800 }}>
+              <input type="checkbox" checked={a.on !== false} onChange={(e) => set(sel, { on: e.target.checked ? undefined : false })} /> On
+            </label>
+            <span style={{ flex: 1 }} />
+            <button type="button" style={mini} onClick={() => showAd(sel)}>Show it</button>
+            <button type="button" style={mini} onClick={() => onChange((l) => [...l.slice(0, sel + 1), { ...l[sel], id: `ad${Date.now().toString(36)}` }, ...l.slice(sel + 1)])}>Duplicate</button>
+            <button type="button" style={{ ...mini, color: RED }} onClick={() => { onChange((l) => l.filter((_, j) => j !== sel)); setSel(0); }}>Remove</button>
+          </div>
+          {a.kind === "site" && (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1.6fr 1.2fr", gap: 4 }}>
+              {[0, 1, 2].map((j) => (
+                <input key={j} value={(a.lines || [])[j] || ""} placeholder={j ? "Gold line" : "White line"} style={{ ...field, padding: "4px 8px" }}
+                  onChange={(e) => { const lines = [...(a.lines || ["", "", ""])]; lines[j] = e.target.value; set(sel, { lines }); }} />
+              ))}
+              <input value={a.small || ""} placeholder="Small line" onChange={(e) => set(sel, { small: e.target.value })} style={{ ...field, padding: "4px 8px" }} />
+              <input value={a.url || ""} placeholder="WE-DRAFT.COM/…" onChange={(e) => set(sel, { url: e.target.value })} style={{ ...field, padding: "4px 8px" }} />
+            </div>
+          )}
+          {a.kind === "board" && (
+            <input value={a.url || ""} placeholder="WE-DRAFT.COM" onChange={(e) => set(sel, { url: e.target.value })} style={{ ...field, maxWidth: 320, padding: "4px 8px" }} />
+          )}
+          {a.kind === "subscribe" && (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+              <input value={a.title || ""} placeholder={bd.subTitle || "Headline"} onChange={(e) => set(sel, { title: e.target.value })} style={{ ...field, padding: "4px 8px" }} />
+              <input value={a.line || ""} placeholder={bd.subLine || "Gold line"} onChange={(e) => set(sel, { line: e.target.value })} style={{ ...field, padding: "4px 8px" }} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const lbl = { fontSize: "10px", fontWeight: 900, color: "#7a8597", letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: "3px" };
 const btn = (primary) => ({
   padding: "7px 14px", fontWeight: 900, fontSize: "12px", borderRadius: "8px", cursor: "pointer",
@@ -3929,6 +4228,13 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
   const [branding, setBranding] = useState({});
   const [view, setView] = useState({ seg: "title", step: 0 });
   const [msg, setMsg] = useState("");
+  // The side panel's ads (user, 2026-12-07) — one playlist for the tab, every player
+  // (config/draftBreakdowns.sideAds.{draft|reaction}); null = the defaults. A portal keeps its plugs.
+  const SIDE_KEY = portalTab ? null : reactionTab ? "reaction" : "draft";
+  const [sideAds, setSideAds] = useState(null);
+  // A moment of the video (seconds, estimated) shown on the preview, picked on the side timeline.
+  const [sideScrub, setSideScrub] = useState(null);
+  const sideTimer = useRef(null);
   const [busy, setBusy] = useState("");
   // Every college's branding by name (the portal's from / to schools).
   const [schools, setSchools] = useState({});
@@ -3957,22 +4263,26 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
   // The breakdown, with the portal's two schools' branding put on it.
   const bd = useMemo(() => {
     const m = mergeBreakdown(live, edits, kind);
-    return m && { ...m, fromBrand: schools[m.fromSchool] || null, toBrand: schools[m.toSchool] || null, brands: schools };
-  }, [live, edits, schools, kind]);
+    return m && { ...m, fromBrand: schools[m.fromSchool] || null, toBrand: schools[m.toSchool] || null, brands: schools, sideAds: sideAds || undefined };
+  }, [live, edits, schools, kind, sideAds]);
 
   useEffect(() => {
     ensureFonts().then(() => setFontsOk(true));
     fetchNflBranding().then(setBranding).catch(() => {});
     getDocs(collection(db, "schools")).then((snap) => setSchools(Object.fromEntries(snap.docs.map((d) => d.data()).filter((x) => x.School)
       .map((x) => [x.School, { Logo1: x.Logo1 || "", LogoDark: x.LogoDark || "", Color1: x.Color1 || "", Color2: x.Color2 || "", Short: x.Short || "", CFBDTeamId: x.CFBDTeamId || null }])))).catch(() => {});
-    getDoc(BD_DOC).then((s) => setSaved((s.exists() && s.data()[SAVE_KEY]) || {})).catch(() => {});
+    getDoc(BD_DOC).then((s) => {
+      setSaved((s.exists() && s.data()[SAVE_KEY]) || {});
+      const ads = SIDE_KEY && s.exists() ? s.data().sideAds?.[SIDE_KEY] : null;
+      setSideAds(Array.isArray(ads) ? ads : null);
+    }).catch(() => {});
     // Which saved videos have their thumbnail as a card picture (cloud or this computer's copy).
     const localThumbs = () => { const pre = `wd.vthumb.${kind}_`; const ids = []; try { for (let i = 0; i < localStorage.length; i += 1) { const k = localStorage.key(i) || ""; if (k.startsWith(pre)) ids.push(k.slice(pre.length)); } } catch { /* none */ } return ids; };
     getDocs(query(collection(db, "videoSaves"), where("kind", "==", kind))).then((x) => setThumbIds(new Set([...x.docs.map((d) => d.data().playerId), ...localThumbs()]))).catch(() => setThumbIds(new Set(localThumbs())));
     getDocs(collection(db, "players")).then((snap) => setPlayers(snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .filter((p) => p.First && p.Last).sort((a, b) => a.Last.localeCompare(b.Last) || a.First.localeCompare(b.First))))
       .catch((e) => setMsg(`Couldn't load players: ${e.message}`));
-  }, [SAVE_KEY, kind]);
+  }, [SAVE_KEY, SIDE_KEY, kind]);
 
   // Redraw on every change (off screen, then swapped in, so it never flickers).
   useEffect(() => {
@@ -3981,7 +4291,14 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
     const off = document.createElement("canvas");
     off.width = W;
     off.height = H;
-    drawBreakdown(off, bd, view, branding).then(() => {
+    // A moment picked on the side timeline: its section, the side ads as they are then.
+    let v = view;
+    if (sideScrub != null && SIDE_KEY) {
+      const bar = barSetup(bd, branding);
+      const ch = [...bar.chapters].reverse().find((c) => c.t <= sideScrub) || bar.chapters[0];
+      v = { seg: ch?.id || "background", step: 0, sideLocal: sideScrub - (bar.chapters[1]?.t ?? 0) };
+    }
+    drawBreakdown(off, bd, v, branding).then(() => {
       if (!live2 || !canvasRef.current) return;
       const ctx = canvasRef.current.getContext("2d");
       ctx.clearRect(0, 0, W, H);
@@ -3990,7 +4307,25 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
       canvasRef.current.titleBoxes = off.titleBoxes || null;
     });
     return () => { live2 = false; };
-  }, [bd, view, branding, fontsOk, playing]);
+  }, [bd, view, branding, fontsOk, playing, sideScrub]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Picking a section (a chip) leaves the side timeline's moment.
+  useEffect(() => { setSideScrub(null); }, [view]);
+
+  // Side ads: saved for the whole tab as they change (a beat after the last change).
+  const editSide = (fn) => {
+    setSideAds((cur) => {
+      const next = fn(cur || DEFAULT_SIDE_ADS);
+      clearTimeout(sideTimer.current);
+      sideTimer.current = setTimeout(() => {
+        updateDoc(BD_DOC, new FieldPath("sideAds", SIDE_KEY), next)
+          .catch(() => setDoc(BD_DOC, { sideAds: { [SIDE_KEY]: next } }, { merge: true }))
+          .then(() => setMsg("Side panel saved (every player)."))
+          .catch((e) => setMsg(`Couldn't save the side panel: ${e.message}`));
+      }, 700);
+      return next;
+    });
+  };
 
   const seq = useMemo(() => (bd ? sequenceOf(bd) : []), [bd]);
   const chapters = useMemo(() => (bd ? chaptersOf(bd) : { text: "", total: 0 }), [bd]);
@@ -4361,7 +4696,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
     return (
       <>
         {player && <CareerFeed player={player} espnId={espnId} onRows={(rows) => setLive((l) => (l ? { ...l, career: rows } : l))} />}
-        <BreakdownStudio key={`${bd.playerId}-${studio}`} bd={bd} branding={branding} barLook={barLook(bd, branding)} draw={(c, v) => drawBreakdown(c, bd, v, branding)} segs={segsOf(bd)} entries={seq}
+        <BreakdownStudio key={`${bd.playerId}-${studio}`} bd={bd} branding={branding} barLook={barLook(bd, branding)} side={portalTab ? null : () => sideLayer(bd, branding)} draw={(c, v) => drawBreakdown(c, bd, v, branding)} segs={segsOf(bd)} entries={seq}
           animSec={(a) => animSeconds(bd, a)} boxes={(view) => boxesFor(bd, view)} times={DEFAULT_TIMES} statOpts={statOpts} players={players || []} startTab={studio === true ? "facecam" : studio} onClose={() => { setStudio(false); setSavedVer((v) => v + 1); }} />
       </>
     );
@@ -4567,9 +4902,9 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
               <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Drag the player on the preview (Thumbnail or Background) to move him.</div>
             </div>
 
-            {(
+            {portalTab && (
             <div style={section}>
-              <div style={head}>{portalTab ? "Subscribe panel (background, team fit)" : "Background · subscribe card"}</div>
+              <div style={head}>Subscribe panel (background, team fit)</div>
               {[["subTitle", "Headline"], ["subLine", "Gold line"]].map(([k, l]) => (
                 <div key={k}><div style={lbl}>{l}{isEdited(k) && editedDot}</div><input value={bd[k] || ""} onChange={(e) => edit({ [k]: e.target.value })} style={field} /></div>
               ))}
@@ -4734,6 +5069,9 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
               <canvas ref={canvasRef} width={W} height={H} onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}
                 style={{ width: "100%", display: "block", cursor: dragSeg ? "move" : "default", touchAction: dragSeg ? "none" : "auto" }} />
             </div>
+            {!portalTab && (
+              <SideTimeline bd={bd} branding={branding} ads={sideAds || DEFAULT_SIDE_ADS} isDefault={!sideAds} onChange={editSide} scrub={sideScrub} setScrub={setSideScrub} />
+            )}
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <button type="button" onClick={save} disabled={!!busy} style={btn(true)}>{busy === "save" ? "Saving…" : dirty ? "Save edits •" : "Save edits"}</button>
               {current()?.kind === "mov" && <button type="button" onClick={play} disabled={playing || !!busy} style={btn(false)}>▶ Play</button>}

@@ -209,7 +209,7 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
  * plays), seg.noFilm (a card covers the film window: not offered for plays).
  * scriptReference: the Script tab's reference column; fileBase: the MP4's name.
  */
-export default function BreakdownStudio({ bd, branding = null, barLook = null, draw, segs, entries, animSec, boxes, times, onClose, startTab = "facecam", gradeText = "", statOpts = [], players = [], owners = null, scriptReference = null, fileBase = "" }) {
+export default function BreakdownStudio({ bd, branding = null, barLook = null, side = null, draw, segs, entries, animSec, boxes, times, onClose, startTab = "facecam", gradeText = "", statOpts = [], players = [], owners = null, scriptReference = null, fileBase = "" }) {
   const [tab, setTab] = useState(startTab); // script | facecam | plays
   // The reference pop-out window (Player / Team), open or not.
   const [refOpen, setRefOpen] = useState(false);
@@ -1155,9 +1155,21 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
   // The progress bar on: the frame leaves the bottom clear (no tracker / logo) — view.scrub.
   const barRef = useRef(barOn);
   barRef.current = barOn;
+  // The side panel's ads (user, 2026-12-07): drawn live over the frame like the bar (side() →
+  // a synchronous drawer at seconds into their rotation), so they turn over on the video's own time.
+  const [sideFn, setSideFn] = useState(null);
+  useEffect(() => {
+    let on = true;
+    if (side) side().then((f) => { if (on) setSideFn(() => f); }).catch(() => {});
+    else setSideFn(null);
+    return () => { on = false; };
+  }, [bd]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sideRef = useRef(null);
+  sideRef.current = sideFn;
   const overlayCanvas = async (view0, into) => {
-    const view = barRef.current ? { ...view0, scrub: true } : view0;
-    const k = view.anim ? null : `${view.seg}|${view.step}|${view.scrub ? 1 : 0}`;
+    let view = barRef.current ? { ...view0, scrub: true } : view0;
+    if (sideRef.current) view = { ...view, noSide: true };
+    const k = view.anim ? null : `${view.seg}|${view.step}|${view.scrub ? 1 : 0}|${view.noSide ? 1 : 0}`;
     if (k && cache.current[k]) return cache.current[k];
     const c = into || document.createElement("canvas");
     c.width = W;
@@ -1173,7 +1185,13 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
     }
     return c;
   };
-  const viewAt = (s) => (marks && duration ? overlayViewAt({ segKeys, marks, duration, entries, animSec }, s) : { seg: segKeys[0], step: 0 });
+  // The side ads' rotation starts as the intro ends (the second section's mark).
+  const sideStart = marks?.[segKeys[1]] ?? 0;
+  const viewAt = (s) => {
+    const v = marks && duration ? overlayViewAt({ segKeys, marks, duration, entries, animSec }, s) : { seg: segKeys[0], step: 0 };
+    // A clip (the zoom out draws the side in the frame) — where the rotation is.
+    return v.anim ? { ...v, sideLocal: s - sideStart } : v;
+  };
 
   // A play's frame in a window — washed when it has a wash (or the framing being set).
   const drawFilm = (ctx, fv, b, keys, srcT, draft) => {
@@ -1207,8 +1225,13 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
     if (!barShows(view) || !barLook) return;
     drawProgressBar(ctx, { accent: barLook.accent, dark: barLook.dark, t: s, total: duration, chapters: barChapters, icons: barIconMap, featured, images: barImgs });
   };
-  useEffect(() => { cache.current = {}; }, [barOn]);
-  live.current = { drawPids, fxItem, fxPlay, fxEdit, tab, segs, spans, face, marks, layout, urls, offs, playing, spotFor, av, duration, viewAt, overlayCanvas, drawAsset, boxes, washing, washPlay, drawFilm, barOn: barOn && !!barLook, drawBar };
+  useEffect(() => { cache.current = {}; }, [barOn, sideFn]);
+  // The side, live — wherever the bar would show (the film window in its place).
+  const drawSideLive = (ctx, view, s) => {
+    if (!sideFn || !barShows(view)) return;
+    sideFn(ctx, s - sideStart);
+  };
+  live.current = { drawPids, fxItem, fxPlay, fxEdit, tab, segs, spans, face, marks, layout, urls, offs, playing, spotFor, av, duration, viewAt, overlayCanvas, drawAsset, boxes, washing, washPlay, drawFilm, barOn: barOn && !!barLook, drawBar, drawSideLive };
   useEffect(() => {
     let raf = 0;
     let stop = false;
@@ -1394,13 +1417,14 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
             ctx.fillRect(P.x, P.y, P.w, P.h);
             ctx.restore();
             // (The progress bar plays here too — user, 2026-12-01: it wasn't showing in the Face cam tab.)
-            if (ovImg && L.barOn) {
+            if (ovImg) {
               const pc = pipC.getContext("2d");
               pc.clearRect(0, 0, W, H);
               pc.drawImage(ovImg, 0, 0);
-              L.drawBar(pc, view, deck.currentTime);
+              if (L.barOn) L.drawBar(pc, view, deck.currentTime);
+              L.drawSideLive(pc, view, deck.currentTime);
               ctx.drawImage(pipC, P.x, P.y, P.w, P.h);
-            } else if (ovImg) ctx.drawImage(ovImg, P.x, P.y, P.w, P.h);
+            }
             const F = L.boxes(view).FACE;
             const fsrc = v && v.readyState >= 2 ? v.video : null;
             if (fsrc && !edgeRef.current) drawCover(ctx, fsrc, { x: P.x + F.x * k2, y: P.y + F.y * k2, w: F.w * k2, h: F.h * k2 });
@@ -1424,6 +1448,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
             }
           } else if (ovImg) ctx.drawImage(ovImg, 0, 0);
           if (!big && L.barOn) L.drawBar(ctx, view, deck.currentTime);
+          if (!big) L.drawSideLive(ctx, view, deck.currentTime);
           // A graphic on the play.
           if (a && !asBusy && !big) {
             asBusy = true;
@@ -1746,11 +1771,12 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
         overlayAt: async (s) => {
           const view = viewAt(s);
           const o = await overlayCanvas(view, ovC);
-          if (!barOn || !barShows(view)) return o;
+          if (!barShows(view) || (!barOn && !sideFn)) return o;
           const bc = barC.getContext("2d");
           bc.clearRect(0, 0, W, H);
           bc.drawImage(o, 0, 0);
-          drawBar(bc, view, s);
+          if (barOn) drawBar(bc, view, s);
+          drawSideLive(bc, view, s);
           return barC;
         },
         assetAt: async (s) => { const a = assetAt(layout, s); return a && (await drawAsset(asC, a)) ? asC : null; },
@@ -2366,6 +2392,18 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
                     {marks && <span style={{ color: fitOf[k]?.over > 0.05 ? "#a52a1e" : f.len >= f.span || loop ? "#5b6b84" : "#b7791f" }}>{Math.round(f.len)}s of film / {Math.round(f.span)}s{est ? " est." : ""}{fitOf[k]?.over > 0.05 ? ` · +${fitOf[k].over.toFixed(1)}s over` : ""}</span>}
                   </div>
                   {!list.length && <div style={{ fontSize: 11, fontWeight: 700, color: "#9aa5b5" }}>No plays — add from his plays below.</div>}
+                  {tagsOn(k) && list.length > 0 && (() => {
+                    // The tags this section shows, in order (back-to-back plays with the same one keep it up).
+                    const runs = (assignFx[k] || []).map((x) => x.tagText).filter((t, j, a) => t && t !== a[j - 1]);
+                    const none = (assignFx[k] || []).filter((x) => !x.tagText).length;
+                    return (
+                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center", fontSize: 10, fontWeight: 900 }}>
+                        <span style={{ color: "#7a8597" }}>ON THE FILM</span>
+                        {runs.map((t, j) => <span key={j} style={{ color: "#fff", background: k === "weaknesses" ? "#d23c3c" : "#1e9e57", borderRadius: 3, padding: "1px 6px" }}>{k === "weaknesses" ? "✕" : "✓"} {t.toUpperCase()}</span>)}
+                        {none > 0 && <span style={{ color: "#b7791f" }}>{none} play{none === 1 ? "" : "s"} untagged</span>}
+                      </div>
+                    );
+                  })()}
                   {list.map((it, i) => {
                     const p = byId[it.play];
                     const ov = it.overlay || { kind: "none" };
@@ -2406,6 +2444,9 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, d
                           )}
                           {ov.kind !== "none" && <span style={{ fontSize: 10, color: "#7a8597", fontWeight: 700 }}>{ov.kind === "result" ? "at its end" : "at its start"} · {ASSET_SECONDS[ov.kind]}s</span>}
                         </div>
+                        {/* The strength / weakness on the film, bottom left, while it runs (user, 2026-12-07: they're
+                            off the side panel now — set and managed right here, play by play). */}
+                        {tagsOn(k) && <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>{tagPicker(k, i, (assignFx[k] || [])[i], p)}</div>}
                       </div>
                     );
                   })}
