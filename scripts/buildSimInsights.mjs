@@ -1,6 +1,7 @@
 // scripts/buildSimInsights.mjs
 //
-// Builds compSnapshots/simInsights — the Draft Sim's Community tab: the
+// Builds compSnapshots/simInsights (and simPlayers_{year}, each player's own
+// summary for his news page) — the Draft Sim's Community tab: the
 // teams users draft as, the players they take, the community's first
 // round, and sim totals (src/utils/draftSim/insights.js), from the usage
 // counters (draftSimTeams, draftSimPicks, draftSimDaily — admin-only).
@@ -16,7 +17,7 @@
 //   node --env-file=.env scripts/buildSimInsights.mjs            # write
 //   node --env-file=.env scripts/buildSimInsights.mjs --dry-run  # build + report only
 import { createRequire } from "module";
-import { buildSimInsights, playerIds, withNames, boardRanks, boardPositions, BOARD_POSITIONS, INSIGHTS_DOC } from "../src/utils/draftSim/insights.js";
+import { buildSimInsights, buildSimPlayers, simPlayersDoc, playerIds, withNames, boardRanks, boardPositions, BOARD_POSITIONS, INSIGHTS_DOC } from "../src/utils/draftSim/insights.js";
 import { SIM_YEARS } from "../src/utils/draftSim/years.js";
 import { picksFromOrder, withEffectiveOrder, followsOrder, ORDER_YEAR } from "../src/utils/draftOrder.js";
 import { COMP_SNAPSHOT_VERSION } from "../src/utils/historicalStats.js";
@@ -53,10 +54,16 @@ const docs = ids.length ? await db.getAll(...ids.map((id) => db.collection("play
 const insights = withNames(built, docs.filter((d) => d.exists).map((d) => ({ id: d.id, ...d.data() })));
 console.log(`${teams.length} team docs, ${picks.length} pick docs, ${daily.length} days → ${ids.length} players named; ${insights.totals.all.sims} sims all time, ${insights.totals.week.sims} this week`);
 
+// Each player's own summary, a doc a class (the player news pages).
+const simPlayers = SIM_YEARS.map((y) => buildSimPlayers(picks, y));
+simPlayers.forEach((s) => console.log(`${simPlayersDoc(s.year)}: ${Object.keys(s.players).length} players, ${s.picks} user picks, ${Math.round(Buffer.byteLength(JSON.stringify(s)) / 1024)}KB`));
+
 if (DRY_RUN) {
   console.log(JSON.stringify(insights.years, null, 1).slice(0, 2000));
 } else {
   await db.collection("compSnapshots").doc(INSIGHTS_DOC).set({ version: COMP_SNAPSHOT_VERSION, ...insights, builtAt: FieldValue.serverTimestamp() });
   console.log(`Wrote compSnapshots/${INSIGHTS_DOC}`);
+  for (const s of simPlayers) await db.collection("compSnapshots").doc(simPlayersDoc(s.year)).set({ version: COMP_SNAPSHOT_VERSION, ...s, builtAt: FieldValue.serverTimestamp() });
+  console.log(`Wrote ${simPlayers.map((s) => `compSnapshots/${simPlayersDoc(s.year)}`).join(", ")}`);
 }
 process.exit(0);

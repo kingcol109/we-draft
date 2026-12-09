@@ -36,7 +36,7 @@ import { assetAt, autoAssign, chaptersText, filmAt, fillMarks, filmLayout, markO
 import { drawPlayTag, TAG_SEGS } from "../../utils/studio/playTag";
 import { drawCover, exportMp4, EXPORT } from "../../utils/studio/exportMp4";
 import { FPS_CHOICES, getExportFps, getExportRes, RES_CHOICES, setExportFps, setExportRes } from "../../utils/studio/exportFps";
-import { cleanWash, editTag, gamesByIds, LABEL_COLORS, playsForPlayer } from "../../utils/film/data";
+import { cleanWash, editTag, gamesByIds, groupPlaysForPicker, LABEL_COLORS, playsForPlayer } from "../../utils/film/data";
 import { clipFile, gameFile, pickRoot, rootAccess, savedRoot, saveFileHandle, savedFileHandle } from "../../utils/film/library";
 import { exportClips, FaceDeck, faceAt, faceSpans, faceTotal, remapMarks, splitClip } from "../../utils/studio/faceCam";
 import ScriptEditor from "./ScriptEditor";
@@ -47,6 +47,10 @@ import LiveEditor from "../gameReview/LiveEditor";
 import { sectionStarts } from "../../utils/studio/scriptTakes";
 import { draftToReaction, loadCloudEdits, loadEdits, saveCloudEdits } from "../../utils/studio/studioSave";
 import ReferencePopout from "./ReferencePopout";
+import EditPerformance from "../gameReview/EditPerformance";
+import { breakdownEditLog } from "../../utils/studio/editLog";
+import { doc as fsDoc, getDoc as fsGet, setDoc as fsSet } from "firebase/firestore";
+import { db } from "../../firebase";
 import { defaultFeatured, drawProgressBar } from "../../utils/video/progressBar";
 import { FeatureStar, IconButton, IconPicker, useIconImages } from "../video/ChapterIcon";
 import { CIRCLE_STYLES, drawMarks, editLen, editOf, FX_DEFAULTS, marksAt, srcAt } from "../../utils/studio/playFx";
@@ -250,8 +254,18 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   // The reference pop-out window (Player / Team), open or not.
   const [refOpen, setRefOpen] = useState(false);
   const segKeys = useMemo(() => segs.map((s) => s.key), [segs]);
-  const reveals = useMemo(() => entries.filter((e) => e.kind === "mov" && e.seg === "verdict" && e.step > 0).length, [entries]);
-  const order = useMemo(() => markOrder(segKeys, reveals), [segKeys, reveals]);
+  // The timed reveals: the verdict's, or a package's own (entries flagged reveal —
+  // the Draft Lottery's scratch, one a ticket: user, 2026-12-09, a preamble over
+  // the covered card first). revealSegs[r]: the section reveal r is in.
+  const revealSegs = useMemo(() => {
+    const out = {};
+    entries.filter((e) => e.kind === "mov" && e.step > 0 && (e.seg === "verdict" || e.reveal)).forEach((e) => { out[e.step] = e.seg; });
+    return out;
+  }, [entries]);
+  const reveals = Object.keys(revealSegs).length;
+  const revealSeg = (r) => revealSegs[r] || "verdict";
+  const ownReveals = reveals > 0 && Object.values(revealSegs).some((k) => k !== "verdict");
+  const order = useMemo(() => markOrder(segKeys, reveals, (r) => revealSegs[r] || "verdict"), [segKeys, reveals, revealSegs]);
   // The sections carry over from the first version (its play layout doesn't).
   const stored = useMemo(() => load(storeKey(bd)) || { marks: load(oldKey(bd))?.marks || null }, [bd.playerId, bd.mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = `wd_${bd.playerId}`;
@@ -650,18 +664,31 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
         i = j + 1;
       }
     }
+    // A package's own reveals (not the verdict's): where pinned, else a
+    // preamble into their section — up to 10 s, after it comes in.
+    for (let r = 1; r <= reveals; r += 1) {
+      const k = revealSegs[r];
+      if (!k || k === "verdict" || P[`reveal${r}`] != null || m[k] == null) continue;
+      const i = segKeys.indexOf(k);
+      const end = i < segKeys.length - 1 ? m[segKeys[i + 1]] ?? duration : duration;
+      const inLen = animSec(entries.find((e) => e.kind === "mov" && e.seg === k && e.step === 0)?.anim) || 0;
+      m[`reveal${r}`] = Math.round(Math.min(m[k] + inLen + 10, m[k] + Math.max(inLen, (end - m[k]) * 0.4)) * 10) / 10;
+      auto[`reveal${r}`] = true;
+    }
     return { marks: m, revealAuto: auto };
-  }, [segKeys, P, duration, reveals, verdictIn]);
-  const revealName = (i) => (entries.find((e) => e.kind === "png" && e.seg === "verdict" && e.step === i)?.label || `Reveal ${i}`).replace(/^Verdict /, "");
+  }, [segKeys, P, duration, reveals, verdictIn, revealSegs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const revealName = (i) => (entries.find((e) => e.kind === "png" && e.seg === revealSeg(i) && e.step === i)?.label || `Reveal ${i}`).replace(/^Verdict /, "");
   const revealIds = Array.from({ length: reveals }, (_, i) => `reveal${i + 1}`);
   // A reveal stays inside the verdict, in order with the other timed ones (auto ones make room).
   const setReveal = (id, at) => {
     if (!marks) return;
     const i = revealIds.indexOf(id);
-    const vi = segKeys.indexOf("verdict");
-    const prev = revealIds.slice(0, i).reverse().find((x) => P[x] != null);
-    const next = revealIds.slice(i + 1).find((x) => P[x] != null);
-    const lo = prev ? Math.max(marks.verdict, P[prev] + 0.3 * (i - revealIds.indexOf(prev))) : marks.verdict + 0.3 * i;
+    const sk = revealSeg(i + 1);
+    const vi = segKeys.indexOf(sk);
+    const same = (x) => revealSeg(revealIds.indexOf(x) + 1) === sk;
+    const prev = revealIds.slice(0, i).reverse().find((x) => same(x) && P[x] != null);
+    const next = revealIds.slice(i + 1).find((x) => same(x) && P[x] != null);
+    const lo = prev ? Math.max(marks[sk], P[prev] + 0.3 * (i - revealIds.indexOf(prev))) : marks[sk] + (sk === "verdict" ? 0.3 * i : 0);
     const end = vi < segKeys.length - 1 ? marks[segKeys[vi + 1]] ?? duration : duration;
     const hi = next ? Math.min(end - 0.1, P[next] - 0.3) : end - 0.1;
     setPins((m) => ({ ...m, [id]: Math.round(clamp(at, lo, Math.max(lo, hi)) * 10) / 10 }));
@@ -2098,6 +2125,32 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   // The frame rate (user, 2026-12-08: 60 by default; 30 to go faster) — kept on this computer, the camera follows it.
   const [fps, setFps] = useState(getExportFps);
   const [res, setRes] = useState(getExportRes);
+  // ── The edit's log (user, 2026-12-09: the edit tied to the video's retention + CTR) ──
+  // videoSaves/{mode}_{playerId}: the same doc as his thumbnail and the linked
+  // YouTube video. Saved with each export, from the studio by hand, and — once,
+  // on open — when he has none yet (an edit exported before this existed).
+  const saveId = `${bd.mode || "draft"}_${bd.playerId}`;
+  const liveLog = useMemo(() => (marks && duration && clips.length ? breakdownEditLog({
+    kind: bd.mode || "draft", segs, marks, duration, spans, layout, reveals: revealIds,
+    revealName: (i) => revealName(i), extra: { barOn, featured: featuredPick, fps, res },
+  }) : null), [marks, duration, clips.length, segs, spans, layout, revealIds.length, barOn, featuredPick, fps, res]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveEditLog = async (more = {}) => {
+    if (!liveLog) return null;
+    const ref = fsDoc(db, "videoSaves", saveId);
+    const cur = await fsGet(ref).then((d) => d.data() || {}).catch(() => ({}));
+    // The thumbnail as designed (Packages → the title card): its layout, hook words, second element, looks.
+    const thumbDesign = { mode: bd.thumbMode || "name", hook: bd.thumbHook || "", element: bd.thumbEl || "", glow: !!bd.thumbGlow, outline: !!bd.thumbOutline, flip: !!bd.thumbFlip, corner: bd.thumbCorner || null };
+    const L = { ...liveLog, open: { ...liveLog.open, thumb: !!cur.thumb }, thumbSavedAt: cur.thumb ? cur.updatedAt || null : null, thumbDesign: JSON.parse(JSON.stringify(thumbDesign)), savedAt: Date.now(), ...more };
+    await fsSet(ref, { kind: bd.mode || "draft", playerId: bd.playerId, first: bd.first || "", last: bd.last || "", editLog: L }, { merge: true });
+    return L;
+  };
+  const autoLogged = useRef(false);
+  useEffect(() => {
+    if (autoLogged.current || !liveLog) return;
+    autoLogged.current = true;
+    fsGet(fsDoc(db, "videoSaves", saveId)).then((d) => { if (!d.data()?.editLog) saveEditLog({ from: "studio" }).catch(() => {}); }).catch(() => {});
+  }, [liveLog]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const doExport = async () => {
     if (!faceReady || !marks) return;
     if (missing.length) { setMsg(`${missing.length} game file${missing.length > 1 ? "s" : ""} not found in the film folder.`); return; }
@@ -2163,6 +2216,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
         setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       }
       setMsg(`Exported ${handle.name}${audioName ? ` + ${audioName} (in Downloads)` : ""} in ${Math.round((Date.now() - started) / 1000)} s.`);
+      // The edit, as exported, onto his video's doc (its retention + CTR later).
+      saveEditLog({ exportedAt: Date.now(), file: handle?.name || "", from: "export" }).catch(() => {});
     } catch (e) {
       setMsg(e.message === "cancelled" ? "Export cancelled." : `Export failed: ${e.message}`);
     }
@@ -2193,6 +2248,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   const ownSel = !owners ? "all" : ownF === "auto" ? owners[addTo]?.key || "all" : ownF;
   const ownPlays = ownSel === "all" ? plays : plays.filter((p) => p.owner === ownSel);
   const bin = ownPlays.filter((p) => binF === "all" || (binF === "unused" ? !used[p.id] : binF === "washed" ? p.keys.length : !p.keys.length));
+  // Grouped (user, 2026-12-09): Great/Good/Okay by trait, then Neutral, Bad, Untagged (utils/film/data.js).
+  const binGroups = groupPlaysForPicker(bin);
   const playLine = (p) => `${p.name.replace(/^\d{4} · /, "")}`;
   const segLabel = (k) => segs.find((s) => s.key === k)?.label || k;
   // Which sections each play is in (the left list: in the video yet or not).
@@ -2232,7 +2289,15 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                 </select>
               </div>
               <div style={{ display: "grid", gap: 4, maxHeight: "calc(100vh - 220px)", overflowY: "auto" }}>
-                {bin.map((p) => {
+                {binGroups.map((g) => [
+                  <div key={g.key} style={{ position: "sticky", top: 0, zIndex: 1, display: "flex", alignItems: "center", gap: 6, padding: "5px 4px 3px", background: "#fff", borderBottom: "1px solid #e3e8ef", fontSize: 11, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", color: "#1d2433" }}>
+                    {g.kind === "label"
+                      ? <span style={{ width: 8, height: 8, borderRadius: 2, background: g.label ? LABEL_COLORS[g.label] : "#c3cad6" }} />
+                      : <span style={{ fontSize: 9, fontWeight: 900, color: "#fff", background: "#3d5a80", borderRadius: 3, padding: "1px 5px" }}>TRAIT</span>}
+                    <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.title}</span>
+                    <span style={{ color: "#7a8597" }}>{g.plays.length}</span>
+                  </div>,
+                  ...g.plays.map((p) => {
                   const washed = p.keys.length > 0;
                   return (
                     // Two lines (user, 2026-12-08: "so they fit everything"): no. + the play's tag, then length · used · buttons.
@@ -2254,7 +2319,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                       </div>
                     </div>
                   );
-                })}
+                  }),
+                ])}
                 {raw !== null && !bin.length && <div style={{ fontSize: 12, fontWeight: 700, color: "#9aa5b5" }}>{plays.length ? "None here." : "No plays yet."}</div>}
               </div>
             </div>
@@ -2814,6 +2880,10 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
               )}
           </div>
           {msg && <div style={{ fontSize: 13, fontWeight: 800, color: "#1d2433" }}>{msg}</div>}
+          {tab === "plays" && (
+            <EditPerformance draftId={saveId} who={`${bd.first || ""} ${bd.last || ""}`.trim()} liveLog={liveLog} onSeek={(s2) => seek(s2)}
+              kind={bd.mode || "draft"} kindLabel={(bd.mode || "draft") === "draft" ? "Draft Breakdowns" : "videos like this"} onSaveLog={() => saveEditLog({ from: "studio" })} />
+          )}
         </div>
 
         {/* Face cam tab: the takes, the sections. Plays tab: plays in sections, his plays.
@@ -2936,7 +3006,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           {tab === "plays" && (<>
           {reveals > 0 && marks && (
             <div style={box}>
-              <div style={head}>Graphics · the verdict's reveals</div>
+              <div style={head}>{ownReveals ? "Graphics · when each one is scratched" : "Graphics · the verdict's reveals"}</div>
               {revealIds.map((id, i) => (
                 <div key={id} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 800 }}>
                   <span style={{ color: UI_GOLD }}>◆</span>
@@ -2946,10 +3016,11 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                   <button type="button" style={{ ...mini, minWidth: 56, fontVariantNumeric: "tabular-nums" }} onClick={() => seek(marks[id])} title="Jump here">{clock(marks[id])}</button>
                   <button type="button" style={mini} onClick={() => setReveal(id, marks[id] + 0.5)}>+½</button>
                   <button type="button" style={mini} onClick={() => setReveal(id, faceRef.current?.currentTime ?? t)} title="Reveal it at the playhead">Here</button>
-                  {!revealAuto[id] && <button type="button" style={mini} onClick={() => unpin(id)} title="Back to auto (spread through the verdict)">Auto</button>}
+                  {!revealAuto[id] && <button type="button" style={mini} onClick={() => unpin(id)} title={ownReveals ? "Back to auto (10 s into its section)" : "Back to auto (spread through the verdict)"}>Auto</button>}
                 </div>
               ))}
-              <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Not timed = AUTO: spread through the verdict after it comes in. Drag a ◆ on the timeline (or Here at the playhead) to set it; each stays inside the verdict, in order. Faint bars = how long each graphic takes to come in.</div>
+              {ownReveals ? <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Until its ◆ the card sits covered (talk over it — the preamble); at the ◆ it's scratched off. Not timed = AUTO: 10 s into its section. Drag a ◆ on the timeline, or play to the moment and press Here.</div>
+              : <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Not timed = AUTO: spread through the verdict after it comes in. Drag a ◆ on the timeline (or Here at the playhead) to set it; each stays inside the verdict, in order. Faint bars = how long each graphic takes to come in.</div>}
             </div>
           )}
 

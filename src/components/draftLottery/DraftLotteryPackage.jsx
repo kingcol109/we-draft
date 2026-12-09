@@ -34,8 +34,8 @@ import { playerShots } from "../DraftCardGraphic";
 import BreakdownStudio from "../studio/BreakdownStudio";
 import { UI_BLUE, btn, mini, head, box } from "../drafthouse/ui";
 import {
-  CLOSER_S, defaultIcon, drawLottery, filmKey, H, INTRO_S, lotteryAnimSec, lotteryBoxes, lotteryEntries, lotterySegs, lotteryTimes,
-  thumbCutBox, ticketKey, W,
+  CLOSER_S, REVEAL_S, defaultIcon, drawLottery, filmKey, H, INTRO_S, lotteryAnimSec, lotteryBoxes, lotteryEntries, lotterySegs, lotteryTimes,
+  loadDraftLogo, thumbCutBox, thumbHook, ticketKey, W,
 } from "./draw";
 
 const YEAR = SIM_YEAR;
@@ -181,14 +181,17 @@ function Package({ pos, onBack }) {
   }), [state.tickets, live, byId, schools]);
   const imgPlayers = useMemo(() => tickets.filter((t) => t.id).map((t) => ({ id: t.id, shot: t.shot || "", logo: t.logo })), [tickets]);
   const imgs = usePlayerImages(imgPlayers, { year: YEAR });
+  // The bar's scratch-spot icons carry the draft logo: redraw them once it loads.
+  const [draftReady, setDraftReady] = useState(false);
+  useEffect(() => { loadDraftLogo(YEAR).then(() => setDraftReady(true)); }, []);
 
   // The studio's own choices (its progress bar), so the previews match EDIT.
   const studioSt = load(`wd.studio2.${id}.lottery`) || {};
   const lv = useMemo(() => ({
-    id, pos, year: YEAR, posLabel: state.posLabel || POSITION_NAMES[pos] || pos, hook: state.hook || "", subTitle: state.subTitle || "", subLine: state.subLine || "", revealStyle: state.revealStyle || "prize",
+    id, pos, year: YEAR, posLabel: state.posLabel || POSITION_NAMES[pos] || pos, hook: state.hook || "", subTitle: state.subTitle || "", subLine: state.subLine || "",
     thumb: state.thumb || {}, tickets: tickets.map((t) => ({ ...t, img: t.id ? imgs[t.id] || {} : {} })),
     barOn: studioSt.barOn ?? true, barIcons: studioSt.barIcons || {}, featured: studioSt.featured || null,
-  }), [id, pos, state.posLabel, state.hook, state.subTitle, state.subLine, state.revealStyle, state.thumb, tickets, imgs, studioSt.barOn, JSON.stringify(studioSt.barIcons || {}), studioSt.featured]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [id, pos, state.posLabel, state.hook, state.subTitle, state.subLine, state.thumb, tickets, imgs, studioSt.barOn, JSON.stringify(studioSt.barIcons || {}), studioSt.featured]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── EDIT / SCRIPT: the breakdown studio on this video ──
   const [studio, setStudio] = useState(false);
@@ -209,10 +212,10 @@ function Package({ pos, onBack }) {
   }), [id, pos, schools]);
   const barLook = useMemo(() => {
     const logos = lv.tickets.filter((t) => t.logo).map((t, i) => ({ url: t.logo, label: `${t.school} (ticket ${i + 1})`, key: `t${i + 1}` }));
-    const defaults = Object.fromEntries(segs.filter((s) => !s.sub).map((s) => [s.key, defaultIcon(s)]));
+    const defaults = Object.fromEntries(segs.filter((s) => !s.sub).map((s) => [s.key, defaultIcon(s, YEAR)]));
     const lastTicket = segs.filter((s) => s.ticket && !s.sub).pop();
     return { accent: GOLD, dark: NAVY, logos, defaults, featured: lastTicket ? [lastTicket.key] : [] };
-  }, [lv.tickets, segs]);
+  }, [lv.tickets, segs, draftReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const popPlayers = useMemo(() => lv.tickets.filter((t) => t.id).map((t) => ({ id: t.id, First: t.first, Last: t.last, Position: t.pos, School: t.school, Slug: "" })), [lv.tickets]);
   const ready = lv.tickets.some((t) => t.id);
   if (studio) {
@@ -250,8 +253,10 @@ function screensOf(lv) {
   const out = [{ key: "title", label: "Thumbnail", view: { seg: "title", step: 0 } }, { key: "intro", label: "Intro", anim: "intro", seg: "intro" }];
   lv.tickets.forEach((t, i) => {
     const n = i + 1;
-    out.push({ key: `r${n}`, label: `Ticket ${n} · scratch`, anim: i === 0 ? "revealz" : "reveal", seg: ticketKey(n), group: n });
-    out.push({ key: `c${n}`, label: `Ticket ${n} · card`, view: { seg: ticketKey(n), step: 0 }, group: n, card: i });
+    out.push({ key: `l${n}`, label: `Ticket ${n} · lands`, anim: i === 0 ? "landz" : "land", seg: ticketKey(n), group: n });
+    out.push({ key: `p${n}`, label: `Ticket ${n} · covered (preamble)`, view: { seg: ticketKey(n), step: 0 }, group: n });
+    out.push({ key: `r${n}`, label: `Ticket ${n} · scratch`, anim: "reveal", step: n, seg: ticketKey(n), group: n });
+    out.push({ key: `c${n}`, label: `Ticket ${n} · card`, view: { seg: ticketKey(n), step: n }, group: n, card: i });
     out.push({ key: `f${n}`, label: `Ticket ${n} · into film`, anim: "tofilm", seg: filmKey(n), group: n });
     out.push({ key: `s${n}`, label: `Ticket ${n} · film`, view: { seg: filmKey(n), step: 0 }, group: n });
   });
@@ -295,7 +300,7 @@ function Previews({ lv, set, setTicket }) {
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [playing, len]);
-  const view = sc.anim ? { seg: sc.seg, step: 0, anim: sc.anim, t: len ? Math.min(0.9999, k / len) : 0 } : sc.view;
+  const view = sc.anim ? { seg: sc.seg, step: sc.step || 0, anim: sc.anim, t: len ? Math.min(0.9999, k / len) : 0 } : sc.view;
   const canvasRef = useRef(null);
   const busy = useRef(false);
   const want = useRef(null);
@@ -431,7 +436,8 @@ function Previews({ lv, set, setTicket }) {
             <button type="button" style={{ ...mini, marginLeft: "auto" }} onClick={() => set((s) => ({ thumb: { ...s.thumb, x: undefined, y: undefined, s: undefined } }))}>Reset spot</button>
           </label>
           <label style={{ fontSize: 13, display: "grid", gap: 3 }}>Hook line
-            <input value={lv.thumb.hook ?? "WHO HITS?"} onChange={(e) => set((s) => ({ thumb: { ...s.thumb, hook: e.target.value } }))} style={inp} placeholder="(none)" />
+            <textarea rows={2} value={thumbHook(lv)} onChange={(e) => set((s) => ({ thumb: { ...s.thumb, hook: e.target.value } }))} style={{ ...inp, resize: "vertical", fontFamily: "inherit" }} placeholder="(none)" />
+            <span style={{ fontSize: 11, color: "#64748b" }}>Two lines: press Enter between them. A position's plural keeps its small s (QBs).</span>
           </label>
           <div style={{ display: "flex", gap: 6 }}>
             <label style={{ fontSize: 13, display: "grid", gap: 3, flex: 1 }}>Line 1<input value={lv.thumb.title1 ?? ""} placeholder="DRAFT" onChange={(e) => set((s) => ({ thumb: { ...s.thumb, title1: e.target.value } }))} style={inp} /></label>
@@ -597,12 +603,6 @@ function WordsEditor({ state, set, pos, lv }) {
         <label style={{ fontSize: 12, display: "grid", gap: 2 }}>Intro — the scratched words
           <input value={state.hook || ""} placeholder="DRAFT LOTTERY" onChange={(e) => set({ hook: e.target.value })} style={inp} />
         </label>
-        <label style={{ fontSize: 12, display: "grid", gap: 2 }}>The scratch reveals
-          <select value={state.revealStyle || "prize"} onChange={(e) => set({ revealStyle: e.target.value })} style={inp}>
-            <option value="prize">His action shot + name, then it morphs into his card</option>
-            <option value="card">His whole card at once</option>
-          </select>
-        </label>
         <label style={{ fontSize: 12, display: "grid", gap: 2 }}>Subscribe panel (ticket 1, 3…)
           <input value={state.subTitle || ""} placeholder="MORE DRAFT LOTTERIES" onChange={(e) => set({ subTitle: e.target.value })} style={inp} />
         </label>
@@ -611,7 +611,7 @@ function WordsEditor({ state, set, pos, lv }) {
         </label>
       </div>
       <div style={{ fontSize: 12, color: "#5b6b84" }}>
-        Run of show: Intro ({INTRO_S}s cold open over film) → each ticket: the scratch ({lv.tickets.length ? "≈6 s" : ""} — {lv.revealStyle === "card" ? "his card" : "his action shot + name, morphing into his card"}) and his card while you introduce him → it tears away into his film (his Film Manager plays) → Which ticket hits? ({CLOSER_S}s deal-in, then hold). The ticket's film is part of its chapter.
+        Run of show: Intro ({INTRO_S}s cold open over film) → each ticket: it lands covered (blank latex over his photo, name, details, grade) and sits there while you set him up — the preamble — then at its ◆ in EDIT (Plays tab → Graphics, or drag the ◆ on the timeline; auto = 10 s in) each piece is scratched off in turn (≈{REVEAL_S}s) and his card stays up while you talk → it tears away into his film (his Film Manager plays) → Which ticket hits? ({CLOSER_S}s deal-in, then hold). The ticket's film is part of its chapter.
       </div>
     </div>
   );

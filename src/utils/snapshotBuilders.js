@@ -101,7 +101,7 @@ import {
   COMP_SNAPSHOT_VERSION, encodeCompSnapshotRows, draftedPlayersAsHistorical,
   communityTraits, isGraded, positionPercentileTables,
 } from "./historicalStats.js";
-import { communityAverage, countedGrades } from "./gradeWindow.js";
+import { communityAverage, countedGrades, savedMs } from "./gradeWindow.js";
 import { NFL_TEAMS, NFL_TEAM_ABBRS, draftCredits, creditForPick } from "./coachHistory.js";
 import { historicalPickRows, currentPickRows, buildProspectTeamFits, nflFitRowsFrom, buildStaffTargets, pageScopes } from "./draftProfiles.js";
 
@@ -191,6 +191,95 @@ export function buildGradeSnapshotDocs({ players, evalsByPlayerId, activeYears }
     { id: "_grades", data: { version, rows } },
     { id: "_top", data: { version, years } },
   ];
+}
+
+/**
+ * One dated grade-history snapshot (gradeHistory/{YYYY-MM-DD}) — the "price
+ * history" behind the stock-style prospect hub WX pages. Every graded,
+ * live prospect in each class, as his community grade stood at `asOfMs`.
+ *
+ * Past dates are rebuilt by subtraction: an evaluation counts only if it was
+ * last saved at or before asOfMs, under today's grade rules (gradeWindow.js)
+ * for every date so the series is comparable. Evaluations keep only their
+ * last save, so a grader who re-saved after asOfMs drops out of that date
+ * rather than showing his old grade.
+ *
+ * Ranks are the site's own — the class list snapshot's (class_{yr}_{pos}
+ * `cr`, what the player page shows; classRanks.js): every Live !== false
+ * player in the class in doc-id order, ranked by rankByGrade (rounded
+ * label, ties in doc order); position rank = 1 + same-position players
+ * ranked ahead. rawRank is by the unrounded average (ties → more graders,
+ * then doc id), kept for finer charts.
+ *
+ * Doc: { date, asOfMs, years: { [yr]: { count, rows: { [playerId]:
+ *   [grade, graders, classRank, position, positionRank, spread, rawRank] } } } }
+ * @param {object} input
+ * @param {object[]} input.players
+ * @param {object}   input.evalsByPlayerId  evaluations need grade, updatedAt, uid
+ * @param {string[]} input.years
+ * @param {number}   input.asOfMs
+ */
+export function buildGradeHistoryDoc({ players, evalsByPlayerId, years, asOfMs, estimate = false }) {
+  // estimate: for past dates, count each grader's current grade from when he
+  // FIRST graded the player (firstEvaluatedAt), not from his last save — a
+  // re-save would otherwise erase every earlier month. Best available
+  // reconstruction; live (as-of-now) snapshots are identical either way.
+  const fromMs = (e) => (estimate ? firstMs(e) ?? savedMs(e) : savedMs(e));
+  const out = {};
+  years.forEach((yr) => {
+    const list = [];
+    [...players].sort(byDocId).forEach((p) => {
+      if (String(p.Eligible) !== String(yr) || p.Live === false) return;
+      const evals = (evalsByPlayerId[p.id] || []).filter((e) => { const ms = fromMs(e); return ms != null && ms <= asOfMs; });
+      const avg = averageGrade(evals, p.Eligible);
+      if (avg == null) return;
+      const counted = countedGrades(evals, p.Eligible, GRADE_SCALE);
+      list.push({ id: p.id, pos: p.Position || "", avg, n: counted.length, spread: gradeSpread(counted) });
+    });
+    const raw = [...list].sort((a, b) => a.avg - b.avg || b.n - a.n || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const rawRank = Object.fromEntries(raw.map((x, i) => [x.id, i + 1]));
+    const posSeen = {};
+    const rows = {};
+    rankByGrade(list, (x) => x.avg).forEach((x, i) => {
+      posSeen[x.pos] = (posSeen[x.pos] || 0) + 1;
+      rows[x.id] = [Math.round(x.avg * 1000) / 1000, x.n, i + 1, x.pos, posSeen[x.pos], x.spread, rawRank[x.id]];
+    });
+    out[yr] = { count: list.length, rows };
+  });
+  return out;
+}
+
+function firstMs(e) {
+  const t = e?.firstEvaluatedAt;
+  if (!t) return null;
+  if (typeof t.toMillis === "function") return t.toMillis();
+  if (typeof t.seconds === "number") return t.seconds * 1000;
+  if (typeof t._seconds === "number") return t._seconds * 1000;
+  const n = typeof t === "number" ? t : Date.parse(t);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Each player's grade series across every gradeHistory doc — one small doc
+ * a player, gradeSeries/{playerId}, so his news page reads one doc, not
+ * every dated snapshot. historyDocs: [{ date, years }], any order.
+ * → { [playerId]: { year, points: [{ d, g, n, cr, pr, of, pof }] } }
+ *   (d date, g grade, n graders, cr class rank, pr position rank, of graded
+ *   in the class, pof graded at his position — that date), oldest first.
+ */
+export function buildGradeSeries(historyDocs) {
+  const out = {};
+  [...historyDocs].sort((a, b) => (a.date < b.date ? -1 : 1)).forEach(({ date, years }) => {
+    Object.entries(years || {}).forEach(([yr, { count, rows }]) => {
+      const posCount = {};
+      Object.values(rows || {}).forEach((r) => { posCount[r[3]] = (posCount[r[3]] || 0) + 1; });
+      Object.entries(rows || {}).forEach(([id, r]) => {
+        const s = (out[id] = out[id] || { year: yr, points: [] });
+        s.points.push({ d: date, g: r[0], n: r[1], cr: r[2], pr: r[4], of: count, pof: posCount[r[3]] });
+      });
+    });
+  });
+  return out;
 }
 
 // Firestore returns documents in ascending document-ID order (byte-wise);

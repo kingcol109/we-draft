@@ -62,6 +62,7 @@ import AdminRisers from "../components/AdminRisers";
 import AdminSeniorBowlPerf from "../components/AdminSeniorBowlPerf";
 import AdminClassIntro from "../components/AdminClassIntro";
 import AdminEarlyLook from "../components/AdminEarlyLook";
+import AdminPlayerHubs from "../components/AdminPlayerHubs";
 import AdminNflTargets from "../components/AdminNflTargets";
 import { EARLY_LOOK } from "../utils/earlyLook";
 import AdminCombine from "../components/AdminCombine";
@@ -461,6 +462,8 @@ const WX_TABS = [
   // school prospects page (components/AdminEarlyLook.jsx — working name).
   { key: "classintro", label: "Class of 2030" },
   { key: "earlylook", label: EARLY_LOOK.name },
+  // Player News hubs — /player/{slug}/news (components/AdminPlayerHubs.jsx).
+  { key: "playernews", label: "Player News" },
   // NFL teams' curated 2027 draft targets — the team pages' Targets tab
   // (components/AdminNflTargets.jsx, utils/nflTargets.js).
   { key: "nfltargets", label: "NFL Targets" },
@@ -572,6 +575,7 @@ function ContentSection({ initialTab }) {
           {wxTab === "seniorbowl" && <AdminSeniorBowlPerf />}
           {wxTab === "classintro" && <AdminClassIntro />}
           {wxTab === "earlylook" && <AdminEarlyLook />}
+          {wxTab === "playernews" && <AdminPlayerHubs />}
           {wxTab === "nfltargets" && <AdminNflTargets />}
           {wxTab === "combine" && <AdminCombine />}
         </>

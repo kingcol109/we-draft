@@ -20,7 +20,7 @@ import FilmBlockEditor from "./weU/FilmBlockEditor";
 import PlayerLinker from "./weU/PlayerLinker";
 import {
   U_NAME, U_PATH, KINDS, BLOCK_TYPES, CALLOUT_TONES, SIM_OVERLAYS, DEFAULT_TREE,
-  buildIndex, loadTree, saveTree, loadPage, savePage, newBlock, newId, slugify, youTubeId, positionPage, WR_SKILLS,
+  buildIndex, loadTree, saveTree, loadPage, savePage, newBlock, newId, slugify, youTubeId, positionPage, WR_SKILLS, clipsOf,
 } from "../utils/weU";
 import { OFFENSE_PLAYS, FORMATIONS, FRONTS, COVERAGES, coveragesFor } from "../sim/playbook";
 
@@ -179,7 +179,12 @@ export default function AdminWeU() {
     [out[i], out[j]] = [out[j], out[i]];
     return out;
   });
-  const insertBlock = (at, type) => setBlocks((bs) => [...bs.slice(0, at), newBlock(type), ...bs.slice(at)]);
+  // A new block goes where its "+ Add block" was, opened and scrolled into view.
+  const insertBlock = (at, type) => {
+    const b = newBlock(type);
+    setBlocks((bs) => [...bs.slice(0, at), b, ...bs.slice(at)]);
+    setTimeout(() => document.getElementById(`wub-${b.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+  };
   const removeBlock = (id) => setBlocks((bs) => bs.filter((b) => b.id !== id));
   const toggleBlock = (id) => setCollapsed((c) => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const foldAll = (fold) => setCollapsed(fold ? new Set((page?.blocks || []).map((b) => b.id)) : new Set());
@@ -330,7 +335,7 @@ export default function AdminWeU() {
                   {page.blocks.some((b) => b.type === "heading") && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 10, position: "sticky", top: 0, zIndex: 2, background: "#fff", padding: "6px 0", borderBottom: "1px solid #eef1f5" }}>
                       <span style={{ fontSize: 10, fontWeight: 900, color: MUTED, letterSpacing: "0.08em", alignSelf: "center", marginRight: 4 }}>JUMP TO</span>
-                      {page.blocks.filter((b) => b.type === "heading" && b.text && Number(b.level) !== 3).map((b) => (
+                      {page.blocks.filter((b) => b.type === "heading" && b.text && (Number(b.level) || 2) === 2).map((b) => (
                         <button key={b.id} type="button" style={{ ...mini, fontSize: 11 }} onClick={() => jumpTo(b.id)}>{b.text}</button>
                       ))}
                     </div>
@@ -384,6 +389,9 @@ function TreeList({ idx, parent, depth, sel, onSelect }) {
 // The thin "+" between blocks: opens the block menu there.
 function AddBar({ onAdd, first }) {
   const [open, setOpen] = useState(!!first);
+  // The top bar is open only while the page is empty — once blocks are there
+  // (the position template), a click there would drop the block at the top.
+  useEffect(() => { if (!first) setOpen(false); }, [first]);
   if (!open) {
     return (
       <div style={{ display: "flex", justifyContent: "center", margin: "4px 0" }}>
@@ -405,10 +413,12 @@ function AddBar({ onAdd, first }) {
 
 function BlockCard({ block, i, n, folded, onFold, onPatch, onMove, onRemove }) {
   const meta = BLOCK_TYPES.find((t) => t.type === block.type) || { label: block.type, icon: "?" };
-  const section = block.type === "heading" && Number(block.level) !== 3;
+  const section = block.type === "heading" && (Number(block.level) || 2) === 2;
+  // A spot heading (level 4) and what follows it sit indented under its subheading in the list.
+  const lv4 = block.type === "heading" && Number(block.level) === 4;
   const bg = block.type === "todo" ? "#fffaf0" : section ? "#f3f7fc" : block.type === "sim" ? "#fbfcfe" : "#fff";
   return (
-    <div id={`wub-${block.id}`} style={{ border: `1px solid ${section ? "#c9d8ec" : "#e3e8ef"}`, borderRadius: 10, background: bg, scrollMarginTop: 60, marginTop: section ? 14 : 0 }}>
+    <div id={`wub-${block.id}`} style={{ border: `1px solid ${section ? "#c9d8ec" : "#e3e8ef"}`, borderRadius: 10, background: bg, scrollMarginTop: 60, marginTop: section ? 14 : lv4 ? 8 : 0, marginLeft: lv4 ? 18 : 0, borderLeft: lv4 ? `3px solid ${GOLD}` : undefined }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 10px", borderBottom: block.type === "divider" || folded ? "none" : "1px solid #eef1f5" }}>
         <button type="button" onClick={onFold} title={folded ? "Expand" : "Collapse"} style={{ ...mini, padding: "1px 6px", color: MUTED }}>{folded ? "▸" : "▾"}</button>
         <span style={{ color: GOLD, fontWeight: 900, width: 14 }}>{meta.icon}</span>
@@ -440,9 +450,14 @@ function blockSummary(b) {
   const cut = (s, n = 90) => { const t = String(s || "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
   switch (b.type) {
     case "text": case "todo": return cut(b.text) || "(empty)";
-    case "heading": return `${Number(b.level) === 3 ? "H3" : "H2"} · ${b.text || "(empty)"}`;
+    case "heading": return `H${[3, 4].includes(Number(b.level)) ? Number(b.level) : 2} · ${b.text || "(empty)"}`;
     case "callout": return cut(b.title || b.text);
-    case "film": return b.playId ? `${b.who || "Play"} · ${b.game || ""}${(b.fx || []).length ? ` · ${b.fx.length} edit${b.fx.length === 1 ? "" : "s"}` : ""}` : "No play picked yet";
+    case "film": {
+      const cs = clipsOf(b);
+      if (!cs.length) return "No play picked yet";
+      if (cs.length > 1) return `Sequence · ${cs.length} plays · ${[...new Set(cs.map((c) => c.who).filter(Boolean))].join(", ")}`;
+      return `${cs[0].who || "Play"} · ${cs[0].game || ""}${(cs[0].fx || []).length ? ` · ${cs[0].fx.length} edit${cs[0].fx.length === 1 ? "" : "s"}` : ""}`;
+    }
     case "skillset": return [b.position, b.mode === "explore" ? `${(b.skills || []).length} skills` : b.skill].filter(Boolean).join(" · ");
     case "traits": return cut((b.items || []).join(", "));
     case "spots": return `${(b.views || []).length} views`;
@@ -472,10 +487,10 @@ function BlockFields({ block, onPatch }) {
     case "heading":
       return (
         <div style={{ display: "flex", gap: 6 }}>
-          {[[2, "Section"], [3, "Subheading"]].map(([lv, l]) => (
+          {[[2, "Section"], [3, "Subheading"], [4, "Sub-subheading"]].map(([lv, l]) => (
             <button key={lv} type="button" onClick={() => onPatch({ level: lv })} style={{ ...mini, background: (Number(block.level) || 2) === lv ? INK : "#fff", color: (Number(block.level) || 2) === lv ? "#fff" : INK }}>{l}</button>
           ))}
-          <input style={{ ...input, fontWeight: 900, fontSize: Number(block.level) === 3 ? 13.5 : 15 }} value={block.text} onChange={(e) => onPatch({ text: e.target.value })} placeholder={Number(block.level) === 3 ? "Subheading" : "Section heading (also listed in “On this page”)"} />
+          <input style={{ ...input, fontWeight: 900, fontSize: Number(block.level) === 4 ? 12.5 : Number(block.level) === 3 ? 13.5 : 15 }} value={block.text} onChange={(e) => onPatch({ text: e.target.value })} placeholder={Number(block.level) === 4 ? "Under the subheading — e.g. one hard spot" : Number(block.level) === 3 ? "Subheading" : "Section heading (also listed in “On this page”)"} />
         </div>
       );
     case "callout":

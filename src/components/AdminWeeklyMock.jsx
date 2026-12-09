@@ -33,7 +33,7 @@
 // mock editor from the list below.
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc, where } from "firebase/firestore";
 import { db } from "../firebase";
 import { useAuth } from "../context/AuthContext";
 import { loadSimData, maxRounds, teamNamer } from "../utils/draftSim/data";
@@ -44,7 +44,8 @@ import {
 import { rngNext } from "../utils/draftSim/engine";
 import { loadMockWriteUps } from "../utils/prospectBlurbs";
 import { NoteText } from "../pages/ViewMock";
-import { weeklyMockSummary, summaryDocId, weeklyMockHref, hasTeamPages, WEEKLY_YEARS, MAIN_WEEKLY_YEAR } from "../utils/weeklyMockNews";
+import { weeklyMockSummary, summaryDocId, weeklyMockHref, hasTeamPages, WEEKLY_YEARS, MAIN_WEEKLY_YEAR, buildMockHistory, mockHistoryDocId } from "../utils/weeklyMockNews";
+import { COMP_SNAPSHOT_VERSION } from "../utils/historicalStats";
 import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../utils/coachHistory";
 
 const BLUE = "#0055a5";
@@ -199,6 +200,14 @@ export default function AdminWeeklyMock() {
         mockId: w.mockId, weekId: w.id, prevWeekId: prev?.id || null, year: String(w.year), rounds,
         publishedAt: publish ? Timestamp.now() : w.publishedAt, picks, names: NFL_TEAMS,
       }));
+    }
+    // Every week's picks per player (the player news pages, utils/
+    // playerHubs.js) — a published week's change, or a new week.
+    if (publish || w.publishedAt) {
+      const all = await getDocs(query(collection(db, "weeklyMocks"), where("year", "==", String(w.year))));
+      await setDoc(doc(db, "compSnapshots", mockHistoryDocId(w.year)), {
+        version: COMP_SNAPSHOT_VERSION, ...buildMockHistory(all.docs.map((d) => ({ id: d.id, ...d.data() })), w.year), builtAt: serverTimestamp(),
+      }).catch((e) => console.warn("Weekly mock history:", e));
     }
     await loadWeeks();
   };

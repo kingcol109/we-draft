@@ -253,3 +253,50 @@ export const withNames = (insights, docs) => ({
   ...insights,
   players: Object.fromEntries(docs.filter(Boolean).map((p) => [p.id, { F: p.First || "", L: p.Last || "", pos: p.Position || "", s: p.School || "", sl: p.Slug || "" }])),
 });
+
+// ── Per-player sim summaries (the player news pages) ──
+// compSnapshots/simPlayers_{year} — where users draft each player in the
+// Draft Sim, from the same user-pick counters (draftSimPicks; the CPU's
+// picks aren't counted). Built with simInsights (scripts/buildSimInsights.mjs).
+//   { version, year, builtAt, picks: all user picks in the class,
+//     players: { [id]: {
+//       n: his user picks, w: of them in the last WEEK_DAYS days,
+//       r: [7] picks by round (32 a round; round 7 holds anything later),
+//       t: [{ t: team, n }] the teams users take him for, most first (TOP_TEAMS;
+//          objects — Firestore can't store arrays in arrays),
+//       med / lo / hi: median, 25th and 75th percentile pick,
+//     } } }
+export const simPlayersDoc = (year) => `simPlayers_${year}`;
+const SIM_ROUND = 32;
+const TOP_TEAMS = 8;
+function percentileOf(counts, q) {
+  const values = Object.entries(counts).map(([v, n]) => [Number(v), n]).sort((a, b) => a[0] - b[0]);
+  const total = values.reduce((t, [, n]) => t + n, 0);
+  const k = Math.max(0, Math.ceil(q * total) - 1);
+  let seen = 0;
+  for (const [v, n] of values) { seen += n; if (seen > k) return v; }
+  return values.length ? values[values.length - 1][0] : null;
+}
+export function buildSimPlayers(picks, year, now = Date.now()) {
+  const week = sinceDay(WEEK_DAYS, now);
+  const acc = {};
+  let total = 0;
+  picks.filter((d) => String(d.year) === String(year)).forEach((d) => Object.entries(d.p || {}).forEach(([key, n]) => {
+    const cut = key.indexOf("_");
+    const overall = Number(key.slice(0, cut));
+    const id = key.slice(cut + 1);
+    if (!id || !(overall >= 1)) return;
+    total += n;
+    const a = (acc[id] = acc[id] || { n: 0, w: 0, r: [0, 0, 0, 0, 0, 0, 0], t: {}, o: {} });
+    a.n += n;
+    if (d.day >= week) a.w += n;
+    a.r[Math.min(7, Math.ceil(overall / SIM_ROUND)) - 1] += n;
+    if (d.team) a.t[d.team] = (a.t[d.team] || 0) + n;
+    a.o[overall] = (a.o[overall] || 0) + n;
+  }));
+  const players = Object.fromEntries(Object.entries(acc).map(([id, a]) => [id, {
+    n: a.n, w: a.w, r: a.r, t: ranked(a.t).slice(0, TOP_TEAMS).map(([t, n]) => ({ t, n })),
+    med: medianOf(a.o), lo: percentileOf(a.o, 0.25), hi: percentileOf(a.o, 0.75),
+  }]));
+  return { year: String(year), picks: total, players };
+}

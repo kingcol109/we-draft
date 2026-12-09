@@ -499,6 +499,31 @@ for (const doc of allTeams) {
   console.log(`✅ ${prospectPages.length} high school prospect pages (released only).`);
 
   /* =========================
+     PLAYER NEWS — /player/{slug}/news (utils/playerHubs.js), released hubs
+     only (the rules keep the rest unreadable here). Dated like the page's
+     "Updated" line: the admin's last Save or the latest Weekly Mock he's in,
+     whichever is newer. Past editions (/news/{date}) are noindexed.
+  ========================= */
+  const playerNewsPages = [];
+  {
+    const hubs = await getDocs(query(collection(db, "playerHubs"), where("live", "==", true))).catch(() => null);
+    const summaries = {};
+    for (const h of hubs?.docs || []) {
+      const data = h.data();
+      if (!data.slug) continue;
+      const y = String(data.year || "");
+      if (!(y in summaries)) summaries[y] = await getWeeklyMockSummary(y === "2027" ? "weeklyMock" : `weeklyMock${y}`).catch(() => null);
+      const s = summaries[y];
+      const saved = data.updatedAt?.toMillis?.() || 0;
+      const mocked = s?.players?.[h.id] ? s.publishedAt?.toMillis?.() || 0 : 0;
+      const ms = Math.max(saved, mocked);
+      const lastmod = ms ? new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/New_York" }) : today;
+      playerNewsPages.push({ path: `/player/${data.slug}/news`, priority: 0.8, lastmod });
+    }
+  }
+  console.log(`✅ ${playerNewsPages.length} Player News pages (released only).`);
+
+  /* =========================
      PORTAL NEWS — /portal/news and its IN / OUT and position pages, like the
      Risers: only once a board is published (portalNews/current has players),
      dated to its last Save, and only the pages that have someone on them
@@ -601,7 +626,7 @@ for (const doc of allTeams) {
     { path: `/portal/${slug}/needs`, priority: 0.45, lastmod: today },
     { path: `/portal/${slug}/targets`, priority: 0.5, lastmod: today },
   ]);
-  const allUrls = [...staticPages, ...communityBoardPages, ...teamPages, ...nflPages, ...portalSimPages, ...portalPages, ...hsPages, ...(MAPS_RELEASED ? mapPages : []), ...weeklyMockPages, ...riserPages, ...prospectPages, ...portalNewsPages, ...staffPages, ...playerPages, ...comparisonPages, ...newsPages, ...gamePages];
+  const allUrls = [...staticPages, ...communityBoardPages, ...teamPages, ...nflPages, ...portalSimPages, ...portalPages, ...hsPages, ...(MAPS_RELEASED ? mapPages : []), ...weeklyMockPages, ...riserPages, ...prospectPages, ...playerNewsPages, ...portalNewsPages, ...staffPages, ...playerPages, ...comparisonPages, ...newsPages, ...gamePages];
   const chunks = [];
   
   for (let i = 0; i < allUrls.length; i += chunkSize) {

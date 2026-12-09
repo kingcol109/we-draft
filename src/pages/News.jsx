@@ -11,6 +11,7 @@ import { loadRiserNews } from "../utils/risers";
 import { loadPerfNews } from "../utils/seniorBowlPerf";
 import { loadClassIntroNews } from "../utils/classIntro";
 import { loadEarlyLookNews, EARLY_LOOK } from "../utils/earlyLook";
+import { loadPlayerHubNews } from "../utils/playerHubs";
 import { isSiteUpdate } from "../utils/siteUpdates";
 
 const BLUE = "#0055a5";
@@ -34,7 +35,7 @@ export default function News() {
   useEffect(() => {
     const fetch = async () => {
       try {
-        const [newsSnap, articlesSnap, weeklyItems, riserItems, perfItems, introItems, earlyItems] = await Promise.all([
+        const [newsSnap, articlesSnap, weeklyItems, riserItems, perfItems, introItems, earlyItems, hubItems] = await Promise.all([
           getDocs(query(collection(db, "news"), where("active", "==", true), orderBy("publishedAt", "desc"))),
           getDocs(query(collection(db, "articles"), where("status", "==", "published"), orderBy("publishedAt", "desc"))),
           loadWeeklyMockNews(),
@@ -43,13 +44,15 @@ export default function News() {
           // Both empty until released in Admin → Content.
           loadClassIntroNews(),
           loadEarlyLookNews(),
+          // Released Player News hubs (utils/playerHubs.js), one item each.
+          loadPlayerHubNews(),
         ]);
 
         const newsItems = newsSnap.docs.map((d) => ({ id: d.id, type: "news", ...d.data() }));
         const articleItems = articlesSnap.docs.map((d) => ({ id: d.id, type: "article", ...d.data() }));
 
         // Reverse chronological — unchanged.
-        const combined = [...newsItems, ...articleItems, ...weeklyItems, ...riserItems, ...perfItems, ...introItems, ...earlyItems].sort((a, b) =>
+        const combined = [...newsItems, ...articleItems, ...weeklyItems, ...riserItems, ...perfItems, ...introItems, ...earlyItems, ...hubItems].sort((a, b) =>
           (b.publishedAt?.toMillis?.() || 0) - (a.publishedAt?.toMillis?.() || 0)
         );
 
@@ -152,6 +155,7 @@ export default function News() {
                           {n.type === "seniorBowl" && <span style={{ marginLeft: "8px", fontSize: "10px", fontWeight: 900, color: GOLD, textTransform: "uppercase", letterSpacing: "0.08em" }}>Senior Bowl</span>}
                           {n.type === "classIntro" && <span style={{ marginLeft: "8px", fontSize: "10px", fontWeight: 900, color: GOLD, textTransform: "uppercase", letterSpacing: "0.08em" }}>Class of 2030</span>}
                           {n.type === "earlyLook" && <span style={{ marginLeft: "8px", fontSize: "10px", fontWeight: 900, color: GOLD, textTransform: "uppercase", letterSpacing: "0.08em" }}>{EARLY_LOOK.name}</span>}
+                          {n.type === "playerHub" && <span style={{ marginLeft: "8px", fontSize: "10px", fontWeight: 900, color: GOLD, textTransform: "uppercase", letterSpacing: "0.08em" }}>Player News</span>}
                           {isSiteUpdate(n) && <span style={{ marginLeft: "8px", fontSize: "10px", fontWeight: 900, color: GOLD, textTransform: "uppercase", letterSpacing: "0.08em" }}>Site Update</span>}
                         </div>
                       )}

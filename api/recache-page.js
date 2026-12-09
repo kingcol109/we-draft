@@ -4,7 +4,8 @@
 // Prerender.io to re-render one site page now, rather than waiting on its
 // global recache timer, and marks our own stored copy (api/bot-render.js,
 // prerenderCache) stale so the next bot visit takes the fresh render.
-// Called by Admin → Content → WX → NFL Targets (AdminNflTargets.jsx) after
+// Called by Admin → Content → WX → NFL Targets (AdminNflTargets.jsx) and
+// Player News (AdminPlayerHubs.jsx) after
 // a published list is saved, published or unpublished.
 //
 //   POST { path: "/nfl/nyj" }   Authorization: Bearer <Firebase ID token>
@@ -18,7 +19,8 @@ const crypto = require("crypto");
 const SITE = "https://we-draft.com";
 // The site's public web API key (src/firebase.js) — identifies the project, grants nothing by itself.
 const WEB_API_KEY = "AIzaSyCdxYPX6WjKEd_x8nKPqpXuqPAsE6k8op4";
-const ALLOWED = [/^\/nfl\/[a-z]{2,3}$/];
+// NFL team pages; player news hubs (/player/{slug}/news, AdminPlayerHubs.jsx).
+const ALLOWED = [/^\/nfl\/[a-z]{2,3}$/, /^\/player\/[a-z0-9-]+\/news$/];
 
 async function uidFromToken(idToken) {
   const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${WEB_API_KEY}`, {

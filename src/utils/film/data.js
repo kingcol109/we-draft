@@ -33,6 +33,37 @@ import { db } from "../../firebase";
 export const LABELS = ["Great", "Good", "Okay", "Neutral", "Bad", "Very bad"];
 export const LABEL_COLORS = { Great: "#0055a5", Good: "#2f86d6", Okay: "#5f6b7a", Neutral: "#8a97ab", Bad: "#e8731f", "Very bad": "#a52a1e" };
 
+// The Draft Breakdowns play picker's groups (user, 2026-12-09):
+//   1. Great / Good / Okay plays, one group per trait (a play goes under its
+//      first trait), traits A–Z; inside, Great → Good → Okay. Those with no
+//      trait: one "No trait" group after the trait groups.
+//   2. Then by label — Neutral, Bad (Very bad included), Untagged (no label)
+//      — each ordered by trait A–Z, plays with no trait last.
+// Plays keep their incoming order otherwise. plays: [{ label, traits }].
+// → [{ key, title, kind: "trait" | "label", label?, plays }], empty groups left out.
+export function groupPlaysForPicker(plays) {
+  const GOOD = ["Great", "Good", "Okay"];
+  const first = (p) => String((p.traits || [])[0] || "").trim();
+  const byTrait = (a, b) => {
+    const ta = first(a), tb = first(b);
+    if (!ta !== !tb) return ta ? -1 : 1; // no trait last
+    return ta.localeCompare(tb, undefined, { sensitivity: "base" });
+  };
+  const keep = (list, cmp) => list.map((p, i) => [p, i]).sort((x, y) => cmp(x[0], y[0]) || x[1] - y[1]).map(([p]) => p);
+  const out = [];
+  const good = plays.filter((p) => GOOD.includes(p.label));
+  const traits = [...new Set(good.map(first).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const byLabel = (a, b) => GOOD.indexOf(a.label) - GOOD.indexOf(b.label);
+  traits.forEach((t) => out.push({ key: `trait:${t}`, title: t, kind: "trait", plays: keep(good.filter((p) => first(p) === t), byLabel) }));
+  const noTrait = good.filter((p) => !first(p));
+  if (noTrait.length) out.push({ key: "trait:", title: "No trait", kind: "trait", plays: keep(noTrait, byLabel) });
+  [["Neutral", (p) => p.label === "Neutral"], ["Bad", (p) => p.label === "Bad" || p.label === "Very bad"], ["Untagged", (p) => !p.label || !LABELS.includes(p.label)]].forEach(([title, test]) => {
+    const list = plays.filter(test);
+    if (list.length) out.push({ key: `label:${title}`, title, kind: "label", label: title === "Untagged" ? "" : title, plays: keep(list, byTrait) });
+  });
+  return out;
+}
+
 const GAMES = collection(db, "filmGames");
 const PLAYS = collection(db, "filmPlays");
 

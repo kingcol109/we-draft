@@ -25,7 +25,8 @@
 //   text     { text }            paragraphs; **bold**, *italic*, [link](url),
 //                                 lines starting "- " are a bullet list
 //   heading  { text, level }     a section heading — level 2 (default) feeds
-//                                 "On this page"; level 3 is a subheading under it
+//                                 "On this page"; level 3 is a subheading under it;
+//                                 level 4 sits under a level 3 (e.g. each hard spot)
 //   callout  { tone, title, text }   tone: key | watch | tip | caution
 //   terms    { items: [{ term, text }] }   a glossary list
 //   sim      { mode, setup, rotate?, run, overlay, art, kicker, watch, speed, juice, cut }
@@ -55,7 +56,10 @@
 //            The reader flips between views; "Build your own" is always added.
 //   todo     { text }            a writer's note / placeholder — shown to admins
 //                                 only (dashed box), never to readers
-//   film     { playId, key, who, game, in, out, fx, view, caption }
+//   film     { clips: [clip], caption } — one play, or a sequence played back
+//            to back (user, 2026-12-07). clip = { id, playId, key, who, game,
+//            in, out, fx, view, zoom: [{ t, x, y, z }] }. Older blocks keep one
+//            play's fields on the block itself — clipsOf() reads both.
 //            a play from the Film Manager (components/weU/FilmClip.jsx),
 //            played from the admin's local film folder for now (Firebase
 //            Storage later). in/out = this article's cut (game seconds);
@@ -211,7 +215,7 @@ const SCOUT_INTRO = [
 // skills: [{ name, result?, hard: [..], soft: [..] }]
 export function positionPage(position, skills = []) {
   const B = (type, data) => ({ id: newId("b"), type, ...data });
-  const film = (caption = "") => B("film", { playId: "", key: "", who: "", game: "", in: null, out: null, fx: [], view: "original", caption });
+  const film = (caption = "") => B("film", { clips: [], caption });
   const pos = position || "Position";
   const out = [
     B("heading", { text: "Introduction", level: 2 }),
@@ -261,7 +265,7 @@ export const BLOCK_TYPES = [
   { type: "text", label: "Text", icon: "¶", make: () => ({ text: "" }) },
   { type: "heading", label: "Heading", icon: "H", make: () => ({ text: "", level: 2 }) },
   { type: "todo", label: "Writer's note", icon: "✎", make: () => ({ text: "" }) },
-  { type: "film", label: "Film clip", icon: "🎞", make: () => ({ playId: "", key: "", who: "", game: "", in: null, out: null, fx: [], view: "original", caption: "" }) },
+  { type: "film", label: "Film clip", icon: "🎞", make: () => ({ clips: [], caption: "" }) },
   { type: "sim", label: "Sim demo", icon: "▶", make: () => ({ mode: "play", label: "", setup: { play: "insideZone", formation: "pistol", front: "over", coverage: "cover3", readEnd: "sit" }, rotate: null, run: "read", overlay: "", art: "none", kicker: "", watch: "", speed: 0.5, juice: "O", cut: 3.2 }) },
   { type: "callout", label: "Callout", icon: "!", make: () => ({ tone: "key", title: "", text: "" }) },
   { type: "terms", label: "Terms", icon: "≡", make: () => ({ items: [{ term: "", text: "" }] }) },
@@ -273,6 +277,9 @@ export const BLOCK_TYPES = [
   { type: "image", label: "Image", icon: "▣", make: () => ({ url: "", caption: "", alt: "" }) },
   { type: "divider", label: "Divider", icon: "—", make: () => ({}) },
 ];
+// A film block's plays, in order (an older block is its own one play).
+export const clipsOf = (b) => (Array.isArray(b?.clips) && b.clips.length ? b.clips : b?.playId ? [{ id: "c0", playId: b.playId, key: b.key, who: b.who, game: b.game, in: b.in ?? null, out: b.out ?? null, fx: b.fx || [], view: b.view || "original", zoom: b.zoom || [] }] : []);
+
 export const newBlock = (type) => ({ id: newId("b"), type, ...BLOCK_TYPES.find((t) => t.type === type).make() });
 
 export const CALLOUT_TONES = {

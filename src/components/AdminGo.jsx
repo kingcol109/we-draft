@@ -14,10 +14,12 @@
 //   Bios       the longer Bio on the player page (players.Bio)
 //   Birthdays  month / day / year pickers (2000 on), or mark it "can't
 //              find" (Birthday "U")
-//   Players    (desktop only — user, 2026-11-24) Write-ups, Sim takes and
-//              Bios together: pick a player, edit all three for him, with
-//              his college stats and King Cold's evaluation beside them.
-//              On a desktop it replaces those three buttons.
+//   Players    Write-ups, Sim takes and Bios together (desktop 2026-11-24;
+//              phones too, 2026-12-09 — "more like players on pc go"): pick
+//              a player, edit all three for him, with his college stats and
+//              King Cold's evaluation beside them (a phone: a list, then his
+//              screen — Write-up first, tabs for Sim takes / Bio, the
+//              reference folded under them, Next → down the list).
 //   Posts      (user, 2026-11-28) Transfer Portal Instagram posts: a
 //              generic one saved ahead gets his new school when he commits
 //              (redrawn, its film videos re-branded), then review, caption,
@@ -88,7 +90,7 @@ const ageOf = (iso) => ((Date.now() - new Date(`${iso}T12:00:00`).getTime()) / (
 
 export default function AdminGo() {
   const isMobile = useAdminMobile();
-  const [task, setTask] = useState("blurbs");
+  const [task, setTask] = useState("desk");
   const [players, setPlayers] = useState(null); // the 2027–2030 classes
   const [grades, setGrades] = useState({}); // { id: avg }
   const [blurbs, setBlurbs] = useState(null);
@@ -111,11 +113,10 @@ export default function AdminGo() {
       .then((snap) => setGenericPosts(snap.docs.map((d) => d.data()).filter((p) => p.type === "transfer" && !String(p.state?.toName || "").trim() && p.status !== "published" && p.status !== "posted").length))
       .catch(() => setGenericPosts(0));
   }, [task]);
-  // Desktop: Write-ups / Sim takes / Bios live together on the Players desk;
-  // a phone keeps the three separate (and has no desk or Instagram).
+  // Write-ups / Sim takes / Bios live together on the Players desk (a phone
+  // gets its own layout of it); a phone has no Instagram task.
   useEffect(() => {
-    if (!isMobile && ["blurbs", "takes", "bios"].includes(task)) setTask("desk");
-    if (isMobile && ["desk", "ig"].includes(task)) setTask("blurbs");
+    if (isMobile && task === "ig") setTask("desk");
   }, [isMobile, task]);
 
   useEffect(() => {
@@ -168,11 +169,7 @@ export default function AdminGo() {
   const deskMissing = players && blurbs && takes ? live.filter((p) => Object.values(needsOf(p)).some(Boolean)).length : null;
 
   const tasks = [
-    ...(isMobile ? [
-      { key: "blurbs", icon: "✍️", label: "Write-ups", n: blurbsMissing, sub: "missing" },
-      { key: "takes", icon: "🎙️", label: "Sim takes", n: takesMissing, sub: "missing" },
-      { key: "bios", icon: "📝", label: "Bios", n: biosMissing, sub: "missing" },
-    ] : [{ key: "desk", icon: "✍️", label: "Players", n: deskMissing, sub: "need work" }]),
+    { key: "desk", icon: "✍️", label: "Players", n: deskMissing, sub: "need work" },
     { key: "portal", icon: "🔁", label: "Portal", n: inPortal, sub: "in portal" },
     { key: "bdays", icon: "🎂", label: "Birthdays", n: bdaysMissing, sub: "missing" },
     { key: "posts", icon: "🖼️", label: "Posts", n: genericPosts, sub: "need a school" },
@@ -197,14 +194,14 @@ export default function AdminGo() {
       </div>
 
       {!players ? <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Loading players…</div>
-        : task === "blurbs" ? <BlurbsTask listed={listed} blurbs={blurbs} setBlurbs={setBlurbs} flash={flash} loading={!blurbs || !lists} />
-          : task === "takes" ? <TakesTask players={simPlayers} grades={grades} takes={takes} setTakes={setTakes} flash={flash} />
-          : task === "bios" ? <BiosTask players={live} grades={grades} update={update} flash={flash} />
-          : task === "portal" ? <PortalTask players={players} update={update} flash={flash} />
+        : task === "portal" ? <PortalTask players={players} update={update} flash={flash} />
           : task === "posts" ? <GoPosts flash={flash} />
           : task === "events" ? <GoEvents players={players} grades={grades} flash={flash} />
-          : task === "desk" && !isMobile ? <PlayerDesk players={live} grades={grades} listed={listed} lists={lists} blurbs={blurbs} setBlurbs={setBlurbs}
-            takes={takes} setTakes={setTakes} simIds={simIds} needsOf={needsOf} update={update} flash={flash} />
+          : task === "desk" ? (isMobile
+            ? <MobileDesk players={live} grades={grades} listed={listed} lists={lists} blurbs={blurbs} setBlurbs={setBlurbs} takes={takes} setTakes={setTakes}
+              simIds={simIds} needsOf={needsOf} counts={{ blurb: blurbsMissing, takes: takesMissing, bio: biosMissing }} update={update} flash={flash} />
+            : <PlayerDesk players={live} grades={grades} listed={listed} lists={lists} blurbs={blurbs} setBlurbs={setBlurbs}
+              takes={takes} setTakes={setTakes} simIds={simIds} needsOf={needsOf} update={update} flash={flash} />)
           : task === "ig" && !isMobile ? <InstagramTask players={live} grades={grades} contacts={igContacts} setContacts={setIgContacts} flash={flash} />
             : <BirthdaysTask players={players} grades={grades} update={update} flash={flash} />}
 
@@ -214,31 +211,6 @@ export default function AdminGo() {
           {toast.undo && <button type="button" onClick={() => { toast.undo(); setToast(null); }} style={{ ...big(GOLD), minHeight: 36 }}>Undo</button>}
         </div>
       )}
-    </div>
-  );
-}
-
-// ── Write-ups ──
-function BlurbsTask({ listed, blurbs, setBlurbs, flash, loading }) {
-  const [showDone, setShowDone] = useState(false);
-  const [q, setQ] = useState("");
-  if (loading) return <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Loading lists…</div>;
-  const t = norm(q);
-  const rows = Object.values(listed)
-    .filter((r) => (showDone ? !!blurbs[r.id] : !blurbs[r.id]))
-    .filter((r) => !t || norm(`${r.first} ${r.last} ${r.school} ${r.pos}`).includes(t))
-    .sort((a, b) => b.teams.length - a.teams.length || String(a.last).localeCompare(String(b.last)));
-  const onSaved = (id, text) => setBlurbs((b) => { const n = { ...b }; if (text) n[id] = text; else delete n[id]; return n; });
-  return (
-    <div style={{ display: "grid", gap: 10 }}>
-      <div style={{ fontSize: 13, fontWeight: 700, color: "#5f6b7a", lineHeight: 1.45 }}>
-        1–2 sentences about the player — not about any team. Shows under his row on every team list he's on. No PFF numbers.
-      </div>
-      <Toggle options={[["Missing", false], ["Has one", true]]} value={showDone} onChange={setShowDone} />
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name or school" style={field} />
-      {!rows.length && <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>{showDone ? "None written yet." : "Every listed player has one. 🎉"}</div>}
-      {rows.slice(0, PAGE).map((r) => <BlurbCard key={r.id} r={r} value={blurbs[r.id] || ""} onSaved={onSaved} flash={flash} />)}
-      {rows.length > PAGE && <div style={{ textAlign: "center", fontSize: 12, fontWeight: 800, color: "#7a8597" }}>{rows.length - PAGE} more after these</div>}
     </div>
   );
 }
@@ -487,33 +459,6 @@ function SchoolPicker({ player, onPick, onClose }) {
 
 // ── Sim takes (Kenneth Cold) ──
 // The Draft Sim classes (SIM_YEARS), best community grade first.
-function TakesTask({ players, grades, takes, setTakes, flash }) {
-  const [year, setYear] = useState("all");
-  const [has, setHas] = useState(false);
-  const [q, setQ] = useState("");
-  if (takes === false) return <div style={{ ...card, color: RED, fontWeight: 800 }}>Couldn't load the takes — reload before saving.</div>;
-  if (!takes) return <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Loading takes…</div>;
-  const t = norm(q);
-  const rows = players
-    .filter((p) => (takeCount(takes[p.id]) > 0) === has && (year === "all" || String(p.Eligible) === year))
-    .filter((p) => !t || norm(`${nameOf(p)} ${p.School} ${p.Position}`).includes(t))
-    .sort((a, b) => (grades[a.id] ?? 99) - (grades[b.id] ?? 99) || nameOf(a).localeCompare(nameOf(b)));
-  return (
-    <div style={{ display: "grid", gap: 10 }}>
-      <div style={{ fontSize: 13, fontWeight: 700, color: "#5f6b7a", lineHeight: 1.45 }}>
-        What Kenneth Cold says when the player's drafted on the Draft Sim. Write as many lines as you like — he rotates through them. Sim off keeps a line off the desk; Mock lets the Weekly Mock's pick notes use it.
-      </div>
-      <Toggle options={[["Missing", false], ["Has one", true]]} value={has} onChange={setHas} />
-      <Toggle options={[["All", "all"], ...SIM_YEARS.map((y) => [y, y])]} value={year} onChange={setYear} />
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name or school" style={field} />
-      <SectionHead text={`${rows.length} ${has ? "with" : "without"} takes`} />
-      {!rows.length && <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>{has ? "Nobody matches." : "All done here. 🎉"}</div>}
-      {rows.slice(0, PAGE).map((p) => <TakeCard key={p.id} p={p} grade={gradeLabel(grades[p.id])} saved={takes[p.id]} setTakes={setTakes} flash={flash} />)}
-      {rows.length > PAGE && <div style={{ textAlign: "center", fontSize: 12, fontWeight: 800, color: "#7a8597" }}>{rows.length - PAGE} more after these</div>}
-    </div>
-  );
-}
-
 // The variables player takes use most; tap one to drop it in where you're typing.
 const QUICK_VARS = ["last", "player", "pos", "posName", "school", "nick", "city", "n", "rank", "posRankOrd"];
 const cleanLines = (ls) => JSON.stringify(ls.map((l) => withLine(l, { text: lineText(l).trim() })).filter((l) => lineText(l)));
@@ -590,34 +535,6 @@ function TakeCard({ p, grade, saved, setTakes, flash, bare = false }) {
 
 // ── Bios ──
 // The longer Bio behind Show Bio on the player page (a line starting "- " is a bullet there).
-function BiosTask({ players, grades, update, flash }) {
-  const [year, setYear] = useState("all");
-  const [has, setHas] = useState(false);
-  const [q, setQ] = useState("");
-  const t = norm(q);
-  const rows = players
-    .filter((p) => !!String(p.Bio || "").trim() === has && (year === "all" || String(p.Eligible) === year))
-    .filter((p) => !t || norm(`${nameOf(p)} ${p.School} ${p.Position}`).includes(t))
-    .sort((a, b) => (grades[a.id] ?? 99) - (grades[b.id] ?? 99) || nameOf(a).localeCompare(nameOf(b)));
-
-  const save = bioSaver(update, flash);
-
-  return (
-    <div style={{ display: "grid", gap: 10 }}>
-      <div style={{ fontSize: 13, fontWeight: 700, color: "#5f6b7a", lineHeight: 1.45 }}>
-        The longer bio behind Show Bio on the player page. Best community grade first. Start a line with "- " for a bullet. No PFF numbers.
-      </div>
-      <Toggle options={[["Missing", false], ["Has one", true]]} value={has} onChange={setHas} />
-      <Toggle options={[["All", "all"], ...CLASSES.map((y) => [y, y])]} value={year} onChange={setYear} />
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name or school" style={field} />
-      <SectionHead text={`${rows.length} ${has ? "with" : "without"} a bio`} />
-      {!rows.length && <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>{has ? "Nobody matches." : "All done here. 🎉"}</div>}
-      {rows.slice(0, PAGE).map((p) => <BioCard key={p.id} p={p} grade={gradeLabel(grades[p.id])} onSave={save} />)}
-      {rows.length > PAGE && <div style={{ textAlign: "center", fontSize: 12, fontWeight: 800, color: "#7a8597" }}>{rows.length - PAGE} more after these</div>}
-    </div>
-  );
-}
-
 // Same fields as the player editor's save (Bio + updatedAt, the page's "last updated" stamp).
 const bioSaver = (update, flash) => async (p, text) => {
   const prev = p.Bio || "";
@@ -653,6 +570,169 @@ function BioCard({ p, grade, onSave, bare = false }) {
         {!bare && p.Slug && <a href={`/player/${p.Slug}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, fontWeight: 800, color: BLUE }}>Profile ↗</a>}
         <button type="button" disabled={!dirty || busy} onClick={go} style={{ ...big(GREEN), marginLeft: "auto", opacity: !dirty || busy ? 0.45 : 1 }}>{busy ? "Saving…" : "Save"}</button>
       </div>
+    </div>
+  );
+}
+
+// ── Players desk (phone) ──
+// The desk on a phone (user, 2026-12-09): pick what you're writing (Write-up
+// by default), the list shows who's missing it (best grade first); tap a
+// player for his screen — the three editors on tabs, what to write from
+// folded underneath, Next → to the next one down the list.
+const KINDS = [["blurb", "✍️ Write-up"], ["takes", "🎙️ Sim takes"], ["bio", "📝 Bio"]];
+function MobileDesk({ players, grades, listed, lists, blurbs, setBlurbs, takes, setTakes, simIds, needsOf, counts, update, flash }) {
+  const [kind, setKind] = useState("blurb");
+  const [needs, setNeeds] = useState(true);
+  const [year, setYear] = useState("all");
+  const [q, setQ] = useState("");
+  const [pickedId, setPickedId] = useState("");
+  const [tab, setTab] = useState("blurb");
+  const t = norm(q);
+  // Who the kind applies to: write-ups — players on a team's list (or with
+  // one already); sim takes — the Draft Sim's classes; bios — everyone.
+  const applies = (p) => (kind === "blurb" ? !!listed[p.id] || !!blurbs?.[p.id] : kind === "takes" ? simIds.has(p.id) : true);
+  const rows = players
+    .filter((p) => year === "all" || String(p.Eligible) === year)
+    .filter((p) => (t ? true : applies(p) && (!needs || needsOf(p)[kind])))
+    .filter((p) => !t || norm(`${nameOf(p)} ${p.School} ${p.Position}`).includes(t))
+    .sort((a, b) => (kind === "blurb" ? (listed[b.id]?.teams.length || 0) - (listed[a.id]?.teams.length || 0) : 0)
+      || (grades[a.id] ?? 99) - (grades[b.id] ?? 99) || nameOf(a).localeCompare(nameOf(b)));
+  const picked = players.find((p) => p.id === pickedId) || null;
+  const open = (id) => { setPickedId(id); setTab(kind); window.scrollTo(0, 0); };
+  const idx = rows.findIndex((p) => p.id === pickedId);
+  const next = idx >= 0 ? rows[idx + 1] : rows[0];
+
+  if (picked) {
+    return (
+      <MobileDeskPlayer key={picked.id} p={picked} grade={gradeLabel(grades[picked.id])} listed={listed[picked.id]} lists={lists} blurbs={blurbs} setBlurbs={setBlurbs}
+        takes={takes} setTakes={setTakes} inSim={simIds.has(picked.id)} needs={needsOf(picked)} tab={tab} setTab={setTab} update={update} flash={flash}
+        onBack={() => { setPickedId(""); window.scrollTo(0, 0); }} next={next && next.id !== picked.id ? next : null} onNext={(id) => { setPickedId(id); window.scrollTo(0, 0); }} />
+    );
+  }
+  const loading = (kind === "blurb" && (!blurbs || !lists)) || (kind === "takes" && takes == null);
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+        {KINDS.map(([k, label]) => (
+          <button key={k} type="button" onClick={() => setKind(k)} style={{
+            borderRadius: 10, border: `2px solid ${kind === k ? INK : "#dfe5ee"}`, background: kind === k ? INK : "#fff", color: kind === k ? "#fff" : INK,
+            padding: "8px 4px", fontFamily: BODY, fontSize: 13, fontWeight: 900, cursor: "pointer", display: "grid", gap: 1, justifyItems: "center",
+          }}>
+            <span>{label}</span>
+            <span style={{ fontSize: 11, fontWeight: 800, opacity: 0.75 }}>{counts[k] == null ? "…" : `${counts[k]} missing`}</span>
+          </button>
+        ))}
+      </div>
+      <div style={{ fontSize: 13, fontWeight: 700, color: "#5f6b7a", lineHeight: 1.45 }}>
+        {kind === "blurb" ? "1–2 sentences about the player — not about any team. Shows under his row on every team list he's on. No PFF numbers."
+          : kind === "takes" ? "What Kenneth Cold says when he's drafted on the Draft Sim. As many lines as you like — he rotates through them."
+          : "The longer bio behind Show Bio on his page. Start a line with \"- \" for a bullet. No PFF numbers."}
+      </div>
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search any player or school" style={field} />
+      <Toggle options={[["Missing", true], ["Everyone", false]]} value={needs} onChange={setNeeds} />
+      <Toggle options={[["All", "all"], ...(kind === "takes" ? SIM_YEARS : CLASSES).map((y) => [y, y])]} value={year} onChange={setYear} />
+      {kind === "takes" && takes === false && <div style={{ ...card, color: RED, fontWeight: 800 }}>Couldn't load the takes — reload before saving.</div>}
+      {loading ? <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Loading…</div> : (
+        <>
+          <SectionHead text={`${rows.length} ${t ? "found" : needs ? "missing" : "players"}`} />
+          {!rows.length && <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>{needs && !t ? "All done here. 🎉" : "Nobody matches."}</div>}
+          {rows.slice(0, 60).map((p) => (
+            <DeskRow key={p.id} p={p} grade={gradeLabel(grades[p.id])} listed={listed[p.id]} blurbs={blurbs} needs={needsOf(p)} inSim={simIds.has(p.id)} onClick={() => open(p.id)} />
+          ))}
+          {rows.length > 60 && <div style={{ textAlign: "center", fontSize: 12, fontWeight: 800, color: "#7a8597" }}>{rows.length - 60} more — search to find them</div>}
+        </>
+      )}
+    </div>
+  );
+}
+// A player in the phone list: name, class, position · school, grade, and
+// W / T / B — green has it, red missing (only the ones that apply to him).
+function DeskRow({ p, grade, listed, blurbs, needs, inSim, onClick }) {
+  const dot = (label, has, on = true) => on && (
+    <span style={{ fontSize: 11, fontWeight: 900, borderRadius: 6, padding: "2px 6px", background: has ? "#e7f5ec" : "#fdecea", color: has ? GREEN : RED }}>{label}</span>
+  );
+  return (
+    <button type="button" onClick={onClick} style={{ ...card, gap: 4, textAlign: "left", cursor: "pointer", fontFamily: BODY, padding: "12px 14px", color: INK }}>
+      <span style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+        <span style={{ fontSize: 16, fontWeight: 900, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(p)}</span>
+        <span style={{ fontSize: 12, fontWeight: 800, color: "#7a8597" }}>{p.Eligible}</span>
+      </span>
+      <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 700, color: "#5f6b7a" }}>
+        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.Position} · {p.School}{grade ? ` · ${grade}` : ""}</span>
+        {dot("W", !!blurbs?.[p.id], !!listed || !!blurbs?.[p.id])}
+        {dot("T", !needs.takes, inSim)}
+        {dot("B", !needs.bio)}
+      </span>
+    </button>
+  );
+}
+// His screen on a phone: back, who he is, the three editors on tabs, then
+// what to write from (folded), and Next → down the list.
+function MobileDeskPlayer({ p, grade, listed, lists, blurbs, setBlurbs, takes, setTakes, inSim, needs, tab, setTab, update, flash, onBack, next, onNext }) {
+  const name = nameOf(p);
+  const teamNotes = Object.entries(lists || {}).flatMap(([team, l]) => {
+    const en = l.find((x) => x?.id === p.id && String(x.note || "").trim());
+    return en ? [[team, String(en.note).trim()]] : [];
+  });
+  const r = { id: p.id, first: p.First || "", last: p.Last || "", school: p.School || "", pos: p.Position || "", slug: p.Slug || "", teams: listed?.teams || [] };
+  const onBlurb = (id, text) => setBlurbs((b) => { const n = { ...b }; if (text) n[id] = text; else delete n[id]; return n; });
+  const missing = { blurb: needs.blurb, takes: needs.takes, bio: needs.bio };
+  const fold = (title, body) => (
+    <details style={{ display: "grid", gap: 8 }}>
+      <summary style={{ ...card, display: "block", padding: "12px 14px", fontSize: 14, fontWeight: 900, color: BLUE, cursor: "pointer", listStyle: "none" }}>{title}</summary>
+      <div style={{ marginTop: 8 }}>{body}</div>
+    </details>
+  );
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="button" onClick={onBack} style={{ ...big(INK, false), flex: 1 }}>← Players</button>
+        {next && <button type="button" onClick={() => onNext(next.id)} style={{ ...big(BLUE), flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Next: {nameOf(next)} →</button>}
+      </div>
+      <div style={{ ...card, gridTemplateColumns: "1fr auto", alignItems: "center" }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 20, fontWeight: 900, color: INK }}>{name}</div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: "#5f6b7a" }}>{p.Position} · {p.School} · {p.Eligible}{grade ? ` · ${grade}` : ""}</div>
+        </div>
+        {p.Slug && <a href={`/player/${p.Slug}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, fontWeight: 800, color: BLUE }}>Profile ↗</a>}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, position: "sticky", top: 0, zIndex: 2, background: "rgba(255,255,255,0.96)", padding: "4px 0" }}>
+        {KINDS.map(([k, label]) => (
+          <button key={k} type="button" onClick={() => setTab(k)} style={{
+            borderRadius: 10, border: `2px solid ${tab === k ? BLUE : "#dfe5ee"}`, background: tab === k ? BLUE : "#fff", color: tab === k ? "#fff" : INK,
+            padding: "10px 4px", fontFamily: BODY, fontSize: 13, fontWeight: 900, cursor: "pointer", position: "relative",
+          }}>
+            {label}
+            {missing[k] && <span style={{ position: "absolute", top: 4, right: 6, width: 8, height: 8, borderRadius: "50%", background: RED }} />}
+          </button>
+        ))}
+      </div>
+
+      {tab === "blurb" && (
+        <>
+          <div style={{ fontSize: 12, fontWeight: 800, color: "#7a8597" }}>{listed ? `On ${listed.teams.join(", ")}` : "Not on a team's list yet"}</div>
+          {!blurbs ? <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Loading…</div>
+            : <BlurbCard bare r={r} value={blurbs[p.id] || ""} onSaved={onBlurb} flash={flash} />}
+          {teamNotes.length > 0 && (
+            <div style={{ ...card, gap: 6, background: "#f8fafc" }}>
+              <div style={{ fontSize: 11, fontWeight: 900, color: "#7a8597", letterSpacing: "0.06em" }}>TEAM WRITE-UPS</div>
+              {teamNotes.map(([team, note]) => (
+                <div key={team} style={{ fontSize: 13, lineHeight: 1.45, color: "#2a313d" }}><b style={{ color: INK }}>{team}</b> — {note}</div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {tab === "takes" && (!inSim ? <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>His class isn't on the Draft Sim ({SIM_YEARS.join(", ")}).</div>
+        : takes === false ? <div style={{ ...card, color: RED, fontWeight: 800 }}>Couldn't load the takes — reload before saving.</div>
+        : !takes ? <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Loading…</div>
+        : <TakeCard bare p={p} grade={grade} saved={takes[p.id]} setTakes={setTakes} flash={flash} />)}
+      {tab === "bio" && <BioCard bare p={p} grade={grade} onSave={bioSaver(update, flash)} />}
+
+      <SectionHead text="To write from" />
+      <DeskEval p={p} />
+      {fold("▸ Show college stats", <DeskStats p={p} />)}
+      {fold("▸ Show career path", <DeskCareer p={p} />)}
     </div>
   );
 }

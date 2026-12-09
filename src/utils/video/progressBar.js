@@ -22,8 +22,10 @@
 //
 // Icons (icons[id]): "vec:<name>" a drawn icon (VEC_ICONS — no emoji), "img:<url>"
 // a logo on a white disc (images[url] loaded — data URLs, so exports stay
-// clean), anything else written as is (an emoji, "QB", "3"). None: the
-// chapter's number.
+// clean), "scratch:<cover url>|<under url>" a scratch-off spot (full bleed): the
+// cover until the playhead reaches the chapter, scratched away as it does, the
+// under image after (Draft Lottery), anything else written as is (an emoji,
+// "QB", "3"). None: the chapter's number.
 export const REACH_S = 1.0;
 const FEATURE_REACH_S = 1.6;
 const W = 1920;
@@ -128,9 +130,68 @@ export function drawVec(ctx, name, cx, cy, r, color) {
   ctx.restore();
 }
 
-/** A badge: a disc (fill, ring) with its icon. spec: "vec:…" | "img:…" | text. */
-export function drawBadge(ctx, cx, cy, r, spec, { fill, ring = null, ringW = 3, color = "#ffffff", images = {} } = {}) {
+const imgOk = (im) => im && (im.naturalWidth || im.width);
+// The scratch path over a spot (unit coords, -1…1): three strokes back and forth.
+const ZIG = [[-1.2, -0.62], [1.2, -0.45], [-1.2, 0.05], [1.2, 0.2], [-1.2, 0.68], [1.2, 0.8]];
+let scratchBuf = null;
+function drawScratchBadge(ctx, cx, cy, r, s, ring, ringW, images, reveal) {
+  const [coverUrl, underUrl] = s.slice(8).split("|");
+  const cover = images[coverUrl];
+  const under = images[underUrl];
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = "#c9ced6";
+  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  if (reveal > 0 && imgOk(under)) ctx.drawImage(under, cx - r, cy - r, r * 2, r * 2);
+  if (reveal < 1 && imgOk(cover)) {
+    if (reveal <= 0) ctx.drawImage(cover, cx - r, cy - r, r * 2, r * 2);
+    else {
+      // The cover with the scratch so far cut out of it.
+      const z = Math.ceil(r * 4);
+      if (!scratchBuf) scratchBuf = document.createElement("canvas");
+      if (scratchBuf.width !== z) { scratchBuf.width = z; scratchBuf.height = z; }
+      const b = scratchBuf.getContext("2d");
+      b.globalCompositeOperation = "source-over";
+      b.clearRect(0, 0, z, z);
+      b.drawImage(cover, 0, 0, z, z);
+      b.globalCompositeOperation = "destination-out";
+      b.lineCap = "round";
+      b.lineJoin = "round";
+      b.lineWidth = z * 0.3;
+      const pt = ([u, v]) => [z / 2 + (u * z) / 2, z / 2 + (v * z) / 2];
+      const legs = ZIG.slice(1).map((q, i) => [ZIG[i], q]);
+      const lens = legs.map(([a, c]) => Math.hypot(c[0] - a[0], c[1] - a[1]));
+      let left = reveal * lens.reduce((x, y) => x + y, 0);
+      b.beginPath();
+      b.moveTo(...pt(ZIG[0]));
+      legs.forEach(([a, c], i) => {
+        if (left <= 0) return;
+        const k = Math.min(1, left / lens[i]);
+        left -= lens[i];
+        b.lineTo(...pt([a[0] + (c[0] - a[0]) * k, a[1] + (c[1] - a[1]) * k]));
+      });
+      b.stroke();
+      b.globalCompositeOperation = "source-over";
+      ctx.drawImage(scratchBuf, cx - r, cy - r, r * 2, r * 2);
+    }
+  }
+  ctx.restore();
+  if (ring) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.lineWidth = ringW;
+    ctx.strokeStyle = ring;
+    ctx.stroke();
+  }
+}
+
+/** A badge: a disc (fill, ring) with its icon. spec: "vec:…" | "img:…" | "scratch:…" | text.
+ *  reveal (scratch spots): 0 covered … 1 scratched clean. */
+export function drawBadge(ctx, cx, cy, r, spec, { fill, ring = null, ringW = 3, color = "#ffffff", images = {}, reveal = 1 } = {}) {
   const s = String(spec || "");
+  if (s.startsWith("scratch:")) { drawScratchBadge(ctx, cx, cy, r, s, ring, ringW, images, Math.max(0, Math.min(1, reveal))); return; }
   const isImg = s.startsWith("img:");
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -158,7 +219,12 @@ export function drawBadge(ctx, cx, cy, r, spec, { fill, ring = null, ringW = 3, 
   ctx.textBaseline = "alphabetic";
 }
 /** The logos the icons need loaded (images[url]). */
-export const iconImageUrls = (icons) => [...new Set(Object.values(icons || {}).filter((s) => String(s || "").startsWith("img:")).map((s) => s.slice(4)))];
+export const iconImageUrls = (icons) => [...new Set(Object.values(icons || {}).flatMap((s) => {
+  const v = String(s || "");
+  if (v.startsWith("img:")) return [v.slice(4)];
+  if (v.startsWith("scratch:")) return v.slice(8).split("|").filter(Boolean);
+  return [];
+}))];
 
 // A sparkle (four points).
 function sparkle(ctx, x, y, r, color) {
@@ -378,7 +444,7 @@ export function drawProgressBar(ctx, { accent, dark, t = 0, total = 0, chapters 
             }
           }
         }
-        drawBadge(ctx, bx, cy, pop, ic, { fill: GOLD, ring: "#ffffff", ringW: 4, color: ink, images });
+        drawBadge(ctx, bx, cy, pop, ic, { fill: GOLD, ring: "#ffffff", ringW: 4, color: ink, images, reveal: go });
         if (flash > 0) {
           ctx.beginPath();
           ctx.arc(bx, cy, pop, 0, Math.PI * 2);
@@ -386,7 +452,7 @@ export function drawProgressBar(ctx, { accent, dark, t = 0, total = 0, chapters 
           ctx.fill();
         }
       } else if (i < cur) drawBadge(ctx, bx, cy, base, ic, { fill: GOLD, ring: "#ffffff", color: ink, images });
-      else drawBadge(ctx, bx, cy, base, ic, { fill: NAVY, ring: GOLD, color: "#ffffff", images });
+      else drawBadge(ctx, bx, cy, base, ic, { fill: NAVY, ring: GOLD, color: "#ffffff", images, reveal: 0 });
       // The crown over the featured badge (whatever its state).
       if (feat) drawVec(ctx, "crown", bx, cy - (i === cur ? base + 6 : base) - 15, 14, GOLD);
     });

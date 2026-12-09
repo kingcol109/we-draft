@@ -5002,7 +5002,8 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
       try { localStorage.setItem(`wd.vthumb.${kind}_${b.playerId}`, thumb); } catch { /* full / private */ }
       setThumbIds((t) => new Set([...(t || []), b.playerId]));
       setSavedVer((v) => v + 1);
-      await setDoc(doc(db, "videoSaves", `${kind}_${b.playerId}`), { kind, playerId: b.playerId, first: b.first, last: b.last, thumb, updatedAt: Date.now() });
+      // merge: the doc also holds the edit log + the linked YouTube video (studio/BreakdownStudio.jsx).
+      await setDoc(doc(db, "videoSaves", `${kind}_${b.playerId}`), { kind, playerId: b.playerId, first: b.first, last: b.last, thumb, updatedAt: Date.now() }, { merge: true });
       setSavedVer((v) => v + 1);
     } catch { /* Firestore refused (rules not deployed): the local copy stands */ }
   };

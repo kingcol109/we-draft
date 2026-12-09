@@ -136,6 +136,8 @@ const EventPage = lazy(() => import("./pages/EventPage"));
 const COMBINE_PROFILE_POSITIONS = ["QB", "RB", "WR", "TE", "OL", "EDGE", "DL", "LB", "DB"];
 // /risers/{year} — Draft Risers (utils/risers.js; Admin → Content → Rising Page).
 const Risers = lazy(() => import("./pages/Risers"));
+// Player News — /player/{slug}/news, a prospect's always-fresh hub (WX, utils/playerHubs.js).
+const PlayerNews = lazy(() => import("./pages/PlayerNews"));
 // /class-of-2030 — "Meet the Class of 2030" (utils/classIntro.js) and the
 // high school prospects page (utils/earlyLook.js, working name). Both
 // admin-only until released in Admin → Content (the pages gate themselves).
@@ -321,6 +323,8 @@ function MainLayout() {
                 cleanly with /community/:year. */}
             <Route path="/community/:year/:position" element={<UnreleasedGate><CommunityBoard /></UnreleasedGate>} />
             <Route path="/player/:slug" element={<UnreleasedGate><PlayerRoute /></UnreleasedGate>} />
+            <Route path="/player/:slug/news" element={<UnreleasedGate><PlayerNews /></UnreleasedGate>} />
+            <Route path="/player/:slug/news/:edition" element={<UnreleasedGate><PlayerNews /></UnreleasedGate>} />
             <Route path="/comparison" element={<Comparison />} />
             {/* /comparison/:slug preloads that prospect — same Slug format
                 /player/:slug uses (e.g. "jeremiah-smith-2027-wr"). */}

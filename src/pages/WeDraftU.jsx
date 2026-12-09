@@ -477,7 +477,7 @@ function NodePage({ idx, node, progress, onToggleDone }) {
   const next = at >= 0 && at < seq.length - 1 ? seq[at + 1] : null;
   const isLesson = node.kind === "lesson";
   const kids = idx.children(node.id);
-  const headings = useMemo(() => (page?.blocks || []).filter((b) => b.type === "heading" && b.text && Number(b.level) !== 3), [page]);
+  const headings = useMemo(() => (page?.blocks || []).filter((b) => b.type === "heading" && b.text && (Number(b.level) || 2) === 2), [page]);
   const sims = (page?.blocks || []).filter((b) => b.type === "sim").length;
   const parent = chain.length > 1 ? chain[chain.length - 2] : null;
   const siblings = parent ? idx.children(parent.id).filter((c) => c.kind === "lesson") : [];

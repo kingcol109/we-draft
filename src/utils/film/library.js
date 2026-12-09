@@ -129,7 +129,11 @@ export function filmIdFor(file, folder, games = []) {
   const base = gameIdOf(file);
   const own = games.find((g) => g.id === base);
   const season = seasonOf(folder);
-  if (!own || !own.folder || !folder || !season || seasonOf(own.folder) === season) return base;
+  // The library's copy is a Downloads / hand-linked file (no season) and the
+  // film folder now has it (user, 2026-12-07: Oregon O vs Ohio State /
+  // Michigan moved from Downloads into Al22 2026) — the same game, plain id,
+  // so its saved plays stay on it.
+  if (!own || !own.folder || !folder || !season || !seasonOf(own.folder) || seasonOf(own.folder) === season) return base;
   return `${base}-${season}`;
 }
 // A scan's files → their ids against the library (and each other: the first

@@ -1,0 +1,33 @@
+name: Build Grade History
+
+# Dated community-grade snapshots (gradeHistory/{YYYY-MM-DD}) for the
+# stock-style prospect hub WX pages — see scripts/buildGradeHistory.mjs.
+# Tuesday mornings plus the 1st of each month, 11:00 UTC (6 AM ET in winter,
+# 7 AM ET in summer). ~3k reads + one write a run. Also runnable on demand.
+#
+# Needs repo secret GOOGLE_SERVICE_ACCOUNT_KEY.
+on:
+  schedule:
+    - cron: "0 11 * * 2"
+    - cron: "0 11 1 * *"
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build grade history snapshot
+        run: node scripts/buildGradeHistory.mjs
+        env:
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}

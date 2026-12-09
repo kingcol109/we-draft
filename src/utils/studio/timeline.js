@@ -19,11 +19,13 @@ import { editLen, srcAt } from "./playFx";
 
 // The marks to set, in order: each segment after the intro, the verdict's
 // reveals inside the verdict. segKeys: segsOf(bd) keys; reveals: how many.
-export function markOrder(segKeys, reveals = 0) {
+// revealSeg(r): the section reveal r happens in (the verdict, unless a
+// package times its own — the Draft Lottery's scratches, one a ticket).
+export function markOrder(segKeys, reveals = 0, revealSeg = () => "verdict") {
   const out = [];
   segKeys.forEach((k, i) => {
     if (i > 0) out.push({ id: k, seg: k, label: k });
-    if (k === "verdict") for (let r = 1; r <= reveals; r += 1) out.push({ id: `reveal${r}`, seg: k, reveal: r, label: `reveal ${r}` });
+    for (let r = 1; r <= reveals; r += 1) if (revealSeg(r) === k) out.push({ id: `reveal${r}`, seg: k, reveal: r, label: `reveal ${r}` });
   });
   return out;
 }

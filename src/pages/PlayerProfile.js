@@ -24,6 +24,7 @@ import { cfbdPlayerFor, setLivePlayerFollow } from "../utils/liveFollowSync";
 import { getSiteSnapshot, fetchAds, fetchCfbAds, fetchAdTeamLogos } from "../utils/siteSnapshots";
 import { loadWeeklyMockSummary, weeklyMockPlayerTitle, weeklyYearHref, hasTeamPages, WEEKLY_YEARS } from "../utils/weeklyMockNews";
 import { riserNewsItem } from "../utils/risers";
+import { hubNewsItem, agoLabel } from "../utils/playerHubs";
 import { portalNewsItem } from "../utils/portalNews";
 import { fetchPortalBoard, fetchPortalLocks, fetchPortalManual, starsWithLocks } from "../utils/portalData";
 import TransferStars from "../components/TransferStars";
@@ -2774,6 +2775,17 @@ export default function PlayerProfile() {
     if (player?.id && player?.Eligible) riserNewsItem(player).then((it) => live && it && setRiserItems([it])).catch(() => {});
     return () => { live = false; };
   }, [player?.id, player?.Eligible, player?.Last]); // eslint-disable-line react-hooks/exhaustive-deps
+  // His Player News hub (/player/{slug}/news, utils/playerHubs.js), once
+  // released — pinned at the top of In The News with how long ago it was
+  // updated. Admins see an unreleased one too, marked Preview.
+  const [hubItems, setHubItems] = useState([]);
+  const hubAdmin = profile?.role === "admin";
+  useEffect(() => {
+    let live = true;
+    setHubItems([]);
+    if (player?.id && player?.Slug) hubNewsItem(player, { isAdmin: hubAdmin }).then((it) => live && it && setHubItems([it])).catch(() => {});
+    return () => { live = false; };
+  }, [player?.id, player?.Slug, player?.Eligible, hubAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
   // Portal News (/portal/news, utils/portalNews.js), when he's on it — the
   // same kind of item: "Top Transfer Portal Moves: Heintschel to Florida
   // State", linking to his position's list (/portal/news/qb).
@@ -2792,8 +2804,9 @@ export default function PlayerProfile() {
   }, [player?.id, player?.Last, player?.Eligible]); // eslint-disable-line react-hooks/exhaustive-deps
   // In The News: everything about him (articles, news, the weekly mocks,
   // the risers board, Portal News) newest first, then his school's, newest first.
-  const newsItems = [...weeklyMockItems, ...riserItems, ...portalItems, ...playerNews].sort((a, b) =>
-    ((a._priority || 1) - (b._priority || 1)) || (newsMs(b.publishedAt) - newsMs(a.publishedAt)));
+  // (_priority 0 — the pinned Player News hub — sorts first.)
+  const newsItems = [...hubItems, ...weeklyMockItems, ...riserItems, ...portalItems, ...playerNews].sort((a, b) =>
+    ((a._priority ?? 1) - (b._priority ?? 1)) || (newsMs(b.publishedAt) - newsMs(a.publishedAt)));
 
   // ── Videos attached to this player's ID (Google Sheet "Videos" tab synced
   // to the `videos` collection, migrated from slug- to playerId-keyed items —
@@ -4311,9 +4324,9 @@ useEffect(() => {
       ) : (
         newsItems.slice(0, SIDEBAR_NEWS_LIMIT).map((n, i) => (
           <Link key={n.slug || n.id} to={n.href || `/news/${n.slug}`}
-            style={{ display: "flex", alignItems: "center", gap: "10px", padding: "10px 14px", textDecoration: "none", borderBottom: i < Math.min(newsItems.length, SIDEBAR_NEWS_LIMIT) - 1 ? "1px solid #f0f0f0" : "none" }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = "#f7f9fc"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = "#fff"; }}
+            style={{ display: "flex", alignItems: "center", gap: "10px", padding: "10px 14px", textDecoration: "none", background: n.pinned ? "#fff8ea" : "#fff", borderBottom: i < Math.min(newsItems.length, SIDEBAR_NEWS_LIMIT) - 1 ? "1px solid #f0f0f0" : "none" }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = n.pinned ? "#fff1d6" : "#f7f9fc"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = n.pinned ? "#fff8ea" : "#fff"; }}
           >
             <div className="flex-shrink-0 rounded overflow-hidden wdm-date" style={{ width: 36, border: `2px solid ${SITE_BLUE}`, background: "#fff", display: "flex", flexDirection: "column" }}>
               <div style={{ background: SITE_GOLD, lineHeight: 1, padding: "1px 0", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -4328,6 +4341,11 @@ useEffect(() => {
               </div>
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
+              {n.pinned && (
+                <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 3, fontSize: "9.5px", fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase", color: SITE_GOLD }}>
+                  <span aria-hidden="true">📌</span>{n.preview ? "Preview · " : ""}Updated {agoLabel(n.updatedMs)}
+                </div>
+              )}
               <h3 className="font-black uppercase leading-tight wdm-ntitle" style={{ color: "#222", letterSpacing: "0.03em", fontSize: "12px" }}>{n.title}</h3>
             </div>
           </Link>

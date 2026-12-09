@@ -149,6 +149,10 @@ export function Block({ block }) {
     case "text":
       return <RichText text={block.text} />;
     case "heading":
+      if (Number(block.level) === 4) {
+        // Under a subheading — e.g. one hard spot under "Identifying the Hard Spots" (user, 2026-12-07).
+        return <h4 style={{ margin: "26px 0 10px", fontSize: 18.5, fontWeight: 700, color: T.ink, fontFamily: T.display, letterSpacing: "-0.01em", lineHeight: 1.3, paddingLeft: 12, borderLeft: `3px solid ${T.gold}` }}>{block.text}</h4>;
+      }
       if (Number(block.level) === 3) {
         return <h3 style={{ margin: "32px 0 12px", fontSize: 22, fontWeight: 700, color: T.ink, fontFamily: T.display, letterSpacing: "-0.02em", lineHeight: 1.25 }}>{block.text}</h3>;
       }

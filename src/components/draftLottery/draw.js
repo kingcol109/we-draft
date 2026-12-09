@@ -14,7 +14,7 @@
 //   t{n}       ticket n: a scratch-off drops into the film window, the latex
 //              comes off his action shot + name (the default), then that morphs
 //              into his card — the still behind the talk (measurements, season
-//              stats, We-Draft.com grade; the stub: the odds + "if he hits",
+//              stats, We-Draft.com grade — across the whole ticket, no stub —
 //              each scratched in turn). lv.revealStyle "card": the latex comes
 //              straight off the card. The header swaps TICKET #n for his name.
 //              The panel: a plug.
@@ -32,6 +32,8 @@ import { gradeLabel, gradeLook } from "../../utils/gradeScale";
 import { drawProgressBar } from "../../utils/video/progressBar";
 import WeDraftLogo from "../../assets/Logo2.png";
 import KingColdLogo from "../../assets/KingColdSports.png";
+import WeDraftBadge from "../../assets/wd-badge.png";
+import { draftLogo } from "../../utils/draftLogos";
 
 export const W = 1920;
 export const H = 1080;
@@ -42,7 +44,8 @@ export const VID_INTRO = { x: 0, y: 0, w: W, h: H };
 export const FACE_INTRO = { x: W - 36 - 320, y: 36, w: 320, h: 180 };
 export const ZOOM_S = 0.8;
 export const INTRO_S = 6;
-export const REVEAL_S = 6.4;
+export const LAND_S = 1.0; // a ticket dropping in, still covered
+export const REVEAL_S = 4.8; // its patches scratched off (at its ◆ in EDIT — the preamble runs before)
 export const TEAR_S = 1.4;
 export const CLOSER_S = 3.2;
 
@@ -254,6 +257,8 @@ const GAMES = [
 ];
 const gameOf = (n) => GAMES[(Math.max(1, Number(n) || 1) - 1) % GAMES.length];
 const CANDY = ["#fffbd0", "#ffe11a", "#ff9d00"]; // the yellow candy fill, top → bottom
+const DEEP_GOLD = ["#ffe39a", "#e3a51c", "#9e6a08"]; // deep gold: reads on the thumbnail's hot yellow
+const shortYear = (y) => `'${String(y || 2027).slice(-2)}`;
 // Rays out of (cx, cy): c1 the ground, c2 every other ray.
 function sunburst(ctx, cx, cy, R, rays, c1, c2, rot = 0) {
   ctx.fillStyle = c1;
@@ -526,9 +531,18 @@ function sticker(img, w, h, thick) {
 // ── The images every frame uses ──
 let siteImgs = null;
 const site = () => {
-  siteImgs ||= Promise.all([loadImage(WeDraftLogo), loadImage(KingColdLogo)]).then(([wd, kcs]) => ({ wd, kcs }));
+  siteImgs ||= Promise.all([loadImage(WeDraftLogo), loadImage(KingColdLogo), loadImage(WeDraftBadge)]).then(([wd, kcs, badge]) => ({ wd, kcs, badge }));
   return siteImgs;
 };
+// The NFL Draft logo for the class (the scratch spots' print), loaded once a year.
+const draftImgs = {};
+const draftLoads = {};
+export function loadDraftLogo(year) {
+  const y = Number(year) || 2027;
+  const url = draftLogo(y) || draftLogo(2027);
+  draftLoads[y] ||= (url ? loadImage(url) : Promise.resolve(null)).then((im) => { draftImgs[y] = im; return im; }).catch(() => null);
+  return draftLoads[y];
+}
 // An id per image (cache keys).
 const imgIds = new WeakMap();
 let imgN = 0;
@@ -568,8 +582,12 @@ export function lotteryEntries(lv) {
   png("intro", "Intro");
   (lv.tickets || []).forEach((_, i) => {
     const n = i + 1;
-    mov(ticketKey(n), i === 0 ? "revealz" : "reveal", `Ticket ${n} Scratch`);
-    png(ticketKey(n), `Ticket ${n}`);
+    // It lands covered (step 0: the preamble over it), then — at its ◆ in EDIT —
+    // it's scratched (step n: a reveal timed like the verdict's).
+    mov(ticketKey(n), i === 0 ? "landz" : "land", `Ticket ${n} Lands`);
+    png(ticketKey(n), `Ticket ${n} Covered`);
+    out.push({ kind: "mov", seg: ticketKey(n), step: n, anim: "reveal", reveal: true, label: `Ticket ${n} Scratch Animated` });
+    out.push({ kind: "png", seg: ticketKey(n), step: n, label: `Ticket ${n} Scratch` });
     mov(filmKey(n), "tofilm", `Ticket ${n} To Film`);
     png(filmKey(n), `Ticket ${n} Film`);
   });
@@ -577,15 +595,15 @@ export function lotteryEntries(lv) {
   png("closer", "Which Ticket Hits");
   return out.map((e, i) => ({ ...e, n: i + 1, id: `${e.kind}-${e.seg}-${e.step}` }));
 }
-export const lotteryAnimSec = (anim) => ({ intro: INTRO_S, revealz: ZOOM_S + REVEAL_S, reveal: REVEAL_S, tofilm: TEAR_S, closer: CLOSER_S }[anim] || 0);
+export const lotteryAnimSec = (anim) => ({ intro: INTRO_S, landz: ZOOM_S + LAND_S, land: LAND_S, reveal: REVEAL_S, tofilm: TEAR_S, closer: CLOSER_S }[anim] || 0);
 // The film + face cam windows for a view. The first ticket's clip zooms out of
 // the full-screen intro first; a ticket landing keeps the last film frame up under it.
 export function lotteryBoxes(view) {
   const v = typeof view === "string" ? { seg: view } : view;
   if (v.seg === "intro") return { VID: VID_INTRO, FACE: FACE_INTRO };
-  if ((v.anim === "revealz" || v.anim === "reveal") && v.t != null) {
+  if ((v.anim === "landz" || v.anim === "land") && v.t != null) {
     const sec = v.t * lotteryAnimSec(v.anim);
-    if (v.anim === "revealz" && sec < ZOOM_S) {
+    if (v.anim === "landz" && sec < ZOOM_S) {
       const z = ease(sec / ZOOM_S);
       return { VID: lerpBox(VID_INTRO, VID, z), FACE: lerpBox(FACE_INTRO, FACE, z), hold: true };
     }
@@ -609,22 +627,50 @@ export function lotteryBar(lv) {
     if (!s.sub) chapters.push({ t: at, id: s.key, label: s.label });
     at += Math.max(1, times[s.key] || 20);
   });
-  const icons = Object.fromEntries(segs.map((s) => [s.key, lv.barIcons?.[s.key] ?? defaultIcon(s)]).filter(([, v]) => v));
+  const icons = Object.fromEntries(segs.map((s) => [s.key, lv.barIcons?.[s.key] ?? defaultIcon(s, lv.year)]).filter(([, v]) => v));
   const last = segs.filter((s) => s.ticket).pop();
   const starts = {};
   let x = 0;
   lotterySegs(lv).forEach((s) => { starts[s.key] = x; x += Math.max(1, times[s.key] || 20); });
-  return { chapters, icons, featured: lv.featured && chapters.some((c) => c.id === lv.featured) ? lv.featured : last?.key || null, total: at, times, starts };
+  return { chapters, icons, images: spotIconImages(icons), featured: lv.featured && chapters.some((c) => c.id === lv.featured) ? lv.featured : last?.key || null, total: at, times, starts };
 }
-// Each section's bar icon: the ticket's number (no school logos — they'd give the tickets away).
-export const defaultIcon = (s) => (s.key === "intro" ? "vec:play" : s.key === "closer" ? "vec:people" : s.ticket ? String(s.ticket) : "");
+// Each section's bar icon: a scratch spot — silver latex with the NFL Draft
+// logo (as on the thumbnail) until the playhead reaches it, then scratched off
+// to the ticket's number in deep gold (no school logos — they'd give the
+// tickets away). "scratch:<cover>|<number>" data URLs, so EDIT loads them like logos.
+export const defaultIcon = (s, year) => (s.key === "intro" ? "vec:play" : s.key === "closer" ? "vec:people" : s.ticket ? spotIconSpec(s.ticket, year) : "");
+const spotIcons = new Map(); // url → canvas
+const spotSpecs = new Map(); // key → spec
+const SPOT_Z = 160;
+const urlOf = (c) => { const u = c.toDataURL("image/png"); spotIcons.set(u, c); return u; };
+function spotIconSpec(n, year) {
+  const logo = draftImgs[Number(year) || 2027] || null;
+  const key = `${n}|${idOf(logo)}`;
+  if (spotSpecs.has(key)) return spotSpecs.get(key);
+  const R = SPOT_Z / 2;
+  // The cover: the thumbnail's spot.
+  const cover = offscreen(SPOT_Z, SPOT_Z);
+  cover.getContext("2d").drawImage(spotCoat(R, logo), 0, 0);
+  // Under: a pale burst, the number in deep gold.
+  const under = offscreen(SPOT_Z, SPOT_Z);
+  const ctx = under.getContext("2d");
+  ctx.textBaseline = "alphabetic";
+  sunburst(ctx, R, R, R * 1.5, 14, "#fffaf0", "#ffe9b0", 0.1);
+  bubble(ctx, String(n), R, R + 50, 142, { align: "center", ink: G1.ink, fill: DEEP_GOLD, depth: 6, inkW: 20 });
+  const spec = `scratch:${urlOf(cover)}|${urlOf(under)}`;
+  spotSpecs.set(key, spec);
+  return spec;
+}
+// The images a bar's icons need, for the package's own previews.
+const spotIconImages = (icons) => Object.fromEntries(Object.values(icons || {}).filter((v) => String(v).startsWith("scratch:"))
+  .flatMap((v) => v.slice(8).split("|")).filter((u) => spotIcons.has(u)).map((u) => [u, spotIcons.get(u)]));
 
 // ══════════════════════════════════════════════════════════════════════
 // The frame
 // ══════════════════════════════════════════════════════════════════════
 export async function drawLottery(canvas, lv, view) {
   await ensureFonts();
-  const imgs = await site();
+  const imgs = { ...(await site()), draft: await loadDraftLogo(lv.year) };
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, W, H);
   ctx.textBaseline = "alphabetic";
@@ -637,8 +683,12 @@ export async function drawLottery(canvas, lv, view) {
   const len = view.anim ? lotteryAnimSec(view.anim) : 0;
   const sec0 = view.anim && view.t != null ? view.t * len : undefined;
   // The first ticket's clip opens with the zoom out of the intro.
-  const zoom = view.anim === "revealz" && sec0 != null && sec0 < ZOOM_S ? ease(sec0 / ZOOM_S) : null;
-  const sec = view.anim === "revealz" && sec0 != null ? sec0 - ZOOM_S : sec0;
+  const zoom = view.anim === "landz" && sec0 != null && sec0 < ZOOM_S ? ease(sec0 / ZOOM_S) : null;
+  const sec = view.anim === "landz" && sec0 != null ? sec0 - ZOOM_S : sec0;
+  // A ticket: step 0 = landing / sitting covered, step > 0 = scratched (anim "reveal" = being scratched).
+  const scratching = view.anim === "reveal" ? sec : undefined;
+  const covered = !!tk && !tk.film && !(view.step > 0);
+  const landSec = view.anim === "land" || view.anim === "landz" ? sec : undefined;
 
   ctx.save();
   if (zoom != null) {
@@ -652,18 +702,19 @@ export async function drawLottery(canvas, lv, view) {
   // The header: TICKET #n until he's scratched off, then his name.
   if (view.seg === "closer") headerCloser(ctx, lv, sec);
   else if (tk) {
-    const named = tk.film ? 1 : sec == null ? 1 : zoom != null ? 0 : ph(sec, lotteryReveal(lv).b + 0.1, lotteryReveal(lv).b + 0.7);
+    const R = lotteryReveal(lv);
+    const named = tk.film ? 1 : covered ? 0 : scratching == null ? 1 : ph(scratching, R.b + 0.1, R.b + 0.7);
     header(ctx, lv, ticket, tk.n, named);
   }
   frameBox(ctx, VID, GOLD, 6, 12, true);
 
   // The film window's card.
-  if (tk && !tk.film) cardTicket(ctx, lv, ticket, tk, zoom != null ? -1 : sec, imgs);
+  if (tk && !tk.film) cardTicket(ctx, lv, ticket, tk, zoom != null ? -1 : landSec, covered ? -Infinity : scratching, imgs);
   if (tk && tk.film && sec != null) cardTear(ctx, lv, ticket, tk, sec, imgs);
   if (view.seg === "closer") cardCloser(ctx, lv, sec);
 
   // The panel under the face cam.
-  if (tk && !tk.film) panelPlug(ctx, lv, tk.n, zoom != null ? 0 : sec == null ? undefined : sec / 1.6, imgs);
+  if (tk && !tk.film) panelPlug(ctx, lv, tk.n, zoom != null ? 0 : landSec == null ? undefined : landSec / 1.6, imgs);
   else if (tk && tk.film) {
     if (sec != null && sec < 1.1) {
       // The plug lifts away as his stub comes up.
@@ -682,7 +733,7 @@ export async function drawLottery(canvas, lv, view) {
     const bar = lotteryBar(lv);
     const start = bar.starts[view.seg] ?? 0;
     const at = start + (sec != null ? Math.max(0, sec) : Math.min((bar.times[view.seg] || 20) - 0.5, 1.2));
-    drawProgressBar(ctx, { accent: GOLD, dark: NAVY, t: at, total: bar.total, chapters: bar.chapters, icons: bar.icons, featured: bar.featured, images: {} });
+    drawProgressBar(ctx, { accent: GOLD, dark: NAVY, t: at, total: bar.total, chapters: bar.chapters, icons: bar.icons, featured: bar.featured, images: bar.images });
   } else if (!view.scrub) contain(ctx, imgs.wd, PANEL.x, 980, PANEL.w, 64);
   ctx.restore();
   // The face cam's frame (easing into its spot through the zoom).
@@ -805,12 +856,11 @@ function headerCloser(ctx, lv, sec) {
 // The ticket (in film-window coordinates: 0…1440 × 0…810)
 // ══════════════════════════════════════════════════════════════════════
 const TR = { x: 18, y: 18, w: 1404, h: 774 }; // the ticket
-const PX = 1086; // the perforation (the stub to its right)
-const SA = { x: 50, y: 150, w: 1010, h: 540 }; // the scratch area
-const TILE = { x: SA.x, y: SA.y, w: 430, h: SA.h }; // his photo tile, inside it
-const PAY = { x: PX + 28, y: 520, w: TR.x + TR.w - PX - 56, h: 128 }; // the stub's "if he hits" box
+const PX = TR.x + TR.w; // no stub: the scratch area takes the whole ticket
+const SA = { x: 50, y: 150, w: TR.w - 64, h: 540 }; // the scratch area
+const TILE = { x: SA.x, y: SA.y, w: 480, h: SA.h }; // his photo tile, inside it
 const NOTCH = 26;
-function ticketPath(ctx, b = TR, px = PX, notch = NOTCH, r = 22) {
+function ticketPath(ctx, b = TR, px = 0, notch = NOTCH, r = 22) {
   const { x, y, w, h } = b;
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -853,11 +903,6 @@ const schoolColors = (t) => {
   const dark = [c1, c2].find((c) => lum(c) < 0.45) || BLUE;
   return { dark, deep: darken(dark, 0.55) };
 };
-// The stat lines on his card: his ranks only if top 50 (as Draft Breakdowns).
-const rankText = (rank) => {
-  const n = Number(String(rank || "").replace(/[^0-9]/g, ""));
-  return n && n <= 50 ? `#${n} NATL` : "";
-};
 const oddsOf = (t) => {
   if (t?.odds) return { big: String(t.odds).toUpperCase(), small: "" };
   const big = t?.posRank ? `#${t.posRank} ${t.pos || ""}`.trim() : "LONG SHOT";
@@ -867,13 +912,11 @@ const oddsOf = (t) => {
 
 // ── The ticket's faces (in film-window coordinates), cached ──
 //   chrome   the ticket without its scratch area's insides: the game's sunburst,
-//            DRAFT LOTTERY arched over the top, the badges, the fine print, the stub
-//   prize    under the latex (the default): his action shot big, his name on a ribbon
-//   card     what the prize morphs into (and the still behind the talk): his tile,
-//            name, measurements, season, grade — on the game's light ground
-const ODDS = { x: PAY.x, y: 330, w: PAY.w, h: 166 }; // the stub's odds box
+//            DRAFT LOTTERY arched over the top, the badges, the fine print
+//   card     his tile, name, details, grade — on the game's light ground. The
+//            reveal shows this same card with each piece under its own latex
+//            patch (PATCHES), scratched off one after another; no stats.
 const SA_R = 18;
-const PRIZE_K = 1.16; // his shot on the prize, against the card's
 const faceCache = new Map();
 function cached(key, make) {
   const hit = faceCache.get(key);
@@ -917,10 +960,6 @@ function ticketChrome(lv, t, n) {
     halftone(ctx, TR.x, TR.y, PX - TR.x, TR.h, TR.x, TR.y + TR.h, 560, "rgba(255,255,255,0.4)");
     halftone(ctx, TR.x, TR.y, PX - TR.x, TR.h, PX, TR.y, 460, "rgba(255,255,255,0.32)");
     confetti(ctx, { x: TR.x + 20, y: SA.y + SA.h + 14, w: PX - TR.x - 40, h: 80 }, 24, 300 + n, ["#ffffff", G.c, G.d]);
-    // The stub: the game's yellow, its own dots.
-    ctx.fillStyle = G.c;
-    ctx.fillRect(PX, TR.y, TR.x + TR.w - PX, TR.h);
-    halftone(ctx, PX, TR.y, TR.x + TR.w - PX, TR.h, TR.x + TR.w, TR.y + TR.h, 640, alpha(G.b, 0.38), 20, 6);
     ctx.restore();
 
     // DRAFT LOTTERY, arched over the top.
@@ -943,12 +982,8 @@ function ticketChrome(lv, t, n) {
     ctx.strokeStyle = G.a;
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = G.a;
-    ctx.letterSpacing = "2px";
-    fit(ctx, "CLASS", lx, 70, 70, 16, 10, "center", (s) => body(s, 800));
-    ctx.letterSpacing = "0px";
     ctx.fillStyle = G.ink;
-    fit(ctx, String(lv.year || "2027"), lx, 104, 78, 34, 16, "center", (s) => heavy(s));
+    fit(ctx, shortYear(lv.year), lx, 98, 80, 50, 18, "center", (s) => heavy(s));
     const bxp = SA.x + SA.w - 46;
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.3)";
@@ -981,63 +1016,15 @@ function ticketChrome(lv, t, n) {
 
     // The fine print.
     ctx.letterSpacing = "1px";
-    outlined(ctx, "ODDS OF HITTING VARY BY PLAYER. NOT A GUARANTEE OF NFL SUCCESS. GRADE THEM YOURSELF AT WE-DRAFT.COM.", SA.x, SA.y + SA.h + 42, SA.w, 17, 10, "left", (s) => body(s, 700), "#ffffff", G.ink, 4);
+    outlined(ctx, "ODDS OF HITTING VARY BY PLAYER. NOT A GUARANTEE OF NFL SUCCESS. GRADE THEM YOURSELF AT WE-DRAFT.COM.", SA.x, SA.y + SA.h + 42, SA.w - 330, 17, 10, "left", (s) => body(s, 700), "#ffffff", G.ink, 4);
     outlined(ctx, serialOf(lv, n), SA.x, SA.y + SA.h + 72, 400, 19, 10, "left", (s) => body(s, 800), G.c, G.ink, 4);
     ctx.letterSpacing = "0px";
 
-    // The stub: TICKET n OF N, the odds, if he hits, a barcode.
-    ctx.save();
-    ctx.strokeStyle = G.ink;
-    ctx.lineWidth = 4;
-    ctx.setLineDash([12, 10]);
-    ctx.beginPath();
-    ctx.moveTo(PX, TR.y + NOTCH + 8);
-    ctx.lineTo(PX, TR.y + TR.h - NOTCH - 8);
-    ctx.stroke();
-    ctx.restore();
-    const sx = (PX + TR.x + TR.w) / 2;
-    const sw = TR.x + TR.w - PX - 56;
-    ctx.fillStyle = G.ink;
-    ctx.letterSpacing = "6px";
-    fit(ctx, "TICKET", sx + 3, 86, sw, 30, 14, "center", (s) => body(s, 800));
-    ctx.letterSpacing = "0px";
-    bubble(ctx, String(n), sx, 238, 160, { align: "center", ink: G.ink, fill: ["#ffffff", G.a, darken(G.a, 0.25)], depth: 12 });
-    ctx.fillStyle = G.ink;
+    // TICKET n OF N and a barcode, bottom right under the scratch area.
+    const bw = 260;
+    barcode(ctx, SA.x + SA.w - bw, SA.y + SA.h + 22, bw, 40, 1000 + n * 17 + String(lv.pos || "").length, G.ink);
     ctx.letterSpacing = "3px";
-    fit(ctx, `OF ${(lv.tickets || []).length || 3}`, sx, 310, sw, 30, 14, "center", (s) => body(s, 800));
-    ctx.letterSpacing = "0px";
-    const odds = oddsOf(t);
-    rr(ctx, ODDS.x, ODDS.y, ODDS.w, ODDS.h, 16);
-    ctx.fillStyle = "#ffffff";
-    ctx.fill();
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = G.ink;
-    ctx.stroke();
-    ctx.fillStyle = G.a;
-    ctx.letterSpacing = "3px";
-    fit(ctx, "THE ODDS", sx, ODDS.y + 38, ODDS.w - 30, 24, 12, "center", (s) => body(s, 800));
-    ctx.letterSpacing = "0px";
-    ctx.fillStyle = G.ink;
-    fit(ctx, odds.big, sx, ODDS.y + 108, ODDS.w - 30, 70, 26, "center");
-    if (odds.small) { ctx.fillStyle = alpha(G.ink, 0.7); fit(ctx, odds.small, sx, ODDS.y + 144, ODDS.w - 30, 22, 12, "center", (s) => body(s, 800)); }
-    rr(ctx, PAY.x, PAY.y, PAY.w, PAY.h, 16);
-    ctx.fillStyle = G.a;
-    ctx.fill();
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = G.ink;
-    ctx.stroke();
-    ctx.letterSpacing = "3px";
-    outlined(ctx, t?.comp ? "IF HE HITS" : "THE PRIZE", sx, PAY.y + 34, PAY.w - 30, 22, 12, "center", (s) => body(s, 800), G.c, G.ink, 4);
-    ctx.letterSpacing = "0px";
-    const text = String(t?.comp || "A STARTER ON DAY 3 VALUE").toUpperCase();
-    const { size, lines } = wrapFit(ctx, text, PAY.w - 34, 50, 22, 2);
-    const lh = size * 0.92;
-    const top = PAY.y + 44 + (PAY.h - 52 - lines.length * lh) / 2;
-    lines.forEach((l, i) => outlined(ctx, l, sx, top + size * 0.82 + i * lh, PAY.w - 30, size, size, "center", disp, "#ffffff", G.ink, 6));
-    barcode(ctx, PAY.x + 6, 680, PAY.w - 12, 56, 1000 + n * 17 + String(lv.pos || "").length, G.ink);
-    ctx.fillStyle = G.ink;
-    ctx.letterSpacing = "2px";
-    fit(ctx, serialOf(lv, n).replace("No. ", ""), sx, 762, PAY.w, 18, 10, "center", (s) => body(s, 800));
+    outlined(ctx, `TICKET ${n} OF ${(lv.tickets || []).length || 3}`, SA.x + SA.w - bw - 24, SA.y + SA.h + 56, 300, 26, 12, "right", (s) => body(s, 800), "#ffffff", G.ink, 5);
     ctx.letterSpacing = "0px";
 
     // The edge: ink, and a white rim inside it.
@@ -1085,79 +1072,6 @@ function placeShot(ctx, t, ox, floor, k = 1) {
   ctx.drawImage(photo, cx - wid / 2, bottom - hgt, wid, hgt);
   ctx.restore();
   return true;
-}
-
-// The prize (under the latex): a hot burst, his shot big, his name on a ribbon.
-function prizeGround(ctx, t, n) {
-  const G = gameOf(n);
-  ctx.save();
-  rr(ctx, SA.x, SA.y, SA.w, SA.h, SA_R);
-  ctx.clip();
-  const cx = SA.x + SA.w / 2;
-  const cy = SA.y + SA.h * 0.45;
-  sunburst(ctx, cx, cy, 1100, 26, G.c, "#fff6a8", 0.02 * n);
-  const v = ctx.createRadialGradient(cx, cy, 160, cx, cy, 720);
-  v.addColorStop(0, "rgba(255,255,255,0)");
-  v.addColorStop(1, alpha(G.b, 0.55));
-  ctx.fillStyle = v;
-  ctx.fillRect(SA.x, SA.y, SA.w, SA.h);
-  halftone(ctx, SA.x, SA.y, SA.w, SA.h, SA.x, SA.y, 420, alpha(G.a, 0.35), 20, 6);
-  halftone(ctx, SA.x, SA.y, SA.w, SA.h, SA.x + SA.w, SA.y + SA.h, 420, alpha(G.a, 0.35), 20, 6);
-  // His school's logo, big and faint behind him.
-  if (t?.img?.school) contain(ctx, t.img.school, cx - 230, cy - 230, 460, 460, 0.22);
-  if (!(t?.img?.photo || t?.img?.head)) {
-    ctx.fillStyle = alpha(G.ink, 0.45);
-    fit(ctx, t?.id ? "NO PHOTO" : "PICK A PLAYER", cx, cy + 20, SA.w - 200, 60, 24, "center");
-  }
-  ctx.restore();
-}
-function prizeName(ctx, t, n, a = 1, dy = 0) {
-  if (a <= 0) return;
-  const G = gameOf(n);
-  ctx.save();
-  ctx.globalAlpha *= a;
-  ctx.translate(0, dy);
-  const rx = SA.x + 34;
-  const rw = SA.w - 68;
-  const ry = SA.y + SA.h - 124;
-  const rh = 100;
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.4)";
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetY = 6;
-  ticketIcon(ctx, rx, ry, rw, rh, G.ink, 22);
-  ctx.restore();
-  ticketIcon(ctx, rx, ry, rw, rh, G.ink, 22);
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 5;
-  ctx.stroke();
-  const name = (nameOf(t) || `TICKET ${n}`).toUpperCase();
-  const size = bubbleSize(ctx, name, rw - 120, 86, 36);
-  bubble(ctx, name, SA.x + SA.w / 2, ry + rh / 2 + size * 0.36, size, { align: "center", ink: G.ink, fill: CANDY, depth: 0, shadow: false });
-  // His position + school on a tab over the ribbon.
-  const tag = [t?.pos, t?.school].filter(Boolean).join("  ·  ").toUpperCase();
-  if (tag) {
-    ctx.font = body(26, 800);
-    ctx.letterSpacing = "2px";
-    const tw = Math.min(rw - 200, ctx.measureText(tag).width + 50);
-    rr(ctx, SA.x + SA.w / 2 - tw / 2, ry - 30, tw, 40, 20);
-    ctx.fillStyle = G.a;
-    ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = G.ink;
-    ctx.stroke();
-    ctx.fillStyle = "#ffffff";
-    fit(ctx, tag, SA.x + SA.w / 2, ry - 1, tw - 30, 26, 12, "center", (s) => body(s, 800));
-    ctx.letterSpacing = "0px";
-  }
-  ctx.restore();
-}
-function prizeShot(ctx, t, k = PRIZE_K) {
-  ctx.save();
-  rr(ctx, SA.x, SA.y, SA.w, SA.h, SA_R);
-  ctx.clip();
-  placeShot(ctx, t, SA.x + SA.w / 2, SA.y + SA.h, k);
-  ctx.restore();
 }
 
 // The card: his tile on the left, his facts on the game's light ground.
@@ -1216,22 +1130,18 @@ function cardShot(ctx, t, n) {
 }
 const INFO_X = TILE.x + TILE.w + 36;
 const INFO_W = SA.x + SA.w - 30 - INFO_X;
+// The card's pieces — each its own latex patch on the reveal.
+const NAMEB = { x: INFO_X - 14, y: SA.y + 20, w: INFO_W + 28, h: 214 };
+const FACTB = { x: NAMEB.x, y: SA.y + 246, w: NAMEB.w, h: 150 };
+const GRADEB = { x: NAMEB.x, y: SA.y + 410, w: NAMEB.w, h: 110 };
 function cardName(ctx, t, n) {
   const G = gameOf(n);
   const ix = INFO_X;
   const iw = INFO_W;
-  let y = SA.y + 74;
   ctx.fillStyle = G.ink;
-  fit(ctx, String(t?.first || "").toUpperCase() || "TICKET", ix, y, iw, 64, 30);
-  y += 104;
+  fit(ctx, String(t?.first || "").toUpperCase() || "TICKET", ix, NAMEB.y + 66, iw, 72, 30);
   const last = String(t?.last || "").toUpperCase() || `#${n}`;
-  bubble(ctx, last, ix + 6, y, fitSize(ctx, last, iw - 30, 118, 46), { font: disp, fill: [G.a, G.a, darken(G.a, 0.2)], ink: G.ink, depth: 6, inkW: 12, rimW: 5 });
-  y += 50;
-  if (t?.img?.school) contain(ctx, t.img.school, ix, y - 36, 50, 50);
-  ctx.fillStyle = G.ink;
-  ctx.letterSpacing = "1px";
-  fit(ctx, [t?.pos, t?.school].filter(Boolean).join("  ·  ").toUpperCase(), ix + (t?.img?.school ? 62 : 0), y, iw - 62, 32, 16, "left", (s) => body(s, 800));
-  ctx.letterSpacing = "0px";
+  bubble(ctx, last, ix + 6, NAMEB.y + 196, fitSize(ctx, last, iw - 30, 150, 46), { font: disp, fill: [G.a, G.a, darken(G.a, 0.2)], ink: G.ink, depth: 7, inkW: 14, rimW: 6 });
 }
 function cardInfo(ctx, lv, t, n) {
   const G = gameOf(n);
@@ -1240,109 +1150,68 @@ function cardInfo(ctx, lv, t, n) {
   ctx.save();
   rr(ctx, SA.x, SA.y, SA.w, SA.h, SA_R);
   ctx.clip();
-  // Measurements as chips.
-  let y = SA.y + 250;
+  // His position + school, his school's logo.
+  let y = FACTB.y + 54;
+  const logo = t?.img?.school;
+  if (logo) contain(ctx, logo, ix, y - 46, 58, 58);
+  ctx.fillStyle = G.ink;
+  ctx.letterSpacing = "1px";
+  fit(ctx, [t?.pos, t?.school].filter(Boolean).join("  ·  ").toUpperCase(), ix + (logo ? 72 : 0), y, iw - 72, 46, 20, "left", (s) => body(s, 800));
+  ctx.letterSpacing = "0px";
+  // Measurements as chips, big.
+  y = FACTB.y + 78;
   const chips = [["HT", t?.height], ["WT", t?.weight ? `${String(t.weight).replace(/\s*lbs?\.?$/i, "")}` : ""], ["CLASS", t?.cls || lv.year]].filter(([, v]) => v);
   let cx0 = ix;
   chips.forEach(([k, v]) => {
-    ctx.font = body(18, 800);
+    ctx.font = body(24, 800);
     const kw = ctx.measureText(k).width;
-    ctx.font = disp(36);
+    ctx.font = disp(54);
     const vw = ctx.measureText(String(v)).width;
-    const w = kw + vw + 40;
-    rr(ctx, cx0, y, w, 50, 25);
+    const w = kw + vw + 52;
+    rr(ctx, cx0, y, w, 66, 33);
     ctx.fillStyle = G.d;
     ctx.fill();
     ctx.strokeStyle = G.ink;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 4;
     ctx.stroke();
     ctx.fillStyle = G.c;
-    ctx.font = body(18, 800);
-    ctx.fillText(k, cx0 + 16, y + 32);
+    ctx.font = body(24, 800);
+    ctx.fillText(k, cx0 + 20, y + 42);
     ctx.fillStyle = "#ffffff";
-    ctx.font = disp(36);
-    ctx.fillText(String(v), cx0 + 24 + kw, y + 38);
-    cx0 += w + 10;
+    ctx.font = disp(54);
+    ctx.fillText(String(v), cx0 + 30 + kw, y + 52);
+    cx0 += w + 14;
   });
-  y += 84;
-  // The season's four stats.
-  const stats = (t?.stats || []).filter((s) => s && s.label).slice(0, 4);
-  ctx.fillStyle = G.ink;
-  ctx.font = disp(30);
-  const head = String(t?.statsTitle || "THE SEASON").toUpperCase();
-  ctx.fillText(head, ix, y);
-  const hw = ctx.measureText(head).width;
-  ctx.fillStyle = alpha(G.ink, 0.25);
-  ctx.fillRect(ix + hw + 14, y - 10, Math.max(0, iw - hw - 14), 3);
-  y += 14;
-  const th = 112;
-  if (stats.length) {
-    const gap = 10;
-    const tw = (iw - gap * (stats.length - 1)) / stats.length;
-    stats.forEach((s, i) => {
-      const x = ix + i * (tw + gap);
-      rr(ctx, x, y, tw, th, 12);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.strokeStyle = G.ink;
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.fillStyle = G.a;
-      ctx.fillRect(x + 12, y + th - 9, tw - 24, 5);
-      ctx.fillStyle = G.ink;
-      fit(ctx, String(s.value), x + tw / 2, y + 58, tw - 16, 58, 26, "center");
-      ctx.fillStyle = G.a;
-      fit(ctx, String(s.label).toUpperCase(), x + tw / 2, y + 82, tw - 14, 20, 11, "center", (z) => body(z, 800));
-      const rk = rankText(s.rank);
-      if (rk) { ctx.fillStyle = alpha(G.ink, 0.7); fit(ctx, rk, x + tw / 2, y + 99, tw - 14, 16, 10, "center", (z) => body(z, 800)); }
-    });
-  } else {
-    ctx.fillStyle = alpha(G.ink, 0.5);
-    fit(ctx, "NO SEASON STATS PICKED", ix + iw / 2, y + 66, iw - 40, 34, 16, "center");
-  }
-  y += th + 18;
   // His We-Draft.com grade.
   const label = gradeLabel(t?.grade);
-  const gh = SA.y + SA.h - 20 - y;
-  if (gh > 40) {
-    rr(ctx, ix, y, iw, gh, 14);
-    ctx.fillStyle = "#ffffff";
+  const { x: gx, y: gy, w: gw, h: gh } = { x: ix, y: GRADEB.y + 4, w: iw, h: GRADEB.h - 8 };
+  rr(ctx, gx, gy, gw, gh, 16);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.strokeStyle = G.ink;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  if (label) {
+    const gl2 = gradeLook(label);
+    const bs = gh - 18;
+    rr(ctx, gx + 9, gy + 9, bs * 1.3, bs, 12);
+    ctx.fillStyle = gl2.bg;
     ctx.fill();
-    ctx.strokeStyle = G.ink;
+    ctx.strokeStyle = gl2.border;
     ctx.lineWidth = 3;
     ctx.stroke();
-    if (label) {
-      const gl2 = gradeLook(label);
-      const bs = gh - 16;
-      rr(ctx, ix + 8, y + 8, bs * 1.25, bs, 10);
-      ctx.fillStyle = gl2.bg;
-      ctx.fill();
-      ctx.strokeStyle = gl2.border;
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.fillStyle = "#ffffff";
-      fit(ctx, gl2.short, ix + 8 + (bs * 1.25) / 2, y + 8 + bs * 0.72, bs * 1.1, bs * 0.7, 14, "center");
-      const lx = ix + 8 + bs * 1.25 + 16;
-      if (gh >= 76) {
-        ctx.fillStyle = G.a;
-        ctx.font = body(18, 800);
-        ctx.fillText("WE-DRAFT.COM GRADE", lx, y + 26);
-        ctx.fillStyle = G.ink;
-        fit(ctx, label.toUpperCase(), lx, y + gh - 12, ix + iw - lx - 14, 40, 18);
-      } else {
-        ctx.fillStyle = G.a;
-        ctx.font = body(15, 800);
-        ctx.textAlign = "right";
-        ctx.fillText("WE-DRAFT.COM GRADE", ix + iw - 14, y + gh / 2 + 6);
-        const tagW = ctx.measureText("WE-DRAFT.COM GRADE").width;
-        ctx.textAlign = "left";
-        ctx.fillStyle = G.ink;
-        fit(ctx, label.toUpperCase(), lx, y + gh / 2 + Math.min(32, gh - 14) * 0.36, ix + iw - lx - tagW - 34, Math.min(32, gh - 14), 16);
-      }
-    } else {
-      ctx.fillStyle = G.a;
-      fit(ctx, "GRADE HIM YOURSELF ON WE-DRAFT.COM", ix + iw / 2, y + gh / 2 + 12, iw - 30, 34, 16, "center");
-    }
+    ctx.fillStyle = "#ffffff";
+    fit(ctx, gl2.short, gx + 9 + (bs * 1.3) / 2, gy + 9 + bs * 0.72, bs * 1.15, bs * 0.7, 16, "center");
+    const lx = gx + 9 + bs * 1.3 + 20;
+    ctx.fillStyle = G.a;
+    ctx.letterSpacing = "2px";
+    fit(ctx, "WE-DRAFT.COM GRADE", lx, gy + 32, gx + gw - lx - 16, 22, 12, "left", (z) => body(z, 800));
+    ctx.letterSpacing = "0px";
+    ctx.fillStyle = G.ink;
+    fit(ctx, label.toUpperCase(), lx, gy + gh - 16, gx + gw - lx - 16, 56, 20);
+  } else {
+    ctx.fillStyle = G.a;
+    fit(ctx, "GRADE HIM YOURSELF ON WE-DRAFT.COM", gx + gw / 2, gy + gh / 2 + 14, gw - 30, 40, 16, "center");
   }
   ctx.restore();
 }
@@ -1365,141 +1234,65 @@ function revealedTicket(lv, t, n) {
     return c;
   });
 }
-function prizeTicket(lv, t, n) {
-  return cached(`prize|${ticketKeyOf(lv, t, n)}`, () => {
-    const c = offscreen(VID.w, VID.h);
-    const ctx = c.getContext("2d");
-    ctx.textBaseline = "alphabetic";
-    ctx.drawImage(ticketChrome(lv, t, n), 0, 0);
-    prizeGround(ctx, t, n);
-    prizeShot(ctx, t);
-    prizeName(ctx, t, n);
-    saFrame(ctx, n);
-    return c;
-  });
-}
-// The grounds alone (for the morph), cached.
-const layerOf = (kind, lv, t, n, draw) => cached(`${kind}|${ticketKeyOf(lv, t, n)}`, () => {
-  const c = offscreen(VID.w, VID.h);
-  const ctx = c.getContext("2d");
-  ctx.textBaseline = "alphabetic";
-  draw(ctx);
-  return c;
-});
-// The prize becoming the card (k 0…1): the card's ground wipes in from the
-// right behind a bright edge, he slides from the middle into his tile, the
-// ribbon drops away and his name lands beside him.
-function morphTicket(ctx, lv, t, n, k) {
-  const G = gameOf(n);
-  ctx.drawImage(ticketChrome(lv, t, n), 0, 0);
-  ctx.save();
-  rr(ctx, SA.x, SA.y, SA.w, SA.h, SA_R);
-  ctx.clip();
-  ctx.drawImage(layerOf("pground", lv, t, n, (c) => prizeGround(c, t, n)), 0, 0);
-  const wx = SA.x + SA.w * (1 - k);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(wx, SA.y, SA.x + SA.w - wx + 2, SA.h);
-  ctx.clip();
-  ctx.drawImage(layerOf("cground", lv, t, n, (c) => cardGround(c, lv, t, n)), 0, 0);
-  ctx.restore();
-  if (k > 0 && k < 1) {
-    ctx.fillStyle = G.ink;
-    ctx.fillRect(wx - 13, SA.y, 26, SA.h);
-    ctx.fillStyle = G.c;
-    ctx.fillRect(wx - 8, SA.y, 16, SA.h);
-    for (let i = 0; i < 4; i += 1) sparkle(ctx, wx, SA.y + 70 + i * 135 + Math.sin(k * 9 + i) * 20, 16 + 8 * Math.sin(k * 12 + i * 2), "#ffffff");
-  }
-  // Him.
-  const box = lerpBox(SA, TILE, k);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(box.x, box.y, box.w, box.h);
-  ctx.clip();
-  placeShot(ctx, t, lerp(SA.x + SA.w / 2, TILE.x + TILE.w / 2, k), SA.y + SA.h, lerp(PRIZE_K, 1, k));
-  ctx.restore();
-  if (k > 0.6) { ctx.save(); ctx.globalAlpha = clamp01((k - 0.6) / 0.4); tileEdge(ctx, n); ctx.restore(); }
-  // His name.
-  if (k < 0.5) prizeName(ctx, t, n, 1 - k / 0.5, 90 * ease(k / 0.5));
-  const nk = ease(clamp01((k - 0.45) / 0.55));
-  if (nk > 0) {
-    ctx.save();
-    ctx.globalAlpha *= nk;
-    ctx.translate(80 * (1 - nk), 0);
-    cardName(ctx, t, n);
-    ctx.restore();
-  }
-  ctx.restore();
-  saFrame(ctx, n);
-}
 
-// The latex over the scratch area (cached): printed art, the logo, SCRATCH HERE!
+// The latex patches over the card's pieces (cached): the game's printed
+// latex, no words (user, 2026-12-09) — the We-Draft circle badge on his
+// photo's, the We-Draft.com wordmark on the rest. kind: tile | name | facts | grade.
 const coatCache = new Map();
-function coating(lv, n, wd) {
-  const k = `${n}|${posLabel(lv)}|${idOf(wd)}`;
+const PATCHES = [
+  { kind: "tile", b: TILE, rows: 5 },
+  { kind: "name", b: NAMEB, rows: 3 },
+  { kind: "facts", b: FACTB, rows: 3 },
+  { kind: "grade", b: GRADEB, rows: 2 },
+];
+// A logo printed on latex: tint (optional) → a light press line just under
+// it → the ink multiplied over the silver (grain + sheen show through).
+function printMark(ctx, img, x, y, w, h, tint = null) {
+  const pad = 4;
+  const c = offscreen(w + pad * 2, h + pad * 2);
+  const g = c.getContext("2d");
+  g.drawImage(img, pad, pad, w, h);
+  if (tint) { g.globalCompositeOperation = "source-in"; g.fillStyle = tint; g.fillRect(0, 0, c.width, c.height); }
+  const lite = offscreen(c.width, c.height);
+  const l = lite.getContext("2d");
+  l.drawImage(c, 0, 0);
+  l.globalCompositeOperation = "source-in";
+  l.fillStyle = "#ffffff";
+  l.fillRect(0, 0, c.width, c.height);
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  ctx.drawImage(lite, x - pad, y - pad + 2);
+  ctx.globalAlpha = 0.9;
+  ctx.globalCompositeOperation = "multiply";
+  ctx.drawImage(c, x - pad, y - pad);
+  ctx.restore();
+}
+function patchCoat(P, n, imgs) {
+  const { wd, badge } = imgs;
+  const k = `${P.kind}|${n}|${idOf(wd)}|${idOf(badge)}`;
   if (coatCache.has(k)) return coatCache.get(k);
   const G = gameOf(n);
-  const c = offscreen(SA.w, SA.h);
+  const { w, h } = P.b;
+  const c = offscreen(w, h);
   const ctx = c.getContext("2d");
   ctx.textBaseline = "alphabetic";
-  rr(ctx, 0, 0, SA.w, SA.h, SA_R);
+  rr(ctx, 0, 0, w, h, 16);
   ctx.clip();
-  latex(ctx, SA.w, SA.h, 40 + n, G);
-  // A silver band behind the words, so they read over the print.
-  const band = ctx.createLinearGradient(0, 170, 0, 430);
-  band.addColorStop(0, "rgba(226,229,234,0)");
-  band.addColorStop(0.2, "rgba(226,229,234,0.88)");
-  band.addColorStop(0.8, "rgba(226,229,234,0.88)");
-  band.addColorStop(1, "rgba(226,229,234,0)");
-  ctx.fillStyle = band;
-  ctx.fillRect(0, 170, SA.w, 260);
-  if (wd) {
-    const lw = 300;
-    const lh = (wd.height / wd.width) * lw;
-    ctx.save();
-    ctx.shadowColor = "rgba(30,36,48,0.55)";
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetY = 3;
-    ctx.drawImage(wd, SA.w / 2 - lw / 2, 110 - lh / 2, lw, lh);
-    ctx.restore();
+  latex(ctx, w, h, 40 + n * 5 + P.rows, G, P.kind === "grade" ? 24 : 32);
+  // The logo, printed INTO the latex (not laid on it): multiplied over the
+  // silver so its grain, sheen and print show through — the badge's white
+  // goes silver, the wordmark is inked in deep blue — with a faint press line.
+  const mark = P.kind === "tile" ? badge : wd;
+  if (mark) {
+    const iw = mark.naturalWidth || mark.width;
+    const ih = mark.naturalHeight || mark.height;
+    const kk = P.kind === "tile" ? Math.min((w * 0.62) / iw, (h * 0.62) / ih) : Math.min((w * 0.62) / iw, (h * 0.58) / ih);
+    printMark(ctx, mark, w / 2 - (iw * kk) / 2, h / 2 - (ih * kk) / 2, iw * kk, ih * kk, P.kind === "tile" ? null : "#123f86");
   }
-  const words = "SCRATCH HERE!";
-  bubble(ctx, words, SA.w / 2, 318, bubbleSize(ctx, words, SA.w - 120, 104, 48), { align: "center", ink: G.ink, fill: CANDY, depth: 9 });
-  ctx.letterSpacing = "4px";
-  bubble(ctx, `TICKET #${n}  ·  ${posLabel(lv)}`, SA.w / 2, 392, 32, { align: "center", ink: G.ink, fill: "#ffffff", rim: null, depth: 3, inkW: 8, font: (s) => body(s, 800) });
-  ctx.letterSpacing = "0px";
-  [G.a, G.c, G.d].forEach((col, i) => {
-    starPath(ctx, SA.w / 2 + (i - 1) * 70, 458, 26, 11);
-    ctx.fillStyle = col;
-    ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = G.ink;
-    ctx.stroke();
-  });
-  bevel(ctx, SA.w, SA.h);
+  bevel(ctx, w, h, 5);
   coatCache.set(k, c);
   return c;
 }
-// The stub's small latex boxes (the odds, the prize).
-function boxCoat(b, n, label) {
-  const k = `box|${b.w}|${b.h}|${n}|${label}`;
-  if (coatCache.has(k)) return coatCache.get(k);
-  const G = gameOf(n);
-  const c = offscreen(b.w, b.h);
-  const ctx = c.getContext("2d");
-  ctx.textBaseline = "alphabetic";
-  rr(ctx, 0, 0, b.w, b.h, 16);
-  ctx.clip();
-  latex(ctx, b.w, b.h, 7 + b.h + n, G, 22);
-  bubble(ctx, label, b.w / 2, b.h / 2 + 4, bubbleSize(ctx, label, b.w - 40, 38, 18), { align: "center", ink: G.ink, fill: CANDY, depth: 4 });
-  ctx.letterSpacing = "4px";
-  outlined(ctx, "SCRATCH", b.w / 2, b.h / 2 + 40, b.w - 40, 22, 12, "center", (s) => body(s, 800), "#ffffff", G.ink, 5);
-  ctx.letterSpacing = "0px";
-  bevel(ctx, b.w, b.h, 5);
-  coatCache.set(k, c);
-  return c;
-}
-
 // ── The scratch: strokes back and forth across an area (w × h), seconds a…b ──
 // → { samples [{x, y, t, r, sat}], pos(t), flakes [...], specks [...] } (cached).
 const pathCache = new Map();
@@ -1626,15 +1419,15 @@ function drawFlakes(ctx, plan, sec, ox, oy) {
     ctx.restore();
   }
 }
-// The scratch's timing: { a, b } the latex, morph [m0, m1] (prize only), the
-// stub's two boxes, the shine. "card" (an option): the latex comes off the card itself.
-export const lotteryReveal = (lv) => (lv?.revealStyle === "card"
-  ? { prize: false, a: 0.62, b: 3.3, m0: null, m1: null, odds: 3.7, shine: 4.5 }
-  : { prize: true, a: 0.62, b: 2.7, m0: 4.0, m1: 5.0, odds: 5.05, shine: 5.75 });
+// The scratch's timing: each patch [a, b] in turn (his photo, his name, the
+// details, the grade); b = his name showing (the header swaps to it), the shine.
+const STEPS = [[0.15, 1.45], [1.6, 2.4], [2.55, 3.2], [3.35, 4.05]];
+export const lotteryReveal = () => ({ steps: STEPS, b: STEPS[1][1], shine: 4.15 });
 
-// The ticket in the film window. sec: the reveal's seconds (undefined = the
-// finished ticket — the card; -1 = the zoom out of the intro, before it lands).
-function cardTicket(ctx, lv, t, tk, sec, imgs) {
+// The ticket in the film window. sec: the landing's seconds (undefined = landed;
+// -1 = the zoom out of the intro, before it lands). scr: the scratch's seconds
+// (-Infinity = still covered, undefined = scratched clean).
+function cardTicket(ctx, lv, t, tk, sec, scr, imgs) {
   if (sec === -1) return;
   const S = sec == null ? Infinity : sec;
   const R = lotteryReveal(lv);
@@ -1673,56 +1466,33 @@ function cardTicket(ctx, lv, t, tk, sec, imgs) {
     ctx.fillStyle = G.ink;
     ctx.fill();
     ctx.restore();
-    // Its face: the prize, the morph, the card.
-    const morph = !R.prize || sec == null ? 1 : ease(clamp01((S - R.m0) / (R.m1 - R.m0)));
-    if (morph >= 1) ctx.drawImage(revealedTicket(lv, t, tk.n), 0, 0);
-    else if (morph <= 0) ctx.drawImage(prizeTicket(lv, t, tk.n), 0, 0);
-    else morphTicket(ctx, lv, t, tk.n, morph);
-    // The latex, scratched as far as it's gone (no coin — it just comes off).
-    const plan = scratchPlan(SA.w, SA.h, R.a, R.b, { seed: 5 + tk.n * 13 });
-    const clean = sec == null ? 0 : 1 - ph(sec, R.b - 0.05, R.b + 0.35);
-    if (clean > 0) ctx.drawImage(scratched(coating(lv, tk.n, imgs.wd), plan, S, "main", clean), SA.x, SA.y);
-    if (sec != null) drawFlakes(ctx, plan, S, SA.x, SA.y);
-    // The stub's boxes: the odds, then the prize — each its own quick scratch.
-    [{ b: ODDS, at: R.odds, key: "odds", label: "THE ODDS", seed: 61 }, { b: PAY, at: R.odds + 0.4, key: "pay", label: t?.comp ? "IF HE HITS" : "THE PRIZE", seed: 91 }].forEach((bx) => {
-      const pp = scratchPlan(bx.b.w, bx.b.h, bx.at, bx.at + 0.42, { rows: 3, seed: bx.seed + tk.n, over: 30 });
-      if (sec != null && S < bx.at + 0.75) {
-        const pc = 1 - clamp01((S - bx.at - 0.4) / 0.3);
-        ctx.drawImage(scratched(boxCoat(bx.b, tk.n, bx.label), pp, S, bx.key, pc), bx.b.x, bx.b.y);
-      }
-      if (sec != null && S >= bx.at) drawFlakes(ctx, pp, S, bx.b.x, bx.b.y);
-    });
-    if (sec != null) {
-      // The reveal: a white pop, confetti and sparkles out of him.
-      const flash = S > R.b && S < R.b + 0.4 ? 1 - (S - R.b) / 0.4 : 0;
-      if (flash > 0) {
+    // Its face: the card, each piece under its patch, scratched off in turn
+    // (no coin — the latex just comes off).
+    ctx.drawImage(revealedTicket(lv, t, tk.n), 0, 0);
+    if (scr !== undefined) {
+      const Z = scr;
+      PATCHES.forEach((P, i) => {
+        const [a, b] = R.steps[i];
+        const plan = scratchPlan(P.b.w, P.b.h, a, b, { rows: P.rows, seed: 5 + tk.n * 13 + i * 7, over: 40 });
+        const clean = 1 - ph(Z, b - 0.05, b + 0.3);
+        if (clean > 0) ctx.drawImage(scratched(patchCoat(P, tk.n, imgs), plan, Z, `patch${i}`, clean), P.b.x, P.b.y);
+        if (Z > 0) drawFlakes(ctx, plan, Z, P.b.x, P.b.y);
+      });
+      // Each piece: a soft white pop as it comes clean (no confetti — user, 2026-12-09).
+      PATCHES.forEach((P, i) => {
+        const b = R.steps[i][1];
+        const flash = Z > b && Z < b + 0.35 ? 1 - (Z - b) / 0.35 : 0;
+        if (flash <= 0) return;
         ctx.save();
-        rr(ctx, SA.x, SA.y, SA.w, SA.h, SA_R);
+        rr(ctx, P.b.x, P.b.y, P.b.w, P.b.h, 16);
         ctx.clip();
-        ctx.fillStyle = `rgba(255,255,255,${0.6 * flash})`;
-        ctx.fillRect(SA.x, SA.y, SA.w, SA.h);
+        ctx.fillStyle = `rgba(255,255,255,${0.45 * flash})`;
+        ctx.fillRect(P.b.x, P.b.y, P.b.w, P.b.h);
         ctx.restore();
-      }
-      const ox = R.prize ? SA.x + SA.w / 2 : TILE.x + TILE.w / 2;
-      const oy = SA.y + SA.h * 0.42;
-      confettiBurst(ctx, ox, oy, S, R.b + 0.02, 500 + tk.n, ["#ffffff", G.a, G.c, G.d, G.b], 64, 640);
-      if (S > R.b && S < R.b + 1.4) {
-        const r = rng(400 + tk.n);
-        for (let i = 0; i < 16; i += 1) {
-          const a0 = R.b + r() * 0.6;
-          const k = clamp01((S - a0) / 0.7);
-          const ang = r() * Math.PI * 2;
-          const dist = 140 + r() * 300;
-          const sz = 10 + r() * 18;
-          const col = r() > 0.4 ? G.c : "#ffffff";
-          if (k <= 0 || k >= 1) continue;
-          ctx.save();
-          ctx.globalAlpha = Math.sin(Math.PI * k);
-          sparkle(ctx, ox + Math.cos(ang) * dist * ease(k), oy + Math.sin(ang) * dist * ease(k) * 0.8, sz, col);
-          ctx.restore();
-        }
-      }
-      shine(ctx, { x: TR.x, y: TR.y, w: TR.w, h: TR.h }, clamp01((S - R.shine) / 0.85), 22, 0.4);
+      });
+      if (Z > 0) shine(ctx, { x: TR.x, y: TR.y, w: TR.w, h: TR.h }, clamp01((Z - R.shine) / 0.65), 22, 0.4);
+    }
+    if (sec != null) {
       // The flash on the edge as it lands.
       const edge = S > 0.48 && S < 0.9 ? 1 - (S - 0.48) / 0.42 : 0;
       if (edge > 0) {
@@ -2540,6 +2310,17 @@ export function thumbCutBox(lv) {
   const top = th.y ?? THUMB_DEFAULT.y;
   return { x: cx - w / 2, y: top, w, h: (photo.height / photo.width) * w };
 }
+// The hook: "WHICH QBs / HIT BIG?" unless he wrote his own (the old "WHO HITS?"
+// default counts as unwritten). Two lines on a newline.
+const OLD_HOOK = "WHO HITS?";
+export const defaultThumbHook = (lv) => `WHICH ${String(lv?.pos || "").toUpperCase() || "PLAYERs"}s\nHIT BIG?`.replace("PLAYERss", "PLAYERS");
+export const thumbHook = (lv) => {
+  const h = lv?.thumb?.hook;
+  return h == null || String(h).trim().toUpperCase() === OLD_HOOK ? defaultThumbHook(lv) : String(h);
+};
+// All caps, but a position's plural keeps its small s (QBs, WRs, EDGEs).
+const POS_ABBR = new Set(["QB", "RB", "FB", "WR", "TE", "OT", "OL", "IOL", "OG", "C", "DL", "DT", "IDL", "EDGE", "DE", "LB", "ILB", "OLB", "CB", "DB", "K", "P", "LS"]);
+const hookCase = (s) => String(s || "").toUpperCase().replace(/\b([A-Z]{1,4})S\b/g, (m, p) => (POS_ABBR.has(p) ? `${p}s` : m));
 function drawThumb(ctx, lv, imgs) {
   const th = lv.thumb || {};
   const { t } = thumbPlayer(lv);
@@ -2581,7 +2362,7 @@ function drawThumb(ctx, lv, imgs) {
     ctx.restore();
   }
   // The ticket, tilted, in front of him: three scratch spots.
-  thumbTicket(ctx, lv, t, th);
+  thumbTicket(ctx, lv, t, th, imgs);
   // The words (left half), leaning.
   const lean = -0.12;
   ctx.save();
@@ -2594,7 +2375,7 @@ function drawThumb(ctx, lv, imgs) {
   const s2 = bubbleSize(ctx, words2, 920, 250, 80);
   ctx.letterSpacing = "-4px";
   bubble(ctx, words, 100, 76 + s1 * 0.76, s1, { ink: G.ink, fill: ["#ffffff", "#ffffff", "#ffd1e6"], depth: s1 * 0.09, inkW: s1 * 0.2, rimW: s1 * 0.06, rim: G.a });
-  bubble(ctx, words2, 96, 76 + s1 * 0.86 + s2 * 0.78, s2, { ink: G.ink, fill: CANDY, depth: s2 * 0.09, inkW: s2 * 0.2, rimW: s2 * 0.07 });
+  bubble(ctx, words2, 96, 76 + s1 * 0.86 + s2 * 0.78, s2, { ink: G.ink, fill: DEEP_GOLD, depth: s2 * 0.09, inkW: s2 * 0.2, rimW: s2 * 0.07 });
   ctx.letterSpacing = "0px";
   ctx.restore();
   // The position: a pink ribbon, white words.
@@ -2621,13 +2402,14 @@ function drawThumb(ctx, lv, imgs) {
   bubble(ctx, tagText, 84 + tw / 2, tagY + tagH / 2 + tagSize * 0.36, tagSize, { align: "center", ink: G.ink, fill: "#ffffff", rim: null, depth: 4, inkW: tagSize * 0.18 });
   ctx.restore();
   // The hook line on a starburst-yellow shout.
-  const hook = String(th.hook ?? "WHO HITS?").toUpperCase();
-  if (hook) {
-    const hs = bubbleSize(ctx, hook, 820, 110, 40, (z) => heavy(z, true));
+  const hook = hookCase(thumbHook(lv));
+  const hl = hook.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 2);
+  if (hl.length) {
+    const hs = Math.min(...hl.map((l) => bubbleSize(ctx, l, 820, hl.length > 1 ? 100 : 110, 40, (z) => heavy(z, true))));
     ctx.save();
     ctx.translate(96, tagY + tagH + 40 + hs * 0.8);
     ctx.rotate(-0.04);
-    bubble(ctx, hook, 0, 0, hs, { font: (z) => heavy(z, true), ink: G.ink, fill: CANDY, depth: hs * 0.08 });
+    hl.forEach((l, i) => bubble(ctx, l, 0, i * hs * 0.98, hs, { font: (z) => heavy(z, true), ink: G.ink, fill: DEEP_GOLD, depth: hs * 0.08 }));
     ctx.restore();
   }
   // We-Draft.com, bottom left.
@@ -2641,60 +2423,126 @@ function drawThumb(ctx, lv, imgs) {
     ctx.restore();
   }
 }
-// The thumbnail's ticket: three spots — the first scratched (his school),
-// the second half done, the third untouched.
-let spotCoatC = null;
-function thumbTicket(ctx, lv, t, th) {
+// The thumbnail's ticket: a real scratch-off — cream card stock with security
+// lines, a printed header band, three silver spots printed with the draft
+// logo: the first scratched clean (his headshot), the second half done (the
+// next ticket's man peeking through), the third untouched. Barcode + serial.
+const spotCoats = new Map();
+function spotCoat(R, logo) {
+  const k = `${R}|${idOf(logo)}`;
+  if (spotCoats.has(k)) return spotCoats.get(k);
+  const c = offscreen(R * 2, R * 2);
+  const sc = c.getContext("2d");
+  sc.textBaseline = "alphabetic";
+  latex(sc, R * 2, R * 2, 60, G1, 18);
+  const hi = sc.createRadialGradient(R * 0.6, R * 0.5, 4, R * 0.6, R * 0.5, R * 1.4);
+  hi.addColorStop(0, "rgba(255,255,255,0.5)");
+  hi.addColorStop(1, "rgba(255,255,255,0)");
+  sc.fillStyle = hi;
+  sc.fillRect(0, 0, R * 2, R * 2);
+  if (logo) {
+    sc.save();
+    sc.shadowColor = "rgba(30,36,48,0.5)";
+    sc.shadowBlur = 3;
+    sc.shadowOffsetY = 2;
+    contain(sc, logo, R - R * 0.68, R - R * 0.74, R * 1.36, R * 1.36);
+    sc.restore();
+  } else bubble(sc, "?", R, R + 40, 112, { align: "center", ink: G1.ink, fill: CANDY, depth: 6 });
+  spotCoats.set(k, c);
+  return c;
+}
+// A headshot in a spot: wide enough to fill it, his face near the top.
+function spotHead(ctx, img, x, y, R) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  // Wide headshots (ESPN's) zoom in on the face; tall cutouts fill the width.
+  const w = R * (iw > ih ? 2.7 : 2.1);
+  const h = (ih / iw) * w;
+  ctx.drawImage(img, x - w / 2, y - R * (iw > ih ? 1.05 : 0.92), w, h);
+}
+function thumbTicket(ctx, lv, t, th, imgs = {}) {
   const G = G1;
   const tw = 900;
-  const tht = 340;
+  const tht = 384;
+  const PAPER = "#fff8ea";
   ctx.save();
   ctx.translate(th.tx ?? 1420, th.ty ?? 860);
   ctx.rotate(-0.08);
   const b = { x: -tw / 2, y: -tht / 2, w: tw, h: tht };
+  const band = 100;
+  // Its shadow.
   ctx.save();
   ctx.shadowColor = alpha(G.ink, 0.8);
   ctx.shadowOffsetX = 14;
   ctx.shadowOffsetY = 18;
   ctx.shadowBlur = 10;
-  ticketPath(ctx, b, 0, 0, 26);
+  rr(ctx, b.x, b.y, b.w, b.h, 20);
   ctx.fillStyle = G.ink;
   ctx.fill();
   ctx.restore();
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(b.x - 10, b.y - 10, b.w + 20, b.h + 20);
-  ctx.moveTo(b.x + 30, 0);
-  ctx.arc(b.x, 0, 30, 0, Math.PI * 2, true);
-  ctx.moveTo(b.x + b.w + 30, 0);
-  ctx.arc(b.x + b.w, 0, 30, 0, Math.PI * 2, true);
-  ctx.clip("evenodd");
-  rr(ctx, b.x, b.y, b.w, b.h, 26);
-  ctx.save();
+  rr(ctx, b.x, b.y, b.w, b.h, 20);
   ctx.clip();
-  sunburst(ctx, 0, 30, 700, 26, G.a, G.b, 0.1);
-  const gl = ctx.createRadialGradient(0, 30, 30, 0, 30, 460);
-  gl.addColorStop(0, alpha(G.c, 0.7));
-  gl.addColorStop(1, alpha(G.c, 0));
-  ctx.fillStyle = gl;
+  // Card stock: cream, fine wavy security lines, a pink micro-dot.
+  ctx.fillStyle = PAPER;
   ctx.fillRect(b.x, b.y, b.w, b.h);
-  halftone(ctx, b.x, b.y, b.w, b.h, b.x, b.y + b.h, 380, "rgba(255,255,255,0.4)", 18, 6);
+  guilloche(ctx, b, 0.22, 11);
+  halftone(ctx, b.x, b.y, b.w, b.h, b.x + b.w, b.y + b.h, 420, alpha(G.a, 0.14), 14, 4);
+  // The printed header band: pink, a sunburst in it, a yellow rule under it.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(b.x, b.y, b.w, band);
+  ctx.clip();
+  sunburst(ctx, 0, b.y + band, 900, 30, G.a, darken(G.a, 0.18), 0.1);
   ctx.restore();
-  rr(ctx, b.x, b.y, b.w, b.h, 26);
+  ctx.fillStyle = G.c;
+  ctx.fillRect(b.x, b.y + band, b.w, 10);
+  ctx.fillStyle = G.ink;
+  ctx.fillRect(b.x, b.y + band + 10, b.w, 4);
+  // The foot: a perforation, barcode, serial.
+  const foot = b.y + b.h - 58;
+  ctx.save();
+  ctx.setLineDash([8, 8]);
+  ctx.strokeStyle = alpha(G.ink, 0.55);
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(b.x + 20, foot);
+  ctx.lineTo(b.x + b.w - 20, foot);
+  ctx.stroke();
+  ctx.restore();
+  barcode(ctx, b.x + 36, foot + 14, 230, 32, 2027 + String(lv.pos || "").length * 7, G.ink);
+  ctx.fillStyle = G.ink;
+  ctx.letterSpacing = "3px";
+  fit(ctx, "SCRATCH ALL 3  ·  FIND WHO HITS", 0, foot + 40, 380, 20, 12, "center", (z) => body(z, 800));
+  fit(ctx, serialOf(lv, 1), b.x + b.w - 36, foot + 40, 220, 18, 10, "right", (z) => body(z, 800));
+  ctx.letterSpacing = "0px";
+  ctx.restore();
+  // The edge: ink, a pink line inside it.
+  rr(ctx, b.x, b.y, b.w, b.h, 20);
   ctx.strokeStyle = G.ink;
   ctx.lineWidth = 9;
   ctx.stroke();
-  rr(ctx, b.x + 12, b.y + 12, b.w - 24, b.h - 24, 18);
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 5;
+  rr(ctx, b.x + 10, b.y + 10, b.w - 20, b.h - 20, 14);
+  ctx.strokeStyle = alpha(G.a, 0.6);
+  ctx.lineWidth = 3;
   ctx.stroke();
-  ctx.restore();
-  // The title, arched; the position on a starburst.
-  const ts = bubbleSize(ctx, "DRAFT LOTTERY", b.w - 280, 58, 30);
-  bubbleGlyphs(ctx, archGlyphs(ctx, "DRAFT LOTTERY", -30, b.y + 80, ts, 1800), ts, { align: "center", ink: G.ink, fill: CANDY, depth: 5 });
+  // The title in the band; the class (a seal) left, the position (a starburst) right.
+  const ts = bubbleSize(ctx, "DRAFT LOTTERY", b.w - 330, 64, 30);
+  bubble(ctx, "DRAFT LOTTERY", 0, b.y + band / 2 + ts * 0.38, ts, { align: "center", ink: G.ink, fill: CANDY, depth: 5 });
+  const sx = b.x + 72;
+  const sy = b.y + band / 2 + 2;
+  ctx.beginPath();
+  ctx.arc(sx, sy, 38, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = G.ink;
+  ctx.stroke();
+  ctx.fillStyle = G.ink;
+  fit(ctx, shortYear(lv.year), sx, sy + 15, 62, 40, 16, "center", (z) => heavy(z));
   const bx = b.x + b.w - 74;
-  const by = b.y + 62;
-  burstPath(ctx, bx, by, 56, 43, 16, 0.2);
+  const by = sy;
+  burstPath(ctx, bx, by, 54, 42, 16, 0.2);
   ctx.fillStyle = G.d;
   ctx.fill();
   ctx.lineWidth = 5;
@@ -2704,29 +2552,38 @@ function thumbTicket(ctx, lv, t, th) {
   ctx.save();
   ctx.translate(bx, by);
   ctx.rotate(0.12);
-  bubble(ctx, pos, 0, 13, bubbleSize(ctx, pos, 78, 38, 16), { align: "center", fill: "#ffffff", ink: G.ink, rim: null, depth: 3 });
+  bubble(ctx, pos, 0, 13, bubbleSize(ctx, pos, 76, 38, 16), { align: "center", fill: "#ffffff", ink: G.ink, rim: null, depth: 3 });
   ctx.restore();
   // The spots.
-  const n = Math.min(3, Math.max(1, (lv.tickets || []).length));
-  const R = 84;
-  const spots = Array.from({ length: n }, (_, i) => ({ x: b.x + b.w * ((i + 0.5) / n), y: b.y + 218 }));
-  if (!spotCoatC) {
-    spotCoatC = offscreen(R * 2, R * 2);
-    const sc = spotCoatC.getContext("2d");
-    sc.textBaseline = "alphabetic";
-    latex(sc, R * 2, R * 2, 60, G, 20);
-    bubble(sc, "?", R, R + 40, 112, { align: "center", ink: G.ink, fill: CANDY, depth: 6 });
-  }
+  const tix = lv.tickets || [];
+  const n = Math.min(3, Math.max(1, tix.length));
+  const R = 80;
+  const midY = (b.y + band + 14 + foot) / 2;
+  const spots = Array.from({ length: n }, (_, i) => ({ x: b.x + b.w * ((i + 0.5) / n), y: midY }));
+  const coat = spotCoat(R, imgs.draft);
+  // Who's under each: spot 1 him (the thumbnail's man), spot 2 the next ticket.
+  const others = tix.filter((x) => x && x !== t);
+  const under = [t, others[0], others[1]];
   spots.forEach((s, i) => {
+    const who = under[i];
+    const face = who?.img?.head || who?.img?.photo || null;
+    // The well: an ink ring under the spot.
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, R + 9, 0, Math.PI * 2);
+    ctx.fillStyle = G.ink;
+    ctx.fill();
     ctx.save();
     ctx.beginPath();
     ctx.arc(s.x, s.y, R, 0, Math.PI * 2);
     ctx.clip();
-    // Under: the game's yellow burst.
+    // Under: the game's yellow burst, his school faint, his headshot.
     sunburst(ctx, s.x, s.y, R * 1.5, 14, "#fff3a0", G.c, 0.2 * i);
+    if (i < 2) {
+      if (who?.img?.school) contain(ctx, who.img.school, s.x - R * 0.7, s.y - R * 0.7, R * 1.4, R * 1.4, 0.25);
+      if (face) spotHead(ctx, face, s.x, s.y, R);
+      else bubble(ctx, String(i + 1), s.x, s.y + 40, 110, { align: "center", ink: G.ink, fill: [G.a, G.a, darken(G.a, 0.2)], depth: 5 });
+    }
     if (i === 0) {
-      if (t?.img?.school) contain(ctx, t.img.school, s.x - R * 0.7, s.y - R * 0.7, R * 1.4, R * 1.4);
-      else bubble(ctx, "1", s.x, s.y + 40, 110, { align: "center", ink: G.ink, fill: [G.a, G.a, darken(G.a, 0.2)], depth: 5 });
       // A few silver crumbs at its rim.
       const r0 = rng(12);
       for (let q = 0; q < 18; q += 1) {
@@ -2738,22 +2595,27 @@ function thumbTicket(ctx, lv, t, th) {
         ctx.fillRect(s.x + Math.cos(a) * d, s.y + Math.sin(a) * d, w, h);
       }
     } else {
-      bubble(ctx, "?", s.x, s.y + 40, 112, { align: "center", ink: G.ink, fill: [G.a, G.a, darken(G.a, 0.2)], depth: 6 });
       // Spot 2 half scratched (real scratch strokes), spot 3 untouched.
       const plan = scratchPlan(R * 2, R * 2, 0, 1, { rows: 4, seed: 17, over: 20 });
-      ctx.drawImage(i === 1 ? scratched(spotCoatC, plan, 0.5, "thumbspot", 1) : spotCoatC, s.x - R, s.y - R);
+      ctx.drawImage(i === 1 ? scratched(coat, plan, 0.42, "thumbspot", 1) : coat, s.x - R, s.y - R);
     }
     ctx.restore();
     ctx.beginPath();
     ctx.arc(s.x, s.y, R + 3, 0, Math.PI * 2);
     ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 6;
     ctx.stroke();
+    // Its number on a little pink tab, top left.
+    const nx = s.x - R * 0.78;
+    const ny = s.y - R * 0.78;
     ctx.beginPath();
-    ctx.arc(s.x, s.y, R + 8, 0, Math.PI * 2);
-    ctx.strokeStyle = G.ink;
+    ctx.arc(nx, ny, 22, 0, Math.PI * 2);
+    ctx.fillStyle = G.a;
+    ctx.fill();
     ctx.lineWidth = 4;
+    ctx.strokeStyle = G.ink;
     ctx.stroke();
+    bubble(ctx, String(i + 1), nx, ny + 11, 30, { align: "center", ink: G.ink, fill: "#ffffff", rim: null, depth: 2, inkW: 6 });
   });
   // Silver flakes kicked up off the second spot.
   const c2 = spots[1] || spots[0];

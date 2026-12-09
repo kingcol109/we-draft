@@ -99,3 +99,7 @@ export function weeklyMockSummary({ mockId, weekId = null, prevWeekId = null, ye
   });
   return { mockId, weekId, prevWeekId, year, rounds, publishedAt, teams, players };
 }
+
+
+// The per-class pick history (player news pages) — utils/mockHistory.js.
+export { mockHistoryDocId, buildMockHistory } from "./mockHistory";

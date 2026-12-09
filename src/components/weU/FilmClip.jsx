@@ -16,15 +16,35 @@
 //   play     optional — the filmPlays doc, when the caller already has it
 //   editor   optional (the admin's editor): { apiRef, onTick(t, len, playing),
 //            onPointer(kind: "down" | "move" | "up", x, y) (0–1 of the frame),
-//            draftRef → { kind: "circle" | "draw", ... } drawn live, cursor }
+//            draftRef → { kind: "circle" | "draw", ... } drawn live, cursor,
+//            onWheel(deltaY, x, y) — the zoom tool's wheel }
+//   onEnd    optional — readers: called at the end instead of looping (a sequence's next play)
+//   chip     optional — "Play 2 of 4" over the film
+//
+// Zoom (user, 2026-12-07): block.zoom = keys [{ t, x, y, z }] on the game's
+// clock (the Film Manager's wash format, interpolated by washAt) — inside the
+// view shown (original, or his washed version).
+//
+// The default export is the film BLOCK: its plays (clipsOf) back to back.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { gamesByIds, getPlay } from "../../utils/film/data";
 import useFilmRoot from "../../utils/film/useFilmRoot";
 import { editOf, srcAt, marksAt, drawMarks } from "../../utils/studio/playFx";
 import { washAt, cropOf, drawMark } from "../film/FilmPlayer";
 import { T, Icon } from "./ui";
+import { clipsOf } from "../../utils/weU";
+import { DraftMini, useDraftInfo } from "./draftCard";
 
 const CW = 1280;
+// A zoom view { x, y, z } inside a source rect (x / y: its centre, 0–1 of the rect).
+export function zoomIn(r, v) {
+  const z = Math.max(1, v.z || 1);
+  const w = r.sw / z;
+  const h = r.sh / z;
+  const cx = Math.max(r.sx + w / 2, Math.min(r.sx + r.sw - w / 2, r.sx + (v.x ?? 0.5) * r.sw));
+  const cy = Math.max(r.sy + h / 2, Math.min(r.sy + r.sh - h / 2, r.sy + (v.y ?? 0.5) * r.sh));
+  return { sx: cx - w / 2, sy: cy - h / 2, sw: w, sh: h };
+}
 const CH = 720;
 
 // One read per play / game per page view.
@@ -41,8 +61,9 @@ export function itemOf(block, play) {
   return { in: Number(a) || 0, out: Number(b) || 0, fx: block.fx || [] };
 }
 
-export default function FilmClip({ block, play: givenPlay = null, editor = null }) {
+export function FilmClipOne({ block, play: givenPlay = null, editor = null, onEnd = null, chip = "" }) {
   const film = useFilmRoot();
+  const info = useDraftInfo();
   const [play, setPlay] = useState(givenPlay);
   const [game, setGame] = useState(null);
   const [file, setFile] = useState(null);
@@ -86,14 +107,26 @@ export default function FilmClip({ block, play: givenPlay = null, editor = null 
     return () => URL.revokeObjectURL(u);
   }, [file]);
 
-  const item = useMemo(() => itemOf(block, play), [block, play]);
-  const ed = useMemo(() => editOf(item), [item]);
   const tag = play?.players?.[block.key] || null;
+  // His Film Manager mark rides along by default (user, 2026-12-07: "always
+  // default to include the film manager markers") — every play, old or new;
+  // block.fmMark === false turns it off. From the play's start until the
+  // moment it was put down (at least 1.5 s, so it's seen), on the full frame.
+  const item = useMemo(() => {
+    const it = itemOf(block, play);
+    const sp = tag?.spot;
+    if (!sp || block.fmMark === false || (block.fx || []).some((f) => f.frame === "film")) return it;
+    const kind = sp.kind || (tag.legacy?.mark === "arrow" ? "arrow" : "circle");
+    const until = Math.min(it.out, Math.max(it.in + 1.5, Number(sp.t) || it.in));
+    return { ...it, fx: [...it.fx, { id: "fm", kind: "circle", frame: "film", style: kind === "arrow" ? "fmarrow" : "fmcircle", at: it.in, until, x: sp.x, y: sp.y, r: sp.size || 0.06, color: T.gold }] };
+  }, [block, play, tag]);
+  const ed = useMemo(() => editOf(item), [item]);
   const washKeys = block.view === "wash" ? tag?.wash?.keys || [] : [];
+  const zoomKeys = block.zoom || [];
 
   // Refs the frame loop reads (so it never restarts).
   const live = useRef({});
-  live.current = { item, ed, washKeys, speed, file, editor };
+  live.current = { item, ed, washKeys, zoomKeys, speed, file, editor, onEnd };
 
   const setPlay2 = (on) => {
     const c = clock.current;
@@ -139,7 +172,7 @@ export default function FilmClip({ block, play: givenPlay = null, editor = null 
         if (c.last) c.t += ((now - c.last) / 1000) * L.speed;
         c.last = now;
         if (c.t >= L.ed.len) {
-          if (L.editor) { c.t = L.ed.len; c.playing = false; setPlaying(false); } else c.t = 0; // loops for readers
+          if (L.editor) { c.t = L.ed.len; c.playing = false; setPlaying(false); } else if (L.onEnd) { c.t = L.ed.len; c.playing = false; L.onEnd(); } else c.t = 0; // loops for readers
         }
       }
       const s = srcAt(L.item, c.t, L.ed);
@@ -156,13 +189,18 @@ export default function FilmClip({ block, play: givenPlay = null, editor = null 
         }
       }
       const ctx = cv.getContext("2d");
+      let view = null; // the source rect shown (film-frame marks are moved into it)
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, CW, CH);
       if (v.readyState >= 2 && v.videoWidth) {
         const vw = v.videoWidth;
         const vh = v.videoHeight;
-        if (L.washKeys.length) {
-          const r = cropOf(washAt(L.washKeys, s.src), vw, vh);
+        // The view: his washed version (or the full frame), then the block's zoom inside it.
+        let r = L.washKeys.length ? cropOf(washAt(L.washKeys, s.src), vw, vh) : null;
+        const zv = L.zoomKeys.length ? washAt(L.zoomKeys, s.src) : null;
+        if (zv && zv.z > 1.001) r = zoomIn(r || { sx: 0, sy: 0, sw: vw, sh: vh }, zv);
+        view = { ...(r || { sx: 0, sy: 0, sw: vw, sh: vh }), vw, vh };
+        if (r) {
           ctx.drawImage(v, r.sx, r.sy, r.sw, r.sh, 0, 0, CW, CH);
         } else {
           const k = Math.min(CW / vw, CH / vh);
@@ -170,7 +208,9 @@ export default function FilmClip({ block, play: givenPlay = null, editor = null 
         }
       }
       const box = { x: 0, y: 0, w: CW, h: CH };
-      drawMarks(ctx, box, marksAt(L.item, c.t, L.ed), { drawFm: (cx, kind, px, py, r, color) => drawMark(cx, kind, px, py, r, color) });
+      // A mark on the full frame (his Film Manager mark): where it lands in the view shown.
+      const inView = (m) => (m.fx?.frame === "film" && view ? { ...m, age: Math.max(m.age, 0.25), fx: { ...m.fx, x: (m.fx.x * view.vw - view.sx) / view.sw, y: (m.fx.y * view.vh - view.sy) / view.sh, r: (m.fx.r || 0.06) * (view.vh / view.sh) } } : m);
+      drawMarks(ctx, box, marksAt(L.item, c.t, L.ed).map(inView), { drawFm: (cx, kind, px, py, r, color) => drawMark(cx, kind, px, py, r, color) });
       // The editor's mark being placed / line being drawn.
       const d = L.editor?.draftRef?.current;
       if (d) drawMarks(ctx, box, [{ fx: d, age: 10, p: 0.5 }], { drawFm: (cx, kind, px, py, r, color) => drawMark(cx, kind, px, py, r, color) });
@@ -179,6 +219,21 @@ export default function FilmClip({ block, play: givenPlay = null, editor = null 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [url]);
+
+  // The zoom tool's wheel (a native listener: React's wheel is passive, and the page mustn't scroll).
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv || !editor) return undefined;
+    const wheel = (e) => {
+      const W = live.current.editor;
+      if (!W?.onWheel) return;
+      e.preventDefault();
+      const b = cv.getBoundingClientRect();
+      W.onWheel(e.deltaY, (e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height);
+    };
+    cv.addEventListener("wheel", wheel, { passive: false });
+    return () => cv.removeEventListener("wheel", wheel);
+  }, [url, !!editor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Readers: plays when it's on screen, stops when it leaves.
   useEffect(() => {
@@ -199,6 +254,8 @@ export default function FilmClip({ block, play: givenPlay = null, editor = null 
 
   // ── What shows ──
   const label = [block.who || tag?.name, block.game || game?.name || ""].filter(Boolean).join(" · ");
+  // Bottom right on the film: his name + mini draft card (user, 2026-12-07).
+  const who = { name: block.who || tag?.name || "", team: tag?.team || "" };
   const frame = (inner) => (
     <figure style={{ margin: "12px 0 32px" }}>
       <div ref={wrapRef} style={{ position: "relative", aspectRatio: "16 / 9", borderRadius: T.radius, overflow: "hidden", background: "linear-gradient(135deg, #0b1220, #1e293b)", boxShadow: T.shadow }}>{inner}</div>
@@ -249,9 +306,33 @@ export default function FilmClip({ block, play: givenPlay = null, editor = null 
             <Icon name="restart" size={15} />
           </button>
           <button type="button" onClick={() => setSpeed((s) => (s === 1 ? 0.5 : 1))} style={{ pointerEvents: "auto", height: 38, padding: "0 12px", borderRadius: 999, border: "none", background: "rgba(11,18,32,0.72)", color: "#fff", fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: T.sans }}>{speed === 1 ? "1×" : "½×"}</button>
-          {label && <span style={{ marginLeft: "auto", fontSize: 12.5, fontWeight: 600, color: "#fff", background: "rgba(11,18,32,0.72)", padding: "6px 10px", borderRadius: 999 }}>{label}</span>}
+          {chip && <span style={{ fontSize: 12.5, fontWeight: 700, color: T.navy, background: T.gold, padding: "6px 10px", borderRadius: 999 }}>{chip}</span>}
         </div>
       )}
+      {who.name && <PlayerTag info={info} p={who} />}
     </>,
   );
+}
+
+// The player's tag on the film, bottom right: name, then his mini draft card.
+function PlayerTag({ info, p }) {
+  return (
+    <div style={{ position: "absolute", right: 12, bottom: 12, display: "flex", alignItems: "center", gap: 10, background: "rgba(6,11,22,0.78)", borderRadius: 10, padding: "6px 6px 6px 12px", pointerEvents: "none", maxWidth: "70%", backdropFilter: "blur(4px)" }}>
+      <span style={{ color: "#fff", fontWeight: 700, fontSize: 15, fontFamily: T.display, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
+      <DraftMini info={info} p={p} dark size={0.92} />
+    </div>
+  );
+}
+
+// The film block on the page: its plays back to back (one play loops; a
+// sequence runs 1 → 2 → … → 1), "Play 2 of 4" on the film.
+export default function FilmSequence({ block }) {
+  const clips = clipsOf(block);
+  const [i, setI] = useState(0);
+  const n = clips.length;
+  const at = n ? Math.min(i, n - 1) : 0;
+  if (!n) return <FilmClipOne block={{ caption: block.caption }} />;
+  const clip = { ...clips[at], caption: block.caption };
+  if (n === 1) return <FilmClipOne block={clip} />;
+  return <FilmClipOne key={`${at}-${clip.id || clip.playId}`} block={clip} onEnd={() => setI((x) => (x + 1) % n)} chip={`Play ${at + 1} of ${n}`} />;
 }

@@ -1293,6 +1293,27 @@ service cloud.firestore {
       allow read: if isAdmin() || resource.data.live == true;
       allow write: if isAdmin();
     }
+    // Player News hubs (/player/{slug}/news, utils/playerHubs.js) and their
+    // dated editions — private until the admin releases a player's page.
+    match /playerHubs/{playerId} {
+      allow read: if isAdmin() || resource.data.live == true;
+      allow write: if isAdmin();
+    }
+    match /playerHubEditions/{editionId} {
+      allow read: if isAdmin() || resource.data.live == true;
+      allow write: if isAdmin();
+    }
+    // Dated community-grade snapshots (scripts/buildGradeHistory.mjs) and
+    // each player's series built from them — the Player News chart. Public
+    // community numbers; written only by the script (Admin SDK).
+    match /gradeHistory/{date} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /gradeSeries/{playerId} {
+      allow read: if true;
+      allow write: if false;
+    }
     // NFL teams' curated draft targets (/nfl/{team} Targets tab,
     // utils/nflTargets.js) — private until the admin publishes a team's list.
     match /nflTargets/{team} {

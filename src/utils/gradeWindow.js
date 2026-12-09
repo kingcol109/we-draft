@@ -27,7 +27,7 @@ export const NEVER_EXPIRE_UIDS = [
 
 // An evaluation's last-saved time in ms (Firestore Timestamp from either
 // SDK, a { seconds } object, a precomputed updatedAtMs, a date string), or null.
-function savedMs(e) {
+export function savedMs(e) {
   if (typeof e?.updatedAtMs === "number") return e.updatedAtMs;
   const t = e?.updatedAt;
   if (!t) return null;

@@ -22,8 +22,8 @@ const MUTED = "#7a8597";
 const card = { background: "#fff", border: "1px solid #e3e8ef", borderRadius: 10, padding: 12, display: "grid", gap: 8 };
 const label = { fontSize: 11, fontWeight: 900, textTransform: "uppercase", letterSpacing: 0.5, color: "#5b6b84" };
 const btn = (on = false, color = BLUE) => ({ border: `2px solid ${color}`, background: on ? color : "#fff", color: on ? "#fff" : color, borderRadius: 8, padding: "5px 12px", fontWeight: 900, fontSize: 12, cursor: "pointer" });
-const KIND_COLOR = { open: "#7c3aed", chapter: BLUE, side: "#0891b2", plug: "#ff0033", cut: "#9aa5b5", play: "#16a34a" };
-const KIND_NAME = { open: "The open", chapter: "Chapter", side: "Side panel", plug: "End screen", cut: "Cut", play: "Play" };
+const KIND_COLOR = { open: "#7c3aed", chapter: BLUE, side: "#0891b2", plug: "#ff0033", cut: "#9aa5b5", play: "#16a34a", reveal: GOLD, graphic: "#db2777" };
+const KIND_NAME = { open: "The open", chapter: "Chapter", side: "Side panel", plug: "End screen", cut: "Cut", play: "Play", reveal: "Reveal", graphic: "Graphic" };
 const mmss = (s) => { const t = Math.max(0, Math.round(s || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
 const pct = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : "—");
 
@@ -100,8 +100,9 @@ function Chart({ points, dur, events, onSeek }) {
   );
 }
 
-/** props: draftId (videoSaves id), who (name), liveLog (the edit as it is now — shown until an export saves one), onSeek(t). */
-export default function EditPerformance({ draftId, who, liveLog, onSeek }) {
+/** props: draftId (videoSaves id), who (name), liveLog (the edit as it is now — shown until an export saves one), onSeek(t),
+ *  kind (videoSaves kind for the All table: gamereview | draft | portal …), kindLabel ("Game Reviews"). */
+export default function EditPerformance({ draftId, who, liveLog, onSeek, kind = "gamereview", kindLabel = "Game Reviews", onSaveLog = null }) {
   const [draft, setDraft] = useState(null);
   const [videos, setVideos] = useState(null);
   const [ret, setRet] = useState(null); // the linked video's retention
@@ -113,10 +114,13 @@ export default function EditPerformance({ draftId, who, liveLog, onSeek }) {
 
   useEffect(() => { getDoc(ref).then((d) => setDraft(d.data() || {})).catch(() => setDraft({})); }, [draftId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    getDocs(collection(db, "ytVideos")).then((s) => setVideos(s.docs.map((d) => ({ id: d.id, title: d.data().yt?.title || d.id, at: Date.parse(d.data().yt?.publishedAt) || 0, retention: d.data().retention || null, dur: d.data().yt?.durationSec || null })).sort((a, b) => b.at - a.at))).catch(() => setVideos([]));
+    getDocs(collection(db, "ytVideos")).then((s) => setVideos(s.docs.map((d) => ({ id: d.id, title: d.data().yt?.title || d.id, at: Date.parse(d.data().yt?.publishedAt) || 0, retention: d.data().retention || null, dur: d.data().yt?.durationSec || null, reach: d.data().reach || null })).sort((a, b) => b.at - a.at))).catch(() => setVideos([]));
   }, []);
   const vid = draft?.ytVideoId || "";
   useEffect(() => { setRet((videos || []).find((v) => v.id === vid)?.retention || null); }, [vid, videos]);
+  // The thumbnail's click-through (YouTube's reach report, imported daily, 2–3 days behind).
+  const reach = (videos || []).find((v) => v.id === vid)?.reach || null;
+  const thumb = typeof draft?.thumb === "string" && /^(data:image|https?:)/.test(draft.thumb) ? draft.thumb : "";
 
   const log = draft?.editLog || null;
   const shownLog = log || liveLog;
@@ -143,7 +147,7 @@ export default function EditPerformance({ draftId, who, liveLog, onSeek }) {
   // All linked Game Reviews.
   useEffect(() => {
     if (tab !== "all" || !videos) return;
-    getDocs(query(collection(db, "videoSaves"), where("kind", "==", "gamereview"))).then((s) => {
+    getDocs(query(collection(db, "videoSaves"), where("kind", "==", kind))).then((s) => {
       const byId = Object.fromEntries(videos.map((v) => [v.id, v]));
       setAll(s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.editLog && x.ytVideoId).map((x) => {
         const v = byId[x.ytVideoId] || {};
@@ -156,10 +160,12 @@ export default function EditPerformance({ draftId, who, liveLog, onSeek }) {
           open: L.open?.on ? L.open.dur : 0, cutsPerMin: L.cutsPerMin, chapters: L.counts?.chapters, sides: L.counts?.sides,
           atOpen: retentionAt(pts, L.duration, openEnd), atHalf: retentionAt(pts, L.duration, L.duration / 2), atEnd: retentionAt(pts, L.duration, L.duration * 0.98),
           rel: rel.length ? rel.reduce((a, b) => a + b, 0) / rel.length : null, has: pts.length > 0,
+          ctr: v.reach?.ctr ?? null, impressions: v.reach?.impressions ?? null,
+          thumbText: L.thumbDesign ? [L.thumbDesign.mode === "hook" ? `Hook: “${L.thumbDesign.hook}”` : "Name", L.thumbDesign.element ? { plate: "ID Plate", card: "Draft Stage" }[L.thumbDesign.element] || L.thumbDesign.element : ""].filter(Boolean).join(" · ") : "",
         };
       }));
     }).catch(() => setAll([]));
-  }, [tab, videos]);
+  }, [tab, videos, kind]);
 
   const guess = (videos || []).filter((v) => who && v.title.toLowerCase().includes(String(who).split(" ").slice(-1)[0].toLowerCase()));
   return (
@@ -167,9 +173,12 @@ export default function EditPerformance({ draftId, who, liveLog, onSeek }) {
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <span style={label}>📈 Edit performance</span>
         <button type="button" style={btn(tab === "this")} onClick={() => setTab("this")}>This video</button>
-        <button type="button" style={btn(tab === "all")} onClick={() => setTab("all")}>All Game Reviews</button>
+        <button type="button" style={btn(tab === "all")} onClick={() => setTab("all")}>All {kindLabel}</button>
         <span style={{ flex: 1 }} />
-        <span style={{ fontSize: 11, fontWeight: 700, color: MUTED }}>{log ? `Edit log from the export ${new Date(log.exportedAt).toLocaleDateString()}` : "Edit log: saved with each export (showing the edit as it is now)"}</span>
+        <span style={{ fontSize: 11, fontWeight: 700, color: MUTED }}>{log ? `Edit log ${log.exportedAt ? `from the export ${new Date(log.exportedAt).toLocaleDateString()}` : `saved ${new Date(log.savedAt || Date.now()).toLocaleDateString()} (from the studio)`}` : "Edit log: saved with each export (showing the edit as it is now)"}</span>
+        {onSaveLog && liveLog && <button type="button" style={btn(false)} disabled={!!busy} title="Save the edit as it is now as this video's log (no export needed)"
+          onClick={async () => { setBusy("Saving…"); try { const L = await onSaveLog(); if (L) setDraft((d) => ({ ...(d || {}), editLog: L })); setMsg(L ? "Edit log saved." : ""); } catch (e) { setMsg(`Couldn't save it: ${e.message}`); } setBusy(""); }}>
+          {log ? "Re-save edit log" : "Save edit log"}</button>}
       </div>
       {tab === "this" ? (
         <>
@@ -183,6 +192,14 @@ export default function EditPerformance({ draftId, who, liveLog, onSeek }) {
             <button type="button" style={btn(true)} onClick={pull} disabled={!vid || !!busy}>{busy || (ret ? "⟳ Refresh retention" : "Pull retention")}</button>
           </div>
           {msg && <div style={{ fontSize: 12, fontWeight: 800, color: "#b45309" }}>{msg}</div>}
+          {vid && (
+            <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", fontSize: 12, fontWeight: 800, color: "#33415a" }}>
+              {thumb && <img src={thumb} alt="" style={{ width: 96, aspectRatio: "16 / 9", objectFit: "cover", borderRadius: 4, border: "1px solid #e3e8ef" }} />}
+              <span>Thumbnail CTR: <b style={{ color: BLUE }}>{reach?.ctr != null ? `${(reach.ctr * 100).toFixed(1)}%` : "—"}</b></span>
+              <span>Impressions: <b>{reach?.impressions != null ? Math.round(reach.impressions).toLocaleString() : "—"}</b></span>
+              <span style={{ color: MUTED }}>{reach?.lastDay ? `through ${reach.lastDay}` : "YouTube's reach report runs 2–3 days behind — it fills in on its own."}</span>
+            </div>
+          )}
           {ret?.points?.length > 0 && dur > 0 ? (
             <>
               <Chart points={ret.points} dur={dur} events={events} onSeek={onSeek} />
@@ -216,12 +233,12 @@ export default function EditPerformance({ draftId, who, liveLog, onSeek }) {
       ) : (
         <div style={{ overflowX: "auto" }}>
           {all === null ? <span style={{ fontSize: 12, color: MUTED, fontWeight: 700 }}>Loading…</span> : !all.length ? (
-            <span style={{ fontSize: 12, color: MUTED, fontWeight: 700 }}>No exported Game Reviews linked to a YouTube video yet — export, upload, link it and pull its retention.</span>
+            <span style={{ fontSize: 12, color: MUTED, fontWeight: 700 }}>No exported {kindLabel} linked to a YouTube video yet — export, upload, link it and pull its retention.</span>
           ) : (
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
               <thead>
                 <tr style={{ textAlign: "left", color: "#5b6b84" }}>
-                  {["Player", "Length", "Open", "Cuts/min", "Chapters", "Side switches", "At open's end", "Halfway", "End", "vs similar"].map((h) => <th key={h} style={{ padding: "4px 6px", borderBottom: "1px solid #e3e8ef", fontWeight: 900 }}>{h}</th>)}
+                  {["Player", "Length", "Open", "Cuts/min", "Chapters", "Side switches", "Thumbnail", "CTR", "At open's end", "Halfway", "End", "vs similar"].map((h) => <th key={h} style={{ padding: "4px 6px", borderBottom: "1px solid #e3e8ef", fontWeight: 900 }}>{h}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -233,6 +250,8 @@ export default function EditPerformance({ draftId, who, liveLog, onSeek }) {
                     <td style={{ padding: "4px 6px" }}>{r.cutsPerMin ?? "—"}</td>
                     <td style={{ padding: "4px 6px" }}>{r.chapters ?? "—"}</td>
                     <td style={{ padding: "4px 6px" }}>{r.sides ?? "—"}</td>
+                    <td style={{ padding: "4px 6px" }}>{r.thumbText || "—"}</td>
+                    <td style={{ padding: "4px 6px", fontWeight: 900 }}>{r.ctr != null ? `${(r.ctr * 100).toFixed(1)}%` : "—"}</td>
                     <td style={{ padding: "4px 6px", fontWeight: 900 }}>{r.has ? pct(r.atOpen) : "pull it"}</td>
                     <td style={{ padding: "4px 6px" }}>{r.has ? pct(r.atHalf) : ""}</td>
                     <td style={{ padding: "4px 6px" }}>{r.has ? pct(r.atEnd) : ""}</td>

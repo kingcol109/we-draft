@@ -2172,6 +2172,12 @@ export default function FilmManager() {
         const out = m ? { ...base, ...matchFields(m) } : base;
         return { ...out, name: filmName(out) };
       });
+      // Film that moved into a film folder (from Downloads / a hand-picked file): the game now lives there.
+      const moved = found.filter((g) => { const o = games.find((x) => x.id === g.id); return o && o.folder !== g.folder && !seasonOf(o.folder) && seasonOf(g.folder); });
+      if (moved.length) {
+        await Promise.all(moved.map((g) => saveGame(g.id, { folder: g.folder, file: g.file })));
+        setGames((gs) => gs.map((x) => { const m = moved.find((g) => g.id === x.id); return m ? { ...x, folder: m.folder, file: m.file } : x; }));
+      }
       if (fresh.length) { await addGames(fresh); setGames((gs) => [...gs, ...fresh.map((g) => ({ ...g, plays: 0, focus: [] }))]); }
       // Each new film on its game: its box score (the Side bar's players).
       fresh.filter((g) => g.cfbdGameId).forEach((g) => ensureFilmBox(g.cfbdGameId));
