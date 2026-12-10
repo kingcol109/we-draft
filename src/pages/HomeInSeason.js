@@ -495,12 +495,12 @@ export default function HomeInSeason() {
         userDocs.forEach((snap) => {
           if (snap.exists()) {
             const u = snap.data();
-            userMap[snap.id] = { username: u.username || "Anonymous User", verified: u.verified || false };
+            userMap[snap.id] = { username: u.username || "Anonymous Scout", verified: u.verified || false };
           }
         });
         setRecentEvals(publicEvals.map((ev) => ({
           ...ev,
-          username: userMap[ev.uid]?.username || "Anonymous User",
+          username: userMap[ev.uid]?.username || "Anonymous Scout",
           verified: userMap[ev.uid]?.verified || false,
         })));
       } catch (err) { console.error("Error fetching evals:", err); }

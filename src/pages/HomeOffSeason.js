@@ -191,10 +191,10 @@ export function RecentEvals({ max = 3 }) {
         const uids = [...new Set(list.map((e) => e.uid).filter(Boolean))];
         const users = {};
         await Promise.all(uids.map((uid) => getDoc(doc(db, "users", uid)).then((s) => {
-          if (s.exists()) users[uid] = { username: s.data().username || "Anonymous User", verified: !!s.data().verified };
+          if (s.exists()) users[uid] = { username: s.data().username || "Anonymous Scout", verified: !!s.data().verified };
         }).catch(() => {})));
         if (!alive) return;
-        setEvals(list.map((e) => ({ ...e, username: users[e.uid]?.username || "Anonymous User", verified: users[e.uid]?.verified || false })));
+        setEvals(list.map((e) => ({ ...e, username: users[e.uid]?.username || "Anonymous Scout", verified: users[e.uid]?.verified || false })));
         const ids = [...new Set(list.map((e) => e.playerId).filter(Boolean))];
         if (ids.length) loadPhotos(ids).then((ph) => alive && setPhotos(ph)).catch(() => {});
       } catch {

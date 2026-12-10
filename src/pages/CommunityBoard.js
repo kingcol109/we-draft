@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { collection, getDocs, getDoc, doc, setDoc, serverTimestamp, query, where } from "firebase/firestore";
 import { db } from "../firebase";
 import { averageGradesFor, gradeLabel } from "../utils/communityGrades";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { Helmet } from "react-helmet-async";
 import { useAuth } from "../context/AuthContext";
@@ -39,6 +39,77 @@ const POSITION_LABELS = {
   LB: "Linebacker", DB: "Defensive Back", CB: "Cornerback", S: "Safety",
   K: "Kicker", P: "Punter", LS: "Long Snapper",
 };
+
+// Round pages — /community/{year}/{pos}/{slug}, a Google landing page per
+// class × position × round: the board with the Comm Grade filter preset to
+// that round's grades. Only these classes and positions (no K/P/LS); the
+// sitemap (scripts/generate-sitemap.js) lists the same set — keep in sync.
+const ROUND_YEARS = ["2027", "2028"];
+const ROUND_POSITIONS = ["QB", "RB", "WR", "TE", "OL", "EDGE", "DL", "LB", "DB"];
+const ROUND_PAGES = {
+  "first-round": { label: "First Round", short: "1st", grades: ["Early First Round", "Middle First Round", "Late First Round"] },
+  "day-2": { label: "Day 2", short: "Day 2", grades: ["Second Round", "Third Round"] },
+  "day-3": { label: "Day 3", short: "Day 3", grades: ["Fourth Round", "Fifth Round", "Sixth Round", "Seventh Round"] },
+  "second-round": { label: "Second Round", short: "2nd", grades: ["Second Round"] },
+  "third-round": { label: "Third Round", short: "3rd", grades: ["Third Round"] },
+  "fourth-round": { label: "Fourth Round", short: "4th", grades: ["Fourth Round"] },
+  "fifth-round": { label: "Fifth Round", short: "5th", grades: ["Fifth Round"] },
+  "sixth-round": { label: "Sixth Round", short: "6th", grades: ["Sixth Round"] },
+  "seventh-round": { label: "Seventh Round", short: "7th", grades: ["Seventh Round"] },
+};
+// Link-row order: rounds, then the day groups.
+const ROUND_LINK_ORDER = ["first-round", "second-round", "third-round", "fourth-round", "fifth-round", "sixth-round", "seventh-round", "day-2", "day-3"];
+const hasRoundPages = (yr, pos) => ROUND_YEARS.includes(yr) && ROUND_POSITIONS.includes(pos);
+
+// The Round pill: a dropdown of a position's round pages (and All Rounds).
+// Its links stay in the page while the menu is closed (hidden, not
+// unmounted) so Google can crawl to every round page — the chips only
+// navigate client-side.
+function RoundDropdown({ year, pos, active, yearPath }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+  const item = (to, label, on, note) => (
+    <Link key={to} to={to} onClick={() => setOpen(false)} style={{
+      display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px",
+      padding: "9px 14px", fontSize: "14px", fontWeight: 800, textDecoration: "none",
+      color: on ? "#fff" : BLUE, background: on ? BLUE : "#fff", borderBottom: "1px solid #f0f0f0",
+    }}>
+      <span>{label}</span>
+      {note && <span style={{ fontSize: "11px", fontWeight: 700, color: on ? "rgba(255,255,255,0.8)" : "#8a94a3" }}>{note}</span>}
+    </Link>
+  );
+  return (
+    <div ref={ref} style={{ position: "relative", display: "inline-block" }}>
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className={"wdb-pill" + (active ? " on" : "")}
+        style={{
+          padding: "8px 16px", fontWeight: 900, fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.05em",
+          color: "#fff", background: BLUE, border: "2px solid " + GOLD, borderRadius: "8px", cursor: "pointer", whiteSpace: "nowrap",
+        }}
+      >
+        Round{active ? ": " + ROUND_PAGES[active].label : ""} ▾
+      </button>
+      <nav aria-label="Rankings by round" className="wdb-menu" style={{
+        display: open ? "block" : "none",
+        position: "absolute", top: "calc(100% + 6px)", left: "50%", transform: "translateX(-50%)",
+        zIndex: 50, width: "210px", background: "#fff", border: "2px solid " + GOLD, borderRadius: "8px",
+        boxShadow: "0 6px 16px rgba(0,0,0,0.12)", overflow: "hidden",
+      }}>
+        <div style={{ padding: "8px 12px", background: BLUE, color: "#fff", fontSize: "12px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.08em" }}>Round</div>
+        <div className="wdb-stripe" style={{ height: "3px", background: GOLD }} />
+        {item(yearPath(year, pos), "All Rounds", !active)}
+        {ROUND_LINK_ORDER.map((slug) => item(yearPath(year, pos, slug), ROUND_PAGES[slug].label, active === slug,
+          slug === "day-2" ? "Rds 2–3" : slug === "day-3" ? "Rds 4–7" : null))}
+      </nav>
+    </div>
+  );
+}
 
 const gradeOrder = [
   "Watchlist",
@@ -353,10 +424,21 @@ function SidebarCard({ title, to, color1, color2, children }) {
   );
 }
 
+// Sub-position URLs (/community/2027/ot) aren't pages of their own — the
+// board has one OL / DL / DB page with sub-tab filters — so they redirect.
+const PARENT_POSITION = { OT: "OL", OG: "OL", G: "OL", C: "OL", IOL: "OL", DT: "DL", DE: "DL", CB: "DB", S: "DB" };
+
 export default function CommunityBoard() {
+  const { year, position, round } = useParams();
+  const parent = position && PARENT_POSITION[position.toUpperCase()];
+  if (parent) return <Navigate to={"/community/" + (year || "2027") + "/" + parent.toLowerCase() + (round ? "/" + round : "")} replace />;
+  return <CommunityBoardPage />;
+}
+
+function CommunityBoardPage() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
-  const { year, position } = useParams();
+  const { year, position, round } = useParams();
 
   const eligibleYear = year || "2027";
   // Year tabs: a new class appears once it has players (or when it's the one open).
@@ -365,8 +447,8 @@ export default function CommunityBoard() {
 
   // ── yearPath is needed for the URL/canonical below, so it's defined up
   // here rather than further down with the rest of the nav helpers. ──
-  const yearPath = (yr, pos) => {
-    if (pos) return "/community/" + yr + "/" + pos.toLowerCase();
+  const yearPath = (yr, pos, rnd) => {
+    if (pos) return "/community/" + yr + "/" + pos.toLowerCase() + (rnd ? "/" + rnd : "");
     return yr === "2027" ? "/community" : "/community/" + yr;
   };
 
@@ -384,13 +466,23 @@ export default function CommunityBoard() {
     ? positionParams.map((p) => POSITION_LABELS[p] || p).join(" / ")
     : null;
 
-  const pageTitle = positionLabel
+  // A round page (/community/2028/rb/first-round): only for ROUND_YEARS ×
+  // ROUND_POSITIONS — any other round segment is ignored (and the canonical
+  // points at the plain position page).
+  const roundSlug = round && positionParams.length === 1 && hasRoundPages(eligibleYear, positionParams[0]) && ROUND_PAGES[round] ? round : null;
+  const roundPage = roundSlug ? ROUND_PAGES[roundSlug] : null;
+
+  const pageTitle = roundPage
+    ? eligibleYear + " NFL Draft " + roundPage.label + " " + positionLabel + " Rankings | We-Draft.com"
+    : positionLabel
     ? eligibleYear + " NFL Draft " + positionLabel + " Rankings | We-Draft.com"
     : eligibleYear + " NFL Draft Community Board | We-Draft.com";
-  const pageDescription = positionLabel
+  const pageDescription = roundPage
+    ? "We-Draft.com " + eligibleYear + " NFL Draft " + positionLabel.toLowerCase() + " prospects with a " + (roundSlug.startsWith("day") ? roundPage.label + " (" + (roundSlug === "day-2" ? "rounds 2–3" : "rounds 4–7") + ")" : roundPage.label.toLowerCase()) + " community grade — rankings, strengths, weaknesses, and NFL fit projections, voted on by the community."
+    : positionLabel
     ? "We-Draft.com " + eligibleYear + " NFL Draft " + positionLabel + " rankings. Community grades, strengths, weaknesses, and NFL fit projections for top " + positionLabel.toLowerCase() + " prospects, voted on by the community."
     : "We-Draft.com " + eligibleYear + " NFL Draft community scouting board. Player grades, strengths, weaknesses, and NFL fit projections, voted on by the community.";
-  const pageUrl = "https://we-draft.com" + yearPath(eligibleYear, positionParam);
+  const pageUrl = "https://we-draft.com" + yearPath(eligibleYear, positionParam, roundSlug);
 
   const SeoTags = (
     <Helmet>
@@ -487,7 +579,8 @@ export default function CommunityBoard() {
   const [selectedSub, setSelectedSub] = useState("");
   const subPosition = selectedPositions.length === 1 && SUB_TABS[selectedPositions[0]] ? selectedPositions[0] : null;
   useEffect(() => { setSelectedSub(""); }, [subPosition]);
-  const [selectedCommGrades, setSelectedCommGrades] = useState([]);
+  // Seeded from a round page's grades (/community/2028/rb/first-round).
+  const [selectedCommGrades, setSelectedCommGrades] = useState(() => (roundPage ? roundPage.grades : []));
   const [selectedMyGrades, setSelectedMyGrades] = useState([]);
   const [showAvailableOnly, setShowAvailableOnly] = useState(false);
   // "View All" — non-live (admin-hidden) players are excluded by default;
@@ -509,6 +602,16 @@ export default function CommunityBoard() {
       setShowInactive(false);
     }
   }, [eligibleYear]);
+
+  // Moving between round pages (the Round dropdown) sets the Comm Grade
+  // filter to that round; leaving one for a plain page clears it. Changing
+  // the filter by hand doesn't touch the URL.
+  const prevRoundRef = useRef(roundSlug);
+  useEffect(() => {
+    if (prevRoundRef.current === roundSlug) return;
+    prevRoundRef.current = roundSlug;
+    setSelectedCommGrades(roundSlug ? ROUND_PAGES[roundSlug].grades : []);
+  }, [roundSlug]);
 
   // ── Context-aware default sort. A single-position page
   // (/community/2027/wr) ranks by position rank; a class page
@@ -951,6 +1054,14 @@ export default function CommunityBoard() {
   const listLoading = loading || !gradesReady;
   const ListSpinner = <div style={{ background: "#fff" }}><LoadingSpinner label="Loading Board" size={48} minHeight="320px" /></div>;
 
+  // The round links under the position chips (one position, 2027/2028).
+  const roundLinkPos = positionParams.length === 1 ? positionParams[0] : null;
+  const roundLinkRow = roundLinkPos && hasRoundPages(eligibleYear, roundLinkPos)
+    ? <RoundDropdown year={eligibleYear} pos={roundLinkPos} active={roundSlug} yearPath={yearPath} />
+    : null;
+  // A round page with nobody graded into it yet stays out of Google.
+  const emptyRoundPage = !!roundPage && !loading && gradesReady && filteredPlayers.length === 0;
+
   const NewsSidebar = (
     <SidebarCard title="In The News" color1={BLUE} color2={GOLD}>
       {sidebarNews.length === 0 ? (
@@ -1075,10 +1186,11 @@ export default function CommunityBoard() {
             letterSpacing: "0.03em", color: "#fff", lineHeight: 1.05, textAlign: "center", width: "100%",
             margin: 0,
           }}>
-            {eligibleYear + " "}<span style={{ color: GOLD }}>{positionLabel || "Draft Class"}</span>{" Rankings"}
+            {eligibleYear + " " + (roundPage ? roundPage.label + " " : "")}<span style={{ color: GOLD }}>{positionLabel || "Draft Class"}</span>{" Rankings"}
           </h1>
           <div style={{ fontSize: isMobile ? "10px" : "12px", fontWeight: 700, color: "rgba(255,255,255,0.8)", letterSpacing: "0.06em", textTransform: "uppercase", textAlign: "center", lineHeight: 1.3 }}>
-            {eligibleYear + " NFL Draft " + (positionLabel ? positionLabel + " Board" : "Community Board") + " · Ranked by Community Grades"}
+            {eligibleYear + " NFL Draft " + (positionLabel ? positionLabel + " Board" : "Community Board") + " · Ranked by Community Grades"
+              + (roundSlug === "day-2" ? " · Rounds 2–3" : roundSlug === "day-3" ? " · Rounds 4–7" : "")}
           </div>
         </div>
         <div className="wdb-stripe" style={{ height: "3px", background: GOLD }} />
@@ -1187,6 +1299,7 @@ export default function CommunityBoard() {
                 <DropdownChecklist title="School" options={allSchools} selected={selectedSchools} setSelected={setSelectedSchools} />
                 <DropdownChecklist title="My Grade" options={gradeOrder} selected={selectedMyGrades} setSelected={setSelectedMyGrades} ordered />
                 <DropdownChecklist title="Comm Grade" options={commGradeOrder} selected={selectedCommGrades} setSelected={setSelectedCommGrades} ordered />
+                {roundLinkRow}
                 <BoardDropdown
                   dropdownRef={boardDropdownRef}
                   open={boardDropdownOpen}
@@ -1243,6 +1356,7 @@ export default function CommunityBoard() {
               <DropdownChecklist title="School" options={allSchools} selected={selectedSchools} setSelected={setSelectedSchools} />
               <DropdownChecklist title="My Grade" options={gradeOrder} selected={selectedMyGrades} setSelected={setSelectedMyGrades} ordered />
               <DropdownChecklist title="Comm Grade" options={commGradeOrder} selected={selectedCommGrades} setSelected={setSelectedCommGrades} ordered />
+              {roundLinkRow}
               <BoardDropdown
                 dropdownRef={boardDropdownRef}
                 open={boardDropdownOpen}
@@ -1559,7 +1673,7 @@ export default function CommunityBoard() {
   const MobileMain = (
     <div style={{ fontFamily: "'Arial Black', Arial, sans-serif" }}>
       <BoardHero
-        kicker="Community Board" title={eligibleYear} accent={boardTitle}
+        kicker="Community Board" title={eligibleYear + (roundPage ? " " + roundPage.label : "")} accent={boardTitle}
         sub={listLoading ? "Ranked by community grades" : sortedPlayers.length + " players · ranked by community grades"}
         years={heroYears} year={eligibleYear} yearHref={(y) => yearPath(y)}
       />
@@ -1581,6 +1695,7 @@ export default function CommunityBoard() {
             search={searchQuery} onSearch={setSearchQuery} sortLabel={sortLabel} onSort={() => setSheet("sort")}
             filterCount={activeFilterCount} onFilters={() => setSheet("filters")}
           />
+          {roundLinkRow && <div style={{ display: "flex", justifyContent: "center", margin: "8px 0 2px" }}>{roundLinkRow}</div>}
           <div style={{ margin: "10px -10px 0", background: "#fff", borderTop: "1px solid #e3e8ef", borderBottom: "1px solid #e3e8ef" }}>
             {listLoading ? ListSpinner : sortedPlayers.length === 0 ? (
               <div style={{ padding: 28, textAlign: "center", color: "#8a97ab", fontWeight: 800, fontSize: 14 }}>
@@ -1638,6 +1753,7 @@ export default function CommunityBoard() {
   return (
     <>
       {SeoTags}
+      {emptyRoundPage && <Helmet><meta name="robots" content="noindex, follow" /></Helmet>}
       {modern && <style>{BOARD_MODERN_STYLE}</style>}
 
       {/* Mobile filter grid — every button (Position/School/My Grade/Comm

@@ -33,6 +33,8 @@
     "api/creators.js": { "maxDuration": 15 },
     "api/stripe-webhook.js": { "maxDuration": 60 },
     "api/printify-webhook.js": { "maxDuration": 30 },
+    "api/player-og.js": { "maxDuration": 30, "includeFiles": "{server/playerOgImage.mjs,server/firstPickImage.mjs,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/utils/instagram/*.js,src/utils/*.js}" },
+    "api/player-og/[file].js": { "maxDuration": 30, "includeFiles": "{api/player-og.js,server/playerOgImage.mjs,server/firstPickImage.mjs,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/utils/instagram/*.js,src/utils/*.js}" },
     "api/cutout.js": { "maxDuration": 30, "includeFiles": "{server/firstPickImage.mjs,src/utils/instagram/*.js,src/utils/*.js}" },
     "api/portal-graphic.js": { "maxDuration": 30, "includeFiles": "{server/portalNewsImage.mjs,server/firstPickImage.mjs,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/utils/instagram/*.js,src/utils/*.js}" },
     "api/portal-news/[file].js": { "maxDuration": 30, "includeFiles": "{api/portal-graphic.js,server/portalNewsImage.mjs,server/firstPickImage.mjs,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/utils/instagram/*.js,src/utils/*.js}" }

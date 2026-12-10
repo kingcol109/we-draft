@@ -322,6 +322,9 @@ function MainLayout() {
                 literal-vs-dynamic parts, not route order, so this coexists
                 cleanly with /community/:year. */}
             <Route path="/community/:year/:position" element={<UnreleasedGate><CommunityBoard /></UnreleasedGate>} />
+            {/* Round pages, e.g. /community/2028/rb/first-round, /day-2 —
+                CommunityBoard.js ROUND_PAGES (2027 + 2028 only). */}
+            <Route path="/community/:year/:position/:round" element={<UnreleasedGate><CommunityBoard /></UnreleasedGate>} />
             <Route path="/player/:slug" element={<UnreleasedGate><PlayerRoute /></UnreleasedGate>} />
             <Route path="/player/:slug/news" element={<UnreleasedGate><PlayerNews /></UnreleasedGate>} />
             <Route path="/player/:slug/news/:edition" element={<UnreleasedGate><PlayerNews /></UnreleasedGate>} />

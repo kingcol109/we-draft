@@ -122,6 +122,10 @@ function thumbUrl(url) {
   return m ? `https://i.imgur.com/${m[1]}l.jpg` : u;
 }
 
+// Search crawlers: Prerender.io's renderer (middleware.js sends Google and
+// Bing through it) or a bot rendering the page itself.
+const IS_CRAWLER = typeof navigator !== "undefined" && /prerender|googlebot|bingbot|applebot|yandex|baiduspider/i.test(navigator.userAgent || "");
+
 const SITE_BLUE = "#0055a5";
 const SITE_GOLD = "#f6a21d";
 
@@ -3175,10 +3179,10 @@ useEffect(() => {
           setLastEvalUpdate(maxEvalMs > 0 ? maxEvalMs : null);
           const userDocs = await Promise.all(Array.from(pubUids).map((uid) => getDoc(doc(db,"users",uid))));
           const uMap = {};
-          userDocs.forEach((snap) => { if (snap.exists()) { const u=snap.data(); uMap[snap.id]={name:u.username||"Anonymous User", verified:u.verified||false}; } });
+          userDocs.forEach((snap) => { if (snap.exists()) { const u=snap.data(); uMap[snap.id]={name:u.username||"Anonymous Scout", verified:u.verified||false}; } });
           const toMs = toMsEarly;
           const pubWithNames = pubEvals
-            .map((ev) => ({ ...ev, username:uMap[ev.uid]?.name||"Anonymous User", verified:uMap[ev.uid]?.verified||false }))
+            .map((ev) => ({ ...ev, username:uMap[ev.uid]?.name||"Anonymous Scout", verified:uMap[ev.uid]?.verified||false }))
             .sort((a,b) => { if (a.verified&&!b.verified) return -1; if (!a.verified&&b.verified) return 1; return toMs(b.updatedAt)-toMs(a.updatedAt); });
           // Strength/weakness bar denominator. A Watchlist eval left without
           // any strengths/weaknesses is just a bookmark, so it shouldn't
@@ -3707,6 +3711,15 @@ useEffect(() => {
 
   // Built from the player record + community aggregates only (all loaded
   // before prerenderReady), never from an evaluation's written text.
+  // His scouting report cover (api/player-og/[file].js), in its three
+  // frames — og:image and the structured data's image. Needs a headshot.
+  const ogSlug = player.Slug || slug;
+  const ogCover = headshot && ogSlug ? {
+    wide: `https://we-draft.com/api/player-og/${ogSlug}-scouting-report.png`,
+    four3: `https://we-draft.com/api/player-og/${ogSlug}-scouting-report-4x3.png`,
+    square: `https://we-draft.com/api/player-og/${ogSlug}-scouting-report-1x1.png`,
+  } : null;
+
   const metaDescription = buildPlayerMetaDescription({
     name: `${player.First || ""} ${player.Last || ""}`.trim(),
     school: player.School,
@@ -4250,7 +4263,16 @@ useEffect(() => {
           }}
         >
           <div style={{ position: "relative", width: "100%", aspectRatio: "16 / 9", background: "#111", overflow: "hidden" }}>
-            {v.thumb ? (
+            {/* Search crawlers get the thumbnail as a CSS background — it
+                looks the same, but Google doesn't pick a background as the
+                result's image, so his scouting report cover (og:image) wins
+                over a sidebar video (often not even his). Visitors keep the
+                <img>: imgur is asked without a referrer, which a background
+                can't do. */}
+            {v.thumb && IS_CRAWLER ? (
+              <div className="wd-video-thumb" role="img" aria-label={v.title || "Video thumbnail"}
+                style={{ width: "100%", height: "100%", backgroundImage: `url("${thumbUrl(v.thumb).replace(/["\\\n]/g, encodeURIComponent)}")`, backgroundSize: "cover", backgroundPosition: "center" }} />
+            ) : v.thumb ? (
               <img
                 className="wd-video-thumb"
                 src={thumbUrl(v.thumb)}
@@ -5587,17 +5609,21 @@ useEffect(() => {
         <meta property="og:description" content={metaDescription} />
         <meta property="og:url" content={`https://we-draft.com/player/${slug}`} />
         <meta property="og:site_name" content="We-Draft.com" />
-        {/* The link preview (a text, a post) shows his headshot instead of
-            App.js's site-icon default. Bots get this page through
-            api/bot-render.js, which waits on prerenderReady — and that waits
-            on headshotReady, so the tag is in place when it's captured. */}
-        {headshot && <meta property="og:image" content={sanitizeUrl(headshot)} />}
-        {headshot && <meta property="og:image:alt" content={`${player.First||""} ${player.Last||""}`.trim()} />}
-        {headshot && <meta name="twitter:image" content={sanitizeUrl(headshot)} />}
-        <meta name="twitter:card" content="summary" />
+        {/* The link preview and Google's image: his scouting report cover
+            (api/player-og.js — the headshot cut-out on a We-Draft.com cover),
+            not the headshot itself. Only with a headshot (the cover needs
+            one). Bots get this page through api/bot-render.js, which waits on
+            prerenderReady — and that waits on headshotReady, so the tags are
+            in place when it's captured. */}
+        {ogCover && <meta property="og:image" content={ogCover.wide} />}
+        {ogCover && <meta property="og:image:width" content="1200" />}
+        {ogCover && <meta property="og:image:height" content="675" />}
+        {ogCover && <meta property="og:image:alt" content={`${player.First||""} ${player.Last||""} NFL Draft scouting report`.trim()} />}
+        {ogCover && <meta name="twitter:image" content={ogCover.wide} />}
+        <meta name="twitter:card" content={ogCover ? "summary_large_image" : "summary"} />
         <meta name="twitter:title" content={`${player.First||""} ${player.Last||""} NFL Draft Scouting Report and Projection`} />
         <meta name="twitter:description" content={metaDescription} />
-        <meta name="robots" content="index, follow" />
+        <meta name="robots" content="index, follow, max-image-preview:large" />
 
         {/* Home → Draft Prospects → Player Name, mirroring TeamPage.js's own
             Home → College Football → Team breadcrumb pattern. "Draft
@@ -5620,6 +5646,8 @@ useEffect(() => {
         <script type="application/ld+json">{JSON.stringify({
           "@context": "https://schema.org", "@type": "ProfilePage",
           "url": `https://we-draft.com/player/${slug}`,
+          // The cover in Google's three shapes (16:9, 4:3, 1:1) — the page's image.
+          ...(ogCover ? { "image": [ogCover.wide, ogCover.four3, ogCover.square], "primaryImageOfPage": { "@type": "ImageObject", "url": ogCover.wide, "width": 1200, "height": 675 } } : {}),
           "name": `${player.First||""} ${player.Last||""} NFL Draft Scouting Report and Projection`.trim(),
           "mainEntity": {
             "@type": "Person",

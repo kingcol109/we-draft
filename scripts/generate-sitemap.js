@@ -13,6 +13,7 @@ import {
   getDocs,
   doc,
   getDoc,
+  collectionGroup,
 } from "firebase/firestore";
 
 // --- Firebase config ---
@@ -163,6 +164,27 @@ async function generateSitemap() {
   // players — keep the sitemap that's there rather than shrink it.
   if (!allPlayers.length) throw new Error("No players read; keeping the existing sitemap.");
 
+  // Newest public evaluation per player — a new or edited written take is
+  // the biggest change a player page gets, so its date moves the page's
+  // lastmod (and Google re-crawls it). One collection-group query; the
+  // rules let anyone read public evals. users/{uid}/evaluations mirrors
+  // match too, so only players/{id}/evaluations docs count. A failed read
+  // just leaves lastmod on the player record, as before.
+  const lastEvalMs = new Map();
+  try {
+    // orderBy rides the existing (visibility, updatedAt desc) index.
+    const evalSnap = await getDocs(query(collectionGroup(db, "evaluations"), where("visibility", "==", "public"), orderBy("updatedAt", "desc")));
+    for (const d of evalSnap.docs) {
+      const playerRef = d.ref.parent.parent;
+      if (!playerRef || playerRef.parent.id !== "players") continue;
+      const ms = d.data().updatedAt?.toMillis?.() || 0;
+      if (ms > (lastEvalMs.get(playerRef.id) || 0)) lastEvalMs.set(playerRef.id, ms);
+    }
+    console.log(`✅ Public evaluations: ${evalSnap.size} (${lastEvalMs.size} players).`);
+  } catch (e) {
+    console.warn("⚠️ Couldn't read public evaluations — player lastmod uses the player record only:", e.message);
+  }
+
   const playerPages = [];
   // Every player also has a Find Comparison page (/comparison/<Slug>, see
   // Comparison.js) — same slug, same lastmod.
@@ -182,8 +204,9 @@ async function generateSitemap() {
     // AdminPanel.js's player editor now stamps updatedAt on every save
     // (both create and edit) — falls back to today for any player last
     // touched before that started, which won't have the field at all.
+    // …or the newest public evaluation, whichever is later.
     const lastmod = data.updatedAt?.toDate?.()
-      ? data.updatedAt.toDate().toISOString().split("T")[0]
+      ? new Date(Math.max(data.updatedAt.toMillis(), lastEvalMs.get(doc.id) || 0)).toISOString().split("T")[0]
       : today;
 
     playerPages.push({
@@ -391,9 +414,10 @@ for (const doc of allTeams) {
   const COMMUNITY_ACTIVE_YEARS = ["2027", "2028", "2029", "2030"]
     .filter((y) => !UNRELEASED_YEARS.includes(y))
     .filter((y) => y <= "2029" || allPlayers.some((d) => String(d.data()?.Eligible) === y));
+  // The board's real positions only — OT/OG/C, DT/DE and CB/S are sub-tab
+  // filters on the OL / DL / DB pages, and their URLs redirect there.
   const COMMUNITY_POSITIONS = [
-    "QB", "RB", "WR", "TE", "OL", "OT", "OG", "C",
-    "EDGE", "DL", "DT", "DE", "LB", "DB", "CB", "S", "K", "P", "LS",
+    "QB", "RB", "WR", "TE", "OL", "EDGE", "DL", "LB", "DB", "K", "P", "LS",
   ];
   const communityYears = [...COMMUNITY_ACTIVE_YEARS, ...COMMUNITY_ARCHIVE_YEARS];
 
@@ -407,6 +431,21 @@ for (const doc of allTeams) {
     }
     for (const pos of COMMUNITY_POSITIONS) {
       communityBoardPages.push({ path: `/community/${yr}/${pos.toLowerCase()}`, priority: 0.55, lastmod: today });
+    }
+  }
+  // Round pages — /community/{yr}/{pos}/{round} ("2028 NFL Draft First Round
+  // Running Back Rankings"). Must match ROUND_YEARS / ROUND_POSITIONS /
+  // ROUND_PAGES in src/pages/CommunityBoard.js by hand. Community grades are
+  // averaged in the browser, so every one is listed; a page that loads with
+  // nobody in it marks itself noindex.
+  const ROUND_YEARS = ["2027", "2028"].filter((y) => !UNRELEASED_YEARS.includes(y));
+  const ROUND_POSITIONS = ["qb", "rb", "wr", "te", "ol", "edge", "dl", "lb", "db"];
+  const ROUND_SLUGS = ["first-round", "second-round", "third-round", "fourth-round", "fifth-round", "sixth-round", "seventh-round", "day-2", "day-3"];
+  for (const yr of ROUND_YEARS) {
+    for (const pos of ROUND_POSITIONS) {
+      for (const slug of ROUND_SLUGS) {
+        communityBoardPages.push({ path: `/community/${yr}/${pos}/${slug}`, priority: slug === "first-round" ? 0.55 : 0.5, lastmod: today });
+      }
     }
   }
 

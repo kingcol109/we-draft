@@ -147,7 +147,7 @@ export default function NflEvaluationTab({ slug, espnId, teamAbbr, position, dra
       const ms = (t) => (t?.toDate ? t.toDate().getTime() : 0);
       setFeed(pub.map((e, i) => {
         const u = snaps[i]?.exists() ? snaps[i].data() : {};
-        return { ...e, uid: e.id, username: u.username || "Anonymous User", verified: !!u.verified };
+        return { ...e, uid: e.id, username: u.username || "Anonymous Scout", verified: !!u.verified };
       }).sort((a, b) => (a.verified !== b.verified ? (a.verified ? -1 : 1) : ms(b.updatedAt) - ms(a.updatedAt))));
     });
     return () => { live = false; };

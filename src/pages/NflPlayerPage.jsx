@@ -206,7 +206,7 @@ export default function NflPlayerPage({ slug }) {
       if (!live) return;
       const feed = pub.map((e, i) => {
         const u = snaps[i]?.exists() ? snaps[i].data() : {};
-        return { ...e, uid: e.uid || e.id, username: u.username || "Anonymous User", verified: !!u.verified };
+        return { ...e, uid: e.uid || e.id, username: u.username || "Anonymous Scout", verified: !!u.verified };
       });
       const ms = (t) => (t?.toDate ? t.toDate().getTime() : 0);
       feed.sort((a, b) => (a.verified !== b.verified ? (a.verified ? -1 : 1) : ms(b.updatedAt) - ms(a.updatedAt)));

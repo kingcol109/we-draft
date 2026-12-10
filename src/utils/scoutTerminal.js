@@ -739,8 +739,8 @@ export async function loadCommunity(playerId, eligible, isClean) {
   const uids = [...new Set(sum.feed.map((e) => e.uid).filter(Boolean))].slice(0, 40);
   const users = await Promise.all(uids.map((u) => getDoc(doc(db, "users", u)).catch(() => null)));
   const names = {};
-  users.forEach((u, i) => { if (u?.exists()) names[uids[i]] = { name: u.data().username || "Anonymous User", verified: !!u.data().verified }; });
-  sum.feed = sum.feed.map((e) => ({ ...e, username: names[e.uid]?.name || "Anonymous User", verified: names[e.uid]?.verified || false }))
+  users.forEach((u, i) => { if (u?.exists()) names[uids[i]] = { name: u.data().username || "Anonymous Scout", verified: !!u.data().verified }; });
+  sum.feed = sum.feed.map((e) => ({ ...e, username: names[e.uid]?.name || "Anonymous Scout", verified: names[e.uid]?.verified || false }))
     .sort((a, b) => (b.verified - a.verified) || tsMs(b.updatedAt) - tsMs(a.updatedAt));
   return sum;
 }
