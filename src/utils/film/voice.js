@@ -67,21 +67,20 @@ const keysOf = (p) => {
 };
 
 // How well a heard phrase names this person: 0–1.
-function scorePerson(phrase, p) {
+function scorePerson(phrase, p, part = null) {
   const k = keysOf(p);
   const joined = phrase.replace(/ /g, "");
   let best = 0;
+  let from = null;
   // Words the user taught for him (aliases) count like his last name — and
   // sound-alikes of them too, so "chroma" also catches "kroma" next time.
-  [[k.full, 1], [k.last, 0.97], [k.lastJoined, 0.97], [k.first, 0.8], ...(p.aliases || []).map((a) => [a, 0.97])].forEach(([key, weight]) => {
+  [[k.full, 1, "full"], [k.last, 0.97, "last"], [k.lastJoined, 0.97, "last"], [k.first, 0.8, "first"], ...(p.aliases || []).map((a) => [a, 0.97, "alias"])].forEach(([key, weight, name]) => {
     if (!key) return;
     const kj = key.replace(/ /g, "");
-    if (joined === kj) best = Math.max(best, weight);
-    else {
-      const s = Math.max(sim(joined, kj), soundKey(joined) === soundKey(kj) && kj.length >= 4 ? 0.88 : 0);
-      best = Math.max(best, s * weight);
-    }
+    const s = joined === kj ? weight : Math.max(sim(joined, kj), soundKey(joined) === soundKey(kj) && kj.length >= 4 ? 0.88 : 0) * weight;
+    if (s > best) { best = s; from = name; }
   });
+  if (part) part.from = from;
   return best;
 }
 
@@ -163,6 +162,7 @@ export function parseVoice(text, people, aliases = {}, opts = {}) {
   const used = new Set();
   let nameEnd = -1; // the token right after the last name taken
   let lastTaken = null;
+  let firstOnly = null; // the last name taken was a first name alone
   const absorbed = new Set(); // words taken as the rest of a misheard name
   const take = (key, phrase, how) => {
     heard.push({ phrase, key, how });
@@ -216,18 +216,25 @@ export function parseVoice(text, people, aliases = {}, opts = {}) {
         if (words.some((w, j) => j > 0 && (LABEL_TOKENS.has(w) || FILLER.has(w) || used.has(i + j)))) continue;
         const phrase = words.join(" ");
         if (aliases[phrase]) return { key: aliases[phrase], n, phrase, how: "taught" };
-        const scored = group.map((p) => ({ p, s: scorePerson(phrase, p) })).sort((a, b) => b.s - a.s);
+        const scored = group.map((p) => { const part = {}; return { p, s: scorePerson(phrase, p, part), from: part.from }; }).sort((a, b) => b.s - a.s);
         const [a, b] = scored;
-        if (a && a.s >= 0.8 && (!b || a.s - b.s >= 0.06 || a.s >= 0.99)) { if (!best || a.s > best.s + 0.001) best = { key: a.p.key, n, phrase, how: a.s >= 0.99 ? "name" : "sounds like", s: a.s }; }
+        if (a && a.s >= 0.8 && (!b || a.s - b.s >= 0.06 || a.s >= 0.99)) { if (!best || a.s > best.s + 0.001) best = { key: a.p.key, n, phrase, how: a.s >= 0.99 ? "name" : "sounds like", s: a.s, firstOnly: a.from === "first" }; }
         // Two (or more) fit as well: a tie to ask about — unless a longer phrase did better.
         else if (a && a.s >= 0.8 && !tie) tie = { n, phrase, options: scored.filter((x) => a.s - x.s < 0.06).map((x) => x.p.key).slice(0, 6) };
       }
-      if (best) { best.weak = best.s < 0.9; delete best.s; tie = null; }
+      if (best) { best.weak = best.s < 0.9; tie = null; }
       return best;
     };
     let tie = null;
     const focusPeople = people.filter((p) => p.focus);
-    let found = (focusPeople.length && nameIn(focusPeople)) || nameIn(people);
+    // The players being watched win a tie, but not a clearly better match on
+    // the rosters (user, 2026-12-10: "Jaylen Brown" took the watched Jaylen
+    // by first name, then "Brown" added a second player).
+    const fromFocus = focusPeople.length ? nameIn(focusPeople) : null;
+    const fromAll = nameIn(people);
+    let found = fromFocus;
+    if (fromAll && (!fromFocus || fromAll.s > fromFocus.s + 0.02 || (fromAll.n > fromFocus.n && fromAll.s >= fromFocus.s))) found = fromAll;
+    if (found) tie = null;
     if (found && found.how !== "taught" && focusPeople.some((p) => p.key === found.key)) found = { ...found, how: `${found.how} · watching` };
     const nameScore = found ? (found.how === "taught" || found.how.startsWith("name") ? 1 : 0.9) : 0;
     if (tr && tr.s >= nameScore) {
@@ -243,7 +250,17 @@ export function parseVoice(text, people, aliases = {}, opts = {}) {
       heard.push({ phrase: found.phrase, key: lastTaken, how: "rest of the name" });
     } else if (found) {
       for (let j = i; j < i + found.n; j += 1) used.add(j);
+      // Only a first name, and the very next word names someone else: it was
+      // one name ("Marcus Brown"), not two players — the first name goes.
+      if (firstOnly && nameEnd === i && firstOnly.key !== found.key && !found.firstOnly) {
+        const list = firstOnly.removing ? remove : add;
+        const at = list.lastIndexOf(firstOnly.key);
+        if (at >= 0) list.splice(at, 1);
+        const h = heard[firstOnly.heardAt];
+        if (h) { h.key = found.key; h.how = "first part of the name"; }
+      }
       take(found.key, found.phrase, found.how);
+      firstOnly = found.firstOnly && found.n === 1 ? { key: found.key, removing, heardAt: heard.length - 1 } : null;
       lastTaken = removing ? null : found.key;
       nameEnd = i + found.n;
     } else if (tie) {

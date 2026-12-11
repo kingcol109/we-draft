@@ -9,6 +9,10 @@
 //   accept  { code }             preload the account (Plus, socials, picture…)
 //   shirt   { code, shirt }      size + US address for the free tee
 //   photo   { photo }            a creator's own profile picture (data URL)
+//   claim   { code }             a signup link (/creators/signup/CODE) → creator
+//   me      {}                   a creator's own profile (setup / edit form)
+//   save    { username?, name?, socials?, photo?, shirt?, done? }
+// Public: link { code } — is the signup link good?
 // Admin (users/{uid}.role == "admin", checked here on every call):
 //   admin   { op: list | create | update | remove, ... }  Admin → Creators
 
@@ -54,6 +58,26 @@ module.exports = async function handler(req, res) {
         await rateLimit(db, req, "creatorPhoto", 20, 600);
         const user = await requireUser(req);
         return res.status(200).json(await creators.setOwnPhoto(db, body, user));
+      }
+      case "link": {
+        await rateLimit(db, req, "creatorLink", 60, 600);
+        const user = await optionalUser(req);
+        return res.status(200).json(await creators.linkView(db, body.code, user?.uid || null));
+      }
+      case "claim": {
+        await rateLimit(db, req, "creatorClaim", 10, 600);
+        const user = await requireUser(req);
+        return res.status(200).json(await creators.claimLink(db, body.code, user));
+      }
+      case "me": {
+        await rateLimit(db, req, "creatorMe", 60, 600);
+        const user = await requireUser(req);
+        return res.status(200).json(await creators.myCreator(db, user));
+      }
+      case "save": {
+        await rateLimit(db, req, "creatorSave", 30, 600);
+        const user = await requireUser(req);
+        return res.status(200).json(await creators.saveOwnProfile(db, body, user));
       }
       case "admin": {
         await requireAdmin(req, db);

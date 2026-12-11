@@ -204,6 +204,18 @@ describe("one name, one player", () => {
       expect(out.heard.filter((h) => !h.key && h.options?.length)).toEqual([]);
     }
   });
+  test("a watched player's first name doesn't steal a roster player's full name (2026-12-10)", () => {
+    const crowd = [P("js", "Jaylen Smith", "Ohio State", 7, true), P("jb", "Jaylen Brown", "Michigan", 3), P("mx", "Marcus Hill", "Ohio State", 5, true), P("sb", "Sammy Brown", "Clemson", 1)];
+    expect(parseVoice("Jaylen Brown", crowd).add).toEqual(["jb"]);
+    expect(parseVoice("Jaylen Brown great", crowd).labels).toEqual({ jb: "Great" });
+    // No such person: a first name then someone's last name is still ONE player.
+    const one = parseVoice("Marcus Brown", crowd.filter((p) => p.key !== "jb"));
+    expect(one.add).toEqual(["sb"]);
+    // The watched player alone still wins by first name, and two last names still tag two.
+    expect(parseVoice("Jaylen", crowd).add).toEqual(["js"]);
+    expect(parseVoice("Smith and Hill", crowd).add).toEqual(["js", "mx"]);
+    expect(parseVoice("Smith Hill", crowd).add).toEqual(["js", "mx"]);
+  });
   test("two real names still tag two", () => {
     expect(parseVoice("Tengesdahl and Boone", ppl, {}).add).toEqual(["evan", "boone"]);
   });

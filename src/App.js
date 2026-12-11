@@ -58,6 +58,8 @@ const Shop = lazy(() => import("./pages/Shop"));
 const Support = lazy(() => import("./pages/Support"));
 // Creator program (utils/creators.js): the personal pitch link + the public list.
 const CreatorPitch = lazy(() => import("./pages/CreatorPitch"));
+const CreatorSignup = lazy(() => import("./pages/CreatorSignup"));
+const CreatorSetupPrompt = lazy(() => import("./components/CreatorSetupPrompt"));
 const Creators = lazy(() => import("./pages/Creators"));
 
 // CFB
@@ -264,6 +266,7 @@ function MainLayout() {
       <ScrollToTop />
       <Navbar />
       <AuthModal />
+      <Suspense fallback={null}><CreatorSetupPrompt /></Suspense>
       <div className="wd-main">
         <Suspense fallback={<RouteFallback />}>
           <Routes>
@@ -367,6 +370,7 @@ function MainLayout() {
             <Route path="/shop/:slug" element={<Shop view="product" />} />
             <Route path="/support" element={<Support />} />
             <Route path="/creators" element={<Creators />} />
+            <Route path="/creators/signup/:code" element={<CreatorSignup />} />
             <Route path="/support/thanks" element={<Support view="thanks" />} />
             <Route path="/mocks" element={<MockDraftHub />} />
             <Route path="/mocks/my" element={<MyMocksPage />} />

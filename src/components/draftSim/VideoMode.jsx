@@ -21,6 +21,13 @@
 //     the page closes: simVideoLogs/{id} (admin-only rules), else this
 //     browser (localStorage), and Download hands over the JSON either way.
 //
+// Creators get it too (user, 2026-12-10 — utils/creators.js): the same
+// frame with their @ in the band (set on the setup screen) and a year's
+// "MOCK DRAFT" instead of NFL DRAFTHOUSE; no REC / log (that's the admin's
+// studio) — the controls stay out of the shot, in the top-right corner on
+// hover. Everyone: a pick takeover (PickTakeover.jsx) when the user's team
+// picks, on by default, switchable in the controls.
+//
 // It stays mounted from the draft through the results (DraftSim.jsx LiveSim
 // wraps both), so the log keeps running while the user talks over the
 // final haul.
@@ -30,26 +37,41 @@ import { db } from "../../firebase";
 import { VideoLogContext, logPicks, simEvents } from "../../utils/draftSim/videoLog";
 import { teamNamer } from "../../utils/draftSim/data";
 import { accentOf } from "../../utils/drafthouse/colors";
+import PickTakeover from "./PickTakeover";
+import WdLogo from "../../assets/Logo2.png";
 
 export const VIDEO_FRAME = { w: 1600, h: 900 };
 const BAND = 46;
 const GOLD = "#f6a21d";
 const PREF_KEY = "wd.sim.video";
+const TAKEOVER_KEY = "wd.sim.videoTakeover";
 const LOCAL_KEY = "wd.sim.videoLogs";
 const AUTOSAVE_MS = 30000;
 
-// The admin's video-mode switch: kept in this browser; ?video=1 / ?video=0
-// in the URL sets it too.
-export function readVideoPref() {
+// The video-mode switch, kept in this browser: "admin" (the NFL Drafthouse
+// frame with REC — admins only), "creator" (Creator Sim: the frame with the
+// @, no REC — creators, and admins seeing exactly what creators see) or
+// "off". Creators start in Creator Sim (user, 2026-12-10) until they turn
+// it off. ?video=1 / ?video=creator / ?video=0 in the URL sets it too.
+// (Older saves: "1" = admin, "0" = off.)
+export function readVideoMode({ admin = false, creator = false } = {}) {
+  if (!admin && !creator) return "off";
+  let v = null;
   try {
     const q = new URLSearchParams(window.location.search).get("video");
-    if (q === "1" || q === "0") localStorage.setItem(PREF_KEY, q);
-    return localStorage.getItem(PREF_KEY) === "1";
-  } catch { return false; }
+    if (q === "1" || q === "0" || q === "creator" || q === "admin") localStorage.setItem(PREF_KEY, q);
+    v = localStorage.getItem(PREF_KEY);
+  } catch { /* private window */ }
+  if (v === "1") v = "admin";
+  if (v === "0") v = "off";
+  if (admin) return v === "admin" || v === "creator" ? v : "off";
+  return v === "off" ? "off" : "creator";
 }
-export function writeVideoPref(on) {
-  try { localStorage.setItem(PREF_KEY, on ? "1" : "0"); } catch { /* private window */ }
+export function writeVideoMode(mode) {
+  try { localStorage.setItem(PREF_KEY, mode === "admin" || mode === "creator" ? mode : "off"); } catch { /* private window */ }
 }
+
+const readTakeover = () => { try { return localStorage.getItem(TAKEOVER_KEY) !== "0"; } catch { return true; } };
 
 // Firestore won't take undefined — JSON drops it.
 const clean = (x) => JSON.parse(JSON.stringify(x));
@@ -93,7 +115,8 @@ function useFit() {
 
 // log: the run's video log (createVideoLog, made by LiveSim); s / data: the
 // sim (useDraftSim) and its data; team: the team the video's about.
-export default function VideoStage({ log, s, data, team, year, onExit, children }) {
+// creator: Creator Sim (a creator, or an admin seeing it as one) — no REC, their @ in the band.
+export default function VideoStage({ log, s, data, team, year, onExit, creator = false, username = "", children }) {
   const z = useFit();
   const brand = data.branding?.[team] || {};
   const c1 = brand.Color1 || "#0b2a55";
@@ -106,12 +129,30 @@ export default function VideoStage({ log, s, data, team, year, onExit, children 
   const [, bump] = useState(0);
   useEffect(() => log.subscribe(() => bump((n) => n + 1)), [log]);
 
+  // The creator's We-Draft username, in the band and on takeovers (user, 2026-12-10 — not a social @).
+  const handle = String(username || "").trim();
+  // Pick takeovers: the user's team's pick fills the frame (PickTakeover.jsx).
+  const [takeOn, setTakeOn] = useState(readTakeover);
+  const [take, setTake] = useState(null);
+  const takeOnRef = useRef(takeOn);
+  takeOnRef.current = takeOn;
+
   // The sim → log: picks, trades, offers, the clock, rounds, the phase.
   const prevSim = useRef(s.sim);
   useEffect(() => {
-    simEvents(prevSim.current, s.sim).forEach(({ type, ...e }) => log.add(type, e));
+    const events = simEvents(prevSim.current, s.sim);
+    events.forEach(({ type, ...e }) => log.add(type, e));
+    // The newest of the user's picks just made → its takeover.
+    // Only a pick made on its own: a sim-ahead (Skip To: round / end) drops
+    // many picks at once and shows none of them (user, 2026-12-10).
+    const picks = events.filter((e) => e.type === "pick");
+    const mine = picks.length === 1 && picks[0].user ? picks[0] : null;
+    if (mine && takeOnRef.current) {
+      const pl = s.sim.byId?.[mine.pid] || {};
+      setTake({ id: pl.id || mine.pid, first: pl.First || "", last: pl.Last || "", pos: pl.Position || mine.pos, school: pl.School || mine.school, logo: pl.logoDark || pl.logo, pick: mine.o, round: mine.r, team: mine.team, year, rank: pl.rank, height: pl.height, weight: pl.weight });
+    }
     prevSim.current = s.sim;
-  }, [s.sim, log]);
+  }, [s.sim, log]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { log.add("phase", { phase: s.phase }); }, [s.phase, log]);
 
   // Clicks in the frame: where (0–1 of the frame) and on what.
@@ -173,7 +214,11 @@ export default function VideoStage({ log, s, data, team, year, onExit, children 
   const recording = log.recording;
   const done = log.startedAt != null && !recording;
   const [hover, setHover] = useState(false);
-  const showControls = !recording || hover;
+  // Creators: the controls show for a few seconds, then only on hover (top right) — out of the shot.
+  const [intro, setIntro] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setIntro(false), 6000); return () => clearTimeout(t); }, []);
+  const showControls = creator ? hover || intro : !recording || hover;
+  const toggleTake = () => { const v = !takeOn; setTakeOn(v); try { localStorage.setItem(TAKEOVER_KEY, v ? "1" : "0"); } catch { /* private */ } };
   const btn = (bg, fg = "#fff") => ({ border: "none", borderRadius: 999, padding: "8px 14px", background: bg, color: fg, fontFamily: "'Arial Black', Arial, sans-serif", fontSize: 12, fontWeight: 900, letterSpacing: "0.06em", cursor: "pointer", whiteSpace: "nowrap" });
 
   return (
@@ -186,12 +231,16 @@ export default function VideoStage({ log, s, data, team, year, onExit, children 
         <div ref={boxRef} onClickCapture={onClickCapture} style={{ zoom: z, width: VIDEO_FRAME.w, height: VIDEO_FRAME.h, position: "relative", display: "flex", flexDirection: "column", fontFamily: "'Arial Black', Arial, sans-serif" }}>
           {/* The band */}
           <div style={{ height: BAND, flexShrink: 0, display: "flex", alignItems: "center", gap: 12, padding: "0 18px", background: `linear-gradient(90deg, ${c1} 0%, ${c1} 55%, ${c2} 140%)`, borderBottom: `3px solid ${c2}`, color: "#fff" }}>
+            <img src={WdLogo} alt="We-Draft.com" style={{ height: 24, width: "auto", marginRight: 6 }} />
+            <span style={{ width: 1, height: 26, background: "rgba(255,255,255,0.35)", marginRight: 4 }} />
             {logo && <img src={logo} alt="" style={{ width: 32, height: 32, objectFit: "contain" }} />}
             <span style={{ fontSize: 20, fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase" }}>{name}</span>
-            <span style={{ fontSize: 13, fontWeight: 900, letterSpacing: "0.22em", color: "#fff", background: "rgba(0,0,0,0.3)", border: `1px solid ${c2}`, padding: "3px 10px", borderRadius: 6 }}>NFL DRAFTHOUSE · {year}</span>
-            <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 900, letterSpacing: "0.08em", opacity: 0.9 }}>We-Draft.com/draftsim</span>
+            <span style={{ fontSize: 13, fontWeight: 900, letterSpacing: "0.22em", color: "#fff", background: "rgba(0,0,0,0.3)", border: `1px solid ${c2}`, padding: "3px 10px", borderRadius: 6 }}>{creator ? `${year} MOCK DRAFT` : `NFL DRAFTHOUSE · ${year}`}</span>
+            {handle && <span style={{ marginLeft: "auto", fontSize: 18, fontWeight: 900, letterSpacing: "0.04em", color: "#fff" }}>{handle}</span>}
+            {!handle && <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 900, letterSpacing: "0.08em", opacity: 0.9 }}>We-Draft.com/draftsim</span>}
           </div>
           <div style={{ flex: 1, minHeight: 0, padding: 12, background: "rgba(5,10,20,0.55)" }}>{children}</div>
+          {take && <PickTakeover key={`${take.pick}-${take.id}`} frame={VIDEO_FRAME} card={take} brand={data.branding?.[take.team] || {}} c2={accentOf({ c1: data.branding?.[take.team]?.Color1 || c1, c2: data.branding?.[take.team]?.Color2 || GOLD })} username={handle} onDone={() => setTake(null)} />}
         </div>
 
         {/* Controls: before REC, and on hover in the top-right corner while recording. */}
@@ -199,7 +248,13 @@ export default function VideoStage({ log, s, data, team, year, onExit, children 
           style={{ position: "fixed", top: 0, right: 0, zIndex: 30000, padding: 10, minWidth: 140, minHeight: 60, display: "flex", justifyContent: "flex-end" }}>
           {showControls && (
             <div style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(5,10,20,0.92)", border: "1px solid #24324d", borderRadius: 14, padding: "8px 10px", color: "#c9d4e5", fontFamily: "Arial, sans-serif", fontSize: 12, fontWeight: 700, boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
-              {recording ? (
+              {creator ? (
+                <>
+                  <span style={{ maxWidth: 300, lineHeight: 1.3 }}>🎬 Video mode — F11 for full screen, then start OBS or your recorder. These controls hide; hover this corner to bring them back.</span>
+                  <button onClick={toggleTake} style={btn(takeOn ? GOLD : "#1f2b42", takeOn ? "#111" : "#fff")}>{takeOn ? "Pick takeover: On" : "Pick takeover: Off"}</button>
+                  <button onClick={onExit} style={btn("transparent", "#8b9bb4")}>Exit</button>
+                </>
+              ) : recording ? (
                 <>
                   <span style={{ width: 10, height: 10, borderRadius: 999, background: "#e5383b", boxShadow: "0 0 8px #e5383b" }} />
                   <span style={{ fontWeight: 900, color: "#fff" }}>{clock(Date.now() - log.startedAt)}</span>
@@ -210,6 +265,7 @@ export default function VideoStage({ log, s, data, team, year, onExit, children 
                 <>
                   <span style={{ maxWidth: 300, lineHeight: 1.3 }}>{done ? (saved || "Stopped.") : "🎬 Video mode — F11 for full screen, start your screen recorder, then REC."}</span>
                   {done && <button onClick={() => download(json())} style={btn("#1f2b42")}>Download log</button>}
+                  <button onClick={toggleTake} style={btn(takeOn ? GOLD : "#1f2b42", takeOn ? "#111" : "#fff")}>{takeOn ? "Takeover: On" : "Takeover: Off"}</button>
                   <button onClick={rec} disabled={count != null} style={btn("#e5383b")}>● {done ? "REC AGAIN" : "REC"}</button>
                   <button onClick={onExit} style={btn("transparent", "#8b9bb4")}>Exit</button>
                 </>

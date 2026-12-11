@@ -49,7 +49,9 @@ import { useIsMobile, BLUE, GOLD } from "../components/MockDraftKit";
 import useDraftSim, { SPEEDS, DEFAULT_SPEED } from "../components/draftSim/useDraftSim";
 import SimBroadcast, { SIM_CSS, introHeadline } from "../components/draftSim/SimBroadcast";
 import SimResults, { DoubleResults, CarryInterlude } from "../components/draftSim/SimResults";
-import VideoStage, { VIDEO_FRAME, readVideoPref, writeVideoPref } from "../components/draftSim/VideoMode";
+import VideoStage, { VIDEO_FRAME, readVideoMode, writeVideoMode } from "../components/draftSim/VideoMode";
+import { isCreator } from "../utils/creators";
+import CreatorRecap from "../components/draftSim/CreatorRecap";
 import { createVideoLog } from "../utils/draftSim/videoLog";
 import SavedSims from "../components/draftSim/SavedSims";
 import SimProfile from "../components/draftSim/SimProfile";
@@ -373,7 +375,7 @@ export default function DraftSim({ page = null }) {
           <Column isMobile={isMobile} contentRef={contentRef}>
             <SetupTabs tab={tab} onTab={setTab} isMobile={isMobile} />
             {tab !== "new" ? tabBody(tab, view, setView)
-              : <Setup key={year} admin={admin} setup={setup} year={year} rounds={data ? classRounds(year, data.board) : null} initialTeams={location.state?.teams || []} initialBoard={location.state?.board} initialOpts={location.state?.opts} signedIn={!!user} myCount={myCount} isMobile={isMobile} names={names} onStart={start} starting={!!pending} onTeams={setSetupTeams}
+              : <Setup key={year} admin={admin} creator={isCreator(profile)} profile={profile} setup={setup} year={year} rounds={data ? classRounds(year, data.board) : null} initialTeams={location.state?.teams || []} initialBoard={location.state?.board} initialOpts={location.state?.opts} signedIn={!!user} myCount={myCount} isMobile={isMobile} names={names} onStart={start} starting={!!pending} onTeams={setSetupTeams}
               onYear={(y, extra) => navigate(`/draftsim${y === SIM_YEAR ? "" : `/${y}`}`, { replace: true, state: extra ? { ...location.state, opts: { ...(location.state?.opts || {}), ...extra, year: y } } : location.state })} />}
           </Column>
         )}
@@ -547,7 +549,13 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // colors, with REC logging what happens (utils/draftSim/videoLog.js). Set
   // on the setup screen (or ?video=1); Exit drops back to the normal layout
   // mid-run. One log a run, kept through the results.
-  const [video, setVideo] = useState(() => !embed && !isMobile && profile?.role === "admin" && readVideoPref());
+  // Creators too (user, 2026-12-10): the frame with their @, no REC.
+  // Admins can run it as Creator Sim too — exactly what creators see.
+  const [videoKind] = useState(() => (embed || isMobile ? "off" : readVideoMode({ admin: profile?.role === "admin", creator: isCreator(profile) })));
+  const [video, setVideo] = useState(videoKind !== "off");
+  const videoCreator = videoKind === "creator";
+  // Creator Sim's end: the recap (CreatorRecap.jsx), the full results a click away.
+  const [fullResults, setFullResults] = useState(false);
   // Embedded: the sim's every change to the screen around it.
   useEffect(() => { embed?.onSim?.(s, data); }, [s.sim, s.phase, s.paused]); // eslint-disable-line react-hooks/exhaustive-deps
   const [vlog] = useState(() => createVideoLog({
@@ -616,10 +624,16 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   }
   if (video) {
     return (
-      <VideoStage log={vlog} s={s} data={data} team={config.teams[0] || ""} year={data.year} onExit={() => { writeVideoPref(false); setVideo(false); }}>
-        {finished
-          ? <div className="wd-sim-scroll" style={{ height: "100%", overflowY: "auto" }}>{doneView()}</div>
-          : <div style={{ height: "100%" }}><SimBroadcast s={s} data={data} isMobile={false} onSettings={onSettings} onPickTeam={onPickTeam} fill /></div>}
+      <VideoStage log={vlog} s={s} data={data} team={config.teams[0] || ""} year={data.year} creator={videoCreator} username={profile?.username || ""} onExit={() => { if (!videoCreator) writeVideoMode("off"); setVideo(false); }}>
+        {finished && videoCreator && !interlude && !fullResults
+          ? <CreatorRecap sim={s.sim} data={data} username={profile?.username || ""} onFull={() => setFullResults(true)} onNew={onSettings}
+            onCarry={onCarry && carryYear ? () => setRolling(true) : undefined} carryYear={carryYear} carrying={carrying} />
+          : finished
+            ? <div className="wd-sim-scroll" style={{ height: "100%", overflowY: "auto" }}>
+              {videoCreator && !interlude && <button onClick={() => setFullResults(false)} style={{ border: "none", borderRadius: 999, padding: "8px 14px", margin: "0 0 10px", background: "#1a2438", color: "#fff", fontFamily: FONT, fontSize: 12, fontWeight: 900, letterSpacing: "0.06em", cursor: "pointer" }}>← BACK TO THE RECAP</button>}
+              {doneView()}
+            </div>
+            : <div style={{ height: "100%" }}><SimBroadcast s={s} data={data} isMobile={false} onSettings={onSettings} onPickTeam={onPickTeam} fill /></div>}
         {toasts}
       </VideoStage>
     );
@@ -750,11 +764,18 @@ const chipStyle = (on) => ({
 // initialBoard / signedIn / myCount: the board choice coming back from a
 // sim, whether there's a user to have grades, and how many of this class
 // they've graded (null while it loads).
-function Setup({ admin = false, setup, year, rounds: maxRoundsForYear, onYear, initialTeams, initialBoard, initialOpts, signedIn, myCount, isMobile, names, onStart, starting, onTeams }) {
+function Setup({ admin = false, creator = false, profile = null, setup, year, rounds: maxRoundsForYear, onYear, initialTeams, initialBoard, initialOpts, signedIn, myCount, isMobile, names, onStart, starting, onTeams }) {
   const navigate = useNavigate();
   const [teams, setTeams] = useState(() => initialTeams.filter((t) => NFL_TEAMS[t]));
   // Video mode (admins, desktop): the run in a camera-ready frame with REC (components/draftSim/VideoMode.jsx).
-  const [videoOn, setVideoOn] = useState(() => admin && readVideoPref());
+  // Creators too (user, 2026-12-10), with their @ on screen — saved in this
+  // browser, first filled from their socials.
+  // Creator Sim is the creators' default (user, 2026-12-10); admins pick
+  // Admin Draft (REC, NFL Drafthouse) or Creator Sim (exactly what creators
+  // see) — or neither.
+  const canVideo = admin || creator;
+  const [videoMode, setVideoModeState] = useState(() => readVideoMode({ admin, creator }));
+  const setVideoMode = (m) => { writeVideoMode(m); setVideoModeState(m); };
   // "sim" or "mock" (Mock Draft: the same sim with no pause between picks,
   // all 32 by default, exports as a mock draft post). Switching to Mock
   // Draft picks all 32 and back restores the teams from before.
@@ -853,6 +874,20 @@ function Setup({ admin = false, setup, year, rounds: maxRoundsForYear, onYear, i
             </button>
           ))}
         </div>
+        {canVideo && !isMobile && (
+          <div style={{ marginBottom: 18, borderRadius: 14, padding: "14px 16px", border: `2px solid ${videoMode === "creator" ? GOLD : "#1f2b42"}`, background: videoMode === "creator" ? "linear-gradient(90deg, rgba(246,162,29,0.14), rgba(246,162,29,0.04))" : "#0b1322" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <button onClick={() => setVideoMode(videoMode === "creator" ? "off" : "creator")} aria-pressed={videoMode === "creator"} style={{ ...chipStyle(videoMode === "creator"), fontSize: 14, padding: "8px 16px" }}>🎬 Creator Sim{videoMode === "creator" ? " · On" : ""}</button>
+              {admin && <button onClick={() => setVideoMode(videoMode === "admin" ? "off" : "admin")} aria-pressed={videoMode === "admin"} style={{ ...chipStyle(videoMode === "admin"), fontSize: 14, padding: "8px 16px" }}>🔴 Admin Draft{videoMode === "admin" ? " · On" : ""}</button>}
+            </div>
+            <div style={{ color: "#8b9bb4", fontSize: 12, fontFamily: BODY, marginTop: 8 }}>
+              {videoMode === "creator" ? `On — the draft opens in a camera-ready frame for ${teams[0] ? NFL_TEAMS[teams[0]] : "your team"} with your We-Draft username, and your picks take over the screen.${admin ? " (Exactly what creators see.)" : ""}`
+                : videoMode === "admin" ? `On — the draft opens in a camera-ready frame for ${teams[0] ? NFL_TEAMS[teams[0]] : "your team"}, with REC to log it for the NFL Drafthouse studio (Admin → Videos → Packages).`
+                : admin ? "Creator Sim: see the draft exactly as creators do. Admin Draft: record an NFL Drafthouse video."
+                : "Off — turn it on for a camera-ready frame to record or stream your mock."}
+            </div>
+          </div>
+        )}
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 16 }}>
           <Field label="Draft" note={maxRoundsForYear && maxRoundsForYear < 7 ? `The ${year} sim drafts ${maxRoundsForYear} round${maxRoundsForYear === 1 ? "" : "s"}.` : null}>
             {SIM_YEARS.map((y) => <button key={y} onClick={() => (y === year ? setDouble(false) : onYear(y))} aria-pressed={year === y && !double && !redraft} style={chipStyle(year === y && !double)}>{y}</button>)}
@@ -978,15 +1013,6 @@ function Setup({ admin = false, setup, year, rounds: maxRoundsForYear, onYear, i
                 {CHATTER.map((c) => <button key={c.key} onClick={() => setChatter(c.key)} aria-pressed={chatter === c.key} style={chipStyle(chatter === c.key)}>{c.label}</button>)}
               </Field>
             </div>
-          </div>
-        )}
-
-        {admin && !isMobile && (
-          <div style={{ marginTop: 18, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <button onClick={() => { writeVideoPref(!videoOn); setVideoOn(!videoOn); }} aria-pressed={videoOn} style={chipStyle(videoOn)}>🎬 Video Mode</button>
-            <span style={{ color: "#8b9bb4", fontSize: 12, fontFamily: BODY }}>
-              {videoOn ? `On — the draft opens in a camera-ready frame for ${teams[0] ? NFL_TEAMS[teams[0]] : "your team"}, with REC to log it for the NFL Drafthouse studio (Admin → Videos → Packages).` : "Admins: record an NFL Drafthouse video."}
-            </span>
           </div>
         )}
 

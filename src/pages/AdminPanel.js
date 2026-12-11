@@ -92,6 +92,7 @@ import { unzoomTransform } from "../utils/pageZoom";
 import { canonicalEvalData } from "../utils/evaluationCopies";
 import { loadImageAsPngBlob } from "../utils/clipboardImage";
 import { FRESH_GRADE_CLASSES, gradeIsFresh } from "../utils/gradeWindow";
+import { labelCreator } from "../utils/creators";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -10033,6 +10034,26 @@ function UsersSection() {
     }
   };
 
+  // Creator (user, 2026-12-10): We-Draft+ through July 31 2027, verified, a
+  // spot on /creators — server/creators.js (the server sets plusUntil /
+  // creator, which the rules keep off-limits to the client). Off: their free
+  // Plus goes and they leave /creators; verified stays.
+  const [savingCreatorUid, setSavingCreatorUid] = useState(null);
+  const handleToggleCreator = async (u) => {
+    const next = !u.creator;
+    if (!next && !window.confirm(`Take ${u.username || "this user"} off creators? Their free We-Draft+ ends and they leave /creators.`)) return;
+    setSavingCreatorUid(u.id);
+    try {
+      const r = await labelCreator(u.id, next);
+      setUsers((prev) => prev.map((row) => (row.id === u.id ? { ...row, creator: next, ...(next ? { verified: true, creatorId: r.profileId } : {}) } : row)));
+    } catch (e) {
+      console.error("Admin toggle creator error:", e);
+      alert(e.message || "Failed to update — check console.");
+    } finally {
+      setSavingCreatorUid(null);
+    }
+  };
+
   const startEditSocials = (u) => {
     setEditingUid(u.id);
     setSocialsForm({ youtube: u.youtube || "", x: u.x || "", instagram: u.instagram || "" });
@@ -10098,6 +10119,7 @@ function UsersSection() {
                   <SortableTh label="Evaluations" sortKey="evaluations" activeKey={sortKey} dir={sortDir} onSort={handleSort} align="center" />
                   <SortableTh label="Last Active" sortKey="lastActive" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
                   <th style={thStyle}>Socials</th>
+                  <th style={{ ...thStyle, textAlign: "center" }}>Creator</th>
                   <th style={{ ...thStyle, textAlign: "center" }}>Sim Beta</th>
                   <th style={{ ...thStyle, textAlign: "center" }}>Messages</th>
                   <th style={{ ...thStyle, textAlign: "right" }}>Verified</th>
@@ -10144,6 +10166,23 @@ function UsersSection() {
                         ) : (
                           <span style={{ fontSize: "11px", color: "#bbb", fontStyle: "italic" }}>Verify first</span>
                         )}
+                      </td>
+                      <td style={{ ...tdStyle, textAlign: "center" }}>
+                        <button
+                          onClick={() => handleToggleCreator(u)}
+                          disabled={savingCreatorUid === u.id}
+                          title={u.creator ? "Creator — click to take it off" : "Make a creator: We-Draft+ through July 31, 2027, verified, on /creators"}
+                          style={{
+                            padding: "6px 14px", fontWeight: 900, fontSize: "11px", minWidth: "80px",
+                            textTransform: "uppercase", letterSpacing: "0.04em",
+                            border: "2px solid " + (u.creator ? BLUE : "#ddd"), borderRadius: "20px",
+                            cursor: savingCreatorUid === u.id ? "default" : "pointer",
+                            background: u.creator ? BLUE : "#fff",
+                            color: u.creator ? "#fff" : "#999",
+                          }}
+                        >
+                          {savingCreatorUid === u.id ? "…" : u.creator ? "Creator ✓" : "Make"}
+                        </button>
                       </td>
                       <td style={{ ...tdStyle, textAlign: "center" }}>
                         {u.role === "admin" ? (
@@ -10206,7 +10245,7 @@ function UsersSection() {
                     {/* Everything sent to this user, newest first (the ✉ count above). */}
                     {openMsgsUid === u.id && (
                       <tr style={{ background: "#f5f8fc", borderBottom: "1px solid #e3e9f2" }}>
-                        <td colSpan={10} style={{ padding: "10px 12px" }}>
+                        <td colSpan={11} style={{ padding: "10px 12px" }}>
                           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                             {(msgsByUid[u.id] || []).map((m) => {
                               const kind = m.kind === "verified" ? ["Verified", "#2e7d32"] : m.kind === "announcement" ? ["Update", BLUE] : m.outcome === "declined" ? ["Closed", "#8a96a8"] : ["Reply", GOLD];
@@ -10234,7 +10273,7 @@ function UsersSection() {
                         separate modal. */}
                     {editingUid === u.id && (
                       <tr style={{ background: "#fffaf0", borderBottom: "1px solid #f0f0f0" }}>
-                        <td colSpan={10} style={{ padding: "12px 10px" }}>
+                        <td colSpan={11} style={{ padding: "12px 10px" }}>
                           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
                             <input
                               value={socialsForm.youtube}

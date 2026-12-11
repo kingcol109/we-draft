@@ -520,7 +520,9 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   // The progress bar's setup and its logo icons.
   const bar = barSetup(bd, branding);
   const barImgs = Object.fromEntries(await Promise.all(iconImageUrls(bar.icons).map(async (u) => [u, await loadImage(u).catch(() => null)])));
-  const [logo, headshot, cutout, draft, wd, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, wdOutline, states, pickLogo] = await Promise.all([
+  const [compCut, logo, headshot, cutout, draft, wd, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, wdOutline, states, pickLogo] = await Promise.all([
+    // The comp's cutout (user, 2026-12-10) — only the verdict (and the community clip over it) shows it.
+    bd.compPhoto && (view.seg === "verdict" || view.seg === "community") ? loadImage(bd.compPhoto) : null,
     loadImage(bd.logo), loadImage(bd.headshot),
     view.seg === "title" || (portalOn && (view.seg === "verdict" || view.seg === "intro")) ? loadImage(bd.photo || bd.headshot) : view.seg === "background" || (view.seg === "strengths" && view.anim === "list") ? loadImage(bd.bgPhoto || bd.photo || bd.headshot) : null,
     view.seg === "title" || (reaction && view.seg === "background") ? loadImage(draftLogo(bd.cls)) : null,
@@ -546,7 +548,7 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   // The Draft Stage badge's stand-in when his class has no draft logo file.
   const shield = (view.seg === "title" && bd.thumbEl === "card" && !draft) || view.seg === "verdict" || intoCommunity ? await loadImage("/logos/nfl-shield.png") : null;
   const simPicks = !portalOn && placedAds(bd).some(isSimAd) ? await simTopPicks() : [];
-  const img = { simPicks, shield, teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
+  const img = { simPicks, shield, teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, compCut, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
   // Everything loaded — from here the drawing is synchronous, so the theme
   // can't leak into another frame being drawn at the same time.
   // A reaction's thumbnail is in the NFL team's colors.
@@ -1802,7 +1804,7 @@ function cardBackgroundBody(ctx, bd, { logo, cutout, career, careerLogos, table,
 // 0 is the empty card. Animated: coming in (tin) the card fills in and the
 // empty chips rise in turn; a reveal (view.anim "reveal", at view.t) flips
 // the step-th chip open and builds what's on it.
-function cardVerdict(ctx, bd, view, { fitLogos, compLogo, branding, shield }, tin) {
+function cardVerdict(ctx, bd, view, { fitLogos, compLogo, compCut, branding, shield }, tin) {
   cardShell(ctx, phase(tin, 0, 0.25));
   const { x, y, w, h } = VID;
   cardTitle(ctx, "THE VERDICT", y + 96, phase(tin, 0.1, 0.35));
@@ -1817,7 +1819,7 @@ function cardVerdict(ctx, bd, view, { fitLogos, compLogo, branding, shield }, ti
   const left = x + (w - (cw * n + gap * (n - 1))) / 2;
   const top = y + 156;
   const ch = h - 156 - pad;
-  const imgs = { fitLogos, compLogo, branding, shield };
+  const imgs = { fitLogos, compLogo, compCut, branding, shield };
   items.forEach((key, i) => {
     const cx = left + i * (cw + gap);
     const mid = cx + cw / 2;
@@ -1878,6 +1880,41 @@ export function noUndefined(v) {
 }
 
 const HEAD_H = 84; // verdict chip header band
+// The comp's cutout: { s: size, x / y: nudges as a share of the area's width / height }.
+export const DEFAULT_COMP_POS = { s: 1, x: 0, y: 0 };
+// Drawn on its own layer the size of the area (so he stays inside the chip),
+// his team's logo faint behind him, and the bottom fades out so his feet
+// melt into the name under him. Sharp at 4K: the layer matches the canvas scale.
+function drawCompCutout(ctx, img, logo, { cx, cw, mid, top, h }, pos) {
+  if (!img) return;
+  const k = Math.max(1, ctx.getTransform ? ctx.getTransform().a : 1);
+  const layer = document.createElement("canvas");
+  layer.width = Math.ceil(cw * k);
+  layer.height = Math.ceil(h * k);
+  const g = layer.getContext("2d");
+  g.scale(k, k);
+  const lx = mid - cx;
+  if (logo) contain(g, logo, lx - h * 0.46, h * 0.06, h * 0.92, h * 0.86, 0.32);
+  const ph = h * 0.96 * (pos.s || 1);
+  const pw = (img.width / img.height) * ph;
+  const px = lx + (pos.x || 0) * cw;
+  const feet = h + (pos.y || 0) * h;
+  g.save();
+  g.shadowColor = "rgba(0,0,0,0.45)";
+  g.shadowBlur = 22;
+  g.shadowOffsetY = 8;
+  g.drawImage(img, px - pw / 2, feet - ph, pw, ph);
+  g.restore();
+  // The fade at the bottom.
+  g.globalCompositeOperation = "destination-in";
+  const f = g.createLinearGradient(0, 0, 0, h);
+  f.addColorStop(0, "rgba(0,0,0,1)");
+  f.addColorStop(0.72, "rgba(0,0,0,1)");
+  f.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = f;
+  g.fillRect(0, 0, cw, h);
+  ctx.drawImage(layer, cx, top, cw, h);
+}
 // Where a closed chip's emblem sits (its middle).
 const emblemY = ({ top, ch }) => top + HEAD_H + (ch - HEAD_H) * 0.44;
 // A closed chip's emblem (user, 2026-12-08: "the entire chips in the verdict
@@ -1943,7 +1980,7 @@ function drawVerdictEmblem(ctx, key, geo, { shield }, s = 1, a = 1) {
   ctx.letterSpacing = "0px";
   ctx.restore();
 }
-function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogos, compLogo, branding, shield }, it, glow = 0, emblem = true) {
+function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogos, compLogo, compCut, branding, shield }, it, glow = 0, emblem = true) {
   const titles = { grade: "DRAFT GRADE", comp: "PLAYER COMP", fits: "TEAM FITS" };
   const look = key === "grade" && bd.grade ? gradeLook(bd.grade) : null;
   const compTeam = key === "comp" && bd.comp?.team ? branding[bd.comp.team] || {} : null;
@@ -1968,7 +2005,7 @@ function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogo
   }
   ctx.fillRect(cx, top, cw, ch);
   // (No diagonal stripes on the chips — user, 2026-12-07: cleaner.)
-  if (open && key === "comp" && compLogo) animIn(ctx, phase(it, 0.45, 0.8), 0, 0, () => contain(ctx, compLogo, cx - cw * 0.15, top + ch * 0.18, cw * 1.3, ch * 0.75, 0.13));
+  if (open && key === "comp" && compLogo && !compCut) animIn(ctx, phase(it, 0.45, 0.8), 0, 0, () => contain(ctx, compLogo, cx - cw * 0.15, top + ch * 0.18, cw * 1.3, ch * 0.75, 0.13));
   // Header band: a darker tab across the top with a rule under it
   // (user, 2026-12-08: better-styled headers).
   const onColor = open && (look || compTeam);
@@ -2046,12 +2083,20 @@ function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogo
     const note = bd.compNote ? wrapLines(ctx, bd.compNote, cw - 64, 28, 4, (s) => body(s, 600)) : [];
     const noteH = note.length * 35;
     let yy = top + 96;
-    if (compLogo) { const ly = yy; scaled(ctx, pop(it, 0.45, 0.7), mid, ly + 65, () => contain(ctx, compLogo, mid - 80, ly, 160, 130)); yy += 150; }
-    if (first) { const fy = yy; animIn(ctx, phase(it, 0.52, 0.75), 0, 40, () => { ctx.fillStyle = "#ffffff"; fit(ctx, first, mid, fy + 66, cw - 50, 76, 30, "center"); }); yy += 76; }
     // The last name's size, worked out up front (it sets where the rest goes).
     ctx.font = disp(136);
     const lastW = ctx.measureText(last).width;
     const ls = lastW > cw - 40 ? Math.max(40, Math.floor(136 * ((cw - 40) / lastW))) : 136;
+    if (compCut) {
+      // His cutout (user, 2026-12-10): in front of his team's logo, as tall as
+      // the chip leaves room for above the name, his feet fading into it.
+      const below = (first ? 76 : 0) + Math.max(70, ls * 0.88) + 16 + (compLine(bd.comp) ? 38 : 0) + (bd.comp.school ? 34 : 0) + (noteH ? noteH + 14 : 0) + 30;
+      const ah = Math.max(120, Math.min(320, ch - 90 - below));
+      const ay = top + HEAD_H;
+      animIn(ctx, phase(it, 0.42, 0.72), 0, 50, () => drawCompCutout(ctx, compCut, compLogo, { cx, cw, mid, top: ay, h: ah + 6 }, { ...DEFAULT_COMP_POS, ...(bd.compPhotoPos || {}) }));
+      yy = ay + ah;
+    } else if (compLogo) { const ly = yy; scaled(ctx, pop(it, 0.45, 0.7), mid, ly + 65, () => contain(ctx, compLogo, mid - 80, ly, 160, 130)); yy += 150; }
+    if (first) { const fy = yy; animIn(ctx, phase(it, 0.52, 0.75), 0, 40, () => { ctx.fillStyle = "#ffffff"; fit(ctx, first, mid, fy + 66, cw - 50, 76, 30, "center"); }); yy += 76; }
     const lyy = yy;
     animIn(ctx, phase(it, 0.58, 0.82), 0, 50, () => { ctx.fillStyle = GOLD; fit(ctx, last, mid, lyy + 118, cw - 40, 136, 40, "center"); });
     yy += Math.max(70, ls * 0.88) + 16;
@@ -4480,7 +4525,7 @@ const DEFAULTS = {
   comp: null, compNote: "", celebrateTitle: "WELCOME TO",
 };
 // What edits may set outright (the rest: facts, verdict merge; lists by title).
-const EDIT_KEYS = ["mode", "fromSchool", "toSchool", "first", "last", "pos", "school", "cls", "photo", "bgPhoto", "thumbPos", "bgPos", "statsTitle", "stats", "measures", "careerCat", "grade", "comp", "compNote", "fits",
+const EDIT_KEYS = ["mode", "fromSchool", "toSchool", "first", "last", "pos", "school", "cls", "photo", "bgPhoto", "thumbPos", "bgPos", "statsTitle", "stats", "measures", "careerCat", "grade", "comp", "compNote", "compPhoto", "compPhotoPos", "fits",
   "lowerThirds", "traitChapters", "times", "subTitle", "subLine", "cta", "celebrateTitle", "thumbMode", "thumbHook", "thumbEl", "thumbCorner", "thumbLayout", "thumbGlow", "thumbOutline", "portalThumbPos", "portalThumbPosBy", "portalThumbStyle", "thumbFlip", "nflTeam", "round", "pick", "pickGrade", "pickNote", "fitPos"];
 
 // The breakdown: live data, then the edits on top. A trait list is its
@@ -5551,7 +5596,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
               {bd.comp?.name && (
                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 800 }}>
                   <span style={{ flex: 1 }}>{bd.comp.name} <span style={{ color: "#7a8597", fontWeight: 700 }}>· {bd.comp.pos} · {compLine(bd.comp).toLowerCase()} · {bd.comp.team}</span></span>
-                  <button type="button" style={{ ...mini, color: RED }} onClick={() => edit({ comp: null })}>✕</button>
+                  <button type="button" style={{ ...mini, color: RED }} onClick={() => edit({ comp: null, compPhoto: "", compPhotoPos: undefined })}>✕</button>
                 </div>
               )}
               <div style={{ position: "relative" }}>
@@ -5559,13 +5604,37 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                 {compMatches.length > 0 && (
                   <div style={{ position: "absolute", zIndex: 5, top: "100%", left: 0, right: 0, background: "#fff", border: "1px solid #d5dce6", borderRadius: 8, boxShadow: "0 6px 18px rgba(0,0,0,0.12)", maxHeight: 280, overflowY: "auto" }}>
                     {compMatches.map((h) => (
-                      <button key={`${h.year}-${h.pick}-${h.name}`} type="button" onClick={() => { edit({ comp: h }); setCompSearch(""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 10px", border: "none", background: "none", cursor: "pointer", fontWeight: 800, fontSize: 13 }}>
+                      <button key={`${h.year}-${h.pick}-${h.name}`} type="button" onClick={() => { edit({ comp: h, ...(bd.comp?.name !== h.name ? { compPhoto: "", compPhotoPos: undefined } : {}) }); setCompSearch(""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 10px", border: "none", background: "none", cursor: "pointer", fontWeight: 800, fontSize: 13 }}>
                         {h.name} <span style={{ color: "#7a8597", fontWeight: 700 }}>· {h.pos} · {h.year} Rd {h.round} #{h.pick} · {h.team} · {h.school}</span>
                       </button>
                     ))}
                   </div>
                 )}
               </div>
+              {bd.comp?.name && (() => {
+                // His cutout on the comp chip (user, 2026-12-10): a PNG with the background removed, pasted as a link (imgur, like Content → Photos).
+                const pos = { ...DEFAULT_COMP_POS, ...(bd.compPhotoPos || {}) };
+                const showComp = () => { if (view.seg !== "verdict") setView({ seg: "verdict", step: verdictShown(bd).length }); };
+                const setPos = (v) => { edit({ compPhotoPos: v }); showComp(); };
+                return (
+                  <div style={{ display: "grid", gap: 6 }}>
+                    <div style={lbl}>Comp cutout (PNG link, background removed){(isEdited("compPhoto") || isEdited("compPhotoPos")) && editedDot}</div>
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      {bd.compPhoto && <img src={bd.compPhoto} alt="" style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 6, background: "repeating-conic-gradient(#e9edf2 0% 25%, #fff 0% 50%) 50% / 10px 10px" }} />}
+                      <input value={bd.compPhoto || ""} onChange={(e) => { edit({ compPhoto: e.target.value.trim() }); showComp(); }} placeholder="https://i.imgur.com/xxxx.png" style={{ ...field, flex: 1 }} />
+                      {bd.compPhoto && <button type="button" style={{ ...mini, color: RED }} onClick={() => edit({ compPhoto: "", compPhotoPos: undefined })}>✕</button>}
+                    </div>
+                    {bd.compPhoto && [["s", "Size", 0.5, 2, (v) => `${Math.round(v * 100)}%`], ["x", "Left / right", -0.45, 0.45, (v) => `${Math.round(v * 100)}`], ["y", "Up / down", -0.5, 0.6, (v) => `${Math.round(v * 100)}`]].map(([k, l, min, max, show]) => (
+                      <div key={k} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontSize: 12, fontWeight: 800, color: "#5f6b7a", width: 78 }}>{l}</span>
+                        <input type="range" min={min} max={max} step={0.01} value={pos[k]} style={{ flex: 1 }} onChange={(e) => setPos({ ...pos, [k]: Number(e.target.value) })} />
+                        <span style={{ fontSize: 12, fontWeight: 800, width: 40 }}>{show(pos[k])}</span>
+                      </div>
+                    ))}
+                    {bd.compPhoto && <button type="button" style={{ ...mini, justifySelf: "start" }} onClick={() => setPos(undefined)}>Reset position</button>}
+                  </div>
+                );
+              })()}
               <div><div style={lbl}>Why the comp (optional)</div><input value={bd.compNote || ""} onChange={(e) => edit({ compNote: e.target.value })} style={field} /></div>
               <div style={lbl}>Team fits{isEdited("fits") && editedDot}</div>
               {Array.from({ length: MAX_FITS }, (_, i) => (

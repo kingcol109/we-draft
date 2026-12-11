@@ -43,6 +43,8 @@ import FilmAssistant from "../components/terminal/FilmAssistant";
 import ScoutHome from "../components/terminal/ScoutHome";
 import { ListMenu, ListsMode } from "../components/terminal/ListsPanel";
 import PrintMenu, { PrintMode } from "../components/terminal/PrintMenu";
+import GraphicsMode from "../components/terminal/GraphicsMode";
+import { isCreator } from "../utils/creators";
 import PlusTab from "../components/profileHub/PlusTab";
 import PlusSettings from "../components/terminal/PlusSettings";
 import { EMPTY_PLUS_GRADE, MAX_NFL_FITS, gradeGroupOf, loadGradingSettings, loadPlusGrade, samePlusGrade, savePlusGrade } from "../utils/plusGrading";
@@ -323,7 +325,9 @@ export default function ScoutingTerminal({ product = "plus" }) {
   const mid = width >= 900; // list · player (the rail becomes a tab)
   const [params, setParams] = useSearchParams();
   const selKey = params.get("p") || "";
-  const MODES = isXp ? ["players", "teams", "film", "lists", "print", "settings"] : ["board", "film", "teams", "lists", "print", "settings"];
+  // Graphics (user, 2026-12-10): creators (and admins) only, in We-Draft+.
+  const graphics = !isXp && (isCreator(profile) || isAdmin);
+  const MODES = isXp ? ["players", "teams", "film", "lists", "print", "settings"] : ["board", "film", "teams", "lists", ...(graphics ? ["graphics"] : []), "print", "settings"];
   const mode = MODES.includes(params.get("mode")) ? params.get("mode") : "scout";
 
   const [rows, setRows] = useState(null);
@@ -787,7 +791,7 @@ export default function ScoutingTerminal({ product = "plus" }) {
       <div className="st-seg" style={{ padding: 5 }}>
         {(isXp
           ? [["scout", "Scout"], ["players", "Players"], ["teams", "Teams"], ["film", "Film"], ["lists", "Lists"], ["print", "Print"], ["settings", "Settings"]]
-          : [["scout", "Scout"], ["board", "Board"], ["film", "Film"], ["teams", "Teams"], ["lists", "Lists"], ["print", "Print"], ["settings", "Settings"]]).map(([m, l]) => (
+          : [["scout", "Scout"], ["board", "Board"], ["film", "Film"], ["teams", "Teams"], ["lists", "Lists"], ...(graphics ? [["graphics", "Graphics"]] : []), ["print", "Print"], ["settings", "Settings"]]).map(([m, l]) => (
           <button key={m} type="button" onClick={() => setMode(m)} className={`st-mode${mode === m ? " on" : ""}`} style={{ padding: width >= 1200 ? "8px 24px 6px" : mid ? "7px 16px 5px" : "6px 12px 4px" }}>{l}</button>
         ))}
       </div>
@@ -857,6 +861,17 @@ export default function ScoutingTerminal({ product = "plus" }) {
     );
   }
 
+  if (mode === "graphics") {
+    return shell(
+      <>
+        {topBar}
+        <div style={{ padding: mid ? "22px 24px 60px" : "16px 12px 60px" }}>
+          <GraphicsMode uid={user.uid} owner={profile?.username?.trim() || ""} rows={rows} byKey={byKey} myEvals={myEvals} lists={lists} isMobile={!mid} />
+        </div>
+        {toast && <Toast toast={toast} />}
+      </>
+    );
+  }
   if (mode === "print") {
     return shell(
       <>

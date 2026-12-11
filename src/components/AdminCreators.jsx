@@ -1,10 +1,13 @@
 // src/components/AdminCreators.jsx — Admin → Creators: the Creator program
 // tracker (server/creators.js via api/creators.js, op = list/create/update/remove).
 //
-// Add a creator (name, socials, picture, a personal note for their page,
-// shirt or no shirt) → copy their link (marks it sent) → watch it move:
-// Sent → Opened → Committed (or Passed). Shirts: offered → waiting on their
-// size/address → to order → ordered → shipped → delivered, with tracking.
+// The pitch links are retired (user, 2026-12-10: too over the top). Creators
+// come in two ways now: Admin → Users → Creator (label anyone), or a signup
+// link made here (/creators/signup/CODE — one use or reusable, shirt or no
+// shirt). Everyone who's a creator is listed below: setup done or not,
+// featured on /creators, and shirts: waiting on their size/address → to
+// order → ordered → shipped → delivered, with tracking. (Old pitch invites
+// still show, under Old invites.)
 import { useEffect, useMemo, useRef, useState } from "react";
 import { creatorAdmin, squareImage, SOCIAL_LINKS, SHIRT_SIZES } from "../utils/creators";
 
@@ -17,7 +20,8 @@ const STAGES = {
   new: { label: "Not sent", color: "#64748b", bg: "#f1f5f9" },
   sent: { label: "Sent", color: "#1d4ed8", bg: "#dbeafe" },
   opened: { label: "Opened", color: "#a16207", bg: "#fef3c7" },
-  accepted: { label: "Committed", color: "#15803d", bg: "#dcfce7" },
+  accepted: { label: "Creator", color: "#15803d", bg: "#dcfce7" },
+  removed: { label: "Removed", color: "#475569", bg: "#e2e8f0" },
   declined: { label: "Passed", color: "#b91c1c", bg: "#fee2e2" },
   off: { label: "Link off", color: "#475569", bg: "#e2e8f0" },
 };
@@ -31,14 +35,14 @@ const SHIRT = {
   delivered: { label: "Shirt delivered", color: "#15803d", bg: "#dcfce7" },
 };
 const FILTERS = [
-  ["all", "All", () => true],
-  ["new", "Not sent", (c) => c.stage === "new"],
-  ["waiting", "Waiting on them", (c) => c.stage === "sent" || c.stage === "opened"],
-  ["accepted", "Committed", (c) => c.stage === "accepted"],
-  ["declined", "Passed", (c) => c.stage === "declined"],
+  ["accepted", "Creators", (c) => c.stage === "accepted"],
+  ["setup", "Not set up", (c) => c.stage === "accepted" && !c.setupAt],
   ["shirts", "Shirts to send", (c) => c.shirtStage === "toOrder"],
   ["shirtsOut", "Shirts out", (c) => ["ordered", "shipped"].includes(c.shirtStage)],
+  ["removed", "Removed", (c) => c.stage === "removed"],
+  ["invites", "Old invites", (c) => c.source === "invite" && c.stage !== "accepted"],
 ];
+const SOURCE = { label: "Labeled", link: "Signup link", invite: "Pitch invite" };
 
 const when = (ms) => (ms ? new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
 const ago = (ms) => {
@@ -68,8 +72,7 @@ async function copy(text) {
 export default function AdminCreators() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [adding, setAdding] = useState(false);
+  const [filter, setFilter] = useState("accepted");
   const [openCode, setOpenCode] = useState(null);
   const [toast, setToast] = useState("");
 
@@ -82,11 +85,9 @@ export default function AdminCreators() {
   const counts = useMemo(() => Object.fromEntries(FILTERS.map(([k, , f]) => [k, rows.filter(f).length])), [rows]);
   const shown = rows.filter(FILTERS.find(([k]) => k === filter)[2]);
   const funnel = [
-    ["Invited", rows.length],
-    ["Sent", rows.filter((c) => c.sentAt || c.firstOpenedAt || c.acceptedAt).length],
-    ["Opened", rows.filter((c) => c.firstOpenedAt || c.acceptedAt).length],
-    ["Committed", counts.accepted || 0],
-    ["Passed", counts.declined || 0],
+    ["Creators", counts.accepted || 0],
+    ["Set up", (counts.accepted || 0) - (counts.setup || 0)],
+    ["Not set up", counts.setup || 0],
   ];
 
   const copyLink = async (c) => {
@@ -103,17 +104,18 @@ export default function AdminCreators() {
         <div style={{ flex: 1, minWidth: 220 }}>
           <div style={{ fontSize: 22, fontWeight: 900, color: NAVY }}>Creators</div>
           <div style={{ fontSize: 12, fontWeight: 700, color: "#64748b", fontFamily: BODY }}>
-            Personal pitch links for draft creators. Committing gives them We-Draft+ through July 31, 2027, verified + socials, their picture, and a spot on <a href="/creators" target="_blank" rel="noreferrer">/creators</a>.
+            A creator gets We-Draft+ through July 31, 2027, the verified badge, their socials and picture, and a spot on <a href="/creators" target="_blank" rel="noreferrer">/creators</a>. Make anyone a creator in Admin → Users (Creator), or send a signup link below.
           </div>
         </div>
-        <button type="button" style={btn("primary")} onClick={() => setAdding((v) => !v)}>{adding ? "Close" : "+ New creator"}</button>
       </div>
+
+      <SignupLinks flash={flash} creators={rows} />
 
       {/* Funnel */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 8, marginBottom: 14 }}>
         {funnel.map(([k, v], i) => (
-          <div key={k} style={{ background: i === 3 ? "#f0fdf4" : "#fff", border: `1px solid ${i === 3 ? "#86efac" : "#e6ebf2"}`, borderRadius: 12, padding: "10px 12px" }}>
-            <div style={{ fontSize: 26, fontWeight: 900, color: i === 3 ? "#15803d" : NAVY, lineHeight: 1 }}>{v}</div>
+          <div key={k} style={{ background: i === 0 ? "#f0fdf4" : "#fff", border: `1px solid ${i === 0 ? "#86efac" : "#e6ebf2"}`, borderRadius: 12, padding: "10px 12px" }}>
+            <div style={{ fontSize: 26, fontWeight: 900, color: i === 0 ? "#15803d" : NAVY, lineHeight: 1 }}>{v}</div>
             <div style={{ fontSize: 11, fontWeight: 900, color: "#64748b", letterSpacing: ".06em", textTransform: "uppercase", marginTop: 4 }}>{k}</div>
           </div>
         ))}
@@ -123,17 +125,6 @@ export default function AdminCreators() {
         </div>
       </div>
 
-      {adding && (
-        <CreatorForm
-          onCancel={() => setAdding(false)}
-          onSave={async (v) => {
-            const r = await creatorAdmin("create", v);
-            setData((d) => ({ ...d, creators: [r.creator, ...(d?.creators || [])] }));
-            setAdding(false); setOpenCode(r.creator.code);
-            flash("Creator added — copy their link below");
-          }}
-        />
-      )}
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
         {FILTERS.map(([k, l]) => (
@@ -146,7 +137,7 @@ export default function AdminCreators() {
 
       {err && <div style={{ color: "#b91c1c", fontWeight: 700, fontFamily: BODY, marginBottom: 10 }}>{err}</div>}
       {!data && !err && <div style={{ color: "#94a3b8", fontFamily: BODY }}>Loading…</div>}
-      {data && shown.length === 0 && <div style={{ color: "#94a3b8", fontFamily: BODY, padding: 20, textAlign: "center" }}>{rows.length ? "Nobody here." : "No creators yet — add the first one."}</div>}
+      {data && shown.length === 0 && <div style={{ color: "#94a3b8", fontFamily: BODY, padding: 20, textAlign: "center" }}>{rows.length ? "Nobody here." : "No creators yet — make one in Admin → Users, or send a signup link."}</div>}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {shown.map((c) => (
@@ -182,11 +173,15 @@ function CreatorRow({ c, open, onToggle, onCopy, onChange, onRemove, flash }) {
     try { const r = await creatorAdmin("update", { code: c.code, patch: p }); onChange(r.creator); if (msg) flash(msg); }
     catch (e) { flash(e.message); } finally { setBusy(false); }
   };
+  const invite = c.source === "invite";
   const timeline = [
-    c.createdAt && `Added ${when(c.createdAt)}`,
+    !invite && SOURCE[c.source],
+    !invite && (c.setupAt ? `Set up ${when(c.setupAt)}` : c.stage === "accepted" ? "Not set up yet" : ""),
+    invite && c.createdAt && `Added ${when(c.createdAt)}`,
     c.sentAt && `Sent ${when(c.sentAt)}`,
     c.firstOpenedAt && `Opened ${ago(c.lastOpenedAt || c.firstOpenedAt)}${c.views > 1 ? ` · ${c.views} views` : ""}`,
-    c.acceptedAt && `Committed ${when(c.acceptedAt)}`,
+    c.acceptedAt && `${invite ? "Committed" : "Joined"} ${when(c.acceptedAt)}`,
+    c.removedAt && `Removed ${when(c.removedAt)}`,
     c.declinedAt && !c.acceptedAt && `Passed ${when(c.declinedAt)}`,
   ].filter(Boolean).join("  ·  ");
   const socials = SOCIAL_LINKS.filter((s) => c.socials?.[s.key]);
@@ -211,15 +206,17 @@ function CreatorRow({ c, open, onToggle, onCopy, onChange, onRemove, flash }) {
             </div>
           )}
         </div>
-        <div style={{ display: "flex", gap: 6 }} onClick={(e) => e.stopPropagation()}>
-          <button type="button" style={btn(c.sentAt ? "ghost" : "gold")} onClick={onCopy}>{c.sentAt ? "Copy link" : "Copy link → sent"}</button>
-          <a href={`/creators/join/${c.code}?preview=1`} target="_blank" rel="noreferrer" style={{ ...btn(), textDecoration: "none" }}>Preview</a>
-        </div>
+        {invite && c.stage !== "accepted" && (
+          <div style={{ display: "flex", gap: 6 }} onClick={(e) => e.stopPropagation()}>
+            <button type="button" style={btn(c.sentAt ? "ghost" : "gold")} onClick={onCopy}>{c.sentAt ? "Copy link" : "Copy link → sent"}</button>
+            <a href={`/creators/join/${c.code}?preview=1`} target="_blank" rel="noreferrer" style={{ ...btn(), textDecoration: "none" }}>Preview</a>
+          </div>
+        )}
       </div>
 
       {open && (
         <div style={{ borderTop: "1px solid #eef2f6", padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ fontFamily: BODY, fontSize: 12, color: "#526077", wordBreak: "break-all" }}><b>Link:</b> {c.url}</div>
+          {c.url && <div style={{ fontFamily: BODY, fontSize: 12, color: "#526077", wordBreak: "break-all" }}><b>Link:</b> {c.url}</div>}
           {c.note && <div style={{ fontFamily: BODY, fontSize: 13, background: "#f8fafc", borderRadius: 10, padding: "8px 10px" }}><b>Note:</b> {c.note}</div>}
           {c.declineReason && <div style={{ fontFamily: BODY, fontSize: 13, background: "#fef2f2", borderRadius: 10, padding: "8px 10px" }}><b>Why they passed:</b> {c.declineReason}</div>}
 
@@ -252,11 +249,11 @@ function CreatorRow({ c, open, onToggle, onCopy, onChange, onRemove, flash }) {
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button type="button" style={btn()} onClick={() => setEditing((v) => !v)}>{editing ? "Close edit" : "Edit"}</button>
             <button type="button" style={btn()} disabled={busy} onClick={() => patch({ shirtOffered: !c.shirtOffered }, c.shirtOffered ? "Shirt removed from offer" : "Shirt added to offer")}>{c.shirtOffered ? "Remove shirt" : "Offer a shirt"}</button>
-            {c.sentAt && <button type="button" style={btn()} disabled={busy} onClick={() => patch({ sent: false }, "Marked not sent")}>Mark not sent</button>}
-            {!c.sentAt && <button type="button" style={btn()} disabled={busy} onClick={() => patch({ sent: true }, "Marked sent")}>Mark sent (no copy)</button>}
+            {invite && c.sentAt && <button type="button" style={btn()} disabled={busy} onClick={() => patch({ sent: false }, "Marked not sent")}>Mark not sent</button>}
+            {invite && !c.sentAt && <button type="button" style={btn()} disabled={busy} onClick={() => patch({ sent: true }, "Marked sent")}>Mark sent (no copy)</button>}
             {c.stage === "accepted" && <button type="button" style={btn()} disabled={busy} onClick={() => patch({ featured: !c.featured }, c.featured ? "Hidden from /creators" : "Featured on /creators")}>{c.featured ? "Un-feature" : "Feature"}</button>}
-            <button type="button" style={btn()} disabled={busy} onClick={() => patch({ active: !c.active }, c.active ? "Link turned off" : "Link turned on")}>{c.active ? "Turn link off" : "Turn link on"}</button>
-            {c.stage !== "accepted" && <button type="button" style={{ ...btn(), color: "#b91c1c", borderColor: "#fca5a5" }} onClick={onRemove}>Delete</button>}
+            {invite && <button type="button" style={btn()} disabled={busy} onClick={() => patch({ active: !c.active }, c.active ? "Link turned off" : "Link turned on")}>{c.active ? "Turn link off" : "Turn link on"}</button>}
+            {invite && c.stage !== "accepted" && <button type="button" style={{ ...btn(), color: "#b91c1c", borderColor: "#fca5a5" }} onClick={onRemove}>Delete</button>}
           </div>
           {editing && (
             <CreatorForm initial={c} onCancel={() => setEditing(false)}
@@ -346,5 +343,147 @@ function CreatorForm({ initial, onSave, onCancel }) {
         <button type="button" style={btn()} onClick={onCancel}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+// Signup links (user, 2026-12-10): send one, and whoever signs up (or logs
+// in) with it becomes a creator. One use by default — the free Plus is real
+// money — or reusable for a group. Turn one off any time.
+// The message to send a creator with their signup link (user, 2026-12-10):
+// a light intro to the site, what they get, the link — plus the Creator Sim
+// screenshot (public/creators/creator-sim.jpg: Jeremiah Smith going No. 1),
+// copied as an image to paste in after it.
+export const CREATOR_SHOT = "/creators/creator-sim.jpg";
+export function creatorMessage(url, { shirt = false } = {}) {
+  return [
+    "Hey! I run the draft website We-Draft.com and we would love to have you as a featured creator.",
+    "On the site you can:",
+    "• Run a full NFL Draft simulator built to stream on YouTube",
+    "• Create your own prospect evaluations for the public to view",
+    "• Follow every step of the road to the draft",
+    "",
+    "I'd love to have you as one of our featured creators. Signing up through your link gets you:",
+    "• Free We-Draft+",
+    "• A verified badge which prioritizes your public evaluations to page viewers (we get thousands a day)",
+    "• Creator Sim: a camera-ready Draft Sim for recording or streaming your mocks, with your name on screen (pic below)",
+    ...(shirt ? ["• A free We-Draft.com tee"] : []),
+    `Your link: ${url}`,
+    "No strings attached. Use it however you like, and if you have any questions just reply here.",
+  ].join("\n");
+}
+// The screenshot onto the clipboard (as a PNG — what clipboards take).
+async function copyShot() {
+  const png = fetch(CREATOR_SHOT).then((r) => r.blob()).then((b) => createImageBitmap(b)).then((bmp) => {
+    const c = document.createElement("canvas");
+    c.width = bmp.width;
+    c.height = bmp.height;
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    return new Promise((res) => c.toBlob(res, "image/png"));
+  });
+  try { await navigator.clipboard.write([new window.ClipboardItem({ "image/png": png })]); return true; } catch { return false; }
+}
+
+function SignupLinks({ flash, creators = [] }) {
+  const [showMsg, setShowMsg] = useState(false);
+  const [links, setLinks] = useState(null);
+  const [err, setErr] = useState("");
+  const [labelText, setLabelText] = useState("");
+  const [reusable, setReusable] = useState(false);
+  const [shirt, setShirt] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [showOff, setShowOff] = useState(false);
+  useEffect(() => { creatorAdmin("links").then((d) => setLinks(d.links)).catch((e) => setErr(e.message)); }, []);
+  const create = async () => {
+    setBusy(true);
+    try {
+      const r = await creatorAdmin("linkCreate", { label: labelText, maxUses: reusable ? 0 : 1, shirtOffered: shirt });
+      setLinks((l) => [r.link, ...(l || [])]);
+      setLabelText("");
+      await copy(r.link.url);
+      flash("Link made and copied");
+    } catch (e) { flash(e.message); } finally { setBusy(false); }
+  };
+  const patch = async (l, p, msg) => {
+    try { const r = await creatorAdmin("linkUpdate", { code: l.code, patch: p }); setLinks((ls) => ls.map((x) => (x.code === l.code ? r.link : x))); if (msg) flash(msg); }
+    catch (e) { flash(e.message); }
+  };
+  const spent = (l) => l.maxUses > 0 && l.uses >= l.maxUses;
+  const shown = (links || []).filter((l) => showOff || (l.active && !spent(l)));
+  const hidden = (links || []).length - shown.length;
+  return (
+    <div style={{ background: "#fff", border: "1px solid #e6ebf2", borderRadius: 14, padding: 14, marginBottom: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <div style={{ ...label, marginBottom: 0, flex: 1 }}>Signup links</div>
+        <button type="button" style={{ ...btn(), padding: "5px 11px", fontSize: 11 }} onClick={() => setShowMsg((v) => !v)}>{showMsg ? "Hide the message" : "See the message + screenshot"}</button>
+      </div>
+      {showMsg && (
+        <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "flex-start", background: "#f8fafc", border: "1px solid #e6ebf2", borderRadius: 12, padding: 12, marginBottom: 12 }}>
+          <pre style={{ flex: "1 1 340px", margin: 0, whiteSpace: "pre-wrap", fontFamily: BODY, fontSize: 12.5, lineHeight: 1.5, color: "#1e293b" }}>{creatorMessage("we-draft.com/creators/signup/…")}</pre>
+          <div style={{ flex: "1 1 320px", maxWidth: 480 }}>
+            <img src={CREATOR_SHOT} alt="Creator Sim with Jeremiah Smith going No. 1" style={{ width: "100%", borderRadius: 10, display: "block", border: "1px solid #e2e8f0" }} />
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <button type="button" style={btn()} onClick={async () => flash((await copyShot()) ? "Screenshot copied" : "Couldn't copy — use Download")}>Copy image</button>
+              <a href={CREATOR_SHOT} download="we-draft-creator-sim.jpg" style={{ ...btn(), textDecoration: "none" }}>Download</a>
+            </div>
+            <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 700, fontFamily: BODY, marginTop: 6 }}>Each link's Copy message fills in its own link (and the tee line when it offers one) and marks it sent.</div>
+          </div>
+        </div>
+      )}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <input style={{ ...input, flex: 1, minWidth: 180 }} value={labelText} onChange={(e) => setLabelText(e.target.value)} placeholder="Who it's for (only you see this)" />
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 900, color: NAVY, cursor: "pointer" }}>
+          <input type="checkbox" checked={reusable} onChange={(e) => setReusable(e.target.checked)} /> Reusable
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 900, color: NAVY, cursor: "pointer" }}>
+          <input type="checkbox" checked={shirt} onChange={(e) => setShirt(e.target.checked)} /> Free tee
+        </label>
+        <button type="button" style={btn("primary")} disabled={busy} onClick={create}>{busy ? "…" : "+ Make link (copies it)"}</button>
+      </div>
+      {err && <div style={{ color: "#b91c1c", fontWeight: 700, fontFamily: BODY, marginTop: 8 }}>{err}</div>}
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
+        {shown.map((l) => (
+          <div key={l.code} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 10px", borderRadius: 10, background: l.active && !spent(l) ? "#f8fafc" : "#f1f5f9", opacity: l.active && !spent(l) ? 1 : 0.7 }}>
+            <div style={{ flex: 1, minWidth: 200, fontFamily: BODY }}>
+              <div style={{ fontWeight: 900, fontSize: 13, color: NAVY }}>{l.label || "Creator link"} {pill(!l.active ? { label: "Off", color: "#475569", bg: "#e2e8f0" } : spent(l) ? { label: "Used", color: "#15803d", bg: "#dcfce7" } : { label: "Open", color: "#1d4ed8", bg: "#dbeafe" })} {l.shirtOffered && pill({ label: "Tee", color: "#a16207", bg: "#fef3c7" })}</div>
+              <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 700, wordBreak: "break-all" }}>{l.url} · {l.maxUses ? `${l.uses}/${l.maxUses} used` : `${l.uses} joined · reusable`}{l.createdAt ? ` · made ${when(l.createdAt)}` : ""}</div>
+              <LinkTrack l={l} joined={creators.filter((c) => c.linkCode === l.code)} />
+            </div>
+            <button type="button" style={btn("primary")} onClick={async () => {
+              await copy(creatorMessage(l.url, { shirt: l.shirtOffered }));
+              flash("Message copied — paste it, then Copy image");
+              if (!l.sentAt) patch(l, { sent: true });
+            }}>Copy message</button>
+            <button type="button" style={btn()} onClick={async () => flash((await copyShot()) ? "Screenshot copied" : "Couldn't copy — use Download")}>Copy image</button>
+            <button type="button" style={btn()} onClick={async () => { await copy(l.url); flash("Link copied"); }}>Copy link</button>
+            <button type="button" style={btn()} onClick={() => patch(l, { active: !l.active }, l.active ? "Link turned off" : "Link turned on")}>{l.active ? "Turn off" : "Turn on"}</button>
+          </div>
+        ))}
+        {links && !links.length && <div style={{ color: "#94a3b8", fontFamily: BODY, fontSize: 13 }}>No links yet.</div>}
+        {hidden > 0 && <button type="button" style={{ ...btn(), alignSelf: "flex-start", padding: "5px 11px", fontSize: 11 }} onClick={() => setShowOff((v) => !v)}>{showOff ? "Hide used / off" : `Show used / off (${hidden})`}</button>}
+      </div>
+    </div>
+  );
+}
+
+// A link's trail: sent, opened, and who joined through it (their creator
+// records carry the link's code) — set up or not yet.
+function LinkTrack({ l, joined }) {
+  const bits = [
+    l.sentAt ? `Sent ${when(l.sentAt)}` : "Not sent yet",
+    l.opens ? `Opened ${l.opens}×${l.lastOpenedAt ? ` (last ${when(l.lastOpenedAt)})` : ""}` : "Not opened",
+  ];
+  return (
+    <div style={{ marginTop: 4, fontSize: 11.5, fontWeight: 700, fontFamily: BODY, color: "#475569" }}>
+      <span>{bits.join(" · ")}</span>
+      {joined.length > 0 ? (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+          {joined.map((c) => (
+            <span key={c.code} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "2px 8px", borderRadius: 999, background: c.setupAt ? "#dcfce7" : "#fef3c7", color: c.setupAt ? "#15803d" : "#a16207", fontWeight: 900 }}>
+              {c.name || "Creator"} · {c.setupAt ? "set up" : "not set up"}{c.acceptedAt ? ` · joined ${when(c.acceptedAt)}` : ""}
+            </span>
+          ))}
+        </div>
+      ) : <span> · Nobody's joined yet</span>}
+    </div>
   );
 }

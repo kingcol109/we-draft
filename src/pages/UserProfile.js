@@ -36,6 +36,8 @@ import { membershipsOpen } from "../utils/membership";
 import { canUseBinder } from "../utils/printLayouts";
 import { countUnreadMessages } from "../utils/userMessages";
 import SiteUpdatesToggle from "../components/SiteUpdatesToggle";
+import CreatorSetupForm from "../components/CreatorSetupForm";
+import { isCreator } from "../utils/creators";
 
 // The article editor (Tiptap, ~400 KB) loads only for writers who have the
 // My Articles section, not on every profile visit.
@@ -452,7 +454,18 @@ export default function UserProfile() {
               person's name appears (We-Pick, evaluations, comments/picks)
               via the hover card in VerifiedNameBadge.js, which reads these
               same three fields. */}
-          {verified && (
+          {/* Creators (user, 2026-12-10): their whole creator profile —
+              display name, creator name, picture, all five socials, shirt —
+              in one place (CreatorSetupForm; keeps /creators in step). */}
+          {isCreator(authProfile) && (
+            <div style={{ marginBottom: "18px" }}>
+              <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.1em", color: BLUE, marginBottom: "8px" }}>
+                Creator Profile
+              </div>
+              <CreatorSetupForm showUsername={false} />
+            </div>
+          )}
+          {verified && !isCreator(authProfile) && (
             <div style={{ marginBottom: "18px" }}>
               <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.1em", color: BLUE, marginBottom: "4px" }}>
                 Social Links

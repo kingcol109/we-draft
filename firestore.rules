@@ -834,6 +834,10 @@ service cloud.firestore {
     match /creators/{code} {
       allow read, write: if false;
     }
+    // Creator signup links (user, 2026-12-10) — the code is the secret; server only.
+    match /creatorLinks/{code} {
+      allow read, write: if false;
+    }
     match /creatorProfiles/{id} {
       allow read: if true;
       allow write: if false;

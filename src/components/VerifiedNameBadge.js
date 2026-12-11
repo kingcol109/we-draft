@@ -4,12 +4,13 @@ import { doc, getDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import verifiedBadgeIcon from "../assets/verified.png";
 import { cssRect, viewportCssWidth, viewportCssHeight } from "../utils/pageZoom";
+import UserAvatar from "./UserAvatar";
 
 // Module-level, not component state — socials for a given uid are fetched
 // at most once per page load no matter how many rows/badges for that same
 // person get hovered (a standings board can show the same verified user
 // several times across different weeks/scopes).
-const socialsCache = new Map(); // uid -> { youtube, x, instagram }
+const socialsCache = new Map(); // uid -> { youtube, x, instagram, tiktok, twitch, avatar, username, creator }
 
 // Handles are stored as whatever the user/admin typed — this strips a
 // leading "@" or a pasted full profile URL down to the bare handle before
@@ -22,16 +23,32 @@ function toHandle(raw) {
   return afterSlash.replace(/^@/, "");
 }
 
+// Brand marks (simple, single-color SVG paths) on each platform's color.
+const svg = (d, vb = "0 0 24 24") => <svg viewBox={vb} width="15" height="15" fill="#fff" aria-hidden="true"><path d={d} /></svg>;
 const SOCIAL_PLATFORMS = [
-  { key: "youtube", label: "YouTube", icon: "▶", href: (h) => `https://youtube.com/@${toHandle(h)}` },
-  { key: "x", label: "X", icon: "𝕏", href: (h) => `https://x.com/${toHandle(h)}` },
-  { key: "instagram", label: "Instagram", icon: "📷", href: (h) => `https://instagram.com/${toHandle(h)}` },
+  { key: "youtube", label: "YouTube", bg: "#ff0000", icon: svg("M23 7.2s-.2-1.6-.9-2.3c-.9-.9-1.9-.9-2.3-1C16.5 3.6 12 3.6 12 3.6s-4.5 0-7.8.3c-.4.1-1.4.1-2.3 1C1.2 5.6 1 7.2 1 7.2S.8 9 .8 10.9v1.8c0 1.9.2 3.7.2 3.7s.2 1.6.9 2.3c.9.9 2 .9 2.5 1 1.8.2 7.6.2 7.6.2s4.5 0 7.8-.3c.4-.1 1.4-.1 2.3-1 .7-.7.9-2.3.9-2.3s.2-1.9.2-3.7v-1.8C23.2 9 23 7.2 23 7.2zM9.7 14.9V8.6l6 3.2-6 3.1z"), href: (h) => `https://youtube.com/@${toHandle(h)}` },
+  { key: "x", label: "X", bg: "#000000", icon: svg("M18.2 2.3h3.4l-7.4 8.4 8.7 11.5h-6.8l-5.3-7-6.1 7H1.3l7.9-9L.9 2.3h7l4.8 6.4 5.5-6.4zm-1.2 17.9h1.9L7.1 4.2H5.1l11.9 16z"), href: (h) => `https://x.com/${toHandle(h)}` },
+  { key: "instagram", label: "Instagram", bg: "linear-gradient(45deg, #f9ce34, #ee2a7b 50%, #6228d7)", icon: svg("M12 7.3A4.7 4.7 0 1 0 12 16.7 4.7 4.7 0 0 0 12 7.3zm0 7.7a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm6-7.9a1.1 1.1 0 1 1-2.2 0 1.1 1.1 0 0 1 2.2 0zM21.9 8.2c-.1-1.6-.4-3-1.6-4.2-1.2-1.2-2.6-1.5-4.2-1.6-1.6-.1-6.6-.1-8.3 0-1.6.1-3 .4-4.2 1.6C2.4 5.2 2.1 6.6 2 8.2c-.1 1.6-.1 6.6 0 8.3.1 1.6.4 3 1.6 4.2 1.2 1.2 2.6 1.5 4.2 1.6 1.6.1 6.6.1 8.3 0 1.6-.1 3-.4 4.2-1.6 1.2-1.2 1.5-2.6 1.6-4.2.1-1.7.1-6.6 0-8.3zm-2.1 10.1c-.3.9-1 1.6-1.9 1.9-1.3.5-4.4.4-5.9.4s-4.6.1-5.9-.4c-.9-.3-1.6-1-1.9-1.9-.5-1.3-.4-4.4-.4-5.9s-.1-4.6.4-5.9c.3-.9 1-1.6 1.9-1.9C7.4 4.1 10.5 4.2 12 4.2s4.6-.1 5.9.4c.9.3 1.6 1 1.9 1.9.5 1.3.4 4.4.4 5.9s.1 4.6-.4 5.9z"), href: (h) => `https://instagram.com/${toHandle(h)}` },
+  { key: "tiktok", label: "TikTok", bg: "#000000", icon: svg("M16.6 5.8A4.3 4.3 0 0 1 15.5 3h-3.1v12.4a2.6 2.6 0 1 1-2.6-2.6c.3 0 .5 0 .8.1V9.7a5.7 5.7 0 0 0-.8-.1 5.7 5.7 0 1 0 5.7 5.7V9a7.3 7.3 0 0 0 4.3 1.4V7.3a4.3 4.3 0 0 1-3.2-1.5z"), href: (h) => `https://tiktok.com/@${toHandle(h)}` },
+  { key: "twitch", label: "Twitch", bg: "#9146ff", icon: svg("M4.3 2 3 5.4v13.8h4.7V22h2.6l2.7-2.8h3.9l5.2-5.2V2H4.3zm15.9 11.2-2.9 3h-4.7l-2.6 2.6v-2.6H6.1V3.8h14.1v9.4zM17.3 7.1v5.3h-1.8V7.1h1.8zm-4.9 0v5.3h-1.8V7.1h1.8z"), href: (h) => `https://twitch.tv/${toHandle(h)}` },
 ];
+// The card's fade-in, added to the page once.
+let styled = false;
+function ensureStyle() {
+  if (styled || typeof document === "undefined") return;
+  styled = true;
+  const el = document.createElement("style");
+  el.textContent = "@keyframes wd-vcard-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}} .wd-vcard-link:hover{background:#f1f5f9}";
+  document.head.appendChild(el);
+}
 
-// ── Verified-only social hover card. Wraps a display name (plus its own
+
+// ── Verified-only profile hover card (modernized 2026-12-10: their picture,
+// name, @username, a Creator chip, one row per social with its brand mark,
+// TikTok/Twitch too). Wraps a display name (plus its own
 // verified checkmark) so hovering (desktop) or tapping (mobile — there's no
-// hover to trigger on touch) shows a small popover linking out to whichever
-// of YouTube/X/Instagram this person has added on their own profile
+// hover to trigger on touch) shows a card linking out to whichever
+// of YouTube/X/Instagram/TikTok/Twitch this person has added on their own profile
 // (UserProfile.js) or had added for them (AdminPanel.js's Users section) —
 // both write the same users/{uid}.youtube/x/instagram fields this reads.
 // An unverified name renders exactly as it always did (plain text, no
@@ -72,7 +89,10 @@ export default function VerifiedNameBadge({ uid, name, verified, size = 13, fall
     try {
       const snap = await getDoc(doc(db, "users", uid));
       const data = snap.exists() ? snap.data() : {};
-      const s = { youtube: data.youtube || "", x: data.x || "", instagram: data.instagram || "" };
+      const s = {
+        youtube: data.youtube || "", x: data.x || "", instagram: data.instagram || "", tiktok: data.tiktok || "", twitch: data.twitch || "",
+        avatar: data.avatar || null, username: data.username || "", creator: data.creator === true,
+      };
       socialsCache.set(uid, s);
       setSocials(s);
     } catch (e) {
@@ -88,7 +108,7 @@ export default function VerifiedNameBadge({ uid, name, verified, size = 13, fall
   // actual measured size the instant it renders, before the browser paints
   // — so this guess is never actually visible, just a starting point for
   // that measurement to react to.
-  const ASSUMED_WIDTH = 160;
+  const ASSUMED_WIDTH = 272;
   const guessPosition = () => {
     const rect = anchorRef.current && cssRect(anchorRef.current);
     if (!rect) return;
@@ -97,6 +117,7 @@ export default function VerifiedNameBadge({ uid, name, verified, size = 13, fall
 
   const handleMouseEnter = () => {
     if (hideTimer.current) clearTimeout(hideTimer.current);
+    ensureStyle();
     guessPosition();
     setHoverOpen(true);
     ensureSocials();
@@ -112,7 +133,7 @@ export default function VerifiedNameBadge({ uid, name, verified, size = 13, fall
   const handleClick = (e) => {
     if (!verified) return;
     e.stopPropagation();
-    if (!pinnedOpen) { guessPosition(); ensureSocials(); }
+    if (!pinnedOpen) { ensureStyle(); guessPosition(); ensureSocials(); }
     setPinnedOpen((v) => !v);
   };
 
@@ -159,7 +180,8 @@ export default function VerifiedNameBadge({ uid, name, verified, size = 13, fall
   }, [open, pos]);
 
   const links = socials ? SOCIAL_PLATFORMS.filter((p) => socials[p.key]) : [];
-  const showPopover = verified && open && (loading || links.length > 0) && pos;
+  // Every verified name gets the card — their picture and name even with no links.
+  const showPopover = verified && open && pos;
 
   return (
     <span
@@ -181,41 +203,61 @@ export default function VerifiedNameBadge({ uid, name, verified, size = 13, fall
           ref={popoverRef}
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
+          onClick={(e) => e.stopPropagation()}
           style={{
-            position: "fixed", top: pos.top, left: pos.left,
-            zIndex: 2000, background: "#06162c", border: "2px solid #f6a21d", borderRadius: "8px",
-            padding: "8px 10px", minWidth: "150px", boxShadow: "0 6px 16px rgba(0,0,0,0.35)",
-            display: "flex", flexDirection: "column", gap: "6px", whiteSpace: "nowrap",
+            position: "fixed", top: pos.top, left: pos.left, zIndex: 2000, width: ASSUMED_WIDTH, boxSizing: "border-box",
+            background: "#fff", borderRadius: 16, overflow: "hidden", whiteSpace: "normal", textAlign: "left", cursor: "default",
+            boxShadow: "0 18px 44px rgba(6,22,44,0.28), 0 2px 6px rgba(6,22,44,0.12)", border: "1px solid rgba(6,22,44,0.08)",
+            fontFamily: "Arial, sans-serif", color: "#0f1b2d", animation: "wd-vcard-in .16s ease-out",
           }}
         >
-          {/* Header — makes it explicit whose links these are, since the
-              popover no longer sits pinned directly against the name once
-              it's had to flip/shift to stay on-screen. */}
-          <div style={{
-            display: "flex", alignItems: "center", gap: "4px", fontSize: "11px", fontWeight: 900,
-            color: "#f6a21d", textTransform: "uppercase", letterSpacing: "0.04em",
-            paddingBottom: "6px", borderBottom: "1px solid rgba(255,255,255,0.15)",
-          }}>
-            <span>{name || fallback}</span>
-            <img src={verifiedBadgeIcon} alt="" style={{ width: "11px", height: "11px" }} />
+          {/* The header: the site's colors, their picture over its edge. */}
+          <div style={{ height: 52, background: "linear-gradient(120deg, #06162c 0%, #0b2545 45%, #0055a5 100%)", position: "relative" }}>
+            <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 3, background: "#f6a21d" }} />
+            {socials?.creator && (
+              <span style={{ position: "absolute", top: 10, right: 12, fontSize: 10, fontWeight: 900, letterSpacing: "0.12em", color: "#0b2545", background: "#f6a21d", borderRadius: 999, padding: "3px 9px", fontFamily: "'Arial Black', Arial, sans-serif" }}>CREATOR</span>
+            )}
           </div>
-          {loading ? (
-            <span style={{ fontSize: "11px", fontWeight: 700, color: "rgba(255,255,255,0.6)" }}>Loading…</span>
-          ) : (
-            links.map((p) => (
-              <a
-                key={p.key}
-                href={p.href(socials[p.key])}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 800, color: "#fff", textDecoration: "none" }}
-              >
-                <span>{p.icon}</span>
-                <span>{p.label}</span>
+          <div style={{ padding: "0 16px 14px" }}>
+            <div style={{ marginTop: -28, position: "relative", zIndex: 1, lineHeight: 0 }}>
+              <UserAvatar avatar={socials?.avatar} name={name || fallback} size={56} ring="#fff" ringWidth={3} style={{ boxShadow: "0 4px 12px rgba(0,0,0,0.18)" }} />
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8 }}>
+              <span style={{ fontSize: 16, fontWeight: 900, fontFamily: "'Arial Black', Arial, sans-serif", lineHeight: 1.15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name || fallback}</span>
+              <img src={verifiedBadgeIcon} alt="Verified" style={{ width: 15, height: 15, flexShrink: 0 }} />
+            </div>
+            {socials?.username && socials.username !== name && <div style={{ fontSize: 12, fontWeight: 700, color: "#64748b", marginTop: 2 }}>@{socials.username}</div>}
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", marginTop: 4 }}>{socials?.creator ? "Verified We-Draft.com creator" : "Verified on We-Draft.com"}</div>
+
+            {loading && !socials ? (
+              <div style={{ display: "grid", gap: 6, marginTop: 12 }}>
+                {[0, 1].map((i) => <div key={i} style={{ height: 38, borderRadius: 10, background: "#f1f5f9" }} />)}
+              </div>
+            ) : links.length > 0 ? (
+              <div style={{ display: "grid", gap: 4, marginTop: 12 }}>
+                {links.map((p) => (
+                  <a key={p.key} className="wd-vcard-link" href={p.href(socials[p.key])} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+                    style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 8px", margin: "0 -8px", borderRadius: 10, textDecoration: "none", color: "#0f1b2d", transition: "background .12s" }}>
+                    <span style={{ width: 28, height: 28, borderRadius: 8, background: p.bg, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{p.icon}</span>
+                    <span style={{ flex: 1, minWidth: 0, lineHeight: 1.2 }}>
+                      <span style={{ display: "block", fontSize: 12.5, fontWeight: 900 }}>{p.label}</span>
+                      <span style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: "#64748b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>@{toHandle(socials[p.key])}</span>
+                    </span>
+                    <span aria-hidden="true" style={{ color: "#94a3b8", fontSize: 13, fontWeight: 900 }}>↗</span>
+                  </a>
+                ))}
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#94a3b8", marginTop: 10 }}>No links added yet.</div>
+            )}
+
+            {socials?.creator && (
+              <a href="/creators" onClick={(e) => e.stopPropagation()}
+                style={{ display: "block", marginTop: 12, paddingTop: 10, borderTop: "1px solid #eef2f7", fontSize: 12, fontWeight: 900, color: "#0055a5", textDecoration: "none" }}>
+                See all We-Draft.com creators →
               </a>
-            ))
-          )}
+            )}
+          </div>
         </div>,
         document.body
       )}

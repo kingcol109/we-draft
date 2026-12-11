@@ -84,7 +84,7 @@ export default function SavedGraphics({ uid, year, isMobile }) {
       {!items ? <LoadingSpinner size={24} minHeight="120px" /> : mine.length ? (
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : 4}, 1fr)`, gap: 10, padding: "4px 14px 14px" }}>
           {mine.map((x) => {
-            const accent = THEMES[x.list]?.accent || BLUE;
+            const accent = (x.list === "custom" && x.accent) || THEMES[x.list]?.accent || BLUE;
             const d = toDate(x.createdAt);
             return (
               <button key={x.id} onClick={() => { setNote(""); setOpen(x.id); }} style={{ padding: 0, border: "1px solid #e6ebf2", borderRadius: 10, overflow: "hidden", background: "#0b1220", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>

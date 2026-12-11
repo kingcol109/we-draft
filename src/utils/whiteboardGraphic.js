@@ -492,8 +492,16 @@ function emptySlots(ctx, top, bottom, accent, n) {
 // starred, flagged, headshot, logo } (headshot / logo: URLs or "").
 // list: a themed list's id (THEMES) — then headline / sub are its titles
 // (utils/whiteboardLists.js listTitles) and each player carries pills.
-export async function drawWhiteboardGraphic({ owner, pos, color, classYear, mode, players, list, headline, sub, date }) {
-  const theme = THEMES[list];
+// list "custom" (Plus → Graphics, user 2026-12-10): a creator's own list —
+// their headline / sub, the theme built from accent (no motif).
+export function customTheme(accent = GOLD) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(accent || ""));
+  const hex = m ? m[1] : "f6a21d";
+  const sh = (f) => `#${[0, 2, 4].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f))).toString(16).padStart(2, "0")).join("")}`;
+  return { accent: `#${hex}`, bg: [sh(0.42), sh(0.22), sh(0.08)], motif: "none" };
+}
+export async function drawWhiteboardGraphic({ owner, pos, color, classYear, mode, players, list, headline, sub, date, accent }) {
+  const theme = list === "custom" ? customTheme(accent) : THEMES[list];
   if (theme && mode === "list") mode = "top10";
   const count = (GRAPHIC_MODES.find((m) => m.id === mode) || GRAPHIC_MODES[0]).count;
   const shown = players.slice(0, count);
