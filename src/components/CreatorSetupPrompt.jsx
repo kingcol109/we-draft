@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { isCreator, CREATOR_PLUS_LABEL } from "../utils/creators";
+import { isCreator } from "../utils/creators";
 import CreatorSetupForm from "./CreatorSetupForm";
 
 const NAVY = "#0b2545";
@@ -24,7 +24,7 @@ export default function CreatorSetupPrompt() {
         <div style={{ background: `linear-gradient(120deg, #06182f, ${NAVY})`, color: "#fff", padding: "18px 20px", borderRadius: "18px 18px 0 0" }}>
           <div style={{ fontFamily: "'Bebas Neue', 'Arial Black', Arial, sans-serif", color: GOLD, letterSpacing: ".2em", fontSize: 14 }}>We-Draft.com creator</div>
           <div style={{ fontFamily: "Arial, sans-serif", fontWeight: 900, fontSize: 20, marginTop: 2 }}>Set up your creator profile</div>
-          <div style={{ fontFamily: "Arial, sans-serif", fontSize: 13, color: "rgba(255,255,255,.8)", marginTop: 4 }}>You're verified, and We-Draft+ is on us through {CREATOR_PLUS_LABEL}.</div>
+          <div style={{ fontFamily: "Arial, sans-serif", fontSize: 13, color: "rgba(255,255,255,.8)", marginTop: 4 }}>You're verified, and We-Draft+ is free for you.</div>
         </div>
         <div style={{ padding: 20 }}>
           <CreatorSetupForm setup onDone={() => setLater(true)} onLater={hide} />

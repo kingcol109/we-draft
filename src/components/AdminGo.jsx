@@ -27,6 +27,9 @@
 //   Events     (user, 2026-12-03) Combine / Senior Bowl / East-West / Pro
 //              Days invites — invite, all-star team, pro day, remove —
 //              components/GoEvents.jsx (same writes as Admin → Events)
+//   Creators   (user, 2026-12-11) make a creator signup link and send it —
+//              the message + three pictures through the share sheet —
+//              components/GoCreators.jsx (same links as Admin → Creators)
 //   Instagram  (desktop only — user, 2026-11-24) players' Instagram
 //              usernames: the same save as Admin → Social (api/instagram.js
 //              contact-save → a Pending account there), which keeps one
@@ -53,6 +56,7 @@ import { lineText, TAKE_KEY } from "../utils/draftSim/analysts";
 import { SIM_YEARS } from "../utils/draftSim/years";
 import GoPosts from "./GoPosts";
 import GoEvents from "./GoEvents";
+import GoCreators from "./GoCreators";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -174,6 +178,7 @@ export default function AdminGo() {
     { key: "bdays", icon: "🎂", label: "Birthdays", n: bdaysMissing, sub: "missing" },
     { key: "posts", icon: "🖼️", label: "Posts", n: genericPosts, sub: "need a school" },
     { key: "events", icon: "🏟️", label: "Events", sub: "invites" },
+    { key: "creators", icon: "🎙️", label: "Creators", sub: "invite" },
     // Desktop only.
     ...(isMobile ? [] : [{ key: "ig", icon: "📸", label: "Instagram", n: igMissing, sub: "missing" }]),
   ];
@@ -197,6 +202,7 @@ export default function AdminGo() {
         : task === "portal" ? <PortalTask players={players} update={update} flash={flash} />
           : task === "posts" ? <GoPosts flash={flash} />
           : task === "events" ? <GoEvents players={players} grades={grades} flash={flash} />
+          : task === "creators" ? <GoCreators flash={flash} />
           : task === "desk" ? (isMobile
             ? <MobileDesk players={live} grades={grades} listed={listed} lists={lists} blurbs={blurbs} setBlurbs={setBlurbs} takes={takes} setTakes={setTakes}
               simIds={simIds} needsOf={needsOf} counts={{ blurb: blurbsMissing, takes: takesMissing, bio: biosMissing }} update={update} flash={flash} />

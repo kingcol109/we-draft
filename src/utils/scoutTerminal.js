@@ -502,6 +502,7 @@ export async function loadBoard(uid, cls) {
   // the risers / fallers history — the same bookkeeping /whiteboard does.
   const at = d.updatedAt?.toDate ? d.updatedAt.toDate() : null;
   out.loaded = at ? { day: statsDay(at), order: BOARD_ROUNDS.flatMap((r) => roundOrder(out, r)) } : null;
+  out.at = at ? at.getTime() : 0; // last saved (the creator page's "Board updated")
   return out;
 }
 
@@ -605,6 +606,54 @@ export function moveInBig(b, key, group, round, index) {
     next.board[round][pos] = order.filter((id) => members.has(id));
   });
   return next;
+}
+
+// Pure: "Update from grades" (as on /whiteboard, pages/Whiteboard.js
+// fitToGrades). Every graded player in `players` — placed or not — goes to
+// his grade's round; in a round the graded come first by grade (Early,
+// Middle, Late 1st …), same grade in the order they already had, newcomers
+// after by last name; the round's ungraded / Watchlist players follow in
+// their order. Returns { board, graded, moved, same }.
+export function fitToGrades(b, players, gradeOf) {
+  const target = new Map();
+  const byKey = new Map();
+  players.forEach((p) => {
+    const r = roundForGrade(gradeOf(p.key));
+    if (r && BOARD_POSITIONS.includes(boardGroup(p.pos))) { target.set(p.key, r); byKey.set(p.key, p); }
+  });
+  const before = Object.fromEntries(BOARD_ROUNDS.map((r) => [r, roundOrder(b, r)]));
+  const placedAt = new Map();
+  const posOf = new Map();
+  BOARD_ROUNDS.forEach((r, ri) => {
+    before[r].forEach((k, i) => placedAt.set(k, [ri, i]));
+    BOARD_POSITIONS.forEach((pos) => b.board[r][pos].forEach((k) => posOf.set(k, pos)));
+  });
+  const rank = (k) => GRADE_OPTIONS.indexOf(gradeOf(k));
+  let moved = 0;
+  const next = cloneBoard(b);
+  next.board = emptyBoard();
+  BOARD_ROUNDS.forEach((r) => {
+    const graded = [...target.keys()].filter((k) => target.get(k) === r).sort((x, y) => {
+      const g = rank(x) - rank(y);
+      if (g) return g;
+      const px = placedAt.get(x), py = placedAt.get(y);
+      if (px && py) return px[0] - py[0] || px[1] - py[1];
+      if (px || py) return px ? -1 : 1;
+      const a = byKey.get(x), c = byKey.get(y);
+      return (a.last || "").localeCompare(c.last || "") || (a.first || "").localeCompare(c.first || "");
+    });
+    graded.forEach((k) => { if (BOARD_ROUNDS[placedAt.get(k)?.[0]] !== r) moved += 1; });
+    const order = [...graded, ...before[r].filter((k) => !target.has(k))];
+    next.bigBoard[r] = order;
+    order.forEach((k) => {
+      const pos = target.has(k) ? boardGroup(byKey.get(k).pos) : posOf.get(k);
+      if (next.board[r][pos]) next.board[r][pos].push(k);
+      const p = byKey.get(k);
+      if (p && !p.wd && !placedAt.has(k)) next.prospects[k] = { First: p.first, Last: p.last, Position: p.pos, School: p.school, Eligible: p.cls, cfbd: String(p.cfbd), teamId: p.teamId ?? null };
+    });
+  });
+  const same = BOARD_ROUNDS.every((r) => next.bigBoard[r].length === before[r].length && next.bigBoard[r].every((k, i) => k === before[r][i]));
+  return { board: next, graded: target.size, moved, same };
 }
 
 export async function saveBoard(uid, cls, b) {

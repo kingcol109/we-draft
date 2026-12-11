@@ -113,7 +113,7 @@ export const THEMES = {
   busts: { accent: "#f97316", bg: ["#4a1707", "#220b04", "#0a0402"], motif: "hazard" },
 };
 
-function background(ctx, color, stops = ["#0a3a6e", NAVY, INK]) {
+function background(ctx, color, stops = ["#0a3a6e", NAVY, INK], grid = true) {
   const g = ctx.createLinearGradient(0, 0, W, H);
   g.addColorStop(0, stops[0]);
   g.addColorStop(0.55, stops[1]);
@@ -125,6 +125,7 @@ function background(ctx, color, stops = ["#0a3a6e", NAVY, INK]) {
   r.addColorStop(1, `${color}00`);
   ctx.fillStyle = r; ctx.fillRect(0, 0, W, H);
   // A faint whiteboard grid.
+  if (!grid) return;
   ctx.strokeStyle = "rgba(255,255,255,0.045)"; ctx.lineWidth = 1;
   for (let x = 0; x <= W; x += 40) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke(); }
   for (let y = 0; y <= H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke(); }
@@ -134,7 +135,7 @@ function background(ctx, color, stops = ["#0a3a6e", NAVY, INK]) {
 // beside it — so the year can't be missed. The made-on date sits under
 // "NFL DRAFT" without its year (a "2026" there read as the class).
 const OWNER_Y = 196;
-function yearBlock(ctx, classYear, accent, date) {
+function yearBlock(ctx, classYear, accent, date, kicker = "MY WHITEBOARD") {
   const pad = 64;
   ctx.textBaseline = "alphabetic";
   font(ctx, 92);
@@ -145,7 +146,7 @@ function yearBlock(ctx, classYear, accent, date) {
   font(ctx, 38); ctx.fillStyle = "#fff"; ctx.fillText("NFL DRAFT", x, 98);
   const d = date ? String(date).replace(/,?\s*\d{4}$/, "") : "";
   font(ctx, 20); ctx.fillStyle = "rgba(255,255,255,0.7)";
-  ctx.fillText(d ? `MY WHITEBOARD · ${d}` : "MY WHITEBOARD", x + 2, 134);
+  ctx.fillText([kicker, d].filter(Boolean).join(" · "), x + 2, 134);
 }
 
 // The header: angled speed stripes and a giant outlined mark (the position,
@@ -275,20 +276,26 @@ function motif(ctx, kind, accent) {
 
 // A themed list's header: the motif, a pill (the class, in the accent),
 // "MY WHITEBOARD", the owner, the list's headline and its subtitle.
-function themedHeader(ctx, { owner, classYear, theme, headline, sub, date }) {
+function themedHeader(ctx, { owner, classYear, theme, headline, sub, date, opts = {} }) {
   const pad = 64;
   const accent = theme.accent;
   motif(ctx, theme.motif, accent);
 
-  yearBlock(ctx, classYear, accent, date);
+  // Options (Plus → Creator → Graphics): the class block, the owner line.
+  const year = opts.year !== false;
+  const showOwner = opts.owner !== false;
+  if (year) yearBlock(ctx, classYear, accent, opts.date === false ? "" : date, opts.kicker ?? "MY WHITEBOARD");
+  let y = year ? OWNER_Y : 96;
 
   ctx.textBaseline = "alphabetic";
-  const who = owner ? possessive(owner).toUpperCase() : "MY";
-  const w1 = fitText(ctx, who, W - pad * 2, 48, 30);
-  ctx.fillStyle = accent;
-  ctx.fillText(w1.text, pad, OWNER_Y);
+  if (showOwner) {
+    const who = owner ? possessive(owner).toUpperCase() : "MY";
+    const w1 = fitText(ctx, who, W - pad * 2, 48, 30);
+    ctx.fillStyle = accent;
+    ctx.fillText(w1.text, pad, y);
+  } else y -= 44;
   const t = fitText(ctx, headline, W - pad * 2 - 10, 112, 56);
-  const baseY = OWNER_Y + 14 + t.size * 0.86;
+  const baseY = y + 14 + t.size * 0.86;
   ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fillText(t.text, pad + 6, baseY + 6);
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 18;
@@ -296,7 +303,8 @@ function themedHeader(ctx, { owner, classYear, theme, headline, sub, date }) {
   ctx.restore();
 
   // The subtitle, then the list.
-  const s = fitText(ctx, sub || "", W - pad * 2, 28, 18);
+  if (!sub) return baseY + 48;
+  const s = fitText(ctx, sub, W - pad * 2, 28, 18);
   ctx.fillStyle = accent; ctx.fillText(s.text, pad, baseY + 54);
   return baseY + 92;
 }
@@ -336,7 +344,8 @@ function schoolFit(ctx, p, maxW, max, min) {
   return fitText(ctx, full, maxW, max, min, 700, BODY);
 }
 
-function rankedRows(ctx, players, top, bottom, color, big) {
+function rankedRows(ctx, players, top, bottom, color, big, opts = {}) {
+  const photos = opts.photos !== "none";
   const pad = 56;
   const n = players.length;
   const gap = big ? 16 : 10;
@@ -354,9 +363,9 @@ function rankedRows(ctx, players, top, bottom, color, big) {
     ctx.fillText(String(i + 1), pad + rankW / 2, y + rowH / 2 + 3);
     ctx.textAlign = "left";
     // Headshot / logo.
-    const avW = big ? 200 : 104;
+    const avW = photos ? (big ? 200 : 104) : 0;
     const avX = pad + rankW + (big ? 12 : 8);
-    avatar(ctx, p, avX, y + (big ? 10 : 6), avW, rowH - (big ? 10 : 6), color);
+    if (photos) avatar(ctx, p, avX, y + (big ? 10 : 6), avW, rowH - (big ? 10 : 6), color);
     ctx.restore();
     // Round pill (a themed list: its pills, right to left) + marks.
     const cy = y + rowH / 2;
@@ -387,10 +396,11 @@ function rankedRows(ctx, players, top, bottom, color, big) {
       const school = schoolFit(ctx, p, maxW, 26, 18);
       ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.fillText(school.text, textX, y + rowH - 22);
     } else {
+      const line = !!(p.posLabel || p.School);
       const name = fitText(ctx, `${p.First || ""} ${p.Last || ""}`.trim().toUpperCase(), maxW, 34, 20);
-      ctx.fillText(name.text, textX, y + rowH / 2 + 2);
+      ctx.fillText(name.text, textX, y + rowH / 2 + (line ? 2 : 13));
       const school = schoolFit(ctx, p, maxW, 21, 15);
-      ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.fillText(school.text, textX, y + rowH / 2 + 30);
+      ctx.fillStyle = "rgba(255,255,255,0.6)"; if (line) ctx.fillText(school.text, textX, y + rowH / 2 + 30);
     }
   });
 }
@@ -500,15 +510,38 @@ export function customTheme(accent = GOLD) {
   const sh = (f) => `#${[0, 2, 4].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f))).toString(16).padStart(2, "0")).join("")}`;
   return { accent: `#${hex}`, bg: [sh(0.42), sh(0.22), sh(0.08)], motif: "none" };
 }
-export async function drawWhiteboardGraphic({ owner, pos, color, classYear, mode, players, list, headline, sub, date, accent }) {
-  const theme = list === "custom" ? customTheme(accent) : THEMES[list];
+// opts (list "custom" only — Plus → Creator → Graphics): photos
+// "headshot" | "logo" | "none", pos / school (the line under the name),
+// year / date / owner (the header), grid (BUILD YOURS always shows),
+// base (the background: "" / "navy" / "black" / #hex — baseStops). Missing
+// = on / the default.
+// The background's base (opts.base): "" = a shade of the corner color,
+// "navy" = the site's, "black", or any #hex — that color top left, darker
+// toward the bottom right. (opts.look "navy" is the older way to say navy.)
+function baseStops(opts) {
+  const base = opts.base || (opts.look === "navy" ? "navy" : "");
+  if (!base) return null;
+  if (base === "navy") return ["#0a3a6e", NAVY, INK];
+  if (base === "black") return ["#1c1f26", "#0d0f14", "#040506"];
+  const m = /^#?([0-9a-f]{6})$/i.exec(base);
+  if (!m) return null;
+  const sh = (f) => `#${[0, 2, 4].map((i) => Math.round(parseInt(m[1].slice(i, i + 2), 16) * f).toString(16).padStart(2, "0")).join("")}`;
+  return [`#${m[1]}`, sh(0.5), sh(0.18)];
+}
+export async function drawWhiteboardGraphic({ owner, pos, color, classYear, mode, players, list, headline, sub, date, accent, opts: rawOpts }) {
+  const opts = list === "custom" ? rawOpts || {} : {};
+  const theme0 = list === "custom" ? customTheme(accent) : THEMES[list];
+  const theme = theme0 && baseStops(opts) ? { ...theme0, bg: baseStops(opts) } : theme0;
   if (theme && mode === "list") mode = "top10";
   const count = (GRAPHIC_MODES.find((m) => m.id === mode) || GRAPHIC_MODES[0]).count;
-  const shown = players.slice(0, count);
-  const withImages = mode !== "list";
+  const shown = players.slice(0, count).map((p) => (list === "custom"
+    ? { ...p, posLabel: opts.pos === false ? "" : p.posLabel, School: opts.school === false ? "" : p.School, SchoolShort: opts.school === false ? "" : p.SchoolShort }
+    : p));
+  const withImages = mode !== "list" && opts.photos !== "none";
+  const heads = opts.photos !== "logo";
   const [logo, ...imgs] = await Promise.all([
     loadImage(siteLogo),
-    ...(withImages ? shown.flatMap((p) => [loadImage(p.headshot), p.headshot ? Promise.resolve(null) : loadImage(p.logo)]) : []),
+    ...(withImages ? shown.flatMap((p) => [heads ? loadImage(p.headshot) : Promise.resolve(null), heads && p.headshot ? Promise.resolve(null) : loadImage(p.logo)]) : []),
   ]);
   const rows = shown.map((p, i) => ({ ...p, headshotImg: withImages ? imgs[i * 2] : null, logoImg: withImages ? imgs[i * 2 + 1] : null }));
 
@@ -516,9 +549,9 @@ export async function drawWhiteboardGraphic({ owner, pos, color, classYear, mode
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext("2d");
   if (theme) {
-    background(ctx, theme.accent, theme.bg);
-    const top = themedHeader(ctx, { owner, classYear, theme, headline, sub, date });
-    if (rows.length) rankedRows(ctx, rows, top, H - 110 - 40, theme.accent, mode === "top5");
+    background(ctx, theme.accent, theme.bg, opts.grid !== false);
+    const top = themedHeader(ctx, { owner, classYear, theme, headline, sub, date, opts });
+    if (rows.length) rankedRows(ctx, rows, top, H - 110 - 40, theme.accent, mode === "top5", opts);
     else emptySlots(ctx, top, H - 110 - 40, theme.accent, count);
     footer(ctx, logo, theme.accent);
     return canvas;

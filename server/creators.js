@@ -360,8 +360,8 @@ async function unmakeCreator(db, uid) {
   const userRef = db.collection("users").doc(uid);
   const u = (await userRef.get()).data();
   if (!u) throw userError(404, "No such user.");
-  await userRef.set({ creator: false, ...(ms(u.plusUntil) === PLUS_THROUGH_MS ? { plusUntil: FieldValue.delete() } : {}) }, { merge: true });
-  if (u.creatorId) await db.collection(PROFILES).doc(u.creatorId).set({ featured: false, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  await userRef.set({ creator: false, creatorPage: false, ...(ms(u.plusUntil) === PLUS_THROUGH_MS ? { plusUntil: FieldValue.delete() } : {}) }, { merge: true });
+  if (u.creatorId) await db.collection(PROFILES).doc(u.creatorId).set({ featured: false, page: { on: false }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   const recRef = await recordRefFor(db, uid);
   if ((await recRef.get()).exists) await recRef.set({ removedAt: FieldValue.serverTimestamp(), featured: false, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   return { ok: true };
@@ -406,7 +406,46 @@ async function myCreator(db, user) {
     socials: Object.fromEntries(SOCIALS.map((k) => [k, prof[k] || u[k] || ""])),
     shirtOffered: !!rec.shirtOffered, shirt: rec.shirtOffered ? { ...(rec.shirt || {}), status: rec.shirtStatus || "", tracking: rec.tracking || "" } : null,
     setupDone: !!u.creatorSetupAt, plusThrough: PLUS_THROUGH_MS,
+    theme: themeOf(u.creatorTheme),
+    page: pageOf(prof.page),
   };
+}
+
+// Their public page (/creator/{profileId} — user, 2026-12-11): opt-in, off
+// until they turn it on in We-Draft+ → Creator → My Page. on: shown;
+// evals / ranks / mocks: which sections; cls + depth: the positional ranks'
+// class and how many a position; tagline: one line under their name.
+// users/{uid}.creatorPage mirrors on — firestore.rules lets anyone read
+// their board (whiteboards) while it's true.
+const PAGE_CLASSES = ["2027", "2028", "2029"];
+// depth 0 = every ranked player. rankGrades: their grade beside each.
+// spotlights: player ids for the Evaluations tab ([] = their top 5).
+// search: a box for visitors to look up any player they've graded. takes:
+// the Takes tab (users/{uid}/takes).
+function pageOf(p) {
+  const x = p || {};
+  return {
+    on: x.on === true, evals: x.evals !== false, ranks: x.ranks !== false, mocks: x.mocks !== false, takes: x.takes !== false,
+    cls: PAGE_CLASSES.includes(String(x.cls)) ? String(x.cls) : PAGE_CLASSES[0],
+    depth: [0, 3, 5, 10].includes(Number(x.depth)) ? Number(x.depth) : 5,
+    rankGrades: x.rankGrades === true, search: x.search === true,
+    spotlights: (Array.isArray(x.spotlights) ? x.spotlights : []).map((v) => clean(v, 60)).filter(Boolean).slice(0, 10),
+    // mockSel: the mocks on the Mock Drafts tab — "s:{id}" a saved Draft Sim
+    // (publicDraftSims), "m:{id}" a written mock (mockDrafts); [] = the newest.
+    mockSel: (Array.isArray(x.mockSel) ? x.mockSel : []).map(String).filter((v) => /^[sm]:[A-Za-z0-9_-]{1,80}$/.test(v)).slice(0, 8),
+    tagline: clean(x.tagline, 140),
+    // pin: a Take (users/{uid}/takes/{id}) pinned to the top of the page.
+    pin: /^[A-Za-z0-9_-]{1,60}$/.test(String(x.pin || "")) ? String(x.pin) : "",
+  };
+}
+
+// A creator's color theme (users/{uid}.creatorTheme — user, 2026-12-11):
+// { base, corner } #hex, or null for none. Their name's hover card and the
+// default colors of their Plus → Creator graphics.
+const HEX = /^#[0-9a-f]{6}$/i;
+function themeOf(t) {
+  if (!t || !HEX.test(t.base || "") || !HEX.test(t.corner || "")) return null;
+  return { base: t.base.toLowerCase(), corner: t.corner.toLowerCase() };
 }
 
 // Save it (the setup prompt and Profile → Creator profile). Any field left
@@ -453,6 +492,11 @@ async function saveOwnProfile(db, body, user) {
       if (!shirt.name || !shirt.line1 || !shirt.city || !/^[A-Z]{2}$/.test(shirt.state) || !/^\d{5}(-\d{4})?$/.test(shirt.zip)) throw userError(400, "Fill in your name and full US address for the shirt (2-letter state, 5-digit ZIP).");
       Object.assign(recPatch, { shirt, shirtAt: now });
     }
+  }
+  if ("theme" in body) userPatch.creatorTheme = themeOf(body.theme);
+  if (body.page && typeof body.page === "object") {
+    pub.page = pageOf(body.page);
+    userPatch.creatorPage = pub.page.on;
   }
   if (body.done) { userPatch.creatorSetupAt = now; recPatch.setupAt = now; }
   if (Object.keys(userPatch).length) await userRef.set(userPatch, { merge: true });

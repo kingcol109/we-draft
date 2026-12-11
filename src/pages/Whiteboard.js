@@ -28,7 +28,11 @@
 // shows the user's own grade (users/{uid}/evaluations); a school name that
 // won't fit falls back to its short name (schools/{School}.Short). The bank
 // sorts by grade (then last name) or A–Z, and "Add graded" places every
-// graded player in it at his grade's round, best grade first.
+// graded player in it at his grade's round, best grade first. "Update
+// from grades" (the hero) does it for the whole board: every graded player,
+// placed or not, moves to his grade's round, Round 1 ordered Early / Middle
+// / Late 1st (fitToGrades). Dragging a placed player shows a "back to the
+// Player Bank" bar at the bottom of the screen (BankZone) to drop him on.
 //
 // Clearing: "Clear board" empties every round (and every star/flag);
 // each position group's ✕ / "Clear {POS}" empties just that group. Both
@@ -69,6 +73,8 @@ const SITE_INK = "#0b1220";
 const SITE_BORDER = "#e6e9ef";
 const SITE_BG = "#f5f7fb";
 const FLAG_RED = "#d32f2f";
+// The drop zone that floats at the bottom while a placed player is dragged.
+const BANK_ZONE = "bank::zone";
 
 const POSITIONS = ["QB","RB","WR","TE","OL","DL","EDGE","LB","DB"];
 const ROUNDS = ["ROUND 1","ROUND 2","ROUND 3","ROUND 4","ROUND 5","ROUND 6","ROUND 7","UDFA"];
@@ -85,8 +91,11 @@ const POS_COLORS = {
 // What a drag is over: whatever is under the pointer (a card first, then
 // its round), else the nearest by center. Center-only picked a nearby
 // round's card over an empty, full-width round right under the pointer.
+// The floating "back to the bank" zone sits over the board, so it wins.
 const collision = (args) => {
   const hits = pointerWithin(args);
+  const zone = hits.find((h) => h.id === BANK_ZONE);
+  if (zone) return [zone];
   if (hits.length) return [hits.find((h) => !String(h.id).includes("::")) || hits[0]];
   return closestCenter(args);
 };
@@ -573,6 +582,50 @@ export default function Whiteboard() {
     setIsDirty(true);
   };
 
+  // "Update from grades": every graded player — on the board or in the
+  // bank — goes to his grade's round. Within a round the graded players
+  // come first by grade (Early, Middle, Late 1st), keeping the order they
+  // already had among the same grade (newcomers after, by last name); the
+  // round's ungraded / Watchlist players follow in their current order.
+  // Stars and flags stay.
+  const fitToGrades = () => {
+    if (locked || !board) return;
+    const roundIdx = (r) => ROUNDS.indexOf(r);
+    const graded = allPlayers.filter((p) => POSITIONS.includes(groupOf(p)) && ROUND_FOR_GRADE[grades[p.id]]);
+    if (!graded.length) { window.alert("You haven't graded anyone in this class yet. Grades come from your evaluations."); return; }
+    const before = Object.fromEntries(ROUNDS.map((r) => [r, bigLists[r] || []]));
+    const order = Object.fromEntries(ROUNDS.map((r) => [r, []]));
+    const placedAt = new Map();
+    ROUNDS.forEach((r) => before[r].forEach((id, i) => placedAt.set(id, [roundIdx(r), i])));
+    const target = new Map(graded.map((p) => [p.id, ROUND_FOR_GRADE[grades[p.id]]]));
+    let moved = 0;
+    graded.forEach((p) => { if (roundOf[p.id] !== target.get(p.id)) moved += 1; });
+    ROUNDS.forEach((r) => {
+      const inRound = graded.filter((p) => target.get(p.id) === r).sort((a, b) => {
+        const g = gradeRank(grades[a.id]) - gradeRank(grades[b.id]);
+        if (g) return g;
+        const pa = placedAt.get(a.id), pb = placedAt.get(b.id);
+        if (pa && pb) return pa[0] - pb[0] || pa[1] - pb[1];
+        if (pa || pb) return pa ? -1 : 1;
+        return alphaSort(a, b);
+      }).map((p) => p.id);
+      const rest = before[r].filter((id) => !target.has(id));
+      order[r] = [...inRound, ...rest];
+    });
+    const sameOrder = ROUNDS.every((r) => order[r].length === before[r].length && order[r].every((id, i) => id === before[r][i]));
+    if (sameOrder) { window.alert("Your board already matches your grades."); return; }
+    if (!window.confirm(`Update your ${selectedClass} board from your grades?\n\n${graded.length} graded player${graded.length === 1 ? "" : "s"} go to the round you graded them (${moved} change round), from your board and the Player Bank. Round 1 is ordered Early, Middle, then Late 1st; players with the same grade keep the order you had them in. Ungraded and Watchlist players stay where they are, after the graded ones.\n\nYou can undo this; nothing is saved until you press Save.`)) return;
+    rememberForUndo("Board updated from your grades");
+    const updated = emptyBoard();
+    ROUNDS.forEach((r) => order[r].forEach((id) => {
+      const pos = groupOf(playerById.get(id));
+      if (updated[r][pos]) updated[r][pos].push(id);
+    }));
+    setBoard(updated);
+    setBigOrder(order);
+    setIsDirty(true);
+  };
+
   // A tap on a chip's handle: the round menu, just under it (above it when
   // there's no room below).
   const openRoundMenu = (id, el) => setRoundMenu({ id, el, ...placeMenu(el) });
@@ -749,6 +802,8 @@ export default function Whiteboard() {
     .wb-btn-ghost:hover:not(:disabled) { background: rgba(255,255,255,0.24); }
     .wb-btn-share { background: #fff; color: ${SITE_BLUE}; box-shadow: 0 6px 18px rgba(0,0,0,0.25); flex: 1.3; }
     .wb-btn-share:hover:not(:disabled) { background: #fff8e9; }
+    .wb-btn-fit { flex: none; width: 100%; min-height: 44px; padding: 10px 18px; font-size: 14px; background: rgba(246,162,29,0.14); color: #ffd68a; border-color: rgba(246,162,29,0.6); }
+    .wb-btn-fit:hover:not(:disabled) { background: rgba(246,162,29,0.26); }
     .wb-btn-save { box-shadow: 0 6px 18px rgba(0,0,0,0.2); }
     .wb-locked {
       display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 7px 14px; border-radius: 999px;
@@ -904,12 +959,16 @@ export default function Whiteboard() {
     .wb-player-sub { display: flex; align-items: center; gap: 5px; margin-top: 3px; min-width: 0; }
     .wb-player-school { font-size: 11px; color: #8a93a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
+    /* Arial: the page font sits low in a box (big ascent), so the grade
+       looked off-center; Arial's metrics center it. No letter-spacing (its
+       trailing space pushed the text off-center sideways). */
     .wb-grade {
-      flex-shrink: 0; width: 38px; height: 34px; border-radius: 8px; border: 1.5px solid transparent; color: #fff;
-      display: inline-flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;
+      flex-shrink: 0; width: 38px; height: 34px; box-sizing: border-box; border-radius: 8px; border: 1.5px solid transparent; color: #fff;
+      display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1;
+      font-family: Arial, Helvetica, sans-serif; text-align: center;
     }
-    .wb-grade b { font-size: 13px; font-weight: 900; letter-spacing: -0.02em; }
-    .wb-grade small { font-size: 6.5px; font-weight: 900; letter-spacing: 0.06em; opacity: 0.9; margin-bottom: 2px; }
+    .wb-grade b { display: block; font-size: 13px; font-weight: 900; line-height: 1; letter-spacing: 0; }
+    .wb-grade small { display: block; font-size: 6.5px; font-weight: 900; line-height: 1; letter-spacing: 0; opacity: 0.9; }
     .wb-grade-sm { width: auto; height: 17px; padding: 0 5px; border-radius: 5px; border-width: 1px; }
     .wb-grade-sm b { font-size: 10px; }
     .wb-grade-none { background: transparent; border: 1.5px dashed ${SITE_BORDER}; color: #c3c9d3; font-size: 13px; font-weight: 800; }
@@ -975,6 +1034,15 @@ export default function Whiteboard() {
     }
     .wb-bottom-bar .wb-btn { flex: 0 0 auto; padding: 8px 16px; font-size: 13px; }
     .wb-bottom-msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .wb-bank-zone {
+      position: fixed; left: 0; right: 0; margin: 0 auto; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 950;
+      display: flex; align-items: center; justify-content: center; gap: 10px; width: min(560px, calc(100vw - 24px)); min-height: 64px;
+      padding: 12px 20px; box-sizing: border-box; border-radius: 16px; border: 2px dashed rgba(255,255,255,0.55);
+      background: ${SITE_INK}; color: #fff; font-size: 15px; font-weight: 900; box-shadow: 0 12px 32px rgba(11,18,32,0.4);
+      opacity: 0; pointer-events: none; transition: opacity 0.18s ease, background 0.12s ease;
+    }
+    .wb-bank-zone.show { opacity: 1; }
+    .wb-bank-zone.over { background: ${FLAG_RED}; border-color: #fff; }
 
     .wb-state-page { padding: 100px 24px; text-align: center; }
     .wb-state-card { max-width: 420px; margin: 0 auto; background: #fff; border-radius: 16px; border: 1px solid ${SITE_BORDER}; padding: 36px 28px; box-shadow: 0 1px 3px rgba(11,18,32,0.06); }
@@ -1087,6 +1155,12 @@ export default function Whiteboard() {
                   </button>
                 )}
               </div>
+              {!locked && (
+                <button className="wb-btn wb-btn-fit" onClick={fitToGrades} disabled={!Object.keys(grades).length} title="Put every graded player in the round you graded him, Round 1 ordered Early / Middle / Late 1st">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7" /><path d="M21 4v5h-5" /></svg>
+                  Update from grades
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1313,6 +1387,7 @@ export default function Whiteboard() {
               </div>
             </>
           )}
+          <BankZone show={!!activeId && !!roundOf[activeId]} />
         </DndContext>
       </div>
 
@@ -1369,6 +1444,21 @@ export default function Whiteboard() {
           <button className="wb-btn wb-btn-save dirty" onClick={handleSave} disabled={saving}>{saving ? "Saving…" : "Save"}</button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+// While a placed player is dragged, a bar at the bottom of the screen:
+// drop him on it to send him back to the Player Bank (the bank itself sits
+// below every round). Always mounted, in place and just invisible, so
+// dnd-kit measures it when the drag starts — and centered without a
+// transform, which dnd-kit takes back out when it measures.
+function BankZone({ show }) {
+  const { setNodeRef, isOver } = useDroppable({ id: BANK_ZONE });
+  return (
+    <div ref={setNodeRef} className={`wb-bank-zone${show ? " show" : ""}${isOver ? " over" : ""}`} aria-hidden={!show}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="M19 12l-7 7-7-7" /></svg>
+      {isOver ? "Release to send back to the Player Bank" : "Drop here to send back to the Player Bank"}
     </div>
   );
 }

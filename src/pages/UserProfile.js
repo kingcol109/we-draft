@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } fro
 import UserAvatar from "../components/UserAvatar";
 import AvatarPicker from "../components/AvatarPicker";
 import { useAuth } from "../context/AuthContext";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { wePickHref } from "../utils/wePickRoutes";
 import {
   doc,
@@ -49,9 +49,17 @@ const MyDraftClass = lazy(() => import("./MyDraftClass"));
 
 // The profile hub's tabs (?tab=…, Feed by default): [key, label, phone label].
 const HUB_TABS = [
-  ["feed", "Feed"], ["following", "Following"], ["boards", "Boards"], ["binder", "My Binder"], ["draftclass", "My Draft Class"],
-  ["sim", "Draft Sim"], ["wepick", "We-Pick"], ["friends", "Friends"], ["messages", "Messages"], ["store", "Store"], ["settings", "Settings"],
+  ["messages", "Messages"], ["boards", "Boards"], ["binder", "My Binder"], ["games", "Games"],
+  ["store", "Store"], ["settings", "Settings"],
 ];
+// Messages (user, 2026-12-11): Messages, Friends, Feed and Following as its
+// subheadings (?tab=messages&sub=…). Old ?tab=friends / feed / following
+// links land on the matching one.
+const SOCIAL = [["messages", "Messages"], ["friends", "Friends"], ["feed", "Feed"], ["following", "Following"]];
+// Games (user, 2026-12-11): My Draft Class, Draft Sim and We-Pick as its
+// subheadings (?tab=games&game=…). Old ?tab=draftclass / sim / wepick links
+// land on the matching one.
+const GAMES = [["draftclass", "My Draft Class"], ["sim", "Draft Sim"], ["wepick", "We-Pick"]];
 // The Beta tab's entries — shown to Sim Beta users and admins.
 const BETA_ITEMS = [
   { to: "/sim", icon: "🎮", title: "Football Sim", blurb: "Call plays against live defenses and run full drives in the Football Simulation Lab." },
@@ -143,17 +151,28 @@ export default function UserProfile() {
   const [showRequest, setShowRequest] = useState(false);
   const [showIssue, setShowIssue] = useState(false);
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   // Beta testers (and admins) get a Beta tab, just ahead of Settings.
   const hasBeta = simBeta || role === "admin";
   // My Binder: We-Draft Plus members only (utils/printLayouts.js canUseBinder).
   // Plus: right after Feed — the one place We-Draft+ is pitched (preview
   // accounts only until memberships are released, utils/membership.js).
   const showPlus = membershipsOpen(user?.uid);
+  // Creators (and admins): a Creator Studio button (by the name) that opens
+  // We-Draft+ → Creator (user, 2026-12-11).
+  const showCreator = isCreator(authProfile) || role === "admin";
   const tabs = HUB_TABS.slice(0, 1).concat(showPlus ? [["plus", "Plus"]] : [], HUB_TABS.slice(1, -1))
     .filter(([k]) => k !== "binder" || canUseBinder(user?.uid, authProfile))
     .concat(hasBeta ? [["beta", "Beta"]] : [], [HUB_TABS[HUB_TABS.length - 1]])
     .concat(role === "writer" ? [["articles", "My Articles"]] : []);
-  const tab = tabs.some(([k]) => k === params.get("tab")) ? params.get("tab") : "feed";
+  const rawTab = params.get("tab");
+  const oldGame = GAMES.some(([k]) => k === rawTab) ? rawTab : "";
+  const oldSocial = rawTab !== "messages" && SOCIAL.some(([k]) => k === rawTab) ? rawTab : "";
+  const tab = oldGame ? "games" : oldSocial ? "messages" : tabs.some(([k]) => k === rawTab) ? rawTab : "messages";
+  const game = oldGame || (GAMES.some(([k]) => k === params.get("game")) ? params.get("game") : "draftclass");
+  const openGame = (k) => setParams({ tab: "games", game: k }, { replace: true });
+  const sub = oldSocial || (SOCIAL.some(([k]) => k === params.get("sub")) ? params.get("sub") : "messages");
+  const openSub = (k) => setParams(k === "messages" ? {} : { tab: "messages", sub: k }, { replace: true });
   // Phones: the tab strip scrolls sideways — keep the open tab in view (a
   // link to ?tab=messages lands with Messages showing, not off to the right).
   const tabsEl = useRef(null);
@@ -165,10 +184,12 @@ export default function UserProfile() {
   }, []);
   const tabsRef = useCallback((el) => { tabsEl.current = el; if (el) showTab(el, tab); }, [tab, showTab]);
   useEffect(() => { showTab(tabsEl.current, tab); }, [tab, showTab]);
-  const openTab = (k) => setParams(k === "feed" ? {} : { tab: k }, { replace: true });
+  const openTab = (k) => {
+    setParams(k === "messages" ? {} : { tab: k }, { replace: true });
+  };
   const [simView, setSimView] = useState("profile");
   const [branding, setBranding] = useState({});
-  useEffect(() => { if (tab === "sim") fetchNflBranding().then(setBranding).catch(() => {}); }, [tab]);
+  useEffect(() => { if (tab === "games" && game === "sim") fetchNflBranding().then(setBranding).catch(() => {}); }, [tab, game]);
   // New feed items since the last visit (utils/profileFeed.js) — the Feed tab's badge.
   const [feedNew, setFeedNew] = useState(0);
   useEffect(() => {
@@ -369,20 +390,38 @@ export default function UserProfile() {
   const lazyTab = (el) => <Suspense fallback={<LoadingSpinner size={32} minHeight="30vh" />}>{el}</Suspense>;
 
   let body = null;
-  if (tab === "feed") body = <FeedTab uid={user.uid} isMobile={isMobile} onSeen={() => setFeedNew(0)} />;
+  // Subheadings under a tab (Messages, Games): a row of pills.
+  const subNav = (label, items, value, onPick, badges = {}) => (
+    <div role="tablist" aria-label={label} style={{ display: "flex", gap: 8, marginBottom: 16, overflowX: "auto", scrollbarWidth: "none" }}>
+      {items.map(([k, l]) => {
+        const on = value === k;
+        return (
+          <button key={k} role="tab" aria-selected={on} onClick={() => onPick(k)}
+            style={{ flexShrink: 0, border: `2px solid ${on ? "#0b2545" : "#d5deea"}`, background: on ? "#0b2545" : "#fff", color: on ? "#fff" : "#0b2545", borderRadius: 999, padding: "7px 16px", fontSize: 12, fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit" }}>
+            {l}{badges[k] ? badge(badges[k]) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+  if (tab === "messages") {
+    const inner = sub === "feed" ? <FeedTab uid={user.uid} isMobile={isMobile} onSeen={() => setFeedNew(0)} />
+      : sub === "following" ? <FollowingTab uid={user.uid} isMobile={isMobile} />
+      : sub === "friends" ? <div style={{ ...card, padding: isMobile ? 14 : 22 }}><FriendsPanel isMobile={isMobile} /></div>
+      : <MessagesTab uid={user.uid} isMobile={isMobile} onSeen={() => setUnreadMessages(0)} />;
+    body = <>{subNav("Messages", SOCIAL, sub, openSub, { messages: unreadMessages, friends: pendingFriendRequests, feed: feedNew })}{inner}</>;
+  }
   else if (tab === "plus") body = <PlusTab uid={user.uid} profile={authProfile} isMobile={isMobile} />;
-  else if (tab === "following") body = <FollowingTab uid={user.uid} isMobile={isMobile} />;
   else if (tab === "boards") body = <BoardsTab uid={user.uid} isMobile={isMobile} />;
   else if (tab === "binder") body = <MyBinderTab uid={user.uid} isMobile={isMobile} />;
-  else if (tab === "draftclass") body = lazyTab(<MyDraftClass embedded />);
-  else if (tab === "wepick") body = <WePickTab uid={user.uid} />;
-  else if (tab === "friends") body = <div style={{ ...card, padding: isMobile ? 14 : 22 }}><FriendsPanel isMobile={isMobile} /></div>;
-  else if (tab === "messages") body = <MessagesTab uid={user.uid} isMobile={isMobile} onSeen={() => setUnreadMessages(0)} />;
   else if (tab === "store") body = <StoreTab isMobile={isMobile} />;
   else if (tab === "articles") body = lazyTab(<ArticlesManager />);
-  else if (tab === "sim") {
-    // The Draft Sim page's own Sim Profile and saved drafts, on its dark panel.
-    body = (
+  else if (tab === "games") {
+    let inner;
+    if (game === "draftclass") inner = lazyTab(<MyDraftClass embedded />);
+    else if (game === "wepick") inner = <WePickTab uid={user.uid} />;
+    else inner = (
+      // The Draft Sim page's own Sim Profile and saved drafts, on its dark panel.
       <div style={{ background: "#070d18", borderRadius: 16, padding: isMobile ? 12 : 18 }}>
         <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 14 }}>
           {SIM_VIEWS.map(([k, label]) => (
@@ -393,6 +432,7 @@ export default function UserProfile() {
         {lazyTab(simView === "drafts" ? <SavedSims branding={branding} isMobile={isMobile} /> : <SimProfile branding={branding} names={names} isMobile={isMobile} />)}
       </div>
     );
+    body = <>{subNav("Games", GAMES, game, openGame)}{inner}</>;
   } else if (tab === "beta") {
     // Everything behind Sim Beta access (users/{uid}.simBeta, granted from
     // AdminPanel.js's Users table) — see SimRoute.js's canUseSim.
@@ -454,15 +494,15 @@ export default function UserProfile() {
               person's name appears (We-Pick, evaluations, comments/picks)
               via the hover card in VerifiedNameBadge.js, which reads these
               same three fields. */}
-          {/* Creators (user, 2026-12-10): their whole creator profile —
-              display name, creator name, picture, all five socials, shirt —
-              in one place (CreatorSetupForm; keeps /creators in step). */}
+          {/* Creators: socials, color scheme and shirt (CreatorSetupForm).
+              Name and picture are their normal username and profile
+              picture, set above like everyone's (user, 2026-12-11). */}
           {isCreator(authProfile) && (
             <div style={{ marginBottom: "18px" }}>
               <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.1em", color: BLUE, marginBottom: "8px" }}>
-                Creator Profile
+                Creator: socials &amp; colors
               </div>
-              <CreatorSetupForm showUsername={false} />
+              <CreatorSetupForm />
             </div>
           )}
           {verified && !isCreator(authProfile) && (
@@ -550,6 +590,9 @@ export default function UserProfile() {
             </div>
             <div style={{ marginTop: 4, fontSize: 13, fontWeight: 700, color: "rgba(255,255,255,.75)", fontFamily: "Arial, sans-serif", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user.email}</div>
           </div>
+          {showCreator && (
+            <button onClick={() => navigate("/plus?mode=creator")} style={{ flexShrink: 0, background: "rgba(246,162,29,.14)", color: GOLD, border: `2px solid ${GOLD}`, borderRadius: 999, padding: "6px 14px", fontWeight: 900, fontSize: 11, letterSpacing: "0.08em", cursor: "pointer", whiteSpace: "nowrap" }}>CREATOR STUDIO</button>
+          )}
           {role === "admin" && (
             <button onClick={() => { window.location.href = "/admin"; }} style={{ flexShrink: 0, background: GOLD, color: "#0b2545", border: "none", borderRadius: 999, padding: "8px 14px", fontWeight: 900, fontSize: 11, letterSpacing: "0.08em", cursor: "pointer" }}>ADMIN</button>
           )}
@@ -566,9 +609,7 @@ export default function UserProfile() {
             return (
               <button key={k} role="tab" data-tab={k} aria-selected={on} onClick={() => openTab(k)} style={{ flexShrink: 0, background: "none", border: "none", borderBottom: `3px solid ${on ? GOLD : "transparent"}`, padding: "10px 0 9px", color: on ? "#fff" : "rgba(255,255,255,.65)", fontSize: 13, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit" }}>
                 {label}
-                {k === "feed" && badge(feedNew)}
-                {k === "friends" && badge(pendingFriendRequests)}
-                {k === "messages" && badge(unreadMessages)}
+                {k === "messages" && badge((unreadMessages || 0) + (pendingFriendRequests || 0) + (feedNew || 0))}
               </button>
             );
           })}

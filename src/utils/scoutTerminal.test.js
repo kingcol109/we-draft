@@ -1,6 +1,6 @@
 import {
   boardSpot, draftClassForRow, gameNoteId, keyForCfbd, cfbdIdOfKey, isCfbdKey, loadBoard, mergeGameNotes,
-  placeOnBoard, roundForGrade, gamesFromEspnLog, espnLogSeasons, communitySummary, toggleInList, moveInList, gameLine, moveInGroup, moveInBig, roundOrder, searchUniverse, statSummary, wdPosition, wordCount, BOARD_ROUNDS, BOARD_POSITIONS,
+  placeOnBoard, roundForGrade, gamesFromEspnLog, espnLogSeasons, communitySummary, toggleInList, moveInList, gameLine, moveInGroup, moveInBig, fitToGrades, roundOrder, searchUniverse, statSummary, wdPosition, wordCount, BOARD_ROUNDS, BOARD_POSITIONS,
 } from "./scoutTerminal";
 
 jest.mock("../firebase", () => ({ db: {} }));
@@ -192,6 +192,21 @@ describe("drag moves", () => {
     const b = moveInBig(start(), "w2", "WR", "ROUND 1", 0);
     expect(roundOrder(b, "ROUND 1")).toEqual(["w2", "q1", "w1"]);
     expect(b.board["ROUND 1"].WR).toEqual(["w2", "w1"]);
+  });
+  test("fitToGrades puts graded players in their round, best grade first", () => {
+    const grades = { w2: "Early First Round", w1: "Late First Round", w3: "Middle First Round", q1: "Third Round", r1: "Early First Round", d1: "Watchlist" };
+    const players = [
+      { key: "w1", pos: "WR", wd: true }, { key: "w2", pos: "WR", wd: true }, { key: "w3", pos: "WR", wd: true }, { key: "q1", pos: "QB", wd: true },
+      { key: "r1", pos: "RB", first: "A", last: "Zed", wd: true }, { key: "d1", pos: "CB", wd: true },
+    ];
+    const fit = fitToGrades(start(), players, (k) => grades[k] || "");
+    expect(fit.graded).toBe(5);
+    expect(roundOrder(fit.board, "ROUND 1")).toEqual(["w2", "r1", "w3", "w1"]);
+    expect(fit.board.board["ROUND 1"].WR).toEqual(["w2", "w3", "w1"]);
+    expect(roundOrder(fit.board, "ROUND 3")).toEqual(["q1"]);
+    expect(boardSpot(fit.board, "d1")).toBeNull();
+    expect(fit.moved).toBe(3);
+    expect(fitToGrades(fit.board, players, (k) => grades[k] || "").same).toBe(true);
   });
   test("moveInBig into another round", () => {
     const b = moveInBig(start(), "q1", "QB", "ROUND 2", 0);

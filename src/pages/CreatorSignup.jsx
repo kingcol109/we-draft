@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { useAuth } from "../context/AuthContext";
-import { viewCreatorLink, claimCreatorLink, CREATOR_PLUS_LABEL } from "../utils/creators";
+import { viewCreatorLink, claimCreatorLink } from "../utils/creators";
 import CreatorSetupForm from "../components/CreatorSetupForm";
 import LoadingSpinner from "../components/LoadingSpinner";
 
@@ -42,7 +42,7 @@ export default function CreatorSignup() {
   }, [authReady, user, profile, link, code, patchProfile]);
 
   const perks = [
-    ["We-Draft+ free", `Every We-Draft+ tool through ${CREATOR_PLUS_LABEL}. No card.`],
+    ["We-Draft+ free", "Every We-Draft+ tool, free. No card."],
     ["Verified", "The verified badge next to your name across the site."],
     ["Your socials", "Your channels on a card wherever your name shows."],
     ["Draft Creators", "A spot on our creators page."],
@@ -92,13 +92,13 @@ export default function CreatorSignup() {
             <p style={{ fontSize: 14, color: "#526077", lineHeight: 1.5 }}>Change any of it whenever you want in your Profile.</p>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <Link to="/profile" style={{ ...btn(true), textDecoration: "none" }}>Go to your profile</Link>
-              <Link to="/creators" style={{ ...btn(false), textDecoration: "none" }}>See Draft Creators</Link>
+              <a href="/plus" style={{ ...btn(false), textDecoration: "none" }}>Open We-Draft+</a>
             </div>
           </div>
         ) : (
           <>
             <div style={{ fontWeight: 900, fontSize: 18, color: NAVY, marginBottom: 4 }}>Set up your creator profile</div>
-            <p style={{ fontSize: 14, color: "#526077", margin: "0 0 16px", lineHeight: 1.5 }}>We-Draft+ is on through {CREATOR_PLUS_LABEL}. Add how you want to show up on the site.</p>
+            <p style={{ fontSize: 14, color: "#526077", margin: "0 0 16px", lineHeight: 1.5 }}>Your free We-Draft+ is on. Add your socials and colors.</p>
             <CreatorSetupForm setup onDone={() => setDone(true)} />
           </>
         )}

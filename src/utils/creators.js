@@ -2,19 +2,39 @@
 // (server/creators.js via api/creators.js).
 //
 // Draft content creators get a personal pitch link (/creators/join/CODE,
-// pages/CreatorPitch.jsx). Accepting preloads their account: We-Draft+
-// free through July 31, 2027, verified + socials, their channel picture,
-// a spot on /creators (pages/Creators.jsx). Admin → Creators tracks it all.
+// pages/CreatorPitch.jsx). Accepting preloads their account: free
+// We-Draft+, verified + socials.
+// Admin → Creators tracks it all.
 import { doc, getDoc } from "firebase/firestore";
 import { db, auth } from "../firebase";
 
-// Free We-Draft+ for creators runs through July 31, 2027 (keep in step
-// with PLUS_THROUGH_MS in server/creators.js).
-export const CREATOR_PLUS_THROUGH = Date.UTC(2027, 7, 1, 3, 59, 59); // July 31 11:59:59 PM EDT
-export const CREATOR_PLUS_LABEL = "July 31, 2027";
+// Free We-Draft+ for creators: theirs for as long as they're creators
+// (utils/plus.js ownPlus — user, 2026-12-11). Never shown with a date; just
+// "free We-Draft+". (server/creators.js still sets users.plusUntil to
+// PLUS_THROUGH_MS at signup — harmless; the creator flag is what counts.)
+export const CREATOR_PLUS_THROUGH = Date.UTC(2027, 7, 1, 3, 59, 59);
 export const SHIRT_SIZES = ["S", "M", "L", "XL", "2XL", "3XL"];
 
 export const isCreator = (profile) => profile?.creator === true;
+
+// A creator's color theme (users/{uid}.creatorTheme { base, corner } —
+// user, 2026-12-11): set in the creator setup form; their name's hover card
+// and the default colors of their Plus → Creator graphics. null = none.
+const HEX = /^#[0-9a-f]{6}$/i;
+export const creatorThemeOf = (profileOrUser) => {
+  const t = profileOrUser?.creatorTheme;
+  return t && HEX.test(t.base || "") && HEX.test(t.corner || "") ? t : null;
+};
+export const CREATOR_THEMES = [
+  { label: "We-Draft.com", base: "#0a3a6e", corner: "#f6a21d" },
+  { label: "Midnight", base: "#15171c", corner: "#60a5fa" },
+  { label: "Crimson", base: "#5b0f16", corner: "#f6a21d" },
+  { label: "Forest", base: "#0b4a2c", corner: "#a3e635" },
+  { label: "Royal", base: "#2f1d69", corner: "#f6a21d" },
+  { label: "Teal", base: "#0f3d3a", corner: "#2dd4bf" },
+  { label: "Ember", base: "#1c1f26", corner: "#f97316" },
+  { label: "Pink", base: "#15171c", corner: "#e93d82" },
+];
 
 // Where each social handle goes.
 export const SOCIAL_LINKS = [

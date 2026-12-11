@@ -21,7 +21,8 @@
 // text that doesn't fit ends in "…" rather than just stopping.
 // Images are plain <img>s; ShareTextButton inlines them before the capture.
 import { forwardRef } from "react";
-import { STORY_W, STORY_H, teamTheme, Footer, fitSize } from "./draftSim/SimShareCards";
+import { STORY_W, STORY_H, teamTheme, fitSize } from "./draftSim/SimShareCards";
+import siteLogo from "../assets/Logo2.png";
 
 const BODY = "Arial, Helvetica, sans-serif";
 const HEAVY = "'Arial Black', Arial, sans-serif";
@@ -48,6 +49,35 @@ const excerptOf = (evaluation, max) => cutText(String(evaluation || "").split("\
 // the width, or all of it when the other column is empty.
 const TAG_CHARS = { half: 24, full: 52 };
 
+// The bottom bar: "FULL REPORT ON" and the We-Draft.com logo — no long
+// address (user, 2026-12-11). Same height as the sim cards' footer.
+function EvalFooter({ theme }) {
+  return (
+    <div style={{ position: "relative", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 14, padding: "18px 36px", background: "rgba(4,8,16,0.9)", borderTop: `4px solid ${theme.footer}` }}>
+      <span style={{ fontSize: 22, letterSpacing: "0.06em", lineHeight: 1, paddingTop: 2 }}>FULL REPORT ON</span>
+      <img src={siteLogo} alt="We-Draft.com" style={{ width: 200, height: 36, objectFit: "contain", objectPosition: "left center", flexShrink: 0 }} />
+    </div>
+  );
+}
+
+// How much of the written evaluation fits under the rest of the card: whole
+// lines, and about how many characters they hold. (Plus → Creator uses it to
+// say when the evaluation will be cut off.)
+export function quoteRoomOf({ strengths = [], weaknesses = [], grade, by, layout = "" }) {
+  const creator = layout === "creator";
+  const lineH = creator ? 22 * 1.4 : H.line;
+  const perLine = creator ? 48 : CHARS_PER_LINE;
+  const tagRows = Math.max(strengths.slice(0, MAX_TAGS).length, weaknesses.slice(0, MAX_TAGS).length);
+  const room = STORY_H - H.header - H.pad - H.footer - 8
+    - (grade || by ? H.grade + H.gap : 0)
+    - (tagRows ? H.tagHead + tagRows * H.tag + (tagRows - 1) * H.tagGap + H.gap : 0)
+    - H.quotePad;
+  const lines = Math.max(0, Math.floor(room / lineH));
+  return { lines, chars: lines * perLine };
+}
+// The evaluation as the card would show it, before cutting.
+export const quoteTextOf = (evaluation) => String(evaluation || "").split("\n").map((l) => l.trim().replace(/^[•\-*]\s+/, "")).filter(Boolean).join(" ");
+
 // player: { First, Last, Position, School }; facts: "WR · Ohio State · 2027";
 // size: "6'3\" · 205 lbs"; badge: the pill's words; grade: { short, bg,
 // border }, gradeTitle ("MY GRADE") and gradeLabel ("Early First Round");
@@ -60,8 +90,15 @@ const PlayerEvalGraphic = forwardRef(function PlayerEvalGraphic({
   player, facts, size, badge = "MY SCOUTING REPORT", grade, gradeTitle = "MY GRADE", gradeLabel,
   byTitle = "SCOUTED BY", by, strengths = [], weaknesses = [], evaluation, ranks = [],
   color1, color2, logo, headshot, site,
+  // layout "creator" (Plus → Creator → Graphics; user, 2026-12-11): the
+  // logo + facts line under the name (above height / weight), bigger, and
+  // the quote and tags bigger in a sans-serif. textColor: the facts line,
+  // the quote mark and "scouted by" (default: the school's kicker color).
+  layout = "", textColor = "",
 }, ref) {
-  const theme = teamTheme({ Color1: color1, Color2: color2 });
+  const creator = layout === "creator";
+  const theme0 = teamTheme({ Color1: color1, Color2: color2 });
+  const theme = textColor ? { ...theme0, kicker: textColor } : theme0;
   const first = String(player.First || "").toUpperCase();
   const last = String(player.Last || "").toUpperCase();
   // The name's column: the frame less the padding and the headshot's side.
@@ -70,20 +107,15 @@ const PlayerEvalGraphic = forwardRef(function PlayerEvalGraphic({
   const s = strengths.slice(0, MAX_TAGS);
   const w = weaknesses.slice(0, MAX_TAGS);
   // The quote gets whole lines in what's left — "…" where it stops.
-  const tagRows = Math.max(s.length, w.length);
-  const quoteRoom = STORY_H - H.header - H.pad - H.footer - 8
-    - (grade || by ? H.grade + H.gap : 0)
-    - (tagRows ? H.tagHead + tagRows * H.tag + (tagRows - 1) * H.tagGap + H.gap : 0)
-    - H.quotePad;
-  const quoteLines = Math.floor(quoteRoom / H.line);
-  const excerpt = ranks.length ? "" : excerptOf(evaluation, quoteLines * CHARS_PER_LINE);
+  const { lines: quoteLines, chars: quoteChars } = quoteRoomOf({ strengths, weaknesses, grade, by, layout });
+  const excerpt = ranks.length ? "" : excerptOf(evaluation, quoteChars);
   const tagChars = s.length && w.length ? TAG_CHARS.half : TAG_CHARS.full;
   const tagCol = (title, items, ok) => (
     <div style={{ flex: 1, minWidth: 0 }}>
       <div style={{ fontSize: 14, letterSpacing: "0.16em", color: ok ? "#7ee28b" : "#ff9b94", marginBottom: 8 }}>{title}</div>
       <div style={{ display: "flex", flexDirection: "column", gap: H.tagGap }}>
         {items.map((t) => (
-          <div key={t} style={{ height: H.tag, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "0 12px", fontFamily: BODY, fontWeight: 800, fontSize: 16, minWidth: 0 }}>
+          <div key={t} style={{ height: H.tag, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "0 12px", fontFamily: BODY, fontWeight: 800, fontSize: creator ? 18 : 16, minWidth: 0 }}>
             <span style={{ color: ok ? "#3fb950" : "#f85149", flexShrink: 0, fontFamily: HEAVY }}>{ok ? "✓" : "✕"}</span>
             <span style={{ ...clip, textTransform: "uppercase", letterSpacing: "0.02em" }}>{cutText(String(t), tagChars)}</span>
           </div>
@@ -101,12 +133,20 @@ const PlayerEvalGraphic = forwardRef(function PlayerEvalGraphic({
         {headshot && <img src={headshot} alt="" style={{ position: "absolute", right: 0, bottom: 0, height: 300, width: 320, objectFit: "contain", objectPosition: "bottom right", filter: "drop-shadow(0 10px 24px rgba(0,0,0,0.45))" }} />}
         <div style={{ position: "relative", width: nameW }}>
           <span style={{ display: "inline-block", background: theme.pillBg, color: theme.pillInk, borderRadius: 999, padding: "9px 20px", fontSize: fitSize(badge, 21, 470, 15), letterSpacing: "0.06em", whiteSpace: "nowrap", boxShadow: "0 6px 16px rgba(0,0,0,0.3)" }}>{badge}</span>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 20 }}>
-            {logo && <img src={logo} alt="" style={{ width: 40, height: 40, objectFit: "contain", flexShrink: 0 }} />}
-            {facts && <div style={{ fontSize: 17, letterSpacing: "0.04em", color: theme.kicker, ...clip }}>{facts.toUpperCase()}</div>}
-          </div>
-          <div style={{ fontSize: 34, lineHeight: 1, marginTop: 14, ...clip }}>{first}</div>
-          <div style={{ fontSize: lastSize, lineHeight: 1, marginTop: 4, textShadow: `5px 5px 0 ${theme.shadow}`, ...clip, paddingBottom: 6 }}>{last}</div>
+          {!creator && (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 20 }}>
+              {logo && <img src={logo} alt="" style={{ width: 40, height: 40, objectFit: "contain", flexShrink: 0 }} />}
+              {facts && <div style={{ fontSize: 17, letterSpacing: "0.04em", color: theme.kicker, ...clip }}>{facts.toUpperCase()}</div>}
+            </div>
+          )}
+          <div style={{ fontSize: 34, lineHeight: 1, marginTop: creator ? 22 : 14, ...clip }}>{first}</div>
+          <div style={{ fontSize: lastSize, lineHeight: 1, marginTop: 4, textShadow: `5px 5px 0 ${theme.shadow}`, ...clip, paddingBottom: creator ? 2 : 6 }}>{last}</div>
+          {creator && (facts || logo) && (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
+              {logo && <img src={logo} alt="" style={{ width: 36, height: 36, objectFit: "contain", flexShrink: 0 }} />}
+              {facts && <div style={{ fontFamily: BODY, fontWeight: 900, fontSize: 22, letterSpacing: "0.03em", color: theme.kicker, ...clip }}>{facts.toUpperCase()}</div>}
+            </div>
+          )}
           {size && <div style={{ fontFamily: BODY, fontWeight: 900, fontSize: 26, color: "rgba(255,255,255,0.9)", marginTop: 4 }}>{size}</div>}
         </div>
       </div>
@@ -155,12 +195,14 @@ const PlayerEvalGraphic = forwardRef(function PlayerEvalGraphic({
         )}
         {excerpt && quoteLines >= 2 && (
           <div style={{ flexShrink: 0, overflow: "hidden", display: "flex", gap: 14, background: "rgba(0,0,0,0.3)", borderRadius: 14, padding: "14px 18px 14px 14px", borderLeft: `6px solid ${theme.footer}` }}>
-            <span style={{ fontFamily: "Georgia, 'Times New Roman', serif", fontSize: 64, lineHeight: 0.8, color: theme.kicker, flexShrink: 0 }}>“</span>
-            <div style={{ fontFamily: "Georgia, 'Times New Roman', serif", fontStyle: "italic", fontWeight: 400, fontSize: 19, lineHeight: 1.45, color: "rgba(255,255,255,0.92)", overflow: "hidden", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: quoteLines }}>{excerpt}</div>
+            <span style={{ fontFamily: creator ? HEAVY : "Georgia, 'Times New Roman', serif", fontSize: 64, lineHeight: 0.8, color: theme.kicker, flexShrink: 0 }}>“</span>
+            <div style={creator
+              ? { fontFamily: BODY, fontWeight: 700, fontSize: 22, lineHeight: 1.4, color: "#fff", overflow: "hidden", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: quoteLines }
+              : { fontFamily: "Georgia, 'Times New Roman', serif", fontStyle: "italic", fontWeight: 400, fontSize: 19, lineHeight: 1.45, color: "rgba(255,255,255,0.92)", overflow: "hidden", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: quoteLines }}>{excerpt}</div>
           </div>
         )}
       </div>
-      <Footer site={site} theme={theme} label="FULL REPORT:" />
+      <EvalFooter theme={theme} />
     </div>
   );
 });

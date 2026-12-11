@@ -2,7 +2,7 @@
 //
 // The Creator program's pitch (user, 2026-12-06): a personal, animated
 // "we're recruiting you" page for one draft content creator. It sells the
-// offer — We-Draft+ free through July 31, 2027, a spot on /creators with
+// offer — free We-Draft+, and
 // their socials, their own profile picture, Creator Mode and Graphic
 // Central (early access), and (for some) a free T-shirt — then asks them
 // to commit. Committing needs an account: signed-out visitors make one
@@ -20,7 +20,7 @@ import { useAuth } from "../context/AuthContext";
 import Logo2 from "../assets/Logo2.png";
 import {
   viewInvite, acceptInvite, declineInvite, saveShirt, SHIRT_SIZES, SOCIAL_LINKS,
-  CREATOR_PLUS_THROUGH, CREATOR_PLUS_LABEL, primeCreatorProfile,
+  CREATOR_PLUS_THROUGH, primeCreatorProfile,
 } from "../utils/creators";
 
 const NAVY = "#06182f";
@@ -163,7 +163,7 @@ function Socials({ socials, center }) {
 // ── The offer cards ──
 function offerCards(inv) {
   return [
-    { icon: "+", tag: "Free through " + CREATOR_PLUS_LABEL, title: "We-Draft+ on us",
+    { icon: "+", tag: "Free", title: "We-Draft+ on us",
       body: "The full Scouting Terminal — every college player, game notes, your own board, the Film Assistant and lists. No ads anywhere on the site. No card, nothing to cancel." },
     { icon: "★", tag: "On the site", title: "Featured creator",
       body: "Your picture, your channel and your socials on We-Draft.com/creators — plus a verified badge that links to your channels everywhere your name shows up." },
@@ -406,7 +406,7 @@ export default function CreatorPitch() {
           <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, 1fr)", gap: isMobile ? 14 : 20 }}>
             {[
               ["Commit", "Hit the button below and make your free We-Draft.com account (or sign in to the one you have)."],
-              ["We load you up", `We-Draft+ through ${CREATOR_PLUS_LABEL}, your picture, your socials and your verified badge go on the account automatically.`],
+              ["We load you up", "Free We-Draft+, your socials and your verified badge go on the account automatically."],
               inv.shirtOffered ? ["Get your tee", "Tell us your size and where to ship it. We'll handle the rest."] : ["Go to work", "Open the Scouting Terminal, run the Draft Sim, build your board. We'll put you on the creators page."],
             ].map(([t, b], i) => (
               <div key={t} className="cp-reveal" style={{ transitionDelay: `${i * 0.12}s`, padding: 24, borderRadius: 18, border: "1px solid rgba(255,255,255,.12)", position: "relative" }}>
@@ -454,7 +454,7 @@ export default function CreatorPitch() {
 
       <footer style={{ textAlign: "center", padding: "26px 18px 40px", color: "rgba(255,255,255,.4)", fontSize: 12, borderTop: "1px solid rgba(255,255,255,.08)" }}>
         <img src={Logo2} alt="We-Draft.com" style={{ height: 18, opacity: 0.7, marginBottom: 8 }} /><br />
-        We-Draft+ for creators ends {CREATOR_PLUS_LABEL}; nothing is ever charged. · <Link to="/terms" style={{ color: "rgba(255,255,255,.55)" }}>Terms</Link>
+        Free We-Draft+ for creators; nothing is ever charged. · <Link to="/terms" style={{ color: "rgba(255,255,255,.55)" }}>Terms</Link>
       </footer>
 
       {declineOpen && <Decline code={code} onClose={() => setDeclineOpen(false)} onDone={() => { setDeclineOpen(false); load(); }} />}
@@ -489,10 +489,9 @@ function Decline({ code, onClose, onDone }) {
 // After committing: the stamp, what got loaded, the shirt form.
 function Committed({ inv, code, first, isMobile, fresh, onShirt, preview }) {
   const loaded = [
-    `We-Draft+ — free through ${CREATOR_PLUS_LABEL}`,
+    "Free We-Draft+",
     "Verified badge with your socials",
     inv.photo ? "Your channel picture as your profile picture" : "Upload your own profile picture (Profile → picture)",
-    "Featured on We-Draft.com/creators",
   ];
   return (
     <div style={{ maxWidth: 820, margin: "0 auto" }}>
@@ -512,7 +511,6 @@ function Committed({ inv, code, first, isMobile, fresh, onShirt, preview }) {
       <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 34 }}>
         <a href="/plus" className="cp-btn" style={{ textDecoration: "none", display: "inline-block" }}>Open We-Draft+</a>
         <Link to="/profile" className="cp-ghost">Your profile</Link>
-        <Link to="/creators" className="cp-ghost">Creators page</Link>
       </div>
     </div>
   );

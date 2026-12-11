@@ -11,7 +11,7 @@
 //   photo   { photo }            a creator's own profile picture (data URL)
 //   claim   { code }             a signup link (/creators/signup/CODE) → creator
 //   me      {}                   a creator's own profile (setup / edit form)
-//   save    { username?, name?, socials?, photo?, shirt?, done? }
+//   save    { username?, name?, socials?, photo?, shirt?, theme?, page?, done? }
 // Public: link { code } — is the signup link good?
 // Admin (users/{uid}.role == "admin", checked here on every call):
 //   admin   { op: list | create | update | remove, ... }  Admin → Creators

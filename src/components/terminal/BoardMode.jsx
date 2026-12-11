@@ -15,6 +15,8 @@
 // Clicking a player opens a card with the user's evaluation of him, then
 // Scout him (the terminal's Scout mode) or his player page.
 // Moves are utils/scoutTerminal.js moveInGroup / moveInBig (pure, tested).
+// "Update from grades" (fitToGrades, as on /whiteboard) puts every graded
+// player in his grade's round, Round 1 ordered Early / Middle / Late 1st.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DndContext, DragOverlay, PointerSensor, TouchSensor, closestCenter, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -24,7 +26,7 @@ import { db } from "../../firebase";
 import { T, GradePill, Face, fmtDateTime } from "./theme";
 import {
   BOARD_POSITIONS, BOARD_ROUNDS, LOCKED_BOARD_CLASSES, GRADE_OPTIONS, boardGroup, boardSpot, espnHeadshot, loadBoard,
-  boardBaseline, loadClassPlayers, moveInBig, moveInGroup, roundOrder, saveBoard, schoolLook, tsMs,
+  boardBaseline, fitToGrades, loadClassPlayers, moveInBig, moveInGroup, roundOrder, saveBoard, schoolLook, tsMs,
 } from "../../utils/scoutTerminal";
 import { isUnreleasedYear } from "../../utils/prospectYears";
 import { ShareGraphicDialog } from "../../pages/Whiteboard";
@@ -283,6 +285,15 @@ export default function BoardMode({ uid, owner, isAdmin, classes, cls, setCls, m
     }
   };
 
+  const updateFromGrades = () => {
+    if (locked || !board || !players) return;
+    const fit = fitToGrades(board, [...byKey.values()], gradeOf);
+    if (!fit.graded) { window.alert(`You haven't graded anyone in the ${cls} class yet.`); return; }
+    if (fit.same) { window.alert("Your board already matches your grades."); return; }
+    if (!window.confirm(`Update your ${cls} board from your grades?\n\n${fit.graded} graded player${fit.graded === 1 ? "" : "s"} go to the round you graded them (${fit.moved} change round), from your board and the Player Bank. Round 1 is ordered Early, Middle, then Late 1st; players with the same grade keep the order you had them in. Ungraded and Watchlist players stay where they are, after the graded ones.\n\nThis saves right away.`)) return;
+    change(fit.board);
+  };
+
   const open = (id) => setPopup(id);
   const closePopup = useCallback(() => setPopup(null), []);
   const activeP = activeId ? byKey.get(activeId) : null;
@@ -313,6 +324,11 @@ export default function BoardMode({ uid, owner, isAdmin, classes, cls, setCls, m
           {focus && <button type="button" className="on">{focus}</button>}
         </div>
         <div style={{ flex: 1 }} />
+        {board && players && !locked && (
+          <button type="button" className="st-btn" onClick={updateFromGrades} title="Put every graded player in the round you graded him, Round 1 ordered Early / Middle / Late 1st">
+            Update from grades
+          </button>
+        )}
         {board && (
           <button type="button" className="st-btn st-btn-gold" disabled={!placed} onClick={() => setSharePos(focus || "ALL")} title="Make a graphic of your board">
             Share {focus || (view === "big" ? "Big Board" : "graphic")}

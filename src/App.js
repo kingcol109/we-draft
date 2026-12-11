@@ -56,11 +56,11 @@ const UserProfile = lazy(() => import("./pages/UserProfile"));
 // signed-in profiles (Profile → Store), never the nav/footer. API: api/shop.js.
 const Shop = lazy(() => import("./pages/Shop"));
 const Support = lazy(() => import("./pages/Support"));
-// Creator program (utils/creators.js): the personal pitch link + the public list.
+// Creator program (utils/creators.js): the personal pitch link + signup links.
 const CreatorPitch = lazy(() => import("./pages/CreatorPitch"));
 const CreatorSignup = lazy(() => import("./pages/CreatorSignup"));
+const CreatorPage = lazy(() => import("./pages/CreatorPage"));
 const CreatorSetupPrompt = lazy(() => import("./components/CreatorSetupPrompt"));
-const Creators = lazy(() => import("./pages/Creators"));
 
 // CFB
 const CFBPage = lazy(() => import("./pages/CFBPage"));
@@ -369,8 +369,8 @@ function MainLayout() {
             <Route path="/shop/success" element={<Shop view="success" />} />
             <Route path="/shop/:slug" element={<Shop view="product" />} />
             <Route path="/support" element={<Support />} />
-            <Route path="/creators" element={<Creators />} />
             <Route path="/creators/signup/:code" element={<CreatorSignup />} />
+            <Route path="/creator/:id" element={<CreatorPage />} />
             <Route path="/support/thanks" element={<Support view="thanks" />} />
             <Route path="/mocks" element={<MockDraftHub />} />
             <Route path="/mocks/my" element={<MyMocksPage />} />

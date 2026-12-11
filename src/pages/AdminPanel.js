@@ -10034,7 +10034,7 @@ function UsersSection() {
     }
   };
 
-  // Creator (user, 2026-12-10): We-Draft+ through July 31 2027, verified, a
+  // Creator (user, 2026-12-10): free We-Draft+ (no end), verified, a
   // spot on /creators — server/creators.js (the server sets plusUntil /
   // creator, which the rules keep off-limits to the client). Off: their free
   // Plus goes and they leave /creators; verified stays.
@@ -10171,7 +10171,7 @@ function UsersSection() {
                         <button
                           onClick={() => handleToggleCreator(u)}
                           disabled={savingCreatorUid === u.id}
-                          title={u.creator ? "Creator — click to take it off" : "Make a creator: We-Draft+ through July 31, 2027, verified, on /creators"}
+                          title={u.creator ? "Creator — click to take it off" : "Make a creator: free We-Draft+, verified"}
                           style={{
                             padding: "6px 14px", fontWeight: 900, fontSize: "11px", minWidth: "80px",
                             textTransform: "uppercase", letterSpacing: "0.04em",

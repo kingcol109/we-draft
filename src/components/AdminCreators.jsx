@@ -5,11 +5,12 @@
 // come in two ways now: Admin → Users → Creator (label anyone), or a signup
 // link made here (/creators/signup/CODE — one use or reusable, shirt or no
 // shirt). Everyone who's a creator is listed below: setup done or not,
-// featured on /creators, and shirts: waiting on their size/address → to
+// and shirts: waiting on their size/address → to
 // order → ordered → shipped → delivered, with tracking. (Old pitch invites
 // still show, under Old invites.)
 import { useEffect, useMemo, useRef, useState } from "react";
 import { creatorAdmin, squareImage, SOCIAL_LINKS, SHIRT_SIZES } from "../utils/creators";
+import { CREATOR_SHOTS, copyShot, creatorMessage, shareInvite } from "../utils/creatorInvite";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -104,7 +105,7 @@ export default function AdminCreators() {
         <div style={{ flex: 1, minWidth: 220 }}>
           <div style={{ fontSize: 22, fontWeight: 900, color: NAVY }}>Creators</div>
           <div style={{ fontSize: 12, fontWeight: 700, color: "#64748b", fontFamily: BODY }}>
-            A creator gets We-Draft+ through July 31, 2027, the verified badge, their socials and picture, and a spot on <a href="/creators" target="_blank" rel="noreferrer">/creators</a>. Make anyone a creator in Admin → Users (Creator), or send a signup link below.
+            A creator gets free We-Draft+ (for as long as they're a creator), the verified badge and their socials. Make anyone a creator in Admin → Users (Creator), or send a signup link below.
           </div>
         </div>
       </div>
@@ -195,7 +196,6 @@ function CreatorRow({ c, open, onToggle, onCopy, onChange, onRemove, flash }) {
             <span style={{ fontSize: 16, fontWeight: 900, color: NAVY }}>{c.name}</span>
             {pill(STAGES[c.stage])}
             {pill(SHIRT[c.shirtStage])}
-            {c.stage === "accepted" && !c.featured && pill({ label: "Not featured", color: "#64748b", bg: "#f1f5f9" })}
           </div>
           <div style={{ fontSize: 11.5, fontWeight: 700, color: "#64748b", fontFamily: BODY, marginTop: 3 }}>
             {timeline}{c.username ? `  ·  @${c.username}` : ""}
@@ -251,7 +251,6 @@ function CreatorRow({ c, open, onToggle, onCopy, onChange, onRemove, flash }) {
             <button type="button" style={btn()} disabled={busy} onClick={() => patch({ shirtOffered: !c.shirtOffered }, c.shirtOffered ? "Shirt removed from offer" : "Shirt added to offer")}>{c.shirtOffered ? "Remove shirt" : "Offer a shirt"}</button>
             {invite && c.sentAt && <button type="button" style={btn()} disabled={busy} onClick={() => patch({ sent: false }, "Marked not sent")}>Mark not sent</button>}
             {invite && !c.sentAt && <button type="button" style={btn()} disabled={busy} onClick={() => patch({ sent: true }, "Marked sent")}>Mark sent (no copy)</button>}
-            {c.stage === "accepted" && <button type="button" style={btn()} disabled={busy} onClick={() => patch({ featured: !c.featured }, c.featured ? "Hidden from /creators" : "Featured on /creators")}>{c.featured ? "Un-feature" : "Feature"}</button>}
             {invite && <button type="button" style={btn()} disabled={busy} onClick={() => patch({ active: !c.active }, c.active ? "Link turned off" : "Link turned on")}>{c.active ? "Turn link off" : "Turn link on"}</button>}
             {invite && c.stage !== "accepted" && <button type="button" style={{ ...btn(), color: "#b91c1c", borderColor: "#fca5a5" }} onClick={onRemove}>Delete</button>}
           </div>
@@ -349,40 +348,8 @@ function CreatorForm({ initial, onSave, onCancel }) {
 // Signup links (user, 2026-12-10): send one, and whoever signs up (or logs
 // in) with it becomes a creator. One use by default — the free Plus is real
 // money — or reusable for a group. Turn one off any time.
-// The message to send a creator with their signup link (user, 2026-12-10):
-// a light intro to the site, what they get, the link — plus the Creator Sim
-// screenshot (public/creators/creator-sim.jpg: Jeremiah Smith going No. 1),
-// copied as an image to paste in after it.
-export const CREATOR_SHOT = "/creators/creator-sim.jpg";
-export function creatorMessage(url, { shirt = false } = {}) {
-  return [
-    "Hey! I run the draft website We-Draft.com and we would love to have you as a featured creator.",
-    "On the site you can:",
-    "• Run a full NFL Draft simulator built to stream on YouTube",
-    "• Create your own prospect evaluations for the public to view",
-    "• Follow every step of the road to the draft",
-    "",
-    "I'd love to have you as one of our featured creators. Signing up through your link gets you:",
-    "• Free We-Draft+",
-    "• A verified badge which prioritizes your public evaluations to page viewers (we get thousands a day)",
-    "• Creator Sim: a camera-ready Draft Sim for recording or streaming your mocks, with your name on screen (pic below)",
-    ...(shirt ? ["• A free We-Draft.com tee"] : []),
-    `Your link: ${url}`,
-    "No strings attached. Use it however you like, and if you have any questions just reply here.",
-  ].join("\n");
-}
-// The screenshot onto the clipboard (as a PNG — what clipboards take).
-async function copyShot() {
-  const png = fetch(CREATOR_SHOT).then((r) => r.blob()).then((b) => createImageBitmap(b)).then((bmp) => {
-    const c = document.createElement("canvas");
-    c.width = bmp.width;
-    c.height = bmp.height;
-    c.getContext("2d").drawImage(bmp, 0, 0);
-    return new Promise((res) => c.toBlob(res, "image/png"));
-  });
-  try { await navigator.clipboard.write([new window.ClipboardItem({ "image/png": png })]); return true; } catch { return false; }
-}
-
+// The message and its three pictures: utils/creatorInvite.js (shared with
+// Admin → Go → Creators on a phone).
 function SignupLinks({ flash, creators = [] }) {
   const [showMsg, setShowMsg] = useState(false);
   const [links, setLinks] = useState(null);
@@ -414,18 +381,23 @@ function SignupLinks({ flash, creators = [] }) {
     <div style={{ background: "#fff", border: "1px solid #e6ebf2", borderRadius: 14, padding: 14, marginBottom: 14 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
         <div style={{ ...label, marginBottom: 0, flex: 1 }}>Signup links</div>
-        <button type="button" style={{ ...btn(), padding: "5px 11px", fontSize: 11 }} onClick={() => setShowMsg((v) => !v)}>{showMsg ? "Hide the message" : "See the message + screenshot"}</button>
+        <button type="button" style={{ ...btn(), padding: "5px 11px", fontSize: 11 }} onClick={() => setShowMsg((v) => !v)}>{showMsg ? "Hide the message" : "See the message + pictures"}</button>
       </div>
       {showMsg && (
         <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "flex-start", background: "#f8fafc", border: "1px solid #e6ebf2", borderRadius: 12, padding: 12, marginBottom: 12 }}>
           <pre style={{ flex: "1 1 340px", margin: 0, whiteSpace: "pre-wrap", fontFamily: BODY, fontSize: 12.5, lineHeight: 1.5, color: "#1e293b" }}>{creatorMessage("we-draft.com/creators/signup/…")}</pre>
-          <div style={{ flex: "1 1 320px", maxWidth: 480 }}>
-            <img src={CREATOR_SHOT} alt="Creator Sim with Jeremiah Smith going No. 1" style={{ width: "100%", borderRadius: 10, display: "block", border: "1px solid #e2e8f0" }} />
-            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-              <button type="button" style={btn()} onClick={async () => flash((await copyShot()) ? "Screenshot copied" : "Couldn't copy — use Download")}>Copy image</button>
-              <a href={CREATOR_SHOT} download="we-draft-creator-sim.jpg" style={{ ...btn(), textDecoration: "none" }}>Download</a>
-            </div>
-            <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 700, fontFamily: BODY, marginTop: 6 }}>Each link's Copy message fills in its own link (and the tee line when it offers one) and marks it sent.</div>
+          <div style={{ flex: "1 1 320px", maxWidth: 480, display: "grid", gap: 12 }}>
+            {CREATOR_SHOTS.map((sh) => (
+              <div key={sh.src}>
+                <img src={sh.src} alt={sh.label} style={{ width: "100%", borderRadius: 10, display: "block", border: "1px solid #e2e8f0" }} />
+                <div style={{ display: "flex", gap: 8, marginTop: 6, alignItems: "center" }}>
+                  <span style={{ fontFamily: BODY, fontSize: 12, fontWeight: 900, color: NAVY, flex: 1 }}>{sh.label}</span>
+                  <button type="button" style={btn()} onClick={async () => flash((await copyShot(sh.src)) ? `${sh.label} copied` : "Couldn't copy — use Download")}>Copy image</button>
+                  <a href={sh.src} download={sh.file} style={{ ...btn(), textDecoration: "none" }}>Download</a>
+                </div>
+              </div>
+            ))}
+            <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 700, fontFamily: BODY }}>Each link's Copy message fills in its own link (and the tee line when it offers one) and marks it sent. Share… sends the message and all three pictures where the browser has a share sheet.</div>
           </div>
         </div>
       )}
@@ -450,10 +422,15 @@ function SignupLinks({ flash, creators = [] }) {
             </div>
             <button type="button" style={btn("primary")} onClick={async () => {
               await copy(creatorMessage(l.url, { shirt: l.shirtOffered }));
-              flash("Message copied — paste it, then Copy image");
+              flash("Message copied — paste it, then add the pictures");
               if (!l.sentAt) patch(l, { sent: true });
             }}>Copy message</button>
-            <button type="button" style={btn()} onClick={async () => flash((await copyShot()) ? "Screenshot copied" : "Couldn't copy — use Download")}>Copy image</button>
+            {typeof navigator !== "undefined" && navigator.share && (
+              <button type="button" style={btn()} onClick={async () => {
+                const r = await shareInvite(creatorMessage(l.url, { shirt: l.shirtOffered }));
+                if (r === "shared" || r === "text") { flash(r === "shared" ? "Sent" : "Sent (message only — add the pictures)"); if (!l.sentAt) patch(l, { sent: true }); }
+              }}>Share…</button>
+            )}
             <button type="button" style={btn()} onClick={async () => { await copy(l.url); flash("Link copied"); }}>Copy link</button>
             <button type="button" style={btn()} onClick={() => patch(l, { active: !l.active }, l.active ? "Link turned off" : "Link turned on")}>{l.active ? "Turn off" : "Turn on"}</button>
           </div>

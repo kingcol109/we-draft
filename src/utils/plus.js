@@ -17,5 +17,7 @@ export const PLUS_UIDS = [
 export const untilMs = (v) => (v == null ? 0 : typeof v === "number" ? v : v.toMillis ? v.toMillis() : v.seconds ? v.seconds * 1000 : 0);
 // A membership of their own: paid, comp'd by flag, or a trial still running
 // (not the site's own account's standing access).
-export const ownPlus = (profile) => profile?.plus === true || profile?.xMember === true || untilMs(profile?.plusUntil) > Date.now();
+// Creators (users.creator, server/creators.js) keep We-Draft+ for as long as
+// they're creators — no end date, and none is shown (user, 2026-12-11).
+export const ownPlus = (profile) => profile?.plus === true || profile?.xMember === true || profile?.creator === true || untilMs(profile?.plusUntil) > Date.now();
 export const isPlus = (uid, profile) => !!uid && (PLUS_UIDS.includes(uid) || ownPlus(profile));
