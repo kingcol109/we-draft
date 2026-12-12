@@ -2,13 +2,13 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ── Reusable check: does the requesting user's own users/{uid} doc
-    // have role == "admin"? Used to gate admin-only writes below. Reading
-    // another document from inside a rule (get()) is allowed and is the
-    // standard pattern for role-based rules in Firestore. ──
+    // ── Admin: the King Cold Sports account (users/{uid}.role == "admin").
+    // A uid list, not a get() of users/{uid}: that lookup on ~180 checks is
+    // what pushed this file over Firestore's compile limit. Making someone
+    // an admin = their role in users/ (server endpoints check that) AND
+    // their uid here, then a rules deploy. ──
     function isAdmin() {
-      return request.auth != null
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "admin";
+      return request.auth != null && request.auth.uid in ["pYSpX6IRyHdAlYpFP5NNbQ19ARI3"];
     }
 
     // ── Same idea as isAdmin(), but also lets the "writer" role through —
@@ -51,14 +51,6 @@ service cloud.firestore {
       return !("KickoffAt" in game) || request.time < game.KickoffAt;
     }
 
-    // ── NFLTeamPage.jsx's "Team Needs" vote — one field per position, each
-    // an integer 1 (No Need) through 5 (Extreme Need). Used below to
-    // validate any of the nine position fields present on a write, since
-    // rules have no way to loop over request.resource.data.keys() and
-    // apply a check generically. ──
-    function isValidNeedRating(v) {
-      return v is int && v >= 1 && v <= 5;
-    }
 
     match /players/{playerId} {
       allow read: if true;
@@ -285,32 +277,6 @@ service cloud.firestore {
 
     match /schools/{school} { allow read, write: if true; }
     match /nfl/{team} { allow read, write: if true; }
-    // NFLTeamPage.jsx's "Team Needs" vote — one doc per voter (real uid or
-    // a persisted anon id, see src/utils/anonId.js) under the NFL team's
-    // own abbreviation, holding a 1-5 rating for whichever of the nine
-    // tracked positions (QB/RB/WR/TE/OL/DL/LB/CB/DB) they've rated so far.
-    // Open to logged-out visitors like PlayerProfile.js's Like (same
-    // anon_-prefixed-id branch), but unlike Like this one allows update —
-    // a visitor can come back and change any rating — so both create and
-    // update share one condition rather than reactions' create-then-
-    // never-touch-again shape.
-    match /teamNeeds/{teamKey}/votes/{uid} {
-      allow read: if true;
-      allow write: if (
-        (request.auth != null && request.auth.uid == uid) || uid.matches("^anon_.+")
-      )
-        && request.resource.data.uid == uid
-        && request.resource.data.keys().hasOnly(["uid", "updatedAt", "QB", "RB", "WR", "TE", "OL", "DL", "LB", "CB", "DB"])
-        && (!("QB" in request.resource.data) || isValidNeedRating(request.resource.data.QB))
-        && (!("RB" in request.resource.data) || isValidNeedRating(request.resource.data.RB))
-        && (!("WR" in request.resource.data) || isValidNeedRating(request.resource.data.WR))
-        && (!("TE" in request.resource.data) || isValidNeedRating(request.resource.data.TE))
-        && (!("OL" in request.resource.data) || isValidNeedRating(request.resource.data.OL))
-        && (!("DL" in request.resource.data) || isValidNeedRating(request.resource.data.DL))
-        && (!("LB" in request.resource.data) || isValidNeedRating(request.resource.data.LB))
-        && (!("CB" in request.resource.data) || isValidNeedRating(request.resource.data.CB))
-        && (!("DB" in request.resource.data) || isValidNeedRating(request.resource.data.DB));
-    }
     // Admin-defined named player groups (AdminPanel.js's Player Data
     // section) — each doc owns its own playerIds array, so deleting a group
     // is a single doc delete that never touches a players/{id} doc. Public
@@ -505,23 +471,18 @@ service cloud.firestore {
     // Admins read; only the server writes.
     match /igMedia/{mediaId} {
       allow read: if isAdmin();
-      allow write: if false;
       match /{sub=**} {
         allow read: if isAdmin();
-        allow write: if false;
       }
     }
     match /igAccountDaily/{day} {
       allow read: if isAdmin();
-      allow write: if false;
     }
     match /igDemographics/{month} {
       allow read: if isAdmin();
-      allow write: if false;
     }
     match /igAnalytics/{doc} {
       allow read: if isAdmin();
-      allow write: if false;
     }
     // Private preview links (src/utils/previewLinks.js): anyone holding a
     // link's token can get() its doc — that's what opens the page — but only
@@ -553,19 +514,15 @@ service cloud.firestore {
     // account-per-player / per-username / per-IGSID rules are enforced.
     match /instagramContacts/{id} {
       allow read: if isAdmin();
-      allow write: if false;
       match /history/{eventId} {
         allow read: if isAdmin();
-        allow write: if false;
       }
     }
     match /instagramSenders/{igsid} {
       allow read: if isAdmin();
-      allow write: if false;
     }
     match /instagramMessages/{mid} {
       allow read: if isAdmin();
-      allow write: if false;
     }
     // Signed-in visitors by day (src/utils/accountVisits.js): { u: { [uid]:
     // true } }. Each user adds only their own uid; admins read.
@@ -681,7 +638,6 @@ service cloud.firestore {
         && request.resource.data.spent is int && request.resource.data.spent >= 0 && request.resource.data.spent < 100000000
         && request.resource.data.signings is list && request.resource.data.signings.size() == request.resource.data.n
         && request.resource.data.createdAt == request.time;
-      allow update: if false;
       allow delete: if isAdmin();
     }
     // Public copies of saved Transfer Portal Sim classes
@@ -822,7 +778,6 @@ service cloud.firestore {
       // remove a message.
       match /chat/{msgId} {
         allow read: if true;
-        allow create, update: if false;
         allow delete: if isAdmin();
       }
     }
@@ -859,23 +814,9 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("xMember", false) == true
         // a card-free X trial, until it ends
         || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("xUntil", timestamp.value(0)) > request.time));
-      allow write: if false;
-    }
-    // Memberships (We-Draft+ / X, server/shop/memberships.js): the member
-    // reads their own; only the Stripe webhook (admin SDK) writes.
-    // Creator program (server/creators.js, api/creators.js): invites with
-    // addresses are server-only; the public profiles (/creators, creator
-    // profile pictures) are read by anyone, written only by the server.
-    match /creators/{code} {
-      allow read, write: if false;
-    }
-    // Creator signup links (user, 2026-12-10) — the code is the secret; server only.
-    match /creatorLinks/{code} {
-      allow read, write: if false;
     }
     match /creatorProfiles/{id} {
       allow read: if true;
-      allow write: if false;
       // Followers of a creator's page (utils/creatorPage.js) — one doc per
       // follower, written by that signed-in user only; public so the page
       // can show its count.
@@ -888,7 +829,6 @@ service cloud.firestore {
     }
     match /memberships/{uid} {
       allow read: if (request.auth != null && request.auth.uid == uid) || isAdmin();
-      allow write: if false;
     }
     // A season's rosters, frozen (scripts/freezeCfbRosters.js) — the Film
     // Assistant's game rosters, untouched by the transfer portal.
@@ -1006,28 +946,19 @@ service cloud.firestore {
       allow write: if isAdmin();
       match /tally/{overall} {
         allow read: if true;
-        allow write: if false;
       }
       // The show's chat on /draftsim/live — like a live game's: public
       // read, written only by api/live-chat.js, admins can remove a message.
       match /chat/{msgId} {
         allow read: if true;
-        allow create, update: if false;
         allow delete: if isAdmin();
       }
     }
     match /broadcasts/{id} {
       allow read: if isAdmin();
-      allow write: if false;
     }
     match /streamManager/{doc} {
       allow read: if isAdmin();
-      allow write: if false;
-    }
-    // The encrypted YouTube refresh token and OAuth state — server only,
-    // not even admins' clients.
-    match /streamManagerPrivate/{doc} {
-      allow read, write: if false;
     }
     // YouTube Analytics (admin → YouTube Analytics, api/youtube-analytics.js,
     // server/youtube-analytics/) — private channel analytics, never public.
@@ -1035,15 +966,12 @@ service cloud.firestore {
     // videos collection stays the editorial record; nothing here replaces it.
     match /ytVideos/{videoId} {
       allow read: if isAdmin();
-      allow write: if false;
       match /{sub=**} {
         allow read: if isAdmin();
-        allow write: if false;
       }
     }
     match /ytChannelDaily/{day} {
       allow read: if isAdmin();
-      allow write: if false;
     }
     // Saved YouTube thumbnails, their settings and metadata, and the video
     // each went up on (Admin → Videos → Graphics → Thumbnail; Thumb
@@ -1053,15 +981,9 @@ service cloud.firestore {
     }
     match /ytPlayerStats/{playerId} {
       allow read: if isAdmin();
-      allow write: if false;
     }
     match /ytAnalytics/{doc} {
       allow read: if isAdmin();
-      allow write: if false;
-    }
-    // The encrypted refresh token and OAuth state — server only.
-    match /ytAnalyticsPrivate/{doc} {
-      allow read, write: if false;
     }
     // Transfer portal sync (server/portal/sync.js, run from the admin
     // panel) — transferPortal/{year} meta + {year}_{n} entry chunks. Admin
@@ -1149,7 +1071,6 @@ service cloud.firestore {
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["read"]));
       allow delete: if isAdmin() || (request.auth != null && resource.data.toUid == request.auth.uid);
     }
-    match /teamPositionRanks/{doc} { allow read, write: if true; }
     match /rosters/{doc} { allow read, write: if true; }
     match /schedule26/{doc} {
       allow read, write: if true;
@@ -1188,7 +1109,6 @@ service cloud.firestore {
         allow read: if true;
         allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
         allow delete: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
-        allow update: if false;
         // Whether a user has liked this comment — same existence-only
         // shape as hype above, just one level deeper. Deleting a comment
         // doesn't cascade-delete these automatically (Firestore never
@@ -1207,7 +1127,6 @@ service cloud.firestore {
           allow read: if true;
           allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
           allow delete: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
-          allow update: if false;
           // Replies are likeable too — same shape as a comment's own
           // likes above, just one level deeper still.
           match /likes/{uid} {
@@ -1265,7 +1184,6 @@ service cloud.firestore {
                     && request.resource.data.status == "pending";
       allow delete: if request.auth != null
                     && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
-      allow update: if false;
     }
     // A confirmed mutual friendship — auto-id doc holding both uids in a
     // `uids` array (not one doc per side under each user's own subcollection,
@@ -1297,7 +1215,6 @@ service cloud.firestore {
                          get(/databases/$(database)/documents/friendRequests/$(request.resource.data.requestId)).data.toUid
                        ]);
       allow delete: if request.auth != null && request.auth.uid in resource.data.uids;
-      allow update: if false;
     }
     match /trends/{doc} { allow read, write: if true; }
     // Draft Risers (/risers/{year}, utils/risers.js) — one doc per class,
@@ -1356,11 +1273,9 @@ service cloud.firestore {
     // community numbers; written only by the script (Admin SDK).
     match /gradeHistory/{date} {
       allow read: if true;
-      allow write: if false;
     }
     match /gradeSeries/{playerId} {
       allow read: if true;
-      allow write: if false;
     }
     // NFL teams' curated draft targets (/nfl/{team} Targets tab,
     // utils/nflTargets.js) — private until the admin publishes a team's list.
@@ -1429,7 +1344,6 @@ service cloud.firestore {
         allow read: if true;
         allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
         allow delete: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
-        allow update: if false;
         match /likes/{uid} {
           allow read: if true;
           allow write: if request.auth != null && request.auth.uid == uid;
@@ -1440,7 +1354,6 @@ service cloud.firestore {
           allow read: if true;
           allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
           allow delete: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
-          allow update: if false;
           match /likes/{uid} {
             allow read: if true;
             allow write: if request.auth != null && request.auth.uid == uid;
@@ -1641,7 +1554,6 @@ service cloud.firestore {
       // api/live-chat.js alongside the message's up/down counts.
       match /chatVotes/{gameId} {
         allow read: if request.auth != null && request.auth.uid == uid;
-        allow write: if false;
       }
     }
     // The site's official Weekly Mock (Admin → Mock Draft → Weekly Mock),
@@ -1673,7 +1585,6 @@ service cloud.firestore {
     match /votes/{voteId} {
       allow read: if true;
       allow create: if request.auth != null;
-      allow update, delete: if false;
     }
     // Admin → Content → Photos (AdminPhotos.jsx): each player's headshot
     // and action shots (image links), for YouTube thumbnails. Readable by
@@ -1729,12 +1640,5 @@ service cloud.firestore {
     // orders through api/shop.js after an ID-token check, admins through
     // api/shop-admin.js. shopProducts holds only display flags (hidden /
     // featured / order), also served through the API.
-    match /shopOrders/{orderId} { allow read, write: if false; }
-    match /shopOrders/{orderId}/{rest=**} { allow read, write: if false; }
-    match /shopContributions/{id} { allow read, write: if false; }
-    match /shopContributions/{id}/{rest=**} { allow read, write: if false; }
-    match /shopProducts/{id} { allow read, write: if false; }
-    match /stripeEvents/{id} { allow read, write: if false; }
-    match /shopRateLimits/{id} { allow read, write: if false; }
   }
 }
