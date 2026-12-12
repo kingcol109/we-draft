@@ -9,27 +9,28 @@
 // the top one up top, the teams users draft as, the community's first
 // round), this week or all time,
 // by class — and Recent Drafts (/draftsim/recent, RecentSims.jsx) under it.
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { getDocs, collection, query, where } from "firebase/firestore";
 import { db } from "../../firebase";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
 import { SIM_YEARS, SIM_YEAR } from "../../utils/draftSim/data";
-import { INSIGHTS_DOC, FAVORITE_MIN, TOP_FAVORITES, favoritesReady } from "../../utils/draftSim/insights";
+import { INSIGHTS_DOC, TOP_FAVORITES, favoritesReady } from "../../utils/draftSim/insights";
 import RecentSims from "./RecentSims";
-import { PANEL } from "./SavedSims";
 import LoadingSpinner from "../LoadingSpinner";
+import {
+  GOLD, INK, LINE, MUTED, SOFT, BODY, BEBAS, rgba, pct, fmt, nameOf, nameSize, KIT_CSS,
+  DraftButton, TeamRail, TeamStrip, Headshot, Cutout, PlayerName, Meta, Rising, PlayerList,
+  SeoFresh, builtMs, updatedText,
+} from "./simKit";
 
-const GOLD = "#f6a21d";
-const BODY = "Arial, sans-serif";
-const TOP_TEAMS = 5;
+const WD_BLUE = "#0055a5";
+const TOP_TEAMS = 10;
 const chip = (on) => ({
   border: `2px solid ${on ? GOLD : "#24324d"}`, background: on ? GOLD : "#0e1626", color: on ? "#fff" : "#c9d4e5",
   borderRadius: 999, padding: "6px 12px", cursor: "pointer", fontFamily: "inherit", fontWeight: 900, fontSize: 11, letterSpacing: "0.05em",
 });
-const label = { color: "#8b9bb4", fontSize: 10, fontWeight: 900, letterSpacing: "0.14em" };
-const heading = { color: "#fff", fontSize: 13, fontWeight: 900, letterSpacing: "0.12em", marginBottom: 10 };
 
 // The sub-tabs, as the Sim Profile's: Insights and Recent Drafts.
 export const COMMUNITY_VIEWS = [["insights", "Insights"], ["recent", "Recent Drafts"]];
@@ -55,6 +56,7 @@ export default function SimCommunity({ view, onView, branding = {}, names, nickn
 }
 
 function Insights({ branding, names, nickname, order, orderYear, isMobile }) {
+  const navigate = useNavigate();
   const [doc, setDoc] = useState(undefined);
   const [year, setYear] = useState(SIM_YEAR);
   const [period, setPeriod] = useState("week");
@@ -63,135 +65,195 @@ function Insights({ branding, names, nickname, order, orderYear, isMobile }) {
     getSiteSnapshot(INSIGHTS_DOC).then((d) => live && setDoc(d || null)).catch(() => live && setDoc(null));
     return () => { live = false; };
   }, []);
-  // The schools' dark logos (the panels are dark), for the players listed.
-  const schoolLogos = useSchoolLogos(doc?.players);
+  // Older docs have no dark logos on their players: the schools', looked up.
+  const schoolLogos = useSchoolLogos(doc?.players && !Object.values(doc.players).some((p) => p.lg) ? doc.players : null);
+  const players = useMemo(() => Object.fromEntries(Object.entries(doc?.players || {}).map(([id, p]) => [id, { ...p, lg: p.lg || schoolLogos[p.s] || "" }])), [doc, schoolLogos]);
 
   const head = (
     <Helmet>
-      <title>Draft Sim Community Insights | We-Draft</title>
-      <meta name="description" content="What We-Draft Draft Sim users do: the players they take ahead of the board, the teams they draft as, and the community's first round." />
+      <title>Mock Draft Simulator Community: What Fans Draft | We-Draft.com</title>
+      <meta name="description" content="What fans draft in the We-Draft.com mock draft simulator: the community's first round, the players rising this week, the favorites taken ahead of the board and the teams fans draft as most." />
       <link rel="canonical" href="https://we-draft.com/draftsim/community" />
     </Helmet>
   );
-  if (doc === undefined) return <>{head}<LoadingSpinner label="Loading insights" size={32} minHeight="30vh" /></>;
+  const fresh = doc ? <SeoFresh url="https://we-draft.com/draftsim/community" name="Mock Draft Simulator Community: What Fans Draft" ms={builtMs(doc.builtAt)}
+    crumbs={[["Mock Draft Simulator", "/draftsim"], ["Community", "/draftsim/community"]]} /> : null;
+  if (doc === undefined) return <>{head}<LoadingSpinner label="Loading the community" size={32} minHeight="30vh" /></>;
   const y = doc?.years?.[year]?.[period];
   const totals = doc?.totals?.[period];
-  const players = doc?.players || {};
-  const nameOf = (id) => (players[id] ? `${players[id].F} ${players[id].L}` : "Unknown player");
+  const risers = doc?.years?.[year]?.risers || [];
   const logo = (t) => branding[t]?.LogoDark || branding[t]?.Logo1 || "";
-  const schoolLogo = (id, size) => <SchoolLogo src={schoolLogos[players[id]?.s]} school={players[id]?.s} size={size} />;
+  const yearPath = year === SIM_YEAR ? "" : `/${year}`;
+  const hubPath = (t) => `/draftsim${yearPath}/${t.toLowerCase()}`;
   // Who holds each first-round slot: the team the doc laid it out for, or
   // (an older doc) the setup screen's order when it's that class.
   const slotTeam = (overall) => (String(orderYear) === String(year) ? order.find((p) => p.Pick === overall) : null);
   const teamAt = (p) => { if (p.team) return p.team; const slot = slotTeam(p.overall); return slot ? slot.Traded || slot.Team : null; };
   const empty = !y || (!y.teams.length && !y.firstRound.length);
-  // The favorites once there's a full list of them (older docs have none);
-  // the most picked until then.
+  // The favorites once there's a full list of them; the most picked until then.
   const favorites = y?.favorites || [];
   const ready = favoritesReady(favorites);
   const mostPicked = (y?.players || []).slice(0, TOP_FAVORITES);
-  const top = ready ? favorites[0] : mostPicked[0];
+  const list = ready ? favorites : mostPicked;
+  const top = list[0];
+  const topTeam = y?.teams?.[0]?.t;
+  const start = () => navigate(`/draftsim${yearPath}`);
+  const riserTeam = (r) => (r.t ? logo(r.t) : "");
 
   return (
-    <div style={{ display: "grid", gap: 14 }}>
+    <div style={{ fontFamily: BODY, color: "#fff" }}>
       {head}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <div style={{ marginRight: "auto" }}>
-          <div style={{ color: GOLD, fontSize: 11, fontWeight: 900, letterSpacing: "0.16em" }}>FROM THE COMMUNITY</div>
-          <div style={{ color: "#fff", fontSize: isMobile ? 22 : 28, fontWeight: 900, lineHeight: 1.05 }}>SIM INSIGHTS</div>
-        </div>
-        {[["week", "THIS WEEK"], ["all", "ALL TIME"]].map(([k, t]) => <button key={k} onClick={() => setPeriod(k)} aria-pressed={period === k} style={chip(period === k)}>{t}</button>)}
-        {SIM_YEARS.length > 1 && SIM_YEARS.map((c) => <button key={c} onClick={() => setYear(c)} aria-pressed={year === c} style={chip(year === c)}>{c}</button>)}
-      </div>
+      {fresh}
+      <style>{KIT_CSS}</style>
+      <div className="tsh-layout">
+        <TeamRail team={null} branding={branding} names={{ nickname }} pathFor={(t) => hubPath(t)} accent={GOLD} title="Team pages" />
 
-      {totals && (
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr)", gap: 10 }}>
-          {[["SIMULATIONS RAN", totals.sims], ["PICKS MADE", totals.picks]].map(([k, n]) => (
-            <div key={k} style={{ ...PANEL, padding: "10px 14px" }}>
-              <div style={label}>{k}</div>
-              <div style={{ color: "#fff", fontSize: 22, fontWeight: 900, marginTop: 2, fontVariantNumeric: "tabular-nums" }}>{(n || 0).toLocaleString()}</div>
-            </div>
-          ))}
-          {/* The favorite — the one users take furthest ahead of the board — or, until there's the volume, the most picked. */}
-          <div style={{ ...PANEL, padding: "10px 14px", minWidth: 0, gridColumn: isMobile ? "1 / -1" : "auto" }}>
-            <div style={label}>{ready ? "FAVORITE PLAYER" : "MOST PICKED PLAYER"}</div>
-            {top ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 2, flexWrap: "wrap", fontFamily: BODY }}>
-                {schoolLogo(top.id, 28)}
-                <PlayerLink p={players[top.id]} name={nameOf(top.id)} big />
-                <span style={{ color: "#8b9bb4", fontSize: 12 }}>{players[top.id]?.pos} {players[top.id]?.s}</span>
-                <span style={{ marginLeft: "auto", color: GOLD, fontSize: 13, fontWeight: 900 }}>{ready ? spotsEarly(top.median) : picksText(top.n)}</span>
-              </div>
-            ) : (
-              <div style={{ color: "#8b9bb4", fontSize: 13, fontFamily: BODY, marginTop: 6 }}>No picks yet — run a sim and you&apos;re on the board.</div>
-            )}
+        <main style={{ minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: isMobile ? 14 : 18 }}>
+          <div className="tsh-narrow" style={{ margin: isMobile ? "0 -10px" : 0 }}>
+            <TeamStrip team={null} branding={branding} pathFor={(t) => hubPath(t)} accent={GOLD} />
           </div>
-        </div>
-      )}
 
-      {empty ? (
-        <div style={{ ...PANEL, padding: 28, textAlign: "center", color: "#c9d4e5", fontFamily: BODY, fontSize: 14, lineHeight: 1.6 }}>
-          {doc ? `No ${year} sims ${period === "week" ? "this week" : ""} yet — run one and you're on the board.` : "Insights aren't available right now — check back soon."}
-        </div>
-      ) : (
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 14, alignItems: "start" }}>
-          <div style={{ display: "grid", gap: 14 }}>
-            <TeamBars key={`${year}-${period}`} teams={y.teams} mocks={y.teamMocks || {}} names={names} nickname={nickname} logo={logo}
-              renderPlayer={(id) => (
-                <>
-                  {schoolLogo(id, 20)}
-                  <PlayerLink p={players[id]} name={nameOf(id)} />
-                  <span style={{ color: "#8b9bb4", fontSize: 11 }}>{players[id]?.pos} {players[id]?.s}</span>
-                </>
-              )} />
-            <div style={{ ...PANEL, padding: 14 }}>
-              <div style={heading}>{ready ? "COMMUNITY FAVORITES" : "MOST PICKED PLAYERS"}</div>
-              {ready && <div style={{ color: "#8b9bb4", fontSize: 12, fontFamily: BODY, marginBottom: 8 }}>The players users take furthest ahead of their board spot — their median pick ({FAVORITE_MIN}+ selections).</div>}
-              {(ready ? favorites : mostPicked).map((p, i) => (
-                <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", borderTop: i ? "1px solid #18233a" : "none", fontFamily: BODY }}>
-                  <span style={{ color: "#6f7f99", fontWeight: 900, fontSize: 11, width: 18, textAlign: "right" }}>{i + 1}</span>
-                  {schoolLogo(p.id, 20)}
-                  <PlayerLink p={players[p.id]} name={nameOf(p.id)} />
-                  <span style={{ color: "#8b9bb4", fontSize: 11 }}>{players[p.id]?.pos} {players[p.id]?.s}</span>
-                  <span style={{ marginLeft: "auto", color: "#dbe4f0", fontSize: 12, fontWeight: 800, fontVariantNumeric: "tabular-nums" }} title={`${p.n} selections`}>{ready ? spotsEarly(p.median) : picksText(p.n)}</span>
-                </div>
+          {/* ── Header ── */}
+          <header style={{ position: "relative", overflow: "hidden", borderRadius: isMobile ? 18 : 24,
+            background: `repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 2px, transparent 2px 16px), radial-gradient(700px 360px at 85% 0%, ${rgba(GOLD, 0.22)} 0%, transparent 70%), linear-gradient(125deg, ${WD_BLUE} 0%, #0a1f45 55%, #070d18 100%)`,
+            border: `1px solid ${LINE}`, padding: isMobile ? "22px 16px" : "36px 42px 32px", boxShadow: `0 30px 80px ${rgba(WD_BLUE, 0.3)}` }}>
+            <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 999, padding: "6px 12px", font: `900 11px ${BODY}`, letterSpacing: ".14em", textTransform: "uppercase" }}>
+                <span className="tsh-dot" />{doc?.totals?.week?.sims ? `${fmt(doc.totals.week.sims)} sims this week` : "Live mock draft simulator"}
+              </span>
+              <span style={{ color: GOLD, font: `900 ${isMobile ? 11 : 12}px ${BODY}`, letterSpacing: ".2em", textTransform: "uppercase" }}>{year} Mock Draft Simulator</span>
+            </div>
+            <h1 style={{ position: "relative", fontFamily: BEBAS, fontWeight: 400, fontSize: isMobile ? 54 : 96, lineHeight: 0.88, margin: isMobile ? "14px 0 0" : "18px 0 0", textShadow: "0 6px 30px rgba(0,0,0,.35)" }}>
+              What fans draft<span style={{ display: "block", fontSize: "0.42em", color: "rgba(255,255,255,.78)", letterSpacing: ".06em", marginTop: 6 }}>The We-Draft.com community</span>
+            </h1>
+            <p style={{ position: "relative", maxWidth: 700, margin: isMobile ? "14px 0 0" : "18px 0 0", fontSize: isMobile ? 14.5 : 17, lineHeight: 1.5, color: "rgba(255,255,255,.86)" }}>
+              Every mock draft run in the sim, added up: the community&apos;s first round, the players climbing boards this week and the ones fans take way ahead of the board. Then run your own.
+            </p>
+            <div style={{ position: "relative", marginTop: isMobile ? 18 : 26, display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "center", gap: isMobile ? 10 : 22 }}>
+              <DraftButton accent={GOLD} onClick={start} size={isMobile ? "md" : "lg"} full={isMobile} label="Start a mock draft" />
+              <div style={{ color: "rgba(255,255,255,.65)", fontSize: 13, fontWeight: 700, textAlign: isMobile ? "center" : "left" }}>Free · No account needed · Any team</div>
+            </div>
+            <div style={{ position: "relative", display: "flex", gap: 8, marginTop: 20, flexWrap: "wrap", alignItems: "center", justifyContent: isMobile ? "center" : "flex-start" }}>
+              <span className="tsh-kick" style={{ color: "rgba(255,255,255,.6)" }}>Class</span>
+              {SIM_YEARS.map((c) => (
+                <button key={c} type="button" onClick={() => setYear(c)} aria-pressed={year === c} style={{ cursor: "pointer", font: `900 12px ${BODY}`, letterSpacing: ".06em", padding: "6px 13px", borderRadius: 999,
+                  background: c === year ? "#fff" : "rgba(255,255,255,.08)", color: c === year ? "#0b1220" : "#fff", border: "1px solid rgba(255,255,255,.18)" }}>{c}</button>
               ))}
             </div>
+          </header>
+
+          {/* ── This Week / All Time ── */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <div className="tsh-seg" role="group" aria-label="Period">
+              {[["week", "This Week"], ["all", "All Time"]].map(([k, t]) => (
+                <button key={k} type="button" aria-pressed={period === k} onClick={() => setPeriod(k)} style={period === k ? { background: GOLD, color: "#0b1220" } : undefined}>{t}</button>
+              ))}
+            </div>
+            <span style={{ color: MUTED, fontSize: 12, fontWeight: 700 }}>Every pick users made{period === "week" ? " in the last 7 days" : ""} · {updatedText(builtMs(doc?.builtAt)) || "updated every few hours"}</span>
           </div>
-          <div style={{ ...PANEL, padding: 14 }}>
-            <div style={heading}>THE COMMUNITY&apos;S FIRST ROUND</div>
-            <div style={{ color: "#8b9bb4", fontSize: 12, fontFamily: BODY, marginBottom: 8 }}>The current order, each team taking the player users draft most for it in the first round.</div>
-            {y.firstRound.map((p, i) => {
-              const team = teamAt(p);
-              return (
-                <div key={p.overall} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", borderTop: i ? "1px solid #18233a" : "none", fontFamily: BODY }}>
-                  <span style={{ color: "#6f7f99", fontWeight: 900, fontSize: 11, width: 22, textAlign: "right" }}>{p.overall}</span>
-                  {team && (logo(team) ? <img src={logo(team)} alt={names(team)} title={names(team)} style={{ width: 20, height: 20, objectFit: "contain" }} /> : <span style={{ width: 20 }} />)}
-                  <PlayerLink p={players[p.id]} name={nameOf(p.id)} />
-                  <span style={{ color: "#8b9bb4", fontSize: 11 }}>{players[p.id]?.pos}</span>
-                  <span style={{ marginLeft: "auto", color: "#dbe4f0", fontSize: 12, fontWeight: 800, fontVariantNumeric: "tabular-nums" }} title={p.team ? `${p.n} of ${names(team)}'s ${p.of} first-round picks` : `${p.n} of ${p.of} picks`}>{Math.round((p.n / p.of) * 100)}%</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+
+          {empty ? (
+            <div className="tsh-card" style={{ textAlign: "center", padding: "44px 20px" }}>
+              <div className="tsh-h2">{doc ? `No ${year} sims ${period === "week" ? "this week " : ""}yet` : "Insights aren't available right now"}</div>
+              <p style={{ color: SOFT, fontSize: 15, margin: "10px auto 20px", maxWidth: 460, lineHeight: 1.5 }}>{doc ? "Run one and you're on the board." : "Check back soon."}</p>
+              {doc && <DraftButton accent={GOLD} onClick={start} label="Start a mock draft" />}
+            </div>
+          ) : (
+            <div key={`${year}-${period}`} className="tsh-fade" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: isMobile ? 14 : 18 }}>
+              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: isMobile ? 10 : 14 }}>
+                {[[fmt(totals?.sims), "sims ran"], [fmt(totals?.picks), "picks made"]].map(([v, l], i) => (
+                  <div key={l} className="tsh-card" style={{ padding: isMobile ? 14 : "18px 20px", ...(i === 0 ? { borderColor: rgba(GOLD, 0.6), background: `linear-gradient(160deg, ${rgba(GOLD, 0.16)}, ${INK} 70%)` } : {}) }}>
+                    <div style={{ fontFamily: BEBAS, fontSize: isMobile ? 36 : 48, lineHeight: 1, color: i === 0 ? GOLD : "#fff" }}>{v}</div>
+                    <div className="tsh-kick" style={{ marginTop: 4, fontSize: 10.5 }}>{l}</div>
+                  </div>
+                ))}
+                {topTeam && (
+                  <Link to={hubPath(topTeam)} className="tsh-card" style={{ gridColumn: isMobile ? "1 / -1" : "span 2", padding: isMobile ? 14 : "18px 20px", textDecoration: "none", color: "#fff", display: "flex", alignItems: "center", gap: 14,
+                    background: `linear-gradient(120deg, ${branding[topTeam]?.Color1 || INK}, ${INK} 75%)` }}>
+                    {logo(topTeam) && <img src={logo(topTeam)} alt="" style={{ width: isMobile ? 52 : 64, height: isMobile ? 52 : 64, objectFit: "contain" }} />}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontFamily: BEBAS, fontSize: isMobile ? 30 : 40, lineHeight: 1 }}>{names(topTeam)}</div>
+                      <div className="tsh-kick" style={{ marginTop: 4, fontSize: 10.5, color: "rgba(255,255,255,.75)" }}>Most drafted team · {fmt(y.teams[0].n)} sims →</div>
+                    </div>
+                  </Link>
+                )}
+              </div>
+
+              {top && <Feature p={players[top.id]} ready={ready} top={top} isMobile={isMobile} />}
+              {risers.length > 0 && <div className="tsh-narrow"><Rising risers={risers} players={players} sub="Climbing boards across every team" accent={GOLD} c1={WD_BLUE} teamLogo={riserTeam} /></div>}
+
+              <section className="tsh-card">
+                <div className="tsh-kick">The current order, each team&apos;s favorite</div>
+                <h2 className="tsh-h2" style={{ marginTop: 4, marginBottom: 10 }}>The community&apos;s first round</h2>
+                {y.firstRound.map((p) => {
+                  const team = teamAt(p);
+                  const pl = players[p.id];
+                  return (
+                    <div key={p.overall} className="tsh-row" style={{ borderTop: `1px solid ${LINE}`, borderRadius: 0, gap: isMobile ? 8 : 14 }}>
+                      <span style={{ width: isMobile ? 26 : 34, flexShrink: 0, fontFamily: BEBAS, fontSize: isMobile ? 24 : 30, lineHeight: 1, color: p.overall <= 10 ? GOLD : "#fff" }}>{p.overall}</span>
+                      {team && (logo(team)
+                        ? <Link to={hubPath(team)} title={names(team)} style={{ flexShrink: 0 }}><img src={logo(team)} alt={names(team)} style={{ width: isMobile ? 26 : 32, height: isMobile ? 26 : 32, objectFit: "contain", display: "block" }} /></Link>
+                        : <span style={{ width: 32, flexShrink: 0 }} />)}
+                      <Headshot pl={pl} size={isMobile ? 44 : 52} />
+                      <div style={{ flex: 1, minWidth: 0 }}><PlayerName pl={pl} size={isMobile ? 14 : 15.5} /><Meta pl={pl} school={!isMobile} /></div>
+                      <div style={{ textAlign: "right", flexShrink: 0 }} title={p.team ? `${p.n} of ${names(team)}'s ${p.of} first-round picks` : `${p.n} of ${p.of} picks`}>
+                        <div style={{ fontWeight: 900, fontSize: 15 }}>{pct(p.n, p.of)}%</div>
+                        <div style={{ color: MUTED, fontSize: 10.5, fontWeight: 700, whiteSpace: "nowrap" }}>of their picks</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+
+              <PlayerList title={ready ? "Community favorites" : "Most drafted players"}
+                kicker={ready ? "Taken furthest ahead of the board" : "Every team, every round"} rows={list} players={players} accent={GOLD}
+                stat={(r) => (ready ? [`+${r.median}`, "spots early"] : [fmt(r.n), r.n === 1 ? "pick" : "picks"])}
+                sub={(r) => (ready ? `${fmt(r.n)} picks` : `${pct(r.n, totals?.picks)}% of all picks`)} />
+
+              <TeamBars teams={y.teams} names={names} logo={logo} hubPath={hubPath} isMobile={isMobile} />
+            </div>
+          )}
+        </main>
+
+        <aside className="tsh-rail">
+          {risers.length > 0 && <Rising risers={risers} players={players} sub="Climbing boards across every team" accent={GOLD} c1={WD_BLUE} rail teamLogo={riserTeam} />}
+        </aside>
+      </div>
     </div>
   );
 }
 
-const PlayerLink = ({ p, name, big = false }) => (p?.sl
-  ? <Link to={`/player/${p.sl}`} style={{ color: "#fff", fontWeight: 900, fontSize: big ? 18 : 13, textDecoration: "none" }}>{name}</Link>
-  : <span style={{ color: "#fff", fontWeight: 900, fontSize: big ? 18 : 13 }}>{name}</span>);
-
-// A school's logo, or the same space empty so the names line up.
-const SchoolLogo = ({ src, school, size }) => (src
-  ? <img src={src} alt={school || ""} title={school || ""} style={{ width: size, height: size, objectFit: "contain", flexShrink: 0 }} />
-  : <span style={{ width: size, flexShrink: 0 }} />);
+// The community's #1: the favorite (furthest ahead of the board) or, until
+// there's the volume, the most picked.
+function Feature({ p, ready, top, isMobile }) {
+  return (
+    <section style={{ position: "relative", overflow: "hidden", borderRadius: 22, border: `1px solid ${rgba(GOLD, 0.45)}`,
+      background: `repeating-linear-gradient(135deg, rgba(255,255,255,.03) 0 2px, transparent 2px 16px), radial-gradient(520px 320px at 18% 100%, ${rgba(GOLD, 0.28)}, transparent 70%), linear-gradient(120deg, ${WD_BLUE} 0%, #0a1426 70%)`,
+      boxShadow: `0 24px 60px ${rgba(WD_BLUE, 0.3)}` }}>
+      {p?.lg && <img src={p.lg} alt="" aria-hidden style={{ position: "absolute", right: isMobile ? -40 : 40, top: isMobile ? -30 : -40, width: isMobile ? 200 : 300, opacity: 0.08, pointerEvents: "none" }} />}
+      <div style={{ position: "relative", display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: "center", gap: isMobile ? 0 : 10, padding: isMobile ? "14px 16px 0" : "14px 28px 0 18px", minHeight: isMobile ? undefined : 290 }}>
+        <Cutout pl={p} height={isMobile ? 200 : 260} glow={rgba(GOLD, 0.55)} fill={!isMobile} />
+        <div style={{ padding: isMobile ? "14px 0 20px" : "8px 10px 22px", minWidth: 0, textAlign: isMobile ? "center" : "left", flex: 1 }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 7, background: GOLD, color: "#0b1220", borderRadius: 999, padding: "5px 12px", font: `900 11px ${BODY}`, letterSpacing: ".14em", textTransform: "uppercase" }}>
+            ★ {ready ? "The community's favorite" : "The community's most drafted"}
+          </span>
+          <div style={{ fontFamily: BEBAS, fontSize: nameSize(p, isMobile ? 60 : 84), lineHeight: 0.88, marginTop: 12, overflowWrap: "break-word", textShadow: "0 4px 24px rgba(0,0,0,.35)" }}>
+            {p?.sl ? <Link to={`/player/${p.sl}`} style={{ color: "#fff", textDecoration: "none" }}>{nameOf(p)}</Link> : nameOf(p)}
+          </div>
+          <div style={{ display: "flex", justifyContent: isMobile ? "center" : "flex-start" }}><Meta pl={p} /></div>
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: isMobile ? "center" : "flex-start", gap: 10, marginTop: 12 }}>
+            <span style={{ fontFamily: BEBAS, fontSize: isMobile ? 56 : 72, lineHeight: 1, color: GOLD }}>{ready ? `+${top.median}` : fmt(top.n)}</span>
+            <span style={{ fontWeight: 900, fontSize: isMobile ? 15 : 17, lineHeight: 1.25, textAlign: "left" }}>{ready ? <>spots ahead of<br />his board spot</> : <>times drafted<br />by fans</>}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 // The insights doc's players' schools → { [School]: dark logo } (LogoBlack,
 // else LogoDark, else Logo1 — as the sim's), 30 names per query.
-function useSchoolLogos(players) {
+export function useSchoolLogos(players) {
   const [logos, setLogos] = useState({});
   const key = [...new Set(Object.values(players || {}).map((p) => p.s).filter(Boolean))].sort().join("|");
   useEffect(() => {
@@ -212,60 +274,27 @@ function useSchoolLogos(players) {
   return logos;
 }
 
-// A median, in board spots ahead: "+12.5 spots early".
-const spotsEarly = (spots) => `+${spots} ${spots === 1 ? "spot" : "spots"} early`;
-const picksText = (n) => `${n.toLocaleString()} ${n === 1 ? "pick" : "picks"}`;
-
-// The teams users draft as, the top TOP_TEAMS: one bar each, against the
-// most — or, a team picked from the dropdown, its average 7-round mock
-// from user picks only (mocks: the doc's teamMocks; renderPlayer: a
-// player's logo, name and position).
-function TeamBars({ teams, mocks, names, nickname, logo, renderPlayer }) {
-  const [team, setTeam] = useState("");
+// The teams users draft as most, each a bar in its colors and a link to
+// its team page (that's where its fans' mock is now).
+function TeamBars({ teams, names, logo, hubPath, isMobile }) {
   const top = teams.slice(0, TOP_TEAMS);
   const max = Math.max(1, ...top.map((t) => t.n));
-  const options = Object.keys(mocks).sort((a, b) => String(names(a)).localeCompare(String(names(b))));
-  const mock = team ? mocks[team] || [] : null;
   return (
-    <div style={{ ...PANEL, padding: 14 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
-        <div style={{ ...heading, marginBottom: 0, marginRight: "auto" }}>{team ? "AVERAGE USER MOCK" : "MOST POPULAR TEAMS"}</div>
-        {options.length > 0 && (
-          <select value={team} onChange={(e) => setTeam(e.target.value)} aria-label="Team"
-            style={{ background: "#0e1626", color: "#fff", border: `2px solid ${team ? GOLD : "#24324d"}`, borderRadius: 999, padding: "5px 10px", fontFamily: "inherit", fontWeight: 900, fontSize: 11, maxWidth: "100%" }}>
-            <option value="">MOST POPULAR TEAMS</option>
-            {options.map((t) => <option key={t} value={t}>{names(t)}</option>)}
-          </select>
-        )}
+    <section className="tsh-card">
+      <div className="tsh-kick">Who fans draft as</div>
+      <h2 className="tsh-h2" style={{ marginTop: 4, marginBottom: 12 }}>Most popular teams</h2>
+      <div style={{ display: "grid", gap: 8 }}>
+        {top.map((t, i) => (
+          <Link key={t.t} to={hubPath(t.t)} className="tsh-row" title={`${names(t.t)}: ${fmt(t.n)} sims — see what their fans draft`} style={{ padding: "6px 8px", gap: 12 }}>
+            <span style={{ width: 20, flexShrink: 0, fontFamily: BEBAS, fontSize: 22, color: i < 3 ? GOLD : MUTED, textAlign: "center" }}>{i + 1}</span>
+            {logo(t.t) ? <img src={logo(t.t)} alt="" style={{ width: 30, height: 30, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 30, flexShrink: 0 }} />}
+            <span style={{ width: isMobile ? 92 : 170, flexShrink: 0, fontWeight: 900, fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{names(t.t)}</span>
+            <div className="tsh-bar" style={{ flex: 1, height: 12 }}><i style={{ width: `${(100 * t.n) / max}%`, background: GOLD }} /></div>
+            <span style={{ width: 46, textAlign: "right", fontWeight: 900, fontSize: 13 }}>{fmt(t.n)}</span>
+          </Link>
+        ))}
       </div>
-      {mock ? (
-        <>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-            {logo(team) && <img src={logo(team)} alt="" style={{ width: 22, height: 22, objectFit: "contain", flexShrink: 0 }} />}
-            <span style={{ color: "#8b9bb4", fontSize: 12, fontFamily: BODY }}>Most common user picks when the {nickname(team)} are on the clock.</span>
-          </div>
-          {mock.map((p, i) => (
-            <div key={p.overall} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", borderTop: i ? "1px solid #18233a" : "none", fontFamily: BODY }}>
-              <span style={{ color: GOLD, fontWeight: 900, fontSize: 10, width: 22, flexShrink: 0 }}>R{p.round}</span>
-              <span style={{ color: "#6f7f99", fontWeight: 900, fontSize: 11, width: 26, textAlign: "right", flexShrink: 0 }}>{p.overall}</span>
-              {p.id ? (
-                <>
-                  {renderPlayer(p.id)}
-                  <span style={{ marginLeft: "auto", color: "#dbe4f0", fontSize: 12, fontWeight: 800, fontVariantNumeric: "tabular-nums" }} title={`${p.n} of ${p.of} user picks near this slot`}>{Math.round((p.n / p.of) * 100)}%</span>
-                </>
-              ) : <span style={{ color: "#6f7f99", fontSize: 12 }}>No user picks near this slot yet</span>}
-            </div>
-          ))}
-        </>
-      ) : top.map((t) => (
-        <div key={t.t} title={names(t.t)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0" }}>
-          {logo(t.t) ? <img src={logo(t.t)} alt="" style={{ width: 22, height: 22, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 22, flexShrink: 0 }} />}
-          <span style={{ color: "#dbe4f0", fontSize: 12, fontWeight: 900, width: 38, flexShrink: 0 }}>{t.t}</span>
-          <span style={{ flex: 1, minWidth: 0, height: 10, background: "#121c2f", borderRadius: 4 }}>
-            <span style={{ display: "block", width: `${(t.n / max) * 100}%`, height: "100%", background: GOLD, borderRadius: 4 }} />
-          </span>
-        </div>
-      ))}
-    </div>
+      <div style={{ color: MUTED, fontSize: 11.5, fontWeight: 700, marginTop: 10 }}>Sims started as each team. Tap one for what its fans draft.</div>
+    </section>
   );
 }

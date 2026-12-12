@@ -102,7 +102,7 @@ async function writeProfile(uid, { year, hauls }) {
   const rows = mine.flatMap((h) => h.rows.map((r) => ({ ...r, team: h.team })));
   if (!rows.length) return undefined;
   const pickOf = ({ pick, prospect, team }, value) => ({
-    value, name: `${prospect.First} ${prospect.Last}`, slug: prospect.Slug || "", pos: prospect.Position, school: prospect.School || "",
+    value, id: prospect.id, name: `${prospect.First} ${prospect.Last}`, slug: prospect.Slug || "", pos: prospect.Position, school: prospect.School || "",
     team, overall: pick.overall, round: pick.round, year: String(year),
   });
   let best = null;

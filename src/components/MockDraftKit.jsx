@@ -323,8 +323,27 @@ export function TeamMocksRail({ current = "", year, teams, full = null, columns 
 // Phones: the button in the middle, "Don't like / the picks?" stacked on
 // its left and "Make your / own!" on its right, a size up so the two
 // halves match.
-export function MakeYourOwnBanner({ team = "", teamName = "", nick = "", year = "", c1, c2, ink, isMobile, margin = "0 0 18px" }) {
-  const draftButton = <DraftNowButton team={team} teamName={teamName} year={year && year !== SIM_YEAR ? year : ""} c1={c1} c2={c2} isMobile={isMobile} compact />;
+// The Draft button goes straight into the sim (play); a team's banner adds a
+// plain link to that team's sim page under it (/draftsim/{team} — what its
+// fans draft; the link search engines credit, user 2026-12-11).
+export function MakeYourOwnBanner(props) {
+  const { team = "", nick = "", year = "", isMobile, margin = "0 0 18px" } = props;
+  if (!team) return <BannerBody {...props} />;
+  const y = year && year !== SIM_YEAR ? year : "";
+  return (
+    <div style={{ margin }}>
+      <BannerBody {...props} margin="0" />
+      <div style={{ textAlign: isMobile ? "center" : "right", marginTop: 7 }}>
+        <Link to={`/draftsim${y ? `/${y}` : ""}/${team.toLowerCase()}`} style={{ color: BLUE, fontWeight: 900, fontSize: 13, textDecoration: "none" }}>
+          {isMobile ? `What ${nick || teamLabel(props)} fans draft in the sim →` : `What ${nick || teamLabel(props)} fans draft in the ${y || SIM_YEAR} mock draft simulator →`}
+        </Link>
+      </div>
+    </div>
+  );
+}
+const teamLabel = (props) => props.teamName || props.team;
+function BannerBody({ team = "", teamName = "", nick = "", year = "", c1, c2, ink, isMobile, margin = "0 0 18px" }) {
+  const draftButton = <DraftNowButton team={team} teamName={teamName} year={year && year !== SIM_YEAR ? year : ""} c1={c1} c2={c2} isMobile={isMobile} compact play />;
   if (isMobile) {
     const half = { fontWeight: 900, lineHeight: 1.1, minWidth: 0 };
     return (

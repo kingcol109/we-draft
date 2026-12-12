@@ -432,6 +432,10 @@ function SignupLinks({ flash, creators = [] }) {
               }}>Share…</button>
             )}
             <button type="button" style={btn()} onClick={async () => { await copy(l.url); flash("Link copied"); }}>Copy link</button>
+            <button type="button" style={btn()} onClick={() => {
+              const name = window.prompt("Who is this link for? (only admins see this)", l.label || "");
+              if (name != null && name.trim() !== (l.label || "")) patch(l, { label: name.trim() }, name.trim() ? `Named ${name.trim()}` : "Name cleared");
+            }}>{l.label ? "Rename" : "Name it"}</button>
             <button type="button" style={btn()} onClick={() => patch(l, { active: !l.active }, l.active ? "Link turned off" : "Link turned on")}>{l.active ? "Turn off" : "Turn on"}</button>
           </div>
         ))}

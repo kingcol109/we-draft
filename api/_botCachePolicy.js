@@ -36,14 +36,16 @@ const TYPES = [
   { type: "mocks", days: 7, test: (p) => /^\/mocks(\/|$)/.test(p), clear: ["/mocks%"] },
   { type: "playerPast", days: Infinity, test: (p) => { const y = playerYear(p); return y != null && y < FIRST_PROSPECT_YEAR; }, clear: PAST_YEARS.flatMap((y) => [`/player/%-${y}%`, `/comparison/%-${y}%`]) },
   { type: "player", days: 30, test: (p) => /^\/(player|comparison)\//.test(p), clear: ["/player/%", "/comparison/%"] },
-  { type: "sim", days: 30, test: (p) => /^\/draftsim(\/|$)/.test(p), clear: ["/draftsim%"] },
+  // Re-rendered weekly: the team pages and Community show what fans draft,
+  // rebuilt every 3 hours (user, 2026-12-11: "7 days is good for these").
+  { type: "sim", days: 7, test: (p) => /^\/draftsim(\/|$)/.test(p), clear: ["/draftsim%"] },
   { type: "nfl", days: 30, test: (p) => /^\/(nfl|staff)\//.test(p), clear: ["/nfl/%", "/staff/%"] },
   { type: "college", days: 90, test: (p) => /^\/(team\/|cfb(\/|$))/.test(p), clear: ["/team/%", "/cfb%"] },
   { type: "article", days: Infinity, test: (p) => /^\/news\/[^/]+/.test(p), clear: ["/news/%"] },
   { type: "game", days: Infinity, test: (p) => /^\/(game|live)\/[^/]+/.test(p), clear: ["/game/%", "/live/%"] },
 ];
 
-const ENABLED = new Set(["playerPast", "college", "article", "game"]);
+const ENABLED = new Set(["playerPast", "college", "article", "game", "sim"]);
 
 const typeOf = (path) => TYPES.find((t) => t.test(path)) || null;
 

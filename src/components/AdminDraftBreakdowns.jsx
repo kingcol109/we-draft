@@ -2076,43 +2076,49 @@ function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogo
       fit(ctx, round, mid, top + ch - 53, cw - 100, 50, 22, "center");
     });
   } else if (key === "comp" && bd.comp?.name) {
-    // His name stacked big, then where he went in the draft, then why.
+    // His name stacked big, then where he went in the draft, then why. With a
+    // cutout (user, 2026-12-11) the picture fills the chip and the name and
+    // info go small under it.
     const parts = String(bd.comp.name).toUpperCase().split(/\s+/);
     const first = parts.length > 1 ? parts.slice(0, -1).join(" ") : "";
     const last = parts[parts.length - 1];
-    const note = bd.compNote ? wrapLines(ctx, bd.compNote, cw - 64, 28, 4, (s) => body(s, 600)) : [];
-    const noteH = note.length * 35;
+    const T = compCut
+      ? { first: 34, firstH: 38, last: 64, lastMin: 28, line: 22, lineH: 28, school: 17, schoolH: 24, note: 20, noteH: 25 }
+      : { first: 76, firstH: 76, last: 136, lastMin: 40, line: 30, lineH: 38, school: 24, schoolH: 34, note: 28, noteH: 35 };
+    const note = bd.compNote ? wrapLines(ctx, bd.compNote, cw - 64, T.note, compCut ? 3 : 4, (s) => body(s, 600)) : [];
+    const noteH = note.length * T.noteH;
     let yy = top + 96;
     // The last name's size, worked out up front (it sets where the rest goes).
-    ctx.font = disp(136);
+    ctx.font = disp(T.last);
     const lastW = ctx.measureText(last).width;
-    const ls = lastW > cw - 40 ? Math.max(40, Math.floor(136 * ((cw - 40) / lastW))) : 136;
+    const ls = lastW > cw - 40 ? Math.max(T.lastMin, Math.floor(T.last * ((cw - 40) / lastW))) : T.last;
+    const lastStep = compCut ? ls * 0.95 + 6 : Math.max(70, ls * 0.88) + 16;
     if (compCut) {
-      // His cutout (user, 2026-12-10): in front of his team's logo, as tall as
-      // the chip leaves room for above the name, his feet fading into it.
-      const below = (first ? 76 : 0) + Math.max(70, ls * 0.88) + 16 + (compLine(bd.comp) ? 38 : 0) + (bd.comp.school ? 34 : 0) + (noteH ? noteH + 14 : 0) + 30;
-      const ah = Math.max(120, Math.min(320, ch - 90 - below));
-      const ay = top + HEAD_H;
+      // His cutout: in front of his team's logo, filling everything the
+      // small name block under it leaves, his feet fading into it.
+      const below = (first ? T.firstH : 0) + lastStep + (compLine(bd.comp) ? T.lineH : 0) + (bd.comp.school ? T.schoolH : 0) + (noteH ? noteH + 10 : 0) + 22;
+      const ay = top + HEAD_H - 10;
+      const ah = Math.max(160, top + ch - below - ay);
       animIn(ctx, phase(it, 0.42, 0.72), 0, 50, () => drawCompCutout(ctx, compCut, compLogo, { cx, cw, mid, top: ay, h: ah + 6 }, { ...DEFAULT_COMP_POS, ...(bd.compPhotoPos || {}) }));
-      yy = ay + ah;
+      yy = ay + ah - 4;
     } else if (compLogo) { const ly = yy; scaled(ctx, pop(it, 0.45, 0.7), mid, ly + 65, () => contain(ctx, compLogo, mid - 80, ly, 160, 130)); yy += 150; }
-    if (first) { const fy = yy; animIn(ctx, phase(it, 0.52, 0.75), 0, 40, () => { ctx.fillStyle = "#ffffff"; fit(ctx, first, mid, fy + 66, cw - 50, 76, 30, "center"); }); yy += 76; }
+    if (first) { const fy = yy; animIn(ctx, phase(it, 0.52, 0.75), 0, 40, () => { ctx.fillStyle = "#ffffff"; fit(ctx, first, mid, fy + T.firstH * (compCut ? 0.82 : 0.87), cw - 50, T.first, 16, "center"); }); yy += T.firstH; }
     const lyy = yy;
-    animIn(ctx, phase(it, 0.58, 0.82), 0, 50, () => { ctx.fillStyle = GOLD; fit(ctx, last, mid, lyy + 118, cw - 40, 136, 40, "center"); });
-    yy += Math.max(70, ls * 0.88) + 16;
+    animIn(ctx, phase(it, 0.58, 0.82), 0, 50, () => { ctx.fillStyle = GOLD; fit(ctx, last, mid, lyy + T.last * 0.87, cw - 40, T.last, T.lastMin, "center"); });
+    yy += lastStep;
     const iy = yy;
     animIn(ctx, phase(it, 0.68, 0.9), 0, 20, () => {
       let zy = iy;
       ctx.fillStyle = "#ffffff";
       ctx.letterSpacing = "1px";
-      if (compLine(bd.comp)) { fit(ctx, compLine(bd.comp), mid, zy + 28, cw - 50, 30, 14, "center", (s) => body(s, 800)); zy += 38; }
+      if (compLine(bd.comp)) { fit(ctx, compLine(bd.comp), mid, zy + T.line * 0.93, cw - 50, T.line, 12, "center", (s) => body(s, 800)); zy += T.lineH; }
       ctx.fillStyle = alpha("#ffffff", 0.7);
-      if (bd.comp.school) { fit(ctx, String(bd.comp.school).toUpperCase(), mid, zy + 26, cw - 50, 24, 12, "center", (s) => body(s, 700)); zy += 34; }
+      if (bd.comp.school) { fit(ctx, String(bd.comp.school).toUpperCase(), mid, zy + T.school * 1.08, cw - 50, T.school, 10, "center", (s) => body(s, 700)); zy += T.schoolH; }
       ctx.letterSpacing = "0px";
       if (note.length) {
-        const ny = Math.max(zy + 14, top + ch - 50 - noteH);
+        const ny = compCut ? zy + 10 : Math.max(zy + 14, top + ch - 50 - noteH);
         ctx.fillStyle = alpha("#ffffff", 0.9);
-        drawLines(ctx, note, mid, ny, 28, 35, "center", (s) => body(s, 600));
+        drawLines(ctx, note, mid, ny, T.note, T.noteH, "center", (s) => body(s, 600));
       }
     });
   } else if (key === "fits") {
@@ -2186,20 +2192,20 @@ function cardCommunity(ctx, bd, { commFitLogos, wdOutline: wd }, t) {
     [["TOP STRENGTHS", c.strengths || [], GREEN], ["TOP WEAKNESSES", c.weaknesses || [], RED]].forEach(([title, list, color], k) => {
       const cx = colX + k * (colW + 40);
       animIn(ctx, phase(t, 0.28 + k * 0.05, 0.42 + k * 0.05), -30, 0, () => heading(ctx, title, cx, top + 50, colW, 36));
-      const rows = list.slice(0, 4);
+      // The player page's rules (user, 2026-12-11): its top 5, its bars skewed fuller
+      // (PlayerProfile's barPct, exponent 0.3), and no raw percentages.
+      const rows = list.slice(0, 5);
       const rowH = Math.min(96, (bottom - top - 80) / Math.max(rows.length, 1));
       rows.forEach((r, i) => {
         const ry = top + 80 + i * rowH;
         const p = stagger(t, i, rows.length, 0.34 + k * 0.05, 0.8 + k * 0.05);
         animIn(ctx, Math.min(1, p * 2), 0, 0, () => {
           ctx.fillStyle = "#ffffff";
-          fit(ctx, String(r.term).toUpperCase(), cx, ry + 36, colW - 80, 36, 18);
-          ctx.fillStyle = alpha("#ffffff", 0.75);
-          fit(ctx, `${Math.round(r.pct * p)}%`, cx + colW, ry + 36, 80, 28, 14, "right", (sz) => body(sz, 800));
+          fit(ctx, String(r.term).toUpperCase(), cx, ry + 36, colW, 36, 18);
           rr(ctx, cx, ry + 50, colW, 14, 7);
           ctx.fillStyle = alpha("#ffffff", 0.12);
           ctx.fill();
-          rr(ctx, cx, ry + 50, Math.max(14, colW * Math.min(1, r.pct / 100) * p), 14, 7);
+          rr(ctx, cx, ry + 50, Math.max(14, colW * Math.min(1, (Math.max(0, r.pct) / 100) ** 0.3) * p), 14, 7);
           ctx.fillStyle = color;
           ctx.fill();
         });
@@ -5624,7 +5630,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                       <input value={bd.compPhoto || ""} onChange={(e) => { edit({ compPhoto: e.target.value.trim() }); showComp(); }} placeholder="https://i.imgur.com/xxxx.png" style={{ ...field, flex: 1 }} />
                       {bd.compPhoto && <button type="button" style={{ ...mini, color: RED }} onClick={() => edit({ compPhoto: "", compPhotoPos: undefined })}>✕</button>}
                     </div>
-                    {bd.compPhoto && [["s", "Size", 0.5, 2, (v) => `${Math.round(v * 100)}%`], ["x", "Left / right", -0.45, 0.45, (v) => `${Math.round(v * 100)}`], ["y", "Up / down", -0.5, 0.6, (v) => `${Math.round(v * 100)}`]].map(([k, l, min, max, show]) => (
+                    {bd.compPhoto && [["s", "Size", 0.5, 3, (v) => `${Math.round(v * 100)}%`], ["x", "Left / right", -0.8, 0.8, (v) => `${Math.round(v * 100)}`], ["y", "Up / down", -0.5, 2, (v) => `${Math.round(v * 100)}`]].map(([k, l, min, max, show]) => (
                       <div key={k} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <span style={{ fontSize: 12, fontWeight: 800, color: "#5f6b7a", width: 78 }}>{l}</span>
                         <input type="range" min={min} max={max} step={0.01} value={pos[k]} style={{ flex: 1 }} onChange={(e) => setPos({ ...pos, [k]: Number(e.target.value) })} />

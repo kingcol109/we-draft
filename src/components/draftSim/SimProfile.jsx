@@ -11,8 +11,8 @@
 // in to start tracking. SimSnapshot: a few of those numbers and the streak
 // for the end of a sim (SimResults.jsx). Under the rest, the
 // badges they've earned (utils/draftSim/badges.js), by rarity.
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { getDoc } from "firebase/firestore";
 import { useAuth } from "../../context/AuthContext";
@@ -22,9 +22,13 @@ import { PANEL, action } from "./SavedSims";
 import { BadgeShelf } from "./SimBadges";
 import { loadBadges, loadEarned, badgesWritten } from "../../utils/draftSim/badges";
 import LoadingSpinner from "../LoadingSpinner";
+import { useHeadshot } from "./simHeadshots";
+import { useSchoolLogos } from "./SimCommunity";
+import { INK, LINE, MUTED, SOFT, BEBAS, rgba, brightOf, pct, fmt, KIT_CSS, DraftButton, Headshot, PlayerName, Meta } from "./simKit";
 
 const GOLD = "#f6a21d";
 const BODY = "Arial, sans-serif";
+const WD_BLUE = "#0055a5";
 const gradeColor = (l = "") => (l.startsWith("A") ? "#3fb950" : l.startsWith("B") ? "#58a6ff" : l.startsWith("C") ? GOLD : "#f85149");
 const HEAD = { padding: "10px 14px", color: "#fff", fontWeight: 900, fontSize: 12, letterSpacing: "0.14em", borderBottom: "1px solid #1f2b42" };
 const top = (m = {}, n = Infinity) => Object.entries(m).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]).slice(0, n);
@@ -83,154 +87,196 @@ function SignInPrompt({ login, compact }) {
 }
 
 // branding / names: the sim's setup (names: abbr → "New York Jets").
+// The look is the team pages' (simKit.jsx; user, 2026-12-11: "fits this
+// energy"): a header in their favorite team's colors with the streak, a
+// Draft button straight into a sim as that team, Bebas numbers, headshots.
 export default function SimProfile({ branding = {}, names, isMobile }) {
+  const navigate = useNavigate();
   const { user, login, profile } = useAuth();
   const [year, setYear] = useState(SIM_YEAR);
   const prof = useSimProfile(user, year);
   const shelf = useBadgeShelf(user, profile?.role === "admin");
-  const years = SIM_YEARS.length > 1 && (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <span style={{ color: "#fff", fontWeight: 900, fontSize: isMobile ? 18 : 22, marginRight: "auto" }}>{year} SIM PROFILE</span>
-      {SIM_YEARS.map((y) => (
-        <button key={y} onClick={() => setYear(y)} aria-pressed={year === y} style={{ ...action, ...(year === y ? { background: GOLD, borderColor: GOLD } : {}) }}>{y} CLASS</button>
-      ))}
-    </div>
+  const schoolNames = useMemo(() => Object.fromEntries(Object.keys(prof?.schools || {}).map((s) => [s, { s }])), [prof]);
+  const schoolLogos = useSchoolLogos(schoolNames);
+  const head = (
+    <Helmet>
+      <title>My Sim Profile | We-Draft Draft Simulator</title>
+      <meta name="robots" content="noindex" />
+    </Helmet>
   );
-  if (prof === undefined) return <div style={{ display: "grid", gap: 12 }}>{years}<LoadingSpinner label="Loading your profile" size={32} minHeight="30vh" /></div>;
+  if (prof === undefined) return <>{head}<style>{KIT_CSS}</style><LoadingSpinner label="Loading your profile" size={32} minHeight="30vh" /></>;
 
   const teams = top(prof.teams);
   const positions = top(prof.positions);
   const firsts = top(prof.firsts, 3);
   const schools = top(prof.schools, 5);
-  const players = top(prof.players, 5).map(([id, n]) => ({ id, n, ...(prof.playerInfo?.[id] || {}) }));
+  const info = prof.playerInfo || {};
+  const players = top(prof.players, 5).map(([id, n]) => ({ id, n, ...(info[id] || {}) }));
+  // best / worst before they carried an id: found by slug.
+  const idOf = (p) => p?.id || Object.keys(info).find((id) => p?.slug && info[id].slug === p.slug) || null;
   const avg = averageGrade(prof.grades);
   const fav = teams[0]?.[0];
   const favB = fav ? branding[fav] || {} : {};
+  const c1 = favB.Color1 || WD_BLUE;
+  const accent = fav ? brightOf(favB.Color2, favB.Color1, favB.Color3) : GOLD;
+  const favLogo = favB.LogoDark || favB.Logo1 || "";
   const totalPicks = positions.reduce((t, [, n]) => t + n, 0) || 1;
-
-  // The headline tiles: the number big, centered in its tile.
-  const tile = { ...PANEL, padding: isMobile ? "12px 14px" : "14px 18px", minWidth: 0, display: "flex", flexDirection: "column", minHeight: isMobile ? 112 : 132 };
-  const label = { color: "#8b9bb4", fontSize: isMobile ? 10 : 11, fontWeight: 900, letterSpacing: "0.14em" };
-  const big = { color: "#fff", fontSize: isMobile ? 32 : 44, fontWeight: 900, lineHeight: 1, marginTop: "auto", paddingTop: 6 };
-  const sub = { color: "#8b9bb4", fontSize: isMobile ? 12 : 13, fontFamily: BODY, marginTop: 6, marginBottom: "auto" };
-
-  const none = (text) => <div style={{ padding: "10px 14px", color: "#6f7f99", fontSize: 12, fontFamily: BODY }}>{text}</div>;
+  const yearPath = year === SIM_YEAR ? "" : `/${year}`;
+  const play = () => navigate(fav ? `/draftsim${yearPath}/${fav.toLowerCase()}?play=1` : `/draftsim${yearPath}`);
+  const nick = fav ? (favB.Team || names(fav).split(" ").pop()) : "";
+  const who = profile?.username || user?.displayName || "";
 
   return (
-    <div style={{ display: "grid", gap: 12 }}>
-      <Helmet>
-        <title>My Sim Profile | We-Draft Draft Simulator</title>
-        <meta name="robots" content="noindex" />
-      </Helmet>
-      {years}
+    <div style={{ fontFamily: BODY, color: "#fff", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: isMobile ? 14 : 18 }}>
+      {head}
+      <style>{KIT_CSS}</style>
+
+      {/* ── Header, in their favorite team's colors ── */}
+      <header style={{ position: "relative", overflow: "hidden", borderRadius: isMobile ? 18 : 24,
+        background: `repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 2px, transparent 2px 16px), radial-gradient(700px 360px at 85% 0%, ${rgba(accent, 0.24)} 0%, transparent 70%), linear-gradient(125deg, ${c1} 0%, #0a1426 58%, #070d18 100%)`,
+        border: `1px solid ${LINE}`, padding: isMobile ? "22px 16px" : "34px 40px 30px", boxShadow: `0 30px 80px ${rgba(c1, 0.32)}` }}>
+        {favLogo && <img src={favLogo} alt="" aria-hidden style={{ position: "absolute", right: isMobile ? -70 : -40, top: isMobile ? -10 : -60, width: isMobile ? 260 : 480, opacity: 0.12, transform: "rotate(-8deg)", pointerEvents: "none" }} />}
+        <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8, background: prof.streak ? rgba(accent, 0.22) : "rgba(0,0,0,.35)", border: `1px solid ${prof.streak ? rgba(accent, 0.6) : "rgba(255,255,255,.14)"}`, borderRadius: 999, padding: "6px 12px", font: `900 11px ${BODY}`, letterSpacing: ".14em", textTransform: "uppercase" }}>
+            {prof.streak ? <><span className="tsh-flame" aria-hidden>🔥</span>{prof.streak}-day streak</> : <>No streak yet · finish a sim today</>}
+          </span>
+          <span style={{ color: accent, font: `900 ${isMobile ? 11 : 12}px ${BODY}`, letterSpacing: ".2em", textTransform: "uppercase" }}>{year} Sim Profile</span>
+        </div>
+        <h1 style={{ position: "relative", fontFamily: BEBAS, fontWeight: 400, fontSize: isMobile ? 52 : 88, lineHeight: 0.88, margin: isMobile ? "14px 0 0" : "16px 0 0", textShadow: "0 6px 30px rgba(0,0,0,.35)", overflowWrap: "anywhere" }}>
+          {who || "Your war room"}
+          <span style={{ display: "block", fontSize: "0.42em", color: "rgba(255,255,255,.78)", letterSpacing: ".06em", marginTop: 6 }}>
+            {fav ? `${names(fav)} fan · ${teams[0][1]} ${teams[0][1] === 1 ? "sim" : "sims"} as them` : "Your draft history, all in one place"}
+          </span>
+        </h1>
+        <div style={{ position: "relative", marginTop: isMobile ? 18 : 24, display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "center", gap: isMobile ? 10 : 18 }}>
+          <DraftButton nick={nick} accent={accent} onClick={play} size={isMobile ? "md" : "lg"} full={isMobile} label={fav ? null : "Start a mock draft"} />
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: isMobile ? "center" : "flex-start" }}>
+            <span className="tsh-kick" style={{ color: "rgba(255,255,255,.6)" }}>Class</span>
+            {SIM_YEARS.map((y) => (
+              <button key={y} type="button" onClick={() => setYear(y)} aria-pressed={year === y} style={{ cursor: "pointer", font: `900 12px ${BODY}`, letterSpacing: ".06em", padding: "6px 13px", borderRadius: 999,
+                background: y === year ? "#fff" : "rgba(255,255,255,.08)", color: y === year ? "#0b1220" : "#fff", border: "1px solid rgba(255,255,255,.18)" }}>{y}</button>
+            ))}
+          </div>
+        </div>
+      </header>
+
       {!user && <SignInPrompt login={login} />}
-      <div style={{ color: "#9fb0c8", fontSize: 12, fontFamily: BODY }}>
-        {user && !prof.sims ? `Your ${year} profile fills in as you draft — finish a ${year} sim, saved or not, and it starts counting. ` : ""}{RULE}
-      </div>
-      {/* The headline numbers. */}
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: 10 }}>
-        <div style={tile}>
-          <div style={label}>SIMS FINISHED</div><div style={big}>{prof.sims || 0}</div>
-          <div style={sub}>{prof.picks || 0} picks made</div>
-        </div>
-        <div style={tile}><div style={label}>AVERAGE GRADE</div><div style={{ ...big, color: avg ? gradeColor(avg) : "#fff" }}>{avg || "—"}</div><div style={sub}>across your teams</div></div>
-        <div style={{ ...tile, ...(prof.streak ? { borderColor: GOLD, background: "rgba(246,162,29,0.08)" } : {}) }}>
-          <div style={label}>DAILY STREAK</div>
-          <div style={big}>{prof.streak ? `🔥 ${prof.streak}` : 0}<span style={{ fontSize: isMobile ? 13 : 15, color: "#8b9bb4", fontFamily: BODY, fontWeight: 700 }}> day{prof.streak === 1 ? "" : "s"}</span></div>
-          <div style={sub}>Best: {prof.bestStreak || 0}</div>
-        </div>
-        <FavoriteTeam fav={fav} b={favB} sims={teams[0]?.[1]} names={names} style={tile} label={label} big={big} logoSize={isMobile ? 64 : 84} />
+      {user && !prof.sims && <div style={{ color: SOFT, fontSize: 13, fontWeight: 700 }}>Your {year} profile fills in as you draft: finish a {year} sim, saved or not, and it starts counting.</div>}
+
+      {/* ── The headline numbers ── */}
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: isMobile ? 10 : 14 }}>
+        {[
+          [fmt(prof.sims || 0), "sims finished", accent],
+          [avg || "–", "average grade", avg ? gradeColor(avg) : "#fff"],
+          [prof.streak ? `${prof.streak}` : "0", `day streak · best ${prof.bestStreak || 0}`, prof.streak ? accent : "#fff"],
+          [fmt(prof.picks || 0), "picks made", "#fff"],
+        ].map(([v, l, col], i) => (
+          <div key={l} className="tsh-card" style={{ padding: isMobile ? 14 : "18px 20px", ...(i === 0 ? { borderColor: rgba(accent, 0.6), background: `linear-gradient(160deg, ${rgba(accent, 0.16)}, ${INK} 70%)` } : {}) }}>
+            <div style={{ fontFamily: BEBAS, fontSize: isMobile ? 38 : 50, lineHeight: 1, color: col }}>{i === 2 && prof.streak ? <span className="tsh-flame" style={{ fontSize: ".7em", marginRight: 4 }} aria-hidden>🔥</span> : null}{v}</div>
+            <div className="tsh-kick" style={{ marginTop: 4, fontSize: 10.5 }}>{l}</div>
+          </div>
+        ))}
       </div>
 
-      {/* Best single draft, best value and biggest reach. */}
-      {(prof.bestDraft || prof.best || prof.worst) && (
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, 1fr)", gap: 10 }}>
+      {/* ── Best draft · best value · biggest reach ── */}
+      {(prof.bestDraft || prof.best || (prof.worst && prof.worst.value < 0)) && (
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)", gap: isMobile ? 10 : 14 }}>
           {prof.bestDraft && <BestDraft d={prof.bestDraft} b={branding[prof.bestDraft.team] || {}} names={names} />}
-          {prof.best && <PickTile title="BEST VALUE PICK" p={prof.best} color="#4ade80" note={prof.best.value > 0 ? `${prof.best.value} spots after his board rank` : "right on his board rank"} names={names} />}
-          {prof.worst && prof.worst.value < 0 && <PickTile title="BIGGEST REACH" p={prof.worst} color="#ff8a9a" note={`${-prof.worst.value} spots before his board rank`} names={names} />}
+          {prof.best && <PickTile title="Best value pick" id={idOf(prof.best)} p={prof.best} color="#4ade80" big={prof.best.value > 0 ? `+${prof.best.value}` : "On"} note={prof.best.value > 0 ? "spots after his board rank" : "his board rank"} names={names} />}
+          {prof.worst && prof.worst.value < 0 && <PickTile title="Biggest reach" id={idOf(prof.worst)} p={prof.worst} color="#ff8a9a" big={`${-prof.worst.value}`} note="spots before his board rank" names={names} />}
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 12, alignItems: "start" }}>
-        {/* Positions, as bars. */}
-        <div style={PANEL}>
-          <div style={HEAD}>POSITION BREAKDOWN</div>
-          <div style={{ padding: "8px 14px 12px", display: "grid", gap: 6 }}>
-            {!positions.length && none("No picks yet.")}
-            {positions.map(([pos, n]) => (
-              <div key={pos} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
-                <span style={{ width: 42, color: "#fff", fontWeight: 900 }}>{pos}</span>
-                <span style={{ flex: 1, height: 10, background: "#18233a", borderRadius: 999, overflow: "hidden" }}>
-                  <span style={{ display: "block", height: "100%", width: `${(n / positions[0][1]) * 100}%`, background: GOLD, borderRadius: 999 }} />
-                </span>
-                <span style={{ width: 70, textAlign: "right", color: "#9fb0c8", fontFamily: BODY, fontSize: 11 }}>{n} · {Math.round((n / totalPicks) * 100)}%</span>
-              </div>
-            ))}
-            {firsts.length > 0 && (
-              <div style={{ color: "#8b9bb4", fontSize: 11, fontFamily: BODY, marginTop: 6 }}>
-                Your first pick is usually a <strong style={{ color: "#fff" }}>{firsts[0][0]}</strong>
-                {firsts.length > 1 ? ` (then ${firsts.slice(1).map(([p]) => p).join(", ")})` : ""}.
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Teams drafted for. */}
-        <div style={PANEL}>
-          <div style={HEAD}>TEAMS YOU DRAFT FOR</div>
-          <div style={{ padding: 10, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 6 }}>
-            {!teams.length && none("No teams yet.")}
-            {teams.map(([t, n]) => {
-              const b = branding[t] || {};
-              return (
-                <Link key={t} to={`/nfl/${t.toLowerCase()}`} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 8px", borderRadius: 10, background: "#121c2f", border: "1px solid #1a2640", textDecoration: "none", minWidth: 0 }}>
-                  {(b.LogoDark || b.Logo1) && <img src={b.LogoDark || b.Logo1} alt="" style={{ width: 22, height: 22, objectFit: "contain", flexShrink: 0 }} />}
-                  <span style={{ flex: 1, minWidth: 0, color: "#dbe4f0", fontWeight: 800, fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{b.Team || names(t)}</span>
-                  <span style={{ color: GOLD, fontWeight: 900, fontSize: 12 }}>{n}</span>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Schools. */}
-        <div style={PANEL}>
-          <div style={HEAD}>FAVORITE SCHOOLS</div>
-          <div style={{ padding: "4px 0" }}>
-            {!schools.length && none("No schools yet.")}
-            {schools.map(([s, n], i) => (
-              <div key={s} style={{ display: "flex", gap: 8, padding: "5px 14px", fontSize: 12, borderBottom: i < schools.length - 1 ? "1px solid #18233a" : "none" }}>
-                <span style={{ width: 18, color: "#6f7f99", fontWeight: 900 }}>{i + 1}</span>
-                <span style={{ flex: 1, color: "#fff", fontWeight: 900 }}>{s}</span>
-                <span style={{ color: "#9fb0c8", fontFamily: BODY }}>{n} pick{n === 1 ? "" : "s"}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Players taken most, and the grades. */}
-        <div style={{ display: "grid", gap: 12 }}>
-          <div style={PANEL}>
-            <div style={HEAD}>YOUR GUYS — DRAFTED MOST</div>
-            <div style={{ padding: "4px 0" }}>
-              {!players.length && none("No players yet.")}
-              {players.map((p, i) => (
-                <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 14px", fontSize: 12, borderBottom: i < players.length - 1 ? "1px solid #18233a" : "none" }}>
-                  <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {p.slug ? <Link to={`/player/${p.slug}`} style={{ color: "#fff", fontWeight: 900, textDecoration: "none", textTransform: "uppercase" }}>{p.name}</Link> : <span style={{ color: "#fff", fontWeight: 900, textTransform: "uppercase" }}>{p.name}</span>}
-                    <span style={{ color: "#8b9bb4", fontFamily: BODY }}> · {p.pos}{p.school ? ` · ${p.school}` : ""}</span>
-                  </span>
-                  <span style={{ color: GOLD, fontWeight: 900 }}>{p.n}×</span>
-                </div>
-              ))}
+      {/* ── Your guys ── */}
+      <section className="tsh-card">
+        <div className="tsh-kick">Drafted most</div>
+        <h2 className="tsh-h2" style={{ marginTop: 4, marginBottom: 10 }}>Your guys</h2>
+        {!players.length && <Empty text="No players yet. Finish a sim and they show up here." />}
+        {players.map((p, i) => (
+          <div key={p.id} className="tsh-row" style={{ borderTop: `1px solid ${LINE}`, borderRadius: 0 }}>
+            <span style={{ width: 22, flexShrink: 0, fontFamily: BEBAS, fontSize: 22, color: i < 3 ? accent : MUTED, textAlign: "center" }}>{i + 1}</span>
+            <ProfileHead id={p.id} size={isMobile ? 46 : 52} logo={schoolLogos[p.school]} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <PlayerName pl={{ F: p.name || "", L: "", sl: p.slug }} size={isMobile ? 14 : 15} />
+              <Meta pl={{ pos: p.pos, s: p.school, lg: schoolLogos[p.school] }} />
+            </div>
+            <div style={{ textAlign: "right", flexShrink: 0 }}>
+              <div style={{ fontFamily: BEBAS, fontSize: 28, lineHeight: 1, color: accent }}>{p.n}×</div>
+              <div style={{ color: MUTED, fontSize: 10.5, fontWeight: 700 }}>drafted</div>
             </div>
           </div>
-        </div>
+        ))}
+      </section>
+
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: isMobile ? 14 : 18, alignItems: "start" }}>
+        {/* ── Positions ── */}
+        <section className="tsh-card">
+          <div className="tsh-kick">Where your picks go</div>
+          <h2 className="tsh-h2" style={{ marginTop: 4, marginBottom: 12 }}>Your positions</h2>
+          {!positions.length && <Empty text="No picks yet." />}
+          <div style={{ display: "grid", gap: 9 }}>
+            {positions.map(([pos, n]) => (
+              <div key={pos} title={`${n} picks`} style={{ display: "grid", gridTemplateColumns: "46px 1fr 44px", alignItems: "center", gap: 10 }}>
+                <span style={{ fontWeight: 900, fontSize: 13 }}>{pos}</span>
+                <div className="tsh-bar" style={{ height: 12 }}><i style={{ width: `${(100 * n) / positions[0][1]}%`, background: accent }} /></div>
+                <span style={{ fontWeight: 900, fontSize: 13, textAlign: "right" }}>{pct(n, totalPicks)}%</span>
+              </div>
+            ))}
+          </div>
+          {firsts.length > 0 && (
+            <div style={{ marginTop: 14, padding: "10px 12px", borderRadius: 12, background: "#0a1120", border: `1px solid ${LINE}`, fontSize: 13, color: SOFT, fontWeight: 700 }}>
+              Your first pick is usually a <b style={{ color: "#fff" }}>{firsts[0][0]}</b>{firsts.length > 1 ? `, then ${firsts.slice(1).map(([p]) => p).join(", ")}` : ""}.
+            </div>
+          )}
+        </section>
+
+        {/* ── Teams ── */}
+        <section className="tsh-card">
+          <div className="tsh-kick">Your war rooms</div>
+          <h2 className="tsh-h2" style={{ marginTop: 4, marginBottom: 10 }}>Teams you draft for</h2>
+          {!teams.length && <Empty text="No teams yet." />}
+          {teams.slice(0, 8).map(([t, n], i) => {
+            const b = branding[t] || {};
+            return (
+              <Link key={t} to={`/draftsim${yearPath}/${t.toLowerCase()}`} className="tsh-row" style={{ padding: "7px 8px", gap: 12 }}>
+                {(b.LogoDark || b.Logo1) ? <img src={b.LogoDark || b.Logo1} alt="" style={{ width: 30, height: 30, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 30 }} />}
+                <span style={{ width: isMobile ? 84 : 110, flexShrink: 0, fontWeight: 900, fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{b.Team || names(t)}</span>
+                <div className="tsh-bar" style={{ flex: 1, height: 10 }}><i style={{ width: `${(100 * n) / teams[0][1]}%`, background: i === 0 ? accent : "#41506d" }} /></div>
+                <span style={{ width: 34, textAlign: "right", fontWeight: 900, fontSize: 13 }}>{n}</span>
+              </Link>
+            );
+          })}
+        </section>
       </div>
+
+      {/* ── Schools ── */}
+      <section className="tsh-card">
+        <div className="tsh-kick">Where your guys come from</div>
+        <h2 className="tsh-h2" style={{ marginTop: 4, marginBottom: 10 }}>Favorite schools</h2>
+        {!schools.length && <Empty text="No schools yet." />}
+        {schools.map(([sc, n], i) => (
+          <div key={sc} className="tsh-row" style={{ borderTop: i ? `1px solid ${LINE}` : 0, borderRadius: 0, gap: 12 }}>
+            <span style={{ width: 22, flexShrink: 0, fontFamily: BEBAS, fontSize: 22, color: i < 3 ? accent : MUTED, textAlign: "center" }}>{i + 1}</span>
+            {schoolLogos[sc] ? <img src={schoolLogos[sc]} alt="" style={{ width: 34, height: 34, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 34 }} />}
+            <span style={{ flex: 1, minWidth: 0, fontWeight: 900, fontSize: 15 }}>{sc}</span>
+            <span style={{ fontFamily: BEBAS, fontSize: 24, color: "#fff" }}>{n}<span style={{ color: MUTED, fontFamily: BODY, fontSize: 11, fontWeight: 700 }}> pick{n === 1 ? "" : "s"}</span></span>
+          </div>
+        ))}
+      </section>
+
       {user && shelf && <BadgeShelf badges={shelf.badges} earned={shelf.earned} panel={PANEL} head={HEAD} />}
-      <div style={{ color: "#6f7f99", fontSize: 11, fontFamily: BODY, textAlign: "center" }}>Counts every sim you finish while signed in, saved or not.</div>
+      <div style={{ color: MUTED, fontSize: 11.5, fontFamily: BODY, textAlign: "center", fontWeight: 700 }}>{RULE}</div>
     </div>
   );
+}
+
+const Empty = ({ text }) => <div style={{ color: MUTED, fontSize: 13, fontWeight: 700, padding: "6px 0" }}>{text}</div>;
+
+// A profile player's headshot (playerPhotos, one read each, cached) — his
+// school's logo while there's none.
+function ProfileHead({ id, size, logo }) {
+  const h = useHeadshot(id);
+  return <Headshot pl={{ h, lg: logo }} size={size} />;
 }
 
 // The team they draft for most: its sim count up by the label, and its
@@ -295,36 +341,44 @@ export function SimSnapshot({ branding = {}, names, year = SIM_YEAR, counted = t
   );
 }
 
-// Their highest-graded team: the grade big, on the team's colors.
+// Their highest-graded team: the grade huge, on the team's colors.
 function BestDraft({ d, b, names }) {
   const date = d.day ? new Date(`${d.day}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
   const logo = b.LogoDark || b.Logo1;
+  const c1 = b.Color1 || WD_BLUE;
   return (
-    <div style={{ ...PANEL, padding: "12px 14px", borderColor: GOLD, display: "flex", alignItems: "center", gap: 12 }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ color: GOLD, fontSize: 10, fontWeight: 900, letterSpacing: "0.14em" }}>BEST DRAFT</div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
-          {logo && <img src={logo} alt="" style={{ width: 30, height: 30, objectFit: "contain" }} />}
-          <span style={{ color: "#fff", fontWeight: 900, fontSize: 15, textTransform: "uppercase", lineHeight: 1.1 }}>{names(d.team)}</span>
+    <div style={{ position: "relative", overflow: "hidden", borderRadius: 18, border: `1px solid ${rgba(brightOf(b.Color2, b.Color1), 0.5)}`, padding: "18px 20px", display: "flex", alignItems: "center", gap: 14,
+      background: `repeating-linear-gradient(135deg, rgba(255,255,255,.03) 0 2px, transparent 2px 14px), linear-gradient(135deg, ${c1}, #0a1426 80%)` }}>
+      {logo && <img src={logo} alt="" aria-hidden style={{ position: "absolute", right: -30, bottom: -40, width: 170, opacity: 0.12 }} />}
+      <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
+        <div className="tsh-kick" style={{ color: "rgba(255,255,255,.8)" }}>★ Best draft</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
+          {logo && <img src={logo} alt="" style={{ width: 40, height: 40, objectFit: "contain" }} />}
+          <span style={{ fontFamily: BEBAS, fontSize: 30, lineHeight: 0.95 }}>{names(d.team)}</span>
         </div>
-        <div style={{ color: "#8b9bb4", fontSize: 12, fontFamily: BODY, marginTop: 4 }}>{[`${d.year} class`, date].filter(Boolean).join(" · ")}</div>
+        <div style={{ color: "rgba(255,255,255,.7)", fontSize: 12, fontWeight: 700, marginTop: 6 }}>{[`${d.year} class`, date].filter(Boolean).join(" · ")}</div>
       </div>
-      <div style={{ fontSize: 40, fontWeight: 900, color: gradeColor(d.letter), lineHeight: 1 }}>{d.letter}</div>
+      <div style={{ position: "relative", fontFamily: BEBAS, fontSize: 84, lineHeight: 0.85, color: gradeColor(d.letter), textShadow: "0 6px 26px rgba(0,0,0,.45)" }}>{d.letter}</div>
     </div>
   );
 }
 
-function PickTile({ title, p, color, note, names }) {
+function PickTile({ title, id, p, color, big, note, names }) {
+  const h = useHeadshot(id);
   return (
-    <div style={{ ...PANEL, padding: "12px 14px", borderColor: color }}>
-      <div style={{ color, fontSize: 10, fontWeight: 900, letterSpacing: "0.14em" }}>{title}</div>
-      <div style={{ marginTop: 4 }}>
-        {p.slug ? <Link to={`/player/${p.slug}`} style={{ color: "#fff", fontWeight: 900, fontSize: 17, textDecoration: "none", textTransform: "uppercase" }}>{p.name}</Link> : <span style={{ color: "#fff", fontWeight: 900, fontSize: 17, textTransform: "uppercase" }}>{p.name}</span>}
+    <div className="tsh-card" style={{ padding: "16px 18px", borderColor: rgba(color, 0.45), background: `radial-gradient(320px 160px at 100% 0%, ${rgba(color, 0.14)}, transparent 70%), ${INK}` }}>
+      <div className="tsh-kick" style={{ color }}>{title}</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
+        <Headshot pl={{ h }} size={54} ring={color} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <PlayerName pl={{ F: p.name || "", L: "", sl: p.slug }} size={15} />
+          <div style={{ color: MUTED, fontSize: 12, fontWeight: 700, marginTop: 2 }}>{p.pos} · No. {p.overall} for the {names(p.team).split(" ").pop()}</div>
+        </div>
+        <div style={{ textAlign: "right", flexShrink: 0 }}>
+          <div style={{ fontFamily: BEBAS, fontSize: 40, lineHeight: 0.9, color }}>{big}</div>
+          <div style={{ color: MUTED, fontSize: 10, fontWeight: 700, maxWidth: 90 }}>{note}</div>
+        </div>
       </div>
-      <div style={{ color: "#8b9bb4", fontSize: 12, fontFamily: BODY, marginTop: 2 }}>
-        {p.pos}{p.school ? ` · ${p.school}` : ""} · No. {p.overall} (R{p.round}) for the {names(p.team)} · {p.year}
-      </div>
-      <div style={{ color, fontSize: 12, fontWeight: 800, fontFamily: BODY, marginTop: 4 }}>{note}</div>
     </div>
   );
 }

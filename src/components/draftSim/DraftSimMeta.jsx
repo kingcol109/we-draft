@@ -8,12 +8,22 @@
 // (coachHistory NFL_TEAMS), so the tags are there before any data loads.
 import { useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
-import { simPage, simMeta } from "../../utils/draftSim/meta";
+import { simPage, simMeta, SIM_IMAGE_SIZE } from "../../utils/draftSim/meta";
 
 export { simPage, simMeta };
 
 export default function DraftSimMeta() {
-  const { title, description, url, image, imageAlt } = simMeta(simPage(useParams()));
+  const page = simPage(useParams());
+  const { title, description, url, image, images, imageAlt } = simMeta(page);
+  // The main page's structured data (a team page's is TeamSimHub's, with
+  // its live numbers): the sim as a free web app, its three images.
+  const ld = page.team ? null : {
+    "@context": "https://schema.org", "@type": "WebApplication", name: title, url, description,
+    applicationCategory: "GameApplication", operatingSystem: "Any", isAccessibleForFree: true,
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    image: [images.wide, images.four3, images.square],
+    publisher: { "@type": "Organization", name: "We-Draft.com", url: "https://we-draft.com" },
+  };
   return (
     <Helmet>
       <title>{title}</title>
@@ -24,14 +34,15 @@ export default function DraftSimMeta() {
       <meta property="og:description" content={description} />
       <meta property="og:url" content={url} />
       <meta property="og:image" content={image} />
-      <meta property="og:image:width" content="1200" />
-      <meta property="og:image:height" content="630" />
+      <meta property="og:image:width" content={String(SIM_IMAGE_SIZE[0])} />
+      <meta property="og:image:height" content={String(SIM_IMAGE_SIZE[1])} />
       <meta property="og:image:alt" content={imageAlt} />
       <meta property="og:site_name" content="We-Draft.com" />
       <meta name="twitter:card" content="summary_large_image" />
       <meta name="twitter:title" content={title} />
       <meta name="twitter:description" content={description} />
       <meta name="twitter:image" content={image} />
+      {ld && <script type="application/ld+json">{JSON.stringify(ld)}</script>}
     </Helmet>
   );
 }

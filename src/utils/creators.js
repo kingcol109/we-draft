@@ -65,7 +65,8 @@ export const uploadCreatorPhoto = (photo) => call("photo", { photo });
 export const creatorAdmin = (op, body = {}) => call("admin", { op, ...body });
 // Signup links + a creator's own profile (user, 2026-12-10).
 export const viewCreatorLink = (code) => call("link", { code });
-export const claimCreatorLink = (code) => call("claim", { code });
+export const openCreatorLink = (code, vid) => call("linkOpen", { code, vid });
+export const claimCreatorLink =(code) => call("claim", { code });
 export const myCreator = () => call("me");
 export const saveCreator = (fields) => call("save", fields);
 // Admin: label a user a creator (on) or take it off.

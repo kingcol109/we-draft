@@ -36,7 +36,8 @@ import { assetAt, autoAssign, chaptersText, filmAt, fillMarks, filmLayout, markO
 import { drawPlayTag, TAG_SEGS } from "../../utils/studio/playTag";
 import { drawCover, exportMp4, EXPORT } from "../../utils/studio/exportMp4";
 import { FPS_CHOICES, getExportFps, getExportRes, RES_CHOICES, setExportFps, setExportRes } from "../../utils/studio/exportFps";
-import { cleanWash, editTag, gamesByIds, groupPlaysForPicker, LABEL_COLORS, playsForPlayer } from "../../utils/film/data";
+import { cleanWash, editTag, gamesByIds, groupPlaysForPicker, LABEL_COLORS, playsForPlayer, traitsFor } from "../../utils/film/data";
+import { drawFilmFiller } from "../../utils/studio/filmFiller";
 import { clipFile, gameFile, pickRoot, rootAccess, savedRoot, saveFileHandle, savedFileHandle } from "../../utils/film/library";
 import { exportClips, FaceDeck, faceAt, faceSpans, faceTotal, remapMarks, splitClip } from "../../utils/studio/faceCam";
 import ScriptEditor from "./ScriptEditor";
@@ -53,6 +54,7 @@ import { doc as fsDoc, getDoc as fsGet, setDoc as fsSet } from "firebase/firesto
 import { db } from "../../firebase";
 import { defaultFeatured, drawProgressBar } from "../../utils/video/progressBar";
 import { FeatureStar, IconButton, IconPicker, useIconImages } from "../video/ChapterIcon";
+import { draftLogo } from "../../utils/draftLogos";
 import { CIRCLE_STYLES, drawMarks, editLen, editOf, FX_DEFAULTS, marksAt, srcAt } from "../../utils/studio/playFx";
 import { cfbdTeam, filmName } from "../../utils/film/schedule";
 import { cropOf, drawMark, washAt } from "../film/FilmPlayer";
@@ -499,6 +501,18 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   // A mark saved on a play in the Film Manager → a circle edit for this video:
   // the same look (circle / arrow), spot and size (through the play's wash), shown
   // as the Film Manager shows it — from the play's start until the moment it was set.
+  // Draft Breakdowns: the Draft circle / arrow (user, 2026-12-11) — new marks
+  // get it, and the generic ring / Film Manager marks already on plays draw that way.
+  const markTheme = (bd.mode || "draft") === "draft" ? "draft" : null;
+  // The NFL Draft logo inside the Draft circle (its class's, else 2027's) — wiped off as it comes on.
+  const markLogo = useRef(null);
+  useEffect(() => {
+    if (markTheme !== "draft") { markLogo.current = null; return; }
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => { markLogo.current = img; };
+    img.src = draftLogo(bd.cls) || draftLogo(2027);
+  }, [markTheme, bd.cls]);
   const fmFx = (pl, it, tg, who) => {
     const sp = tg.spot;
     const view = pl.keys.length ? washAt(pl.keys, sp.t) : { x: 0.5, y: 0.5, z: 1 };
@@ -507,7 +521,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     const until = clamp(sp.t, it.in + 0.3, Math.max(it.in + 0.3, it.out));
     return {
       id: `fm-${pl.id}-${who ? who.id || who.first : "him"}`, kind: "circle", fm: true, at: Math.round(it.in * 100) / 100, until: Math.round(until * 100) / 100, look: "wd",
-      style: kind === "arrow" ? "fmarrow" : "fmcircle", color: sp.color || "#f6a21d", who,
+      style: markTheme === "draft" ? (kind === "arrow" ? "draftarrow" : "draftcircle") : kind === "arrow" ? "fmarrow" : "fmcircle", color: sp.color || "#f6a21d", who,
       x: Math.round(((sp.x - r.sx) / r.sw) * 1000) / 1000, y: Math.round(((sp.y - r.sy) / r.sh) * 1000) / 1000, r: Math.round(((sp.size || 0.06) / r.sh) * 1000) / 1000,
     };
   };
@@ -517,7 +531,15 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     const tg = pl?.raw.players?.[pl.owner || key];
     return pl && tg?.spot ? [fmFx(pl, it, tg, null)] : [];
   };
-  const withFx = (it) => (it && it.fx === undefined ? { ...it, fx: defaultFx(it) } : it);
+  // His circle shows on every play automatically (user, 2026-12-11) — also on a
+  // play with edits of its own (made before the circle was set, or a pause /
+  // rewind added since) — unless it was taken off that play here (item.fmOff).
+  const withFx = (it) => {
+    if (!it) return it;
+    if (it.fx === undefined) return { ...it, fx: defaultFx(it) };
+    const add = defaultFx(it).filter((d) => !it.fx.some((f) => f.id === d.id) && !(it.fmOff || []).includes(d.id));
+    return add.length ? { ...it, fx: [...it.fx, ...add] } : it;
+  };
   // The strength / weakness tag (user, 2026-11-28): plays in Strengths /
   // Weaknesses (draft, portal, and reactions — their plays come from the draft video). item.tag: undefined = his tagged
   // trait (the first of the play's Film Manager traits on that section's list,
@@ -534,32 +556,30 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     return pl.traits.find((tr) => !other.includes(norm(tr))) || "";
   };
   // The tag picker (the play editor + the timeline's selected play).
+  // Any tag (user, 2026-12-11): type anything, or pick from his strengths /
+  // weaknesses, the play's traits and every trait for his position.
+  const [posTraits, setPosTraits] = useState([]);
+  useEffect(() => { let c = false; traitsFor(bd.pos).then((t) => { if (!c) setPosTraits([...t.position, ...t.generic]); }).catch(() => {}); return () => { c = true; }; }, [bd.pos]);
   const tagPicker = (seg, index, it, pl) => {
     if (!tagsOn(seg) || !it) return null;
     const cur = it.tagText || "";
-    const list = tagList(seg);
-    const extra = (pl?.traits || []).filter((tr) => !list.some((l) => norm(l) === norm(tr)));
-    const known = [...list, ...extra];
-    const match = known.find((k) => norm(k) === norm(cur));
-    const custom = cur && !match;
+    const seen = new Set();
+    const sugg = [...tagList(seg), ...(pl?.traits || []), ...tagList(seg === "strengths" ? "weaknesses" : "strengths"), ...posTraits]
+      .map((x) => String(x || "").trim()).filter((x) => x && !seen.has(norm(x)) && seen.add(norm(x)));
     const color = seg === "weaknesses" ? "#d23c3c" : "#1e9e57";
     const set = (v) => editItem(seg, index, (x) => ({ ...x, tag: v }));
+    const commit = (el) => { const v = el.value.trim(); if (v !== cur) set(v); };
+    const listId = `bdtags-${seg}-${index}`;
     return (
       <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 900, color }} title="The tag bottom left of the film while this play runs — back-to-back plays with the same tag keep it up">
         {seg === "weaknesses" ? "✕" : "✓"} Tag
-        <select value={custom ? "__cur" : match || ""} style={{ ...field, padding: "2px 5px", fontSize: 11, borderColor: color, maxWidth: 220 }}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (v === "__cur") return;
-            if (v === "__type") { const typed = window.prompt(`Tag for this play (${seg === "weaknesses" ? "weakness" : "strength"})`, cur); if (typed != null) set(typed.trim()); return; }
-            set(v);
-          }}>
-          <option value="">No tag</option>
-          {list.length > 0 && <optgroup label={seg === "weaknesses" ? "His weaknesses" : "His strengths"}>{list.map((l) => <option key={l} value={l}>{l}</option>)}</optgroup>}
-          {extra.length > 0 && <optgroup label="Traits on this play">{extra.map((l) => <option key={l} value={l}>{l}</option>)}</optgroup>}
-          {custom && <option value="__cur">{cur}</option>}
-          <option value="__type">Type one…</option>
-        </select>
+        <input key={`${listId}-${cur}`} defaultValue={cur} list={listId} placeholder="No tag — type or pick"
+          style={{ ...field, padding: "2px 6px", fontSize: 11, borderColor: color, width: 200 }}
+          onFocus={(e) => e.target.select()}
+          onBlur={(e) => commit(e.target)}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = cur; e.target.blur(); } }} />
+        <datalist id={listId}>{sugg.map((l) => <option key={l} value={l} />)}</datalist>
+        {cur && <button type="button" style={mini} onClick={() => set("")} title="No tag on this play">✕</button>}
         {it.tag === undefined
           ? <span style={{ fontSize: 10, fontWeight: 800, color: "#9aa5b5" }}>{cur ? "his tag" : "none tagged"}</span>
           : <button type="button" style={mini} onClick={() => set(undefined)} title="Back to the trait tagged on the play">↺</button>}
@@ -869,6 +889,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   const faceFilesRef = useRef(faceFiles);
   faceFilesRef.current = faceFiles;
   const liveSig = useRef("");
+  const [resyncTick, setResyncTick] = useState(0);
   useEffect(() => {
     const live = scriptDrop.edit?.clips;
     if (!live || !scriptDrop.dir) return undefined;
@@ -901,7 +922,10 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       const rest = old.filter((x) => !x.live);
       const at = first < 0 ? rest.length : old.slice(0, first).filter((x) => !x.live).length;
       const next = [...rest.slice(0, at), ...mapped, ...rest.slice(at)];
-      setClips(next);
+      // (Not setClips: its remap carried the pins on top of the re-timing below —
+      // user, 2026-12-11, Dylan Stewart: Background thrown to 0:00 and then held
+      // there as if moved by hand. Only a pin really moved by hand is carried.)
+      setClipsRaw(next);
       // Sections follow the script: each starts where its first recorded part does.
       const offset = faceSpans(next).find((s) => s.live)?.start || 0;
       const starts = sectionStarts(mapped, partSeg);
@@ -914,6 +938,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           const v = Math.round((offset + starts[o.seg]) * 10) / 10;
           const byHand = was && pm[o.id] != null && (was[o.id] == null || Math.abs(was[o.id] - pm[o.id]) > 0.05);
           if (!byHand) out[o.id] = v;
+          else if (old.length) out[o.id] = remapMarks({ x: pm[o.id] }, old, next).x;
           auto[o.id] = v;
         });
         autoPinsRef.current = auto;
@@ -922,7 +947,9 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       setAutoTick((n) => n + 1);
     })();
     return () => { c = true; };
-  }, [scriptDrop.edit, scriptDrop.dir, scriptDrop.saving.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [scriptDrop.edit, scriptDrop.dir, scriptDrop.saving.length, resyncTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ↺ Every section back where the script's takes put it (hand moves dropped).
+  const resyncSections = () => { autoPinsRef.current = null; liveSig.current = ""; setResyncTick((n) => n + 1); };
   // A section starts at the top of this take.
   const startSectionAt = (id, clipId) => {
     const sp = spans.find((x) => x.id === clipId);
@@ -1601,9 +1628,10 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
             }
             const fr = grab(fv);
             if (fr) L.drawFilm(ctx, fr, bx.VID, pl.keys, sNow.src, null);
+            else drawFilmFiller(ctx, bx.VID);
           }
           const msFx = marksAt(it, C.t);
-          drawMarks(ctx, bx.VID, msFx, { drawFm: drawMark });
+          drawMarks(ctx, bx.VID, msFx, { drawFm: drawMark, theme: markTheme, logo: markLogo.current });
           pidLayer(ctx, msFx, bx.VID, L, it);
           // Grab handles: drag a circle (or its name tag) to move it, scroll to size it.
           if (!C.playing) {
@@ -1704,7 +1732,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           if (fv && !hit && !fv.paused) fv.pause();
           const fr = fv && fv.dataset.src && (hit ? L.urls[hit.item.src.path] : bx.hold) ? grab(fv) : null;
           if (fr) L.drawFilm(ctx, fr, bx.VID, hit?.item.src.keys, hit ? hit.srcTime : ft(fv), null);
-          if (hit) { const msMain = marksAt(hit.item, hit.local); drawMarks(ctx, bx.VID, msMain, { drawFm: drawMark }); pidLayer(ctx, msMain, bx.VID, L, hit.item); }
+          else drawFilmFiller(ctx, bx.VID);
+          if (hit) { const msMain = marksAt(hit.item, hit.local); drawMarks(ctx, bx.VID, msMain, { drawFm: drawMark, theme: markTheme, logo: markLogo.current }); pidLayer(ctx, msMain, bx.VID, L, hit.item); }
           if (v && v.readyState >= 2) drawCover(ctx, v.video, bx.FACE);
           a = assetAt(L.layout, now);
           const tagNow = tagAt(L.layout, now);
@@ -1901,7 +1930,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   const fxNow = () => (fxItem ? srcAt(fxItem, fxClock.current.t) : null);
   const fxId = () => Math.random().toString(36).slice(2, 9);
   // (The first change makes the edits this play's own — starting from what it showed.)
-  const setFx = (fn) => editItem(fxEdit.seg, fxEdit.index, (it) => ({ ...it, fx: fn(it.fx === undefined ? defaultFx(it) : it.fx) }));
+  const setFx = (fn) => editItem(fxEdit.seg, fxEdit.index, (it) => ({ ...it, fx: fn(withFx(it).fx) }));
   const addFx = (kind, extra = {}) => {
     const now = fxNow();
     if (!now) return;
@@ -1909,12 +1938,17 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     const at = Math.round(now.src * 100) / 100;
     if (kind === "rewind" && at - fxItem.in < 0.3) { setMsg("Too close to the start of the play to rewind."); return; }
     const when = kind === "circle" ? { at: Math.round(fxItem.in * 100) / 100, until: Math.max(at, Math.round((fxItem.in + 0.3) * 100) / 100) } : { at };
-    setFx((list) => [...list, { id: fxId(), kind, ...when, ...FX_DEFAULTS[kind], ...(kind === "rewind" ? { back: Math.min(FX_DEFAULTS.rewind.back, Math.round((at - fxItem.in) * 10) / 10) } : {}), ...extra }]);
+    setFx((list) => [...list, { id: fxId(), kind, ...when, ...FX_DEFAULTS[kind], ...(kind === "circle" && markTheme === "draft" ? { style: "draftcircle" } : {}), ...(kind === "rewind" ? { back: Math.min(FX_DEFAULTS.rewind.back, Math.round((at - fxItem.in) * 10) / 10) } : {}), ...extra }]);
     fxClock.current.playing = false;
     setFxPlaying(false);
   };
   const editFx = (id, patch) => setFx((list) => list.map((f) => (f.id === id ? { ...f, ...patch } : f)));
-  const dropFx = (id) => setFx((list) => list.filter((f) => f.id !== id));
+  // (Taking his Film Manager circle off a play keeps it off — it isn't added back.)
+  const dropFx = (id) => editItem(fxEdit.seg, fxEdit.index, (it) => {
+    const list = withFx(it).fx;
+    const fm = list.find((f) => f.id === id)?.fm;
+    return { ...it, fx: list.filter((f) => f.id !== id), ...(fm ? { fmOff: [...new Set([...(it.fmOff || []), id])] } : {}) };
+  });
   // Jump to an edit: where the play reaches it.
   const fxJump = (f) => { const ed = editOf(fxItem); const seg = ed.segs.find((x) => x.kind === "fwd" && !x.replay && f.at >= x.from - 0.001 && f.at <= x.to + 0.001); if (seg) { fxClock.current.playing = false; setFxPlaying(false); fxSeek(seg.start + Math.max(0, f.at - seg.from)); } };
   const fxBox = () => (fxEdit ? boxes({ seg: fxEdit.seg, step: 0 }).VID : null);
@@ -1959,7 +1993,10 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     const me = fxPlay.owner || key;
     return { key: k, tg, mine: k === me, who: k === me ? null : { id: tg.wd || "", first, last: rest.join(" "), pos: tg.pos || "", school: tg.team || "" } };
   }) : [];
-  const addFmMark = (m) => setFx((list) => [...list.filter((f) => f.id !== fmFx(fxPlay, fxItem, m.tg, m.who).id), fmFx(fxPlay, fxItem, m.tg, m.who)]);
+  const addFmMark = (m) => {
+    const mk = fmFx(fxPlay, fxItem, m.tg, m.who);
+    editItem(fxEdit.seg, fxEdit.index, (it) => ({ ...it, fx: [...withFx(it).fx.filter((f) => f.id !== mk.id), mk], fmOff: (it.fmOff || []).filter((x) => x !== mk.id) }));
+  };
   // (The wheel handler reads these — set after the play editor's helpers exist.)
   liveWash.current = { washing, washBox, viewNow, commitKey, canvasPt, fxHit, editFx };
 
@@ -2196,9 +2233,10 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
         tagAt: (ctx2, s) => { const tg = tagAt(layout, s); if (tg) drawPlayTag(ctx2, boxes({ seg: tg.seg, step: 0 }).VID, tg); },
         // A washed play's crop at that moment of it.
         cropAt: (item, srcT, vw, vh) => (item.src?.keys?.length ? cropOf(washAt(item.src.keys, srcT), vw, vh) : null),
+        emptyFilm: drawFilmFiller,
         fxAt: async (ctx2, item, local, box2) => {
           const ms = marksAt(item, local);
-          drawMarks(ctx2, box2, ms, { drawFm: drawMark });
+          drawMarks(ctx2, box2, ms, { drawFm: drawMark, theme: markTheme, logo: markLogo.current });
           const pids = ms.filter(isPid);
           if (pids.length && (await drawPids(pidC, pids, box2, item, sc))) ctx2.drawImage(pidC, 0, 0, W, H);
         },
@@ -2966,6 +3004,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                   </div>
                 ))}
                 <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Nothing is placed for you: play it and tap M (or 📍 Pin here) where each section begins — the graphic changes right there. Drag a pin on the timeline to move it, or start a section at a take (Starts… on the take). Unpinned sections aren't in the video.</div>
+                {clips.some((c) => c.live) && <button type="button" style={{ ...mini, justifySelf: "start" }} onClick={() => { if (window.confirm("Put every section back where its recorded parts start? Sections moved by hand go back too.")) resyncSections(); }} title="Each section starts where its first recorded part does (the Live Editor's order)">↺ Sections from the takes</button>}
                 <button type="button" style={{ ...mini, justifySelf: "start" }} onClick={() => navigator.clipboard?.writeText(chaptersText(segs.filter((x, i) => i === 0 || (pins[x.key] != null && !x.sub)), marks)).then(() => setMsg("YouTube chapters copied."))}>Copy YouTube chapters</button>
               </>
             )}

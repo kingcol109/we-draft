@@ -13,6 +13,7 @@
 //   me      {}                   a creator's own profile (setup / edit form)
 //   save    { username?, name?, socials?, photo?, shirt?, theme?, page?, done? }
 // Public: link { code } — is the signup link good?
+//         linkOpen { code, vid } — a person opened it (once per browser; no bots/admins)
 // Admin (users/{uid}.role == "admin", checked here on every call):
 //   admin   { op: list | create | update | remove, ... }  Admin → Creators
 
@@ -63,6 +64,12 @@ module.exports = async function handler(req, res) {
         await rateLimit(db, req, "creatorLink", 60, 600);
         const user = await optionalUser(req);
         return res.status(200).json(await creators.linkView(db, body.code, user?.uid || null));
+      }
+      case "linkOpen": {
+        await rateLimit(db, req, "creatorLinkOpen", 30, 600);
+        const user = await optionalUser(req);
+        const admin = user ? (await db.collection("users").doc(user.uid).get()).data()?.role === "admin" : false;
+        return res.status(200).json(await creators.linkOpen(db, body.code, { uid: user?.uid || null, vid: body.vid, ua: req.headers["user-agent"] || "", admin }));
       }
       case "claim": {
         await rateLimit(db, req, "creatorClaim", 10, 600);

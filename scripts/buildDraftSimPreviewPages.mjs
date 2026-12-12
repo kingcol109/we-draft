@@ -17,7 +17,7 @@
 //   node scripts/buildDraftSimPreviewPages.mjs
 import { readFileSync, writeFileSync, mkdirSync } from "fs";
 import { dirname } from "path";
-import { simMeta, simPath } from "../src/utils/draftSim/meta.js";
+import { simMeta, simPath, SIM_IMAGE_SIZE } from "../src/utils/draftSim/meta.js";
 import { dynastyMeta, dynastyPath, DYNASTY_META_YEARS } from "../src/utils/dynastySim/meta.js";
 import { SIM_YEARS } from "../src/utils/draftSim/years.js";
 import { NFL_TEAM_ABBRS } from "../src/utils/coachHistory.js";
@@ -39,8 +39,8 @@ function pageFor(page, meta = simMeta) {
     tag("property", "og:description", m.description),
     tag("property", "og:url", m.url),
     tag("property", "og:image", m.image),
-    tag("property", "og:image:width", "1200"),
-    tag("property", "og:image:height", "630"),
+    tag("property", "og:image:width", String(m.images ? SIM_IMAGE_SIZE[0] : 1200)),
+    tag("property", "og:image:height", String(m.images ? SIM_IMAGE_SIZE[1] : 630)),
     tag("property", "og:image:alt", m.imageAlt),
     tag("property", "og:site_name", "We-Draft.com"),
     tag("name", "twitter:card", "summary_large_image"),

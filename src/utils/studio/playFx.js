@@ -96,7 +96,149 @@ export function marksAt(item, local, ed = editOf(item)) {
   });
 }
 
-export const CIRCLE_STYLES = [["ring", "Generic ring"], ["fmcircle", "Film Manager circle"], ["fmarrow", "Film Manager arrow"], ["playerid", "Player ID (name tag)"]];
+export const CIRCLE_STYLES = [["draftcircle", "Draft circle"], ["draftarrow", "Draft arrow"], ["ring", "Generic ring"], ["fmcircle", "Film Manager circle"], ["fmarrow", "Film Manager arrow"], ["playerid", "Player ID (name tag)"]];
+
+// The Draft look (user, 2026-12-11: Draft Breakdowns — "more exciting draft
+// themed circle and arrow", in faster, a cool effect but not over the top).
+// opts.theme "draft" draws the generic ring and the Film Manager circle /
+// arrow this way too.
+const DRAFT_NAVY = "#0b1f3a";
+const DRAFT_UP = { ring: "draftcircle", fmcircle: "draftcircle", fmarrow: "draftarrow" };
+const easeOut = (k) => 1 - (1 - k) ** 3;
+const easeBack = (k) => { const c = 1.9; return 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2; };
+/** A draft circle / arrow around (px, py), size s (the circle's radius), age s since it came on.
+ *  logo (an image — the NFL Draft logo): the circle's inside starts as it, then wipes away to him. */
+export function drawDraftMark(ctx, kind, px, py, s, age, color = "#f6a21d", logo = null) {
+  const IN = 0.14;
+  const k = Math.min(1, age / IN);
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  if (kind === "arrow") {
+    // Drops in from above (a little bounce), then bobs; a target ring pulses at its tip as it lands.
+    const drop = (1 - easeBack(k)) * s * 1.3;
+    const bob = age > IN ? Math.sin((age - IN) * 4.5) * s * 0.07 : 0;
+    const ty = py - drop - Math.abs(bob);
+    const land = (age - IN * 0.8) / 0.35;
+    if (land > 0 && land < 1) {
+      ctx.save();
+      ctx.globalAlpha *= (1 - land) * 0.8;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(2, s * 0.08);
+      ctx.beginPath();
+      ctx.ellipse(px, py + s * 0.08, s * (0.35 + 0.7 * easeOut(land)), s * (0.12 + 0.24 * easeOut(land)), 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    const len = s * 2.3;
+    const head = s * 0.95;
+    const hw = s * 0.66;
+    const sw = s * 0.25;
+    const path = () => {
+      ctx.beginPath();
+      ctx.moveTo(px, ty);
+      ctx.lineTo(px - hw, ty - head);
+      ctx.lineTo(px - sw, ty - head);
+      ctx.lineTo(px - sw, ty - len);
+      ctx.lineTo(px + sw, ty - len);
+      ctx.lineTo(px + sw, ty - head);
+      ctx.lineTo(px + hw, ty - head);
+      ctx.closePath();
+    };
+    ctx.shadowColor = "rgba(0,0,0,0.55)";
+    ctx.shadowBlur = Math.max(8, s * 0.3);
+    ctx.shadowOffsetY = Math.max(2, s * 0.06);
+    path();
+    const g = ctx.createLinearGradient(px - hw, 0, px + hw, 0);
+    g.addColorStop(0, "#ffe2a3");
+    g.addColorStop(0.42, color);
+    g.addColorStop(1, color);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.lineWidth = Math.max(2.5, s * 0.1);
+    ctx.strokeStyle = DRAFT_NAVY;
+    ctx.stroke();
+    // One glint down it after it lands.
+    const gl = (age - IN) / 0.45;
+    if (gl > 0 && gl < 1) {
+      ctx.save();
+      path();
+      ctx.clip();
+      const y = ty - len - s * 0.4 + (len + s * 0.8) * gl;
+      const b = ctx.createLinearGradient(0, y - s * 0.35, 0, y + s * 0.35);
+      b.addColorStop(0, "rgba(255,255,255,0)");
+      b.addColorStop(0.5, "rgba(255,255,255,0.75)");
+      b.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = b;
+      ctx.fillRect(px - hw, y - s * 0.35, hw * 2, s * 0.7);
+      ctx.restore();
+    }
+  } else {
+    // Pops on (a touch big, settling) with the NFL Draft logo inside, which wipes away to him
+    // (user, 2026-12-11: nothing outside the ring).
+    const r = s * (1 + 0.28 * (1 - easeOut(k)));
+    const lw = Math.max(4, s * 0.12);
+    // The inside (user, 2026-12-11): the NFL Draft logo on navy, held a beat, then wiped
+    // off on a diagonal (a gold edge leading) — gone by WIPE_END.
+    const WIPE_AT = 0.22;
+    const WIPE_END = 0.48;
+    if (logo && logo.width && age < WIPE_END) {
+      const w = easeOut(Math.max(0, Math.min(1, (age - WIPE_AT) / (WIPE_END - WIPE_AT))));
+      const R = r - lw * 0.4;
+      const edgeX = -R + 2 * R * w; // the wipe's edge, across the circle on the diagonal
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(px, py, R, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.translate(px, py);
+      ctx.rotate(-Math.PI / 4);
+      ctx.beginPath();
+      ctx.rect(edgeX, -R, 2 * R, 2 * R);
+      ctx.clip();
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = DRAFT_NAVY;
+      ctx.globalAlpha *= 0.94;
+      ctx.fillRect(-R, -R, 2 * R, 2 * R);
+      ctx.globalAlpha /= 0.94;
+      const box = R * 1.3;
+      const sc = Math.min(box / logo.width, box / logo.height);
+      const lw2 = logo.width * sc;
+      const lh2 = logo.height * sc;
+      ctx.drawImage(logo, -lw2 / 2, -lh2 / 2, lw2, lh2);
+      ctx.restore();
+      if (w > 0 && w < 1) {
+        // The gold edge, sweeping across.
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(px, py, R, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.translate(px, py);
+        ctx.rotate(-Math.PI / 4);
+        const eg = ctx.createLinearGradient(edgeX - R * 0.12, 0, edgeX + R * 0.04, 0);
+        eg.addColorStop(0, "rgba(246,162,29,0)");
+        eg.addColorStop(0.75, "rgba(255,226,163,0.9)");
+        eg.addColorStop(1, color);
+        ctx.fillStyle = eg;
+        ctx.fillRect(edgeX - R * 0.12, -R, R * 0.16, 2 * R);
+        ctx.restore();
+      }
+    }
+    ctx.shadowColor = "rgba(0,0,0,0.55)";
+    ctx.shadowBlur = Math.max(6, s * 0.22);
+    ctx.strokeStyle = DRAFT_NAVY;
+    ctx.lineWidth = lw + Math.max(3, s * 0.07);
+    ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = Math.max(1.5, s * 0.025);
+    ctx.beginPath(); ctx.arc(px, py, r - lw * 0.9, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.restore();
+}
 
 // Draws them over the film window `box` (canvas units). opts.drawFm: the Film
 // Manager's drawMark (kind, x, y, size, color). Player ID marks are drawn by
@@ -104,10 +246,15 @@ export const CIRCLE_STYLES = [["ring", "Generic ring"], ["fmcircle", "Film Manag
 export function drawMarks(ctx, box, marks, opts = {}) {
   marks.forEach(({ fx, age, p }) => {
     if (fx.kind === "circle" && fx.style === "playerid") return;
-    const fade = Math.min(1, age / 0.2, ((1 - p) * (age / Math.max(0.0001, p))) / 0.25);
+    const style = fx.kind === "circle" ? (opts.theme === "draft" && DRAFT_UP[fx.style || "ring"]) || fx.style || "ring" : null;
+    const draft = style === "draftcircle" || style === "draftarrow";
+    // (The Draft marks are fully on from their first frame — user, 2026-12-11: no blank frames before them.)
+    const fade = Math.min(draft ? 1 : age / 0.2, ((1 - p) * (age / Math.max(0.0001, p))) / 0.25);
     ctx.save();
     ctx.globalAlpha = Math.max(0, fade);
-    if (fx.kind === "circle" && (fx.style === "fmcircle" || fx.style === "fmarrow") && opts.drawFm) {
+    if (draft) {
+      drawDraftMark(ctx, style === "draftarrow" ? "arrow" : "circle", box.x + fx.x * box.w, box.y + fx.y * box.h, Math.max(8, (fx.r || 0.12) * box.h), age, fx.color || "#f6a21d", opts.logo || null);
+    } else if (fx.kind === "circle" && (fx.style === "fmcircle" || fx.style === "fmarrow") && opts.drawFm) {
       const r = Math.max(8, (fx.r || 0.12) * box.h) * (0.7 + 0.3 * Math.min(1, age / 0.2));
       opts.drawFm(ctx, fx.style === "fmarrow" ? "arrow" : "circle", box.x + fx.x * box.w, box.y + fx.y * box.h, r, fx.color || "#f6a21d");
     } else if (fx.kind === "circle") {

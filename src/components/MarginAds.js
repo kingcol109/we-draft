@@ -170,7 +170,7 @@ const AD_MAX_SCALE = 1.75;  // 350px — past this the product shots get soft
 const AD_MIN_GUTTER = 160;  // below this, no room for a card at all
 const AD_VIEWPORT_MARGIN = 20;
 
-export function useMarginAdFit({ contentRef, horizontalPadding, isMobile, watch = [] }) {
+export function useMarginAdFit({ contentRef, clearRef = null, horizontalPadding, isMobile, watch = [] }) {
   const [gutters, setGutters] = useState(null); // { left, right } in CSS px, null = hidden
   const [heights, setHeights] = useState({ left: 0, right: 0 });
   const [viewH, setViewH] = useState(() => viewportCssHeight());
@@ -204,7 +204,7 @@ export function useMarginAdFit({ contentRef, horizontalPadding, isMobile, watch 
   const recompute = () => {
     setViewH(viewportCssHeight());
     const nav = document.querySelector("nav");
-    setTopInset(nav ? Math.max(0, Math.round(cssRect(nav).bottom)) : 0);
+    setTopInset((nav ? Math.max(0, Math.round(cssRect(nav).bottom)) : 0) + (clearRef?.current?.offsetHeight || 0));
     if (isMobile || !contentRef.current) { setGutters(null); return; }
     const rect = cssRect(contentRef.current);
     const left = Math.max(0, rect.left + horizontalPadding);
@@ -491,12 +491,14 @@ export function SideRailAd({ isMobile, preferTeam = "", preferSchool = "", schoo
 // (re-measures the gutters when they change).
 // dark: the dark card colors (Draft Sim). teamLogos: picker logos by NFL
 // abbreviation that win over the ads snapshot's (e.g. dark-ready ones).
-export default function MarginAds({ contentRef, isMobile, horizontalPadding = 60, preferTeam = "", preferSchool = "", schoolBranding = null, watch = [], dark = false, teamLogos = null }) {
+// clearRef: a bar above the content (Draft Sim's tabs) the ads keep below,
+// on top of the navbar.
+export default function MarginAds({ contentRef, clearRef = null, isMobile, horizontalPadding = 60, preferTeam = "", preferSchool = "", schoolBranding = null, watch = [], dark = false, teamLogos = null }) {
   const { allAds, adData, setAdData, adTeamLogos: snapshotLogos, adVisible, adTeamBranding, adFree } =
     useAdSelection({ enabled: !isMobile, preferTeam, preferSchool, schoolBranding });
   const adTeamLogos = teamLogos ? { ...snapshotLogos, ...teamLogos } : snapshotLogos;
   const t = themeOf(dark);
-  const fit = useMarginAdFit({ contentRef, horizontalPadding, isMobile, watch });
+  const fit = useMarginAdFit({ contentRef, clearRef, horizontalPadding, isMobile, watch });
   const showMarginAds = fit.show && !adFree;
 
   const MarginAd = ({ side }) => {

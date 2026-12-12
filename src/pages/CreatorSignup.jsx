@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { useAuth } from "../context/AuthContext";
-import { viewCreatorLink, claimCreatorLink } from "../utils/creators";
+import { viewCreatorLink, claimCreatorLink, openCreatorLink } from "../utils/creators";
+import { getAnonId } from "../utils/anonId";
 import CreatorSetupForm from "../components/CreatorSetupForm";
 import LoadingSpinner from "../components/LoadingSpinner";
 
@@ -31,6 +32,19 @@ export default function CreatorSignup() {
   const claiming = useRef(false);
 
   useEffect(() => { viewCreatorLink(code).then(setLink).catch((e) => setErr(e.message)); }, [code]);
+
+  // An open counts once a person touches, scrolls or types here — link-preview
+  // bots load the page but never do (server/creators.js linkOpen).
+  useEffect(() => {
+    if (!link) return undefined;
+    const evs = ["pointerdown", "touchstart", "scroll", "keydown", "wheel"];
+    const once = () => {
+      evs.forEach((e) => window.removeEventListener(e, once, true));
+      openCreatorLink(code, getAnonId()).catch(() => {});
+    };
+    evs.forEach((e) => window.addEventListener(e, once, { capture: true, passive: true }));
+    return () => evs.forEach((e) => window.removeEventListener(e, once, true));
+  }, [link, code]);
 
   // Signed in (just now or already): make the account a creator.
   useEffect(() => {

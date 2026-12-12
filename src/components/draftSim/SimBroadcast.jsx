@@ -32,6 +32,9 @@ import { ProspectCardProvider, PlayerLink } from "./ProspectCard";
 import { fetchEspnRoster, fetchDepthOrder, groupRoster } from "../../utils/nflRoster";
 import { loadHeadshot, useHeadshot } from "./simHeadshots";
 import { startSimPickCard } from "../FirstPickGraphic";
+import { getSiteSnapshot } from "../../utils/siteSnapshots";
+import { simSlotsDoc } from "../../utils/draftSim/insights";
+import { SIM_YEARS } from "../../utils/draftSim/years";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -1381,7 +1384,80 @@ function WarRoomTab({ s, data, isMobile, onTrade }) {
         {cards}
         {!cards.length && <div style={EMPTY}>Nothing left to suggest.</div>}
       </div>
+      <FanPicks s={s} data={data} team={team} overall={pick.overall} nick={brand.Team || team} onClock={onClock} isMobile={isMobile} />
       <TeamNeedsList needs={room.needs} />
+    </div>
+  );
+}
+
+// Fan picks, under the staff's (user, 2026-12-11): who users take at this
+// pick in the Draft Sim — as this team when enough of its fans have been
+// here (FAN_MIN picks), else as anyone — the ones still on the board, with
+// any of the fans' favorites already gone noted. compSnapshots/simSlots_{year}
+// (utils/draftSim/insights.js buildSimSlots, rebuilt every 3 hours); not for
+// re-drafts or dynasty drafts.
+const FAN_MIN = 8;
+const FAN_SHOW = 3;
+const slotDocs = {};
+const loadSlots = (year) => (slotDocs[year] = slotDocs[year] || getSiteSnapshot(simSlotsDoc(year)).catch(() => null));
+function FanPicks({ s, data, team, overall, nick, onClock, isMobile }) {
+  const year = String(data.year || "");
+  const on = SIM_YEARS.includes(year) && !data.dynasty;
+  const [doc, setDoc] = useState(null);
+  useEffect(() => {
+    if (!on) return undefined;
+    let live = true;
+    loadSlots(year).then((d) => live && setDoc(d));
+    return () => { live = false; };
+  }, [on, year]);
+  const slot = doc?.slots?.[overall];
+  const view = useMemo(() => {
+    if (!slot) return null;
+    const mine = slot.team === team && slot.tOf >= FAN_MIN;
+    const list = mine ? slot.t : slot.a;
+    const of = mine ? slot.tOf : slot.aOf;
+    const byId = Object.fromEntries(s.sim.board.map((p) => [p.id, p]));
+    const rows = list.map((x) => ({ ...x, p: byId[x.id], share: Math.round((100 * x.n) / of) })).filter((x) => x.p && x.share > 0);
+    const open = rows.filter((x) => !s.sim.taken[x.id]).slice(0, FAN_SHOW);
+    const top = rows[0];
+    const gone = top && s.sim.taken[top.id] ? top : null;
+    return { mine, of, open, gone };
+  }, [slot, team, s.sim.board, s.sim.taken]);
+  if (!view || (!view.open.length && !view.gone)) return null;
+  const best = view.open[0]?.share || 1;
+  return (
+    <div style={{ padding: "0 12px 14px" }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, flexWrap: "wrap", margin: "2px 2px 8px" }}>
+        <span style={{ color: "#8b9bb4", fontSize: 10, fontWeight: 900, letterSpacing: "0.14em" }}>FAN PICKS</span>
+        <span style={{ color: "#6f7f99", fontSize: 11, fontWeight: 800, fontFamily: BODY }}>
+          {view.mine ? `What ${nick} fans take at No. ${overall}` : `What fans take around No. ${overall}`} · {view.of.toLocaleString()} picks, all time
+        </span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {view.open.map(({ p, share }, i) => (
+          <div key={p.id} style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, padding: isMobile ? "8px 10px" : "8px 12px", borderRadius: 10, overflow: "hidden",
+            background: "#121c2f", border: `1px solid ${i === 0 ? "rgba(246,162,29,0.45)" : "#1f2b42"}` }}>
+            {/* The share, as a fill behind the row. */}
+            <span aria-hidden style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${Math.max(4, (100 * share) / best) * 0.55}%`, background: i === 0 ? "linear-gradient(90deg, rgba(246,162,29,0.22), rgba(246,162,29,0.04))" : "linear-gradient(90deg, rgba(120,150,200,0.14), rgba(120,150,200,0.02))", pointerEvents: "none" }} />
+            <span style={{ position: "relative", width: 16, color: i === 0 ? GOLD : "#6f7f99", fontWeight: 900, fontSize: 14, textAlign: "center" }}>{i + 1}</span>
+            {logoOf(p) ? <img src={logoOf(p)} alt="" style={{ position: "relative", width: 28, height: 28, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 28 }} />}
+            <span style={{ position: "relative", flex: 1, minWidth: 0 }}>
+              <PlayerLink className="wd-sim-plink" p={p} style={{ display: "block", color: "#fff", fontWeight: 900, fontSize: 14, textTransform: "uppercase", textDecoration: "none", lineHeight: 1.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.First} {p.Last}</PlayerLink>
+              <span style={{ display: "block", color: "#8b9bb4", fontSize: 11, fontWeight: 800, textTransform: "uppercase", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.Position} {p.School} · Board #{p.rank}</span>
+            </span>
+            <span style={{ position: "relative", textAlign: "right", flexShrink: 0 }}>
+              <span style={{ display: "block", color: i === 0 ? GOLD : "#fff", fontWeight: 900, fontSize: 18, lineHeight: 1 }}>{share}%</span>
+              <span style={{ display: "block", color: "#6f7f99", fontSize: 9, fontWeight: 900, letterSpacing: "0.1em", marginTop: 2 }}>OF FANS</span>
+            </span>
+            {onClock && <button className="wd-sim-draft" onClick={() => s.draft(p.id)} style={{ ...DRAFT_BTN, position: "relative", flexShrink: 0 }}>DRAFT</button>}
+          </div>
+        ))}
+      </div>
+      {view.gone && (
+        <div style={{ color: "#8b9bb4", fontSize: 11.5, fontWeight: 700, fontFamily: BODY, margin: "8px 2px 0" }}>
+          The fans&apos; top choice here, <b style={{ color: "#dbe4f0" }}>{view.gone.p.First} {view.gone.p.Last}</b> ({view.gone.share}%), is already off the board.
+        </div>
+      )}
     </div>
   );
 }

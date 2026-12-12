@@ -1,7 +1,9 @@
 // src/components/DraftNowButton.jsx
 //
-// The hero's "ON THE CLOCK · DRAFT" button — starts the Draft Sim as a team
-// (/draftsim/{team}). On the NFL team page (NFLTeamPage.jsx) and a staff
+// The hero's "ON THE CLOCK · DRAFT" button — the team's Draft Sim page
+// (/draftsim/{team}: what its fans draft, and Draft as the team there; user,
+// 2026-12-11 — the team pages link to the new team sim pages, not straight
+// into a sim). On the NFL team page (NFLTeamPage.jsx) and a staff
 // page (StaffPage.jsx, the person's current team). A light sweep across it
 // every eight seconds and a blinking "on the clock" dot; its text takes the
 // team's first color (readable on white) and its glow the second.
@@ -47,12 +49,14 @@ const CSS = `
 // compact: the phone size everywhere (the weekly mock's pages, where it
 // sits in a banner rather than a hero). wide: a phone hero's — the hero's
 // full width under the name, on one line.
-export default function DraftNowButton({ team, teamName, c1, c2, isMobile, compact = false, wide = false, year = "" }) {
+// play: straight into the sim as the team (?play=1) instead of its sim page —
+// the weekly mocks' banner (user, 2026-12-11: one click to drafting there).
+export default function DraftNowButton({ team, teamName, c1, c2, isMobile, compact = false, wide = false, year = "", play = false }) {
   const small = isMobile || compact;
   return (
     <>
       <style>{CSS}</style>
-      <Link to={`/draftsim${year ? `/${year}` : ""}${team ? `/${team.toLowerCase()}` : ""}`} className="wd-nfl-draft-btn"
+      <Link to={`/draftsim${year ? `/${year}` : ""}${team ? `/${team.toLowerCase()}${play ? "?play=1" : ""}` : ""}`} className="wd-nfl-draft-btn"
         aria-label={team ? `Draft as the ${teamName} in the Draft Sim` : "Start the Draft Sim"}
         style={{
           "--dc": readableOn(c1, "#ffffff"), "--dg": c2,

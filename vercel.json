@@ -34,6 +34,8 @@
     "api/stripe-webhook.js": { "maxDuration": 60 },
     "api/printify-webhook.js": { "maxDuration": 30 },
     "api/player-og.js": { "maxDuration": 30, "includeFiles": "{server/playerOgImage.mjs,server/firstPickImage.mjs,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/utils/instagram/*.js,src/utils/*.js}" },
+    "api/sim-og.js": { "maxDuration": 30, "includeFiles": "{server/simOgImage.mjs,server/firstPickImage.mjs,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/utils/instagram/*.js,src/utils/*.js}" },
+    "api/sim-og/[file].js": { "maxDuration": 30, "includeFiles": "{api/sim-og.js,server/simOgImage.mjs,server/firstPickImage.mjs,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/utils/instagram/*.js,src/utils/*.js}" },
     "api/player-og/[file].js": { "maxDuration": 30, "includeFiles": "{api/player-og.js,server/playerOgImage.mjs,server/firstPickImage.mjs,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/utils/instagram/*.js,src/utils/*.js}" },
     "api/creator-og.js": { "maxDuration": 30, "includeFiles": "{server/creatorOgImage.mjs,server/stream-manager/thumbnail.js,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/assets/wd-badge.png,src/assets/avatar-king-cold.png,public/logos/nfl-draft-2027.png}" },
     "api/cutout.js": { "maxDuration": 30, "includeFiles": "{server/firstPickImage.mjs,src/utils/instagram/*.js,src/utils/*.js}" },

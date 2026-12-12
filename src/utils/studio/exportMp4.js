@@ -63,7 +63,7 @@ export function drawCover(ctx, src, box) {
  */
 export async function exportMp4(writable, opts) {
   const MB = await import("mediabunny");
-  const { duration, faceFile, faceClips, music = null, fadeOut = 0, files, layout, boxesAt, overlayAt, assetAt = async () => null, cropAt = () => null, fxAt = null, tagAt = null, faceOver = false, audioOnly = false, scale = 1, onProgress = () => {}, isCancelled = () => false } = opts;
+  const { duration, faceFile, faceClips, music = null, fadeOut = 0, files, layout, boxesAt, overlayAt, assetAt = async () => null, cropAt = () => null, fxAt = null, emptyFilm = null, tagAt = null, faceOver = false, audioOnly = false, scale = 1, onProgress = () => {}, isCancelled = () => false } = opts;
   const { width, height } = EXPORT;
   const fps = opts.fps || getExportFps();
   const n = Math.max(1, Math.round(duration * fps));
@@ -263,6 +263,7 @@ export async function exportMp4(writable, opts) {
         else drawCover(last.getContext("2d"), playSample, { x: 0, y: 0, w: last.width, h: last.height });
         drawCover(ctx, last, VID);
       } else if (hold && last) drawCover(ctx, last, VID);
+      else if (emptyFilm) emptyFilm(ctx, VID); // no film here: the quiet stand-in
       // A play's circles / drawings, over the film.
       if (fxAt && cur) await fxAt(ctx, cur.item, t - cur.item.start, VID); // eslint-disable-line no-await-in-loop
       if (faceSample && !faceOver) drawCover(ctx, faceSample, FACE);

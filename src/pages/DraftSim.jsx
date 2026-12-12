@@ -56,6 +56,7 @@ import { createVideoLog } from "../utils/draftSim/videoLog";
 import SavedSims from "../components/draftSim/SavedSims";
 import SimProfile from "../components/draftSim/SimProfile";
 import SimCommunity, { SubTabs } from "../components/draftSim/SimCommunity";
+import TeamSimHub from "../components/draftSim/TeamSimHub";
 import useSimBadges from "../components/draftSim/useSimBadges";
 import { BadgeToasts } from "../components/draftSim/SimBadges";
 import { RECENT_PATH, COMMUNITY_PATH } from "../utils/draftSim/publicSims";
@@ -97,9 +98,11 @@ function roundsFor(order, teams, rounds) {
 // big screen to fill it — up to 2200px — while leaving each gutter about
 // 380px, enough for a full-size side ad (MarginAds scales them to fit).
 const WIDE_MAX = "max(1320px, min(2200px, calc(100vw / var(--pz, 1) - 760px)))";
-function Column({ wide, isMobile, contentRef, children }) {
+// max: a width of its own (Community: its margins hold the team list and Rising).
+// flush: no top padding (a bar sits above it — PageTabs).
+function Column({ wide, max, flush, isMobile, contentRef, children }) {
   return (
-    <div ref={contentRef} data-sim-col="" style={{ maxWidth: wide ? WIDE_MAX : 1100, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "18px 20px 60px", fontFamily: FONT }}>
+    <div ref={contentRef} data-sim-col="" style={{ maxWidth: max || (wide ? WIDE_MAX : 1100), margin: "0 auto", padding: isMobile ? `${flush ? 0 : 12}px 10px 60px` : `${flush ? 0 : 18}px 20px 60px`, fontFamily: FONT }}>
       {children}
     </div>
   );
@@ -139,6 +142,7 @@ export default function DraftSim({ page = null }) {
   // The teams picked on the setup screen (the side ads default to one).
   const [setupTeams, setSetupTeams] = useState([]);
   const contentRef = useRef(null);
+  const tabsRef = useRef(null);
   // The signed-in user's own grades ({} signed out or unreadable), for My Board.
   const [myGrades, setMyGrades] = useState(null);
   // A finished run: its results sit under the setup screen's tabs, "New
@@ -206,6 +210,12 @@ export default function DraftSim({ page = null }) {
     if (pending && data && (pending.board !== "mine" || myGrades) && (!pending.expanded || expandedBoard)) { setConfig(pending); setPending(null); }
   }, [pending, data, myGrades, expandedBoard]);
 
+  // The team page (see the start effect below).
+  const validTeam = team && NFL_TEAMS[team] ? team : null;
+  const playing = new URLSearchParams(location.search).get("play") === "1";
+  const hub = !!validTeam && !playing && SIM_YEARS.includes(year);
+  const [hubReady, setHubReady] = useState(false);
+  const onHubReady = useCallback(() => setHubReady(true), []);
   // Stuck on the spinner (a request a backgrounded tab abandoned, or one
   // that just never comes back): one real page reload after 5 seconds, as
   // player pages do — on desktop too.
@@ -217,22 +227,24 @@ export default function DraftSim({ page = null }) {
   // Prerender.io the page is ready to snapshot (public/index.html starts it
   // false) — without it the bots' copy waits out Prerender's timeout.
   useEffect(() => {
-    if (stuckLoading) return undefined;
+    if (stuckLoading || (hub && !hubReady)) return undefined;
     const frame = requestAnimationFrame(() => { window.prerenderReady = true; });
     return () => cancelAnimationFrame(frame);
-  }, [stuckLoading]);
+  }, [stuckLoading, hub, hubReady]);
 
-  // /draftsim/:team starts straight away on the default settings; /draftsim
-  // is the setup screen.
-  const validTeam = team && NFL_TEAMS[team] ? team : null;
+  // /draftsim/:team is the team's page (TeamSimHub — what fans draft as
+  // them; user, 2026-12-11); its Draft as the … button adds ?play=1, which
+  // starts straight away on the default settings. A re-draft has no page —
+  // it starts. /draftsim is the setup screen.
   useEffect(() => {
     setPending(null);
-    setConfig(validTeam && setup ? {
+    setConfig(validTeam && setup && !hub ? {
       teams: [validTeam], baseRounds: DEFAULT_ROUNDS, rounds: roundsFor(setup.order, [validTeam], DEFAULT_ROUNDS),
       speed: DEFAULT_SPEED, chatter: DEFAULT_CHATTER, board: defaultBoard(year), seed: newSeed(), expanded: EXPANDED_YEARS.includes(year),
       ...(isRedraft(year) ? { cpuTrades: "off" } : {}),
     } : null);
-  }, [validTeam, setup, year]);
+    if (hub) window.scrollTo(0, 0);
+  }, [validTeam, setup, year, hub]);
 
   if (redraftBlocked) return <Navigate to="/draftsim" replace />;
   if ((team && !validTeam) || (params.year && !ALL_YEARS.includes(params.year))) return <Navigate to={`/draftsim${yearPath}`} replace />;
@@ -371,22 +383,34 @@ export default function DraftSim({ page = null }) {
               </Column>
             )}
           </>
+        ) : hub ? (
+          // Its own width: the team list and Rising stand in the margins (no side ads).
+          <div ref={contentRef} style={{ maxWidth: 1640, margin: "0 auto", padding: isMobile ? "12px 10px 90px" : "18px 22px 60px" }}>
+            <TeamSimHub team={validTeam} year={year} setup={setup} names={names} isMobile={isMobile} onReady={onHubReady} />
+          </div>
         ) : (
-          <Column isMobile={isMobile} contentRef={contentRef}>
+          <>
+          {/* The tabs on Community's wide frame on every tab (user, 2026-12-11:
+              "make sim profile and new draft copy that location so it doesnt
+              move"); the page itself keeps its own width below. */}
+          <div ref={tabsRef} style={{ maxWidth: 1640, margin: "0 auto", padding: isMobile ? "12px 10px 0" : "18px 20px 0", fontFamily: FONT }}>
             <SetupTabs tab={tab} onTab={setTab} isMobile={isMobile} />
+          </div>
+          <Column flush isMobile={isMobile} contentRef={contentRef} max={tab === "community" && view === "insights" ? 1640 : undefined}>
             {tab !== "new" ? tabBody(tab, view, setView)
               : <Setup key={year} admin={admin} creator={isCreator(profile)} profile={profile} setup={setup} year={year} rounds={data ? classRounds(year, data.board) : null} initialTeams={location.state?.teams || []} initialBoard={location.state?.board} initialOpts={location.state?.opts} signedIn={!!user} myCount={myCount} isMobile={isMobile} names={names} onStart={start} starting={!!pending} onTeams={setSetupTeams}
               onYear={(y, extra) => navigate(`/draftsim${y === SIM_YEAR ? "" : `/${y}`}`, { replace: true, state: extra ? { ...location.state, opts: { ...(location.state?.opts || {}), ...extra, year: y } } : location.state })} />}
           </Column>
+          </>
         )}
       </div>
 
       {/* Homage NFL ads in the gutters, desktop only, in the sim's dark
           colors: the user's team (the first, if several) by default, else
           random. */}
-      {setup && !error && !siteFullscreen && (
-        <MarginAds contentRef={contentRef} isMobile={isMobile} horizontalPadding={20} dark
-          preferTeam={adTeam(config ? config.teams : tab === "new" ? setupTeams : [])}
+      {setup && !error && !siteFullscreen && !(hub && !config) && !(!config && tab === "community" && view === "insights") && (
+        <MarginAds contentRef={contentRef} clearRef={config || hub ? null : tabsRef} isMobile={isMobile} horizontalPadding={20} dark
+          preferTeam={adTeam(config ? config.teams : hub ? [validTeam] : tab === "new" ? setupTeams : [])}
           teamLogos={adLogos(setup.branding)} watch={[!!config, tab]} />
       )}
     </>

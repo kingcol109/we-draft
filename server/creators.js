@@ -372,11 +372,29 @@ async function linkView(db, code, uid = null) {
   const d = (await db.collection(LINKS).doc(cleanCode(code)).get()).data();
   const used = d && d.maxUses > 0 && (d.uses || 0) >= d.maxUses && !(uid && (d.uids || []).includes(uid));
   if (!d || d.active === false || used) throw userError(404, "This creator link isn't active anymore. Reach out to us and we'll sort it out.");
-  // Opens, for Admin → Creators (not counted once they've joined through it).
-  if (!(uid && (d.uids || []).includes(uid))) {
-    await db.collection(LINKS).doc(cleanCode(code)).update({ opens: FieldValue.increment(1), lastOpenedAt: FieldValue.serverTimestamp() }).catch(() => {});
-  }
   return { ok: true, plusThrough: PLUS_THROUGH_MS, shirtOffered: !!d.shirtOffered };
+}
+
+// An open, for Admin → Creators (user, 2026-12-11: counts were off — every
+// page load counted, link-preview bots included, seconds after sending).
+// The page only calls this once a person touches, scrolls or types on it;
+// link unfurlers and crawlers (by user agent), admins and anyone who already
+// joined through it don't count, and each browser (vid, utils/anonId.js)
+// counts once — opens = different people/devices.
+const BOT_UA = /bot|crawl|spider|preview|facebookexternalhit|meta-external|embedly|slack|discord|whatsapp|telegram|skype|headless|lighthouse|python|curl|wget|okhttp|go-http|node-fetch|axios/i;
+async function linkOpen(db, code, { uid = null, vid = "", ua = "", admin = false } = {}) {
+  if (admin || !ua || BOT_UA.test(ua)) return { ok: true };
+  const key = String(uid || vid || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  if (!key) return { ok: true };
+  const ref = db.collection(LINKS).doc(cleanCode(code));
+  await db.runTransaction(async (t) => {
+    const d = (await t.get(ref)).data();
+    if (!d || (uid && (d.uids || []).includes(uid))) return;
+    const openers = d.openers || [];
+    if (openers.includes(key)) return;
+    t.update(ref, { opens: FieldValue.increment(1), openers: [...openers, key].slice(-200), lastOpenedAt: FieldValue.serverTimestamp() });
+  }).catch(() => {});
+  return { ok: true };
 }
 
 // Signed in through the link: they're a creator. Uses are counted once per account.
@@ -544,6 +562,6 @@ async function updateLink(db, body) {
 
 module.exports = {
   inviteView, acceptInvite, declineInvite, saveShirt, setOwnPhoto, handleAdmin,
-  makeCreator, unmakeCreator, linkView, claimLink, myCreator, saveOwnProfile, recordIdOf,
+  makeCreator, unmakeCreator, linkView, linkOpen, claimLink, myCreator, saveOwnProfile, recordIdOf,
   PLUS_THROUGH_MS, SIZES, stageOf, shirtStageOf, handleOf, slugOf,
 };

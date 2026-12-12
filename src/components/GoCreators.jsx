@@ -74,6 +74,12 @@ export default function GoCreators({ flash }) {
     try { const r = await creatorAdmin("linkUpdate", { code: l.code, patch: { active: false } }); keep(r.link); if (made?.code === l.code) setMade(null); flash("Link turned off"); } catch (e) { flash(e.message); }
   };
 
+  const rename = async (l) => {
+    const name = window.prompt("Who is this link for? (only admins see this)", l.label || "");
+    if (name == null || name.trim() === (l.label || "")) return;
+    try { const r = await creatorAdmin("linkUpdate", { code: l.code, patch: { label: name.trim() } }); keep(r.link); if (made?.code === l.code) setMade(r.link); flash(name.trim() ? `Named ${name.trim()}` : "Name cleared"); } catch (e) { flash(e.message); }
+  };
+
   const spent = (l) => l.maxUses > 0 && l.uses >= l.maxUses;
   const open = (links || []).filter((l) => l.active && !spent(l) && l.code !== made?.code);
 
@@ -104,7 +110,10 @@ export default function GoCreators({ flash }) {
 
       {made && (
         <div style={{ ...card, border: `2px solid ${GREEN}` }}>
-          <div style={{ fontSize: 15, fontWeight: 900, color: GREEN }}>Link ready{made.label ? ` for ${made.label}` : ""}</div>
+          <div style={{ fontSize: 15, fontWeight: 900, color: GREEN }}>
+            Link ready{made.label ? ` for ${made.label}` : ""}
+            <button type="button" onClick={() => rename(made)} style={{ border: 0, background: "none", color: BLUE, fontWeight: 900, fontSize: 13, padding: "0 0 0 8px", cursor: "pointer", fontFamily: BODY }}>{made.label ? "✎ Rename" : "✎ Name it"}</button>
+          </div>
           <div style={{ fontSize: 12.5, fontWeight: 700, color: "#5f6b7a", wordBreak: "break-all" }}>{made.url}</div>
           <button type="button" style={big(GREEN)} onClick={() => send(made)}>{made.sentAt ? "Send again" : "Send"} — message + 3 pictures</button>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -121,7 +130,10 @@ export default function GoCreators({ flash }) {
       {open.map((l) => (
         <div key={l.code} style={card}>
           <div>
-            <div style={{ fontSize: 15, fontWeight: 900, color: INK }}>{l.label || "Creator link"}{l.shirtOffered ? " · tee" : ""}{!l.maxUses ? " · reusable" : ""}</div>
+            <div style={{ fontSize: 15, fontWeight: 900, color: INK }}>
+              {l.label || "Creator link"}{l.shirtOffered ? " · tee" : ""}{!l.maxUses ? " · reusable" : ""}
+              <button type="button" onClick={() => rename(l)} style={{ border: 0, background: "none", color: BLUE, fontWeight: 900, fontSize: 13, padding: "0 0 0 8px", cursor: "pointer", fontFamily: BODY }}>{l.label ? "✎ Rename" : "✎ Name it"}</button>
+            </div>
             <div style={{ fontSize: 12.5, fontWeight: 700, color: "#5f6b7a" }}>
               {l.sentAt ? `Sent ${when(l.sentAt)}` : "Not sent yet"} · {l.opens ? `opened ${l.opens}×` : "not opened"}{l.maxUses ? "" : ` · ${l.uses} joined`}{l.createdAt ? ` · made ${when(l.createdAt)}` : ""}
             </div>

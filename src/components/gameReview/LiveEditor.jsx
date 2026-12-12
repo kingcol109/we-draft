@@ -343,22 +343,29 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
   }, [T, pps, playing]);
 
   // The sound: each take's peaks (face cam's, else the film's).
+  // Keyed by the take itself, not just its name (user, 2026-12-11: face cam takes
+  // showing the wrong sound): a redone / deleted take's number is used again by
+  // the next one, and the old take's peaks stayed on it. A take still saving
+  // (its file not readable yet) isn't marked "no sound" — it's read once saved.
   const [peaks, setPeaks] = useState({});
+  const peakKey = (stem) => { const t = (drop.takes || []).find((x) => x.stem === stem); return `${stem}|${t?.startedAt || 0}`; };
   useEffect(() => {
     let c = false;
     [...new Set(clips.map((x) => x.take))].forEach(async (stem) => {
-      if (peaks[stem] !== undefined) return;
+      const key = peakKey(stem);
+      if (peaks[key] !== undefined) return;
       const x = clips.find((y) => y.take === stem);
       // Taken live while recording (recorder.js): no decoding.
       const lp = (drop.takes || []).find((t) => t.stem === stem)?.log?.peaks;
-      if (lp?.data?.length) { setPeaks((p) => ({ ...p, [stem]: { perSec: lp.perSec, peaks: Float32Array.from(lp.data) } })); return; }
-      setPeaks((p) => ({ ...p, [stem]: null }));
+      if (lp?.data?.length) { setPeaks((p) => ({ ...p, [key]: { perSec: lp.perSec, peaks: Float32Array.from(lp.data) } })); return; }
+      if ((drop.saving || []).includes(stem)) return;
+      setPeaks((p) => ({ ...p, [key]: null }));
       const f = await drop.file(x.face || x.film);
-      const pk = await peaksOf(f, stem);
-      if (!c) setPeaks((p) => ({ ...p, [stem]: pk || false }));
+      const pk = f ? await peaksOf(f, stem) : null;
+      if (!c) setPeaks((p) => { const n = { ...p }; if (pk) n[key] = pk; else if (f) n[key] = false; else delete n[key]; return n; });
     });
     return () => { c = true; };
-  }, [clips]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [clips, drop.takes, drop.saving]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const width = Math.max(600, total * pps + 200);
   const ticks = [];
@@ -539,7 +546,7 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
                 <div style={{ height: 30, background: colorOf(c), display: "flex", alignItems: "center", gap: 6, padding: "0 8px", fontSize: 12, fontWeight: 900, whiteSpace: "nowrap", overflow: "hidden" }}>
                   <span>{i + 1}</span><span style={{ opacity: 0.9 }}>{tagOf(c)}</span>
                 </div>
-                <Wave pk={peaks[c.take]} from={c.in} to={c.out} w={Math.max(4, (c.end - c.start) * pps - 2)} h={104} color={colorOf(c)} />
+                <Wave pk={peaks[peakKey(c.take)]} from={c.in} to={c.out} w={Math.max(4, (c.end - c.start) * pps - 2)} h={104} color={colorOf(c)} />
                 {/* Where each play came up in the recording. */}
                 {(c.marks || []).filter((m) => m.t > c.in + 0.05 && m.t < c.out - 0.05).map((m) => (
                   <div key={`${m.playId}-${m.t}`} title={playName(m)} style={{ position: "absolute", left: (m.t - c.in) * pps, top: 30, bottom: 0, width: 2, background: "rgba(255,255,255,0.55)", pointerEvents: "none" }}>

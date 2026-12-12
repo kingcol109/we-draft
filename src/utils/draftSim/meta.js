@@ -7,9 +7,11 @@
 // JavaScript runs (scripts/buildDraftSimPreviewPages.mjs). No React here, so
 // the build script can import it (hence the .js on its imports).
 //
-// Images: public/draftsim-og/{TEAM}.png and default.png, drawn by
-// scripts/buildDraftSimPreviewImages.mjs (one per team, no year on them, so
-// both classes share them).
+// Images (user, 2026-12-11): api/sim-og/[file].js — a team's colors, logo
+// and name, or the main page's wall of logos (no players) — in the
+// three frames the player pages' covers use (simImages: wide 1200 × 675 is
+// og:image; all three go in the structured data). The older static cards
+// (public/draftsim-og, scripts/buildDraftSimPreviewImages.mjs) aren't used.
 import { NFL_TEAMS } from "../coachHistory.js";
 import { SIM_YEAR, SIM_YEARS } from "./years.js";
 
@@ -25,6 +27,14 @@ export function simPage(params) {
   return { team, year };
 }
 
+// The page's images, by descriptive filename (api/sim-og/[file].js).
+const slugOf = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+export function simImages({ team, year }) {
+  const base = `${SITE}/api/sim-og/${team && NFL_TEAMS[team] ? `${slugOf(NFL_TEAMS[team])}-` : ""}${year}-mock-draft-simulator`;
+  return { wide: `${base}.png`, four3: `${base}-4x3.png`, square: `${base}-1x1.png` };
+}
+export const SIM_IMAGE_SIZE = [1200, 675];
+
 // The page's path (/draftsim/2028/tb).
 export const simPath = ({ team, year }) => `/draftsim${year === SIM_YEAR ? "" : `/${year}`}${team ? `/${team.toLowerCase()}` : ""}`;
 
@@ -33,10 +43,11 @@ export function simMeta({ team, year }) {
   return {
     title: teamName ? `${teamName} ${year} Mock Draft Simulator` : `${year} Mock Draft Simulator | Make Every Pick in the Draft`,
     description: teamName
-      ? `Make all the picks for the ${teamName} in the ${year} NFL Draft. Trade up or down, draft your board and get a grade for every pick.`
+      ? `Who ${teamName} fans draft in the ${year} mock draft simulator: the fans' first-round pick, their 7-round mock, the positions they target and the players they reach for. Then draft as the ${teamName.split(" ").pop()} yourself.`
       : `Make every pick in the ${year} NFL Draft. Draft for one team or all 32, make trades and get live analyst reactions and a grade for every pick.`,
     url: `${SITE}${simPath({ team, year })}`,
-    image: `${SITE}/draftsim-og/${team || "default"}.png`,
+    image: simImages({ team: teamName ? team : null, year }).wide,
+    images: simImages({ team: teamName ? team : null, year }),
     imageAlt: teamName ? `${teamName} Mock Draft Simulator on We-Draft.com` : "We-Draft.com Mock Draft Simulator",
   };
 }

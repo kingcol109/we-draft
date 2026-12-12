@@ -27,6 +27,9 @@
 //                                  first-round picks of him, of: all its
 //                                  first-round picks; with no order or no
 //                                  picks by its team, the slot's own)
+//     risers: [{ id, n, now, before, level, t }] — rising this week, league-
+//                                  wide (communityRisers; on the year, not
+//                                  the period)
 //       teamMocks: { [team]: [{ overall, round, id, n, of }] } — each
 //                                  team's average 7-round mock from user
 //                                  picks only (teamMock): every pick it
@@ -236,17 +239,59 @@ export function buildSimInsights({ teams = [], picks = [], daily = [], years, bo
       const ranks = boards[y] || boards[String(y)] || {};
       const order = orders[y] || orders[String(y)] || [];
       const pos = positions[y] || positions[String(y)] || {};
-      return [String(y), { all: yearInsights(ty, py, ranks, favoriteMin, order, pos), week: yearInsights(ty.filter(recent), py.filter(recent), ranks, favoriteMin, order, pos) }];
+      return [String(y), { all: yearInsights(ty, py, ranks, favoriteMin, order, pos), week: yearInsights(ty.filter(recent), py.filter(recent), ranks, favoriteMin, order, pos), risers: communityRisers(py, week) }];
     })),
   };
   return out;
 }
 
+// Rising this week across every team (Community): each player's share of
+// all user picks in the last WEEK_DAYS days against his share all time,
+// hottest first. level 1–3 — how clear the jump is (the heat meter,
+// components/draftSim/simKit.jsx Heat): the gain relative to where he was,
+// trusted more with more picks behind it. t: the team users take him for
+// most this week.
+const RISER_MIN = 8;
+const RISERS = 6;
+export function communityRisers(pickDocs, week) {
+  const all = {};
+  const wk = {};
+  const teamOf = {};
+  let allN = 0;
+  let wkN = 0;
+  pickDocs.forEach((d) => Object.entries(d.p || {}).forEach(([key, n]) => {
+    const id = key.slice(key.indexOf("_") + 1);
+    if (!id) return;
+    all[id] = (all[id] || 0) + n;
+    allN += n;
+    if (d.day >= week) {
+      wk[id] = (wk[id] || 0) + n;
+      wkN += n;
+      if (d.team) { const t = (teamOf[id] = teamOf[id] || {}); t[d.team] = (t[d.team] || 0) + n; }
+    }
+  }));
+  if (!wkN || !allN) return [];
+  return Object.entries(wk).filter(([, n]) => n >= RISER_MIN).map(([id, n]) => {
+    const now = n / wkN;
+    const before = all[id] / allN;
+    // The jump relative to where he was, times √picks (more picks, clearer
+    // trend): it both ranks the list and sets the heat, so the hottest lead.
+    return { id, n, now, before, delta: now - before, score: (now / before - 1) * Math.sqrt(n) };
+  }).filter((r) => r.delta > 0).sort((a, b) => b.score - a.score)
+    .map((r) => ({ ...r, level: r.score >= 6.5 ? 3 : r.score >= 3.5 ? 2 : 1 }))
+    // Only the surging (user, 2026-12-11: "lets just show the hottest surging
+    // players") — the hottest there are when no one's surging yet.
+    .filter((r, i, all) => r.level === 3 || !all.some((x) => x.level === 3)).slice(0, RISERS).map((r) => {
+    const { level } = r;
+    return { id: r.id, n: r.n, now: Math.round(r.now * 1e5) / 1e5, before: Math.round(r.before * 1e5) / 1e5, level, t: ranked(teamOf[r.id] || {})[0]?.[0] || null };
+  });
+}
+
 // Every player an insights doc names.
-export const playerIds = (insights) => [...new Set(Object.values(insights.years).flatMap((y) => ["all", "week"].flatMap((k) => [
+export const playerIds = (insights) => [...new Set(Object.values(insights.years).flatMap((y) => [...(y.risers || []).map((r) => r.id), ...["all", "week"].flatMap((k) => [
   ...y[k].players.map((p) => p.id), ...y[k].favorites.map((p) => p.id), ...y[k].firstRound.map((p) => p.id),
   ...Object.values(y[k].teamMocks || {}).flatMap((m) => m.map((p) => p.id).filter(Boolean)),
-])))];
+])]))];
 
 // players docs ({ id, First, Last, Position, School, Slug }) → the doc's names.
 export const withNames = (insights, docs) => ({
@@ -254,7 +299,109 @@ export const withNames = (insights, docs) => ({
   players: Object.fromEntries(docs.filter(Boolean).map((p) => [p.id, { F: p.First || "", L: p.Last || "", pos: p.Position || "", s: p.School || "", sl: p.Slug || "" }])),
 });
 
-// ── Per-player sim summaries (the player news pages) ──
+// ── Per-team sim profiles (the team hubs, /draftsim/{team}) ──
+// compSnapshots/simTeam_{year}_{TEAM} — what users draft when they sim as
+// that team (user, 2026-12-11: "draftsim/nyj will now basically show only
+// the jets sim pick breakdowns"), from the same user-pick counters. Built
+// with simInsights (scripts/buildSimInsights.mjs). Counts only, no users.
+//   { version, year, team, builtAt,
+//     all, week: {
+//       sims: times users drafted as the team, rank: its place among the 32
+//         by that (null with none), picks: users' picks for it,
+//       firstPick: { overall, of, top: [{ id, n }] } — who users take at its
+//         first pick in the current order (picks within FIRST_WINDOW of it)
+//       mock: [{ overall, round, id, n, of }] — its average mock (teamMocks)
+//       positions: { [pos]: n } — every pick, by board position
+//       rounds: [{ [pos]: n }] × 4 — Round 1, Round 2, Round 3, Day 3
+//       most: [{ id, n, avg, board }] — most drafted (avg: average pick,
+//         board: his board spot now)
+//       reaches: [{ id, n, median }] — taken furthest ahead of the board
+//         (median spots early, TEAM_MIN picks at least)
+//       steals: [{ id, n, median }] — taken furthest after it (median spots late)
+//     },
+//     players: { [id]: { F, L, pos, s, sl, lg, h } } — everyone named above
+//       (lg: dark-background school logo, h: headshot) }
+export const simTeamDoc = (year, team) => `simTeam_${year}_${team}`;
+const FIRST_WINDOW = 4;
+const TEAM_TOP = 10;
+const TEAM_LIST = 5;
+const TEAM_MIN = 3;
+// Round 1, Round 2, Round 3, Day 3.
+export const ROUND_GROUPS = ["Round 1", "Round 2", "Round 3", "Day 3"];
+const roundGroup = (overall) => Math.min(4, Math.ceil(overall / FIRST_ROUND)) - 1;
+
+function teamProfile(team, teamDocs, pickDocs, ranks, positions, order) {
+  const simsBy = {};
+  teamDocs.forEach((d) => Object.entries(d.t || {}).forEach(([t, n]) => { if (t !== WATCH) simsBy[t] = (simsBy[t] || 0) + n; }));
+  const sims = simsBy[team] || 0;
+  const rank = sims ? ranked(simsBy).findIndex(([t]) => t === team) + 1 : null;
+  const at = {};
+  let picks = 0;
+  pickDocs.filter((d) => d.team === team).forEach((d) => Object.entries(d.p || {}).forEach(([key, n]) => {
+    const cut = key.indexOf("_");
+    const overall = Number(key.slice(0, cut));
+    const id = key.slice(cut + 1);
+    if (!id || !(overall >= 1)) return;
+    picks += n;
+    const a = (at[id] = at[id] || {});
+    a[overall] = (a[overall] || 0) + n;
+  }));
+  const total = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+  const positionsN = {};
+  const rounds = ROUND_GROUPS.map(() => ({}));
+  Object.entries(at).forEach(([id, o]) => {
+    const pos = positions[id] || "Other";
+    Object.entries(o).forEach(([overall, n]) => {
+      positionsN[pos] = (positionsN[pos] || 0) + n;
+      const r = rounds[roundGroup(Number(overall))];
+      r[pos] = (r[pos] || 0) + n;
+    });
+  });
+  const held = order.filter((p) => (p.Traded || p.Team) === team).sort((a, b) => a.Pick - b.Pick);
+  const first = held[0]?.Pick || null;
+  const near = first ? Object.entries(at).map(([id, o]) => [id, total(Object.fromEntries(Object.entries(o).filter(([ov]) => Math.abs(ov - first) <= FIRST_WINDOW)))]).filter(([, n]) => n > 0) : [];
+  const median = (id, dir) => {
+    const spots = {};
+    Object.entries(at[id]).forEach(([overall, n]) => { const s = dir * (ranks[id] - overall); spots[s] = (spots[s] || 0) + n; });
+    return medianOf(spots);
+  };
+  const graded = Object.keys(at).filter((id) => ranks[id] != null && total(at[id]) >= TEAM_MIN);
+  const listBy = (dir) => graded.map((id) => ({ id, n: total(at[id]), median: median(id, dir) }))
+    .filter((x) => x.median > 0).sort((a, b) => b.median - a.median || b.n - a.n).slice(0, TEAM_LIST);
+  return {
+    sims, rank, picks,
+    firstPick: { overall: first, of: near.reduce((a, [, n]) => a + n, 0), top: near.sort((a, b) => b[1] - a[1]).slice(0, TEAM_LIST).map(([id, n]) => ({ id, n })) },
+    mock: (held.length && Object.keys(at).length ? teamMocks(order, { [team]: at }, positions)[team] : null) || [],
+    positions: positionsN,
+    rounds,
+    most: ranked(Object.fromEntries(Object.entries(at).map(([id, o]) => [id, total(o)]))).slice(0, TEAM_TOP).map(([id, n]) => ({
+      id, n, avg: Math.round(Object.entries(at[id]).reduce((a, [ov, k]) => a + ov * k, 0) / n), board: ranks[id] ?? null,
+    })),
+    reaches: listBy(1),
+    steals: listBy(-1),
+  };
+}
+
+// Every team's profile for one class: { [TEAM]: { all, week } } (without
+// names — teamPlayerIds lists who to look up). teams: the 32 abbreviations.
+export function buildSimTeams({ teams: teamDocs = [], picks: pickDocs = [], year, teamList, ranks = {}, positions = {}, order = [], now = Date.now() }) {
+  const week = sinceDay(WEEK_DAYS, now);
+  const recent = (d) => d.day >= week;
+  const ty = teamDocs.filter((d) => String(d.year) === String(year));
+  const py = pickDocs.filter((d) => String(d.year) === String(year));
+  const tw = ty.filter(recent);
+  const pw = py.filter(recent);
+  return Object.fromEntries(teamList.map((t) => [t, {
+    all: teamProfile(t, ty, py, ranks, positions, order),
+    week: teamProfile(t, tw, pw, ranks, positions, order),
+  }]));
+}
+export const teamPlayerIds = (profile) => [...new Set(["all", "week"].flatMap((k) => {
+  const p = profile[k];
+  return [...p.firstPick.top, ...p.mock, ...p.most, ...p.reaches, ...p.steals].map((x) => x.id).filter(Boolean);
+}))];
+
+// ── Per-player sim summaries (the player news pages, the player page's sim card) ──
 // compSnapshots/simPlayers_{year} — where users draft each player in the
 // Draft Sim, from the same user-pick counters (draftSimPicks; the CPU's
 // picks aren't counted). Built with simInsights (scripts/buildSimInsights.mjs).
@@ -265,6 +412,10 @@ export const withNames = (insights, docs) => ({
 //       t: [{ t: team, n }] the teams users take him for, most first (TOP_TEAMS;
 //          objects — Firestore can't store arrays in arrays),
 //       med / lo / hi: median, 25th and 75th percentile pick,
+//       avg: average draft position (one decimal),
+//       tn / tnN: the teams users take him for that hold a pick in [lo, hi]
+//          in today's order (top 3), and all their picks of him (the share's
+//          base),
 //     } } }
 export const simPlayersDoc = (year) => `simPlayers_${year}`;
 const SIM_ROUND = 32;
@@ -277,7 +428,12 @@ function percentileOf(counts, q) {
   for (const [v, n] of values) { seen += n; if (seen > k) return v; }
   return values.length ? values[values.length - 1][0] : null;
 }
-export function buildSimPlayers(picks, year, now = Date.now()) {
+// order: the class's current draft order ([{ Pick, Team, Traded }]) — the
+// teams that hold a pick in his usual range today (tn).
+const NFL_ABBR = /^[A-Z]{2,3}$/;
+export function buildSimPlayers(picks, year, now = Date.now(), order = []) {
+  const holder = {};
+  order.forEach((p) => { if (p?.Pick) holder[p.Pick] = p.Traded || p.Team; });
   const week = sinceDay(WEEK_DAYS, now);
   const acc = {};
   let total = 0;
@@ -294,9 +450,73 @@ export function buildSimPlayers(picks, year, now = Date.now()) {
     if (d.team) a.t[d.team] = (a.t[d.team] || 0) + n;
     a.o[overall] = (a.o[overall] || 0) + n;
   }));
-  const players = Object.fromEntries(Object.entries(acc).map(([id, a]) => [id, {
-    n: a.n, w: a.w, r: a.r, t: ranked(a.t).slice(0, TOP_TEAMS).map(([t, n]) => ({ t, n })),
-    med: medianOf(a.o), lo: percentileOf(a.o, 0.25), hi: percentileOf(a.o, 0.75),
-  }]));
+  const players = Object.fromEntries(Object.entries(acc).map(([id, a]) => {
+    const lo = percentileOf(a.o, 0.25);
+    const hi = percentileOf(a.o, 0.75);
+    // The teams that can still take him there: a pick in [lo, hi] in today's
+    // order (a pick that changed hands mid-season — No. 1 Titans → Chargers —
+    // leaves only its holder now). No order: every NFL team he went to.
+    const inRange = new Set();
+    for (let k = lo; k <= hi; k += 1) if (holder[k]) inRange.add(holder[k]);
+    const nfl = ranked(a.t).filter(([t]) => NFL_ABBR.test(t));
+    const now = inRange.size ? nfl.filter(([t]) => inRange.has(t)) : nfl;
+    return [id, {
+      n: a.n, w: a.w, r: a.r, t: nfl.slice(0, TOP_TEAMS).map(([t, n]) => ({ t, n })),
+      med: medianOf(a.o), lo, hi,
+      // avg: his average draft position (the player page's sim card).
+      avg: Math.round((10 * Object.entries(a.o).reduce((t, [o, n]) => t + Number(o) * n, 0)) / a.n) / 10,
+      tn: now.slice(0, 3).map(([t, n]) => ({ t, n })), tnN: now.reduce((t, [, n]) => t + n, 0),
+    }];
+  }));
   return { year: String(year), picks: total, players };
 }
+
+// ── Fan picks by pick number (the sim's War Room, under the staff's picks) ──
+// compSnapshots/simSlots_{year} — for every pick in the class's current
+// order, who users take around it: as the team that holds it now (t), and
+// as anyone (a). A pick's window is SLOT_NEAR picks either side in round 1,
+// SLOT_NEAR_LATER after; most picks first (as the team pages rank them).
+// The sim shows the ones still on the board.
+//   { version, year, builtAt, slots: { [overall]: {
+//       team, t: [{ id, n }], tOf, a: [{ id, n }], aOf } } }
+export const simSlotsDoc = (year) => `simSlots_${year}`;
+// Round 1's window is the team pages' (FIRST_WINDOW), so a team's first
+// pick reads the same in the War Room as on its All Time view.
+const SLOT_NEAR = FIRST_WINDOW;
+const SLOT_NEAR_LATER = 5;
+const SLOT_LIST = 8;
+export function buildSimSlots(picks, year, order = []) {
+  // [overall, team, id, n] for every user pick in the class.
+  const rows = [];
+  picks.filter((d) => String(d.year) === String(year)).forEach((d) => Object.entries(d.p || {}).forEach(([key, n]) => {
+    const cut = key.indexOf("_");
+    const overall = Number(key.slice(0, cut));
+    const id = key.slice(cut + 1);
+    if (id && overall >= 1) rows.push([overall, d.team || "", id, n]);
+  }));
+  const top = (list, at) => {
+    const acc = {};
+    let of = 0;
+    list.forEach(([o, , id, n]) => {
+      const a = (acc[id] = acc[id] || { n: 0, s: 0 });
+      a.n += n;
+      a.s += n / (1 + Math.abs(o - at));
+      of += n;
+    });
+    return { list: Object.entries(acc).sort((x, y) => y[1].n - x[1].n || y[1].s - x[1].s).slice(0, SLOT_LIST).map(([id, a]) => ({ id, n: a.n })), of };
+  };
+  const slots = {};
+  order.forEach((p) => {
+    const at = Number(p.Pick);
+    if (!(at >= 1)) return;
+    const team = p.Traded || p.Team || "";
+    const near = at <= FIRST_ROUND ? SLOT_NEAR : SLOT_NEAR_LATER;
+    const inWindow = rows.filter(([o]) => Math.abs(o - at) <= near);
+    const t = top(inWindow.filter(([, tm]) => tm === team), at);
+    const a = top(inWindow, at);
+    if (!a.of) return;
+    slots[at] = { team, t: t.list, tOf: t.of, a: a.list, aOf: a.of };
+  });
+  return { year: String(year), slots };
+}
+export const slotPlayerIds = (doc) => [...new Set(Object.values(doc.slots).flatMap((x) => [...x.t, ...x.a].map((p) => p.id)))];
