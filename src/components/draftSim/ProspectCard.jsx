@@ -12,6 +12,10 @@
 //             evaluation count — user, 2026-11-16)
 //   scouting  board / position / class rank, community (or My Board)
 //             grade, strengths and weaknesses
+//   in the sim  where fans draft him in the Draft Sim, every user's run
+//             (compSnapshots/simPlayers_{year} — insights.js buildSimPlayers):
+//             times drafted, this week, average pick, usual range, rounds,
+//             the teams that take him most (user, 2026-12-12)
 //   season    CFBD season stat tiles and national top-50 spots — the sim's
 //             stats (national tables, top 50s only), else his school's
 //             cfbRosters row (every player, defense included)
@@ -35,6 +39,33 @@ import { NFL_TEAMS } from "../../utils/coachHistory";
 import { useCareerPath } from "../PlayerEligibilityInfo";
 import { useHeadshot } from "./simHeadshots";
 import StateShape from "../StateShape";
+import { getSiteSnapshot } from "../../utils/siteSnapshots";
+import { simPlayersDoc } from "../../utils/draftSim/insights";
+
+// Fans' picks of him across every sim run (one snapshot read a class a session).
+const simStatsCache = new Map();
+function useSimStats(year, id) {
+  const [s, setS] = useState(null);
+  useEffect(() => {
+    setS(null);
+    if (!year || !id) return undefined;
+    let live = true;
+    if (!simStatsCache.has(year)) simStatsCache.set(year, getSiteSnapshot(simPlayersDoc(year)).catch(() => null));
+    simStatsCache.get(year).then((snap) => { if (live) setS(snap?.players?.[id] || null); });
+    return () => { live = false; };
+  }, [year, id]);
+  return s;
+}
+
+// The card's scrollbars (the overlay on desktop, the card itself on phones):
+// slim, gold into blue, like the sim's rails.
+const SCROLL_CSS = `
+.wd-pc-scroll{scrollbar-width:thin;scrollbar-color:rgba(246,162,29,.6) transparent}
+.wd-pc-scroll::-webkit-scrollbar{width:8px}
+.wd-pc-scroll::-webkit-scrollbar-track{background:transparent}
+.wd-pc-scroll::-webkit-scrollbar-thumb{background:linear-gradient(#f6a21d,#0055a5);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+.wd-pc-scroll::-webkit-scrollbar-thumb:hover{background:#f6a21d;background-clip:padding-box}
+`;
 
 // His players doc and ESPN id, once a session each.
 const playerCache = new Map();
@@ -213,6 +244,7 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
   // His players doc: the career path, hometown and age. (No sim pick on the
   // path — the status box above has it.)
   const rec = usePlayerRecord(p.id);
+  const simStats = useSimStats(data.year, p.id);
   const career = useCareerPath(rec?.player || null, rec?.espnId || "", null);
   const bio = [
     p.height || p.weight ? ["Height / Weight", [ft(p.height), p.weight ? `${p.weight} lbs` : null].filter(Boolean).join(" · ")] : null,
@@ -228,11 +260,12 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
   ].filter(Boolean);
 
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 20000, background: "rgba(3,7,14,0.72)", display: "flex", alignItems: isMobile ? "stretch" : "flex-start", justifyContent: "center", padding: isMobile ? 0 : "70px 16px 24px", overflowY: "auto", whiteSpace: "normal", textAlign: "left" }}>
-      <div role="dialog" aria-modal="true" aria-label={`${p.First} ${p.Last}`} onClick={(e) => e.stopPropagation()} className="wd-sim-pop wd-sim-scroll" style={{
+    <div onClick={onClose} className="wd-pc-scroll" style={{ position: "fixed", inset: 0, zIndex: 20000, background: "rgba(3,7,14,0.72)", display: "flex", alignItems: isMobile ? "stretch" : "flex-start", justifyContent: "center", padding: isMobile ? 0 : "70px 16px 24px", overflowY: "auto", whiteSpace: "normal", textAlign: "left" }}>
+      <div role="dialog" aria-modal="true" aria-label={`${p.First} ${p.Last}`} onClick={(e) => e.stopPropagation()} className="wd-sim-pop wd-pc-scroll" style={{
         position: "relative", width: "100%", maxWidth: 760, background: "#0e1626", border: isMobile ? "none" : `1px solid ${LINE}`, borderRadius: isMobile ? 0 : 18, overflow: "hidden", color: INK,
         maxHeight: isMobile ? "100%" : "none", overflowY: isMobile ? "auto" : "hidden", boxShadow: "0 20px 60px rgba(0,0,0,0.6)", fontFamily: "inherit",
       }}>
+        <style>{SCROLL_CSS}</style>
         {/* Header, in his school's colors. */}
         <div style={{ position: "relative", overflow: "hidden", background: `linear-gradient(115deg, ${c1} 0%, ${c1} 50%, color-mix(in srgb, ${c2} 70%, ${c1}) 100%)` }}>
           <div style={{ position: "absolute", inset: 0, background: "radial-gradient(circle at 85% 120%, rgba(0,0,0,0.05), rgba(0,0,0,0.55) 70%)" }} />
@@ -317,6 +350,9 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
               </div>
           </>
 
+          {/* Where fans draft him, across every sim run. */}
+          {simStats?.n > 0 && <SimStats s={simStats} branding={data.branding || {}} isMobile={isMobile} />}
+
           {/* This season — only when there's something. */}
           {(tiles.length > 0 || leaders.length > 0) && (
             <>
@@ -356,5 +392,59 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
         </div>
       </div>
     </div>
+  );
+}
+
+// In the sim: how often fans draft him, where (average pick, the middle
+// half of his picks), by round, and the teams that take him most.
+function SimStats({ s, branding, isMobile }) {
+  const rounds = (s.r || []).map((n, i) => [i + 1, n]).filter(([, n]) => n > 0);
+  const max = Math.max(1, ...rounds.map(([, n]) => n));
+  const teams = (s.t || []).slice(0, isMobile ? 3 : 4);
+  const tiles = [
+    ["Times drafted", s.n.toLocaleString()],
+    s.w ? ["This week", s.w.toLocaleString()] : null,
+    s.avg ? ["Avg. pick", `No. ${Math.round(s.avg)}`] : null,
+    s.lo && s.hi ? ["Usual range", s.lo === s.hi ? `No. ${s.lo}` : `${s.lo}–${s.hi}`] : null,
+  ].filter(Boolean);
+  return (
+    <>
+      <H right={<span style={{ fontSize: 11, fontWeight: 800, color: SUB }}>Every user&apos;s sims on We-Draft.com</span>}>In the Draft Sim</H>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : tiles.length}, minmax(0, 1fr))`, gap: 8 }}>
+        {tiles.map(([k, v]) => <Box key={k} label={k}>{v}</Box>)}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1.2fr) minmax(0, 1fr)", gap: 8, marginTop: 8 }}>
+        {rounds.length > 0 && (
+          <div style={{ background: "#111a2b", border: `1px solid ${LINE}`, borderRadius: 10, padding: "8px 12px" }}>
+            <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.12em", color: SUB, textTransform: "uppercase" }}>By round</div>
+            <div style={{ display: "grid", gap: 5, marginTop: 7 }}>
+              {rounds.map(([r, n]) => (
+                <div key={r} style={{ display: "grid", gridTemplateColumns: "26px 1fr 40px", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 900 }}>
+                  <span style={{ color: SUB }}>R{r}</span>
+                  <span style={{ height: 8, borderRadius: 999, background: "#1a2438", overflow: "hidden" }}>
+                    <span style={{ display: "block", height: "100%", width: `${(100 * n) / max}%`, borderRadius: 999, background: `linear-gradient(90deg, ${BLUE}, ${GOLD})` }} />
+                  </span>
+                  <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{Math.round((100 * n) / s.n)}%</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {teams.length > 0 && (
+          <div style={{ background: "#111a2b", border: `1px solid ${LINE}`, borderRadius: 10, padding: "8px 12px" }}>
+            <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.12em", color: SUB, textTransform: "uppercase" }}>Drafted most by</div>
+            <div style={{ display: "grid", gap: 6, marginTop: 7 }}>
+              {teams.map(({ t, n }) => (
+                <a key={t} href={`/draftsim/${t.toLowerCase()}`} target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", gap: 8, color: INK, textDecoration: "none", fontSize: 13, fontWeight: 900 }}>
+                  <NflLogo b={branding[t]} team={t} size={22} />
+                  <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{NFL_TEAMS[t] || t}</span>
+                  <span style={{ color: SUB, fontSize: 12, fontVariantNumeric: "tabular-nums" }}>{Math.round((100 * n) / s.n)}%</span>
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   );
 }

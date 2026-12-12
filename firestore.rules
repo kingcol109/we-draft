@@ -598,18 +598,53 @@ service cloud.firestore {
         && request.resource.data.p.diff(resource.data.p).affectedKeys().size() == 1
         && request.resource.data.p.size() <= resource.data.p.size() + 1;
     }
-    // Public copies of one-team saved sims (utils/draftSim/publicSims.js),
-    // listed on /draftsim/recent: anyone reads; the owner writes one only
-    // alongside their own saved sim of the same id, and takes it down
-    // (making it private, or deleting); admins can take any down.
+    // User Drafts (utils/draftSim/publicSims.js), listed on /draftsim/recent:
+    // every finished one-team sim, posted anonymously — signed in or not.
+    // A post never carries a uid (users/{uid} is world-readable); who posted
+    // it is in draftSimOwners/{simId}, written in the same batch, and only
+    // that owner can put their username on it (their own), take it back
+    // off, or take it down. Older posts carry uid + username — the old
+    // rules' path, kept for them. Admins can take any down.
+    function draftSimPostOk(d) {
+      return d.keys().hasOnly(['year', 'rounds', 'team', 'grade', 'picks', 'next', 'username', 'createdAt'])
+        && d.year is string && d.year.size() == 4
+        && d.team is string && d.team.size() >= 2 && d.team.size() <= 3
+        && d.grade is string && d.grade.size() <= 3
+        && d.picks is list && d.picks.size() <= 40
+        && d.username is string && d.username.size() <= 40
+        && d.createdAt == request.time;
+    }
+    function draftSimOwnerIs(simId) {
+      let path = /databases/$(database)/documents/draftSimOwners/$(simId);
+      return request.auth != null && existsAfter(path) && getAfter(path).data.uid == request.auth.uid;
+    }
+    function draftSimOwnName(name) {
+      return name == '' || name == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username;
+    }
     match /publicDraftSims/{simId} {
       allow read: if true;
-      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
-        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/draftSims/$(simId));
-      allow update: if request.auth != null && resource.data.uid == request.auth.uid
-        && request.resource.data.uid == request.auth.uid;
-      allow delete: if resource == null
-        || (request.auth != null && resource.data.uid == request.auth.uid) || isAdmin();
+      allow create: if (draftSimPostOk(request.resource.data)
+          && (request.resource.data.username == '' || (draftSimOwnerIs(simId) && draftSimOwnName(request.resource.data.username))))
+        || (request.auth != null && request.resource.data.uid == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/draftSims/$(simId)));
+      allow update: if (!('uid' in resource.data) && draftSimOwnerIs(simId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['username'])
+          && request.resource.data.username is string && draftSimOwnName(request.resource.data.username))
+        || (request.auth != null && 'uid' in resource.data && resource.data.uid == request.auth.uid
+          && request.resource.data.uid == request.auth.uid);
+      allow delete: if resource == null || isAdmin()
+        || (request.auth != null && 'uid' in resource.data && resource.data.uid == request.auth.uid)
+        || draftSimOwnerIs(simId);
+    }
+    // Who posted a User Drafts post (above): only they can read it. Made
+    // only in the same batch as a new post — never for one already up.
+    match /draftSimOwners/{simId} {
+      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && !exists(/databases/$(database)/documents/publicDraftSims/$(simId))
+        && existsAfter(/databases/$(database)/documents/publicDraftSims/$(simId));
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
     }
     // Everyone's saved Portal Sim classes, counted across users by Admin →
     // Portal Sim Stats (a collection-group count) — admins only.

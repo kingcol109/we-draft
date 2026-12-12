@@ -40,7 +40,7 @@ import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../utils/coachHistory";
 import { loadSimSetup, loadSimData, loadExpandedBoard, loadMyGrades, SIM_YEAR, SIM_YEARS, REDRAFT_YEARS, WEDRAFT_BOARD_YEARS, isRedraft, classRounds, teamNamer } from "../utils/draftSim/data";
 import { applyBoardOrder, applyMyGrades, teamHaul, shuffleOrder, relabelOrder, orderTeams, randomTeamMap, swapTeams, CPU_TRADES, VARIANCE, DEFAULT_VARIANCE } from "../utils/draftSim/engine";
 import { useAuth } from "../context/AuthContext";
-import { countSim, countTeams, countUserPick } from "../utils/draftSim/stats";
+import { countSim, countTeams, countUserPick, flushPicks } from "../utils/draftSim/stats";
 import { recordSimProfile, recordStreak, onDefaults, PROFILE_PATH } from "../utils/draftSim/simProfile";
 import { CHATTER, DEFAULT_CHATTER } from "../utils/draftSim/analysts";
 import { setHeadshotOverrides } from "../components/draftSim/simHeadshots";
@@ -56,6 +56,7 @@ import { createVideoLog } from "../utils/draftSim/videoLog";
 import SavedSims from "../components/draftSim/SavedSims";
 import SimProfile from "../components/draftSim/SimProfile";
 import SimCommunity, { SubTabs } from "../components/draftSim/SimCommunity";
+import RecentSims from "../components/draftSim/RecentSims";
 import TeamSimHub from "../components/draftSim/TeamSimHub";
 import useSimBadges from "../components/draftSim/useSimBadges";
 import { BadgeToasts } from "../components/draftSim/SimBadges";
@@ -63,6 +64,7 @@ import { RECENT_PATH, COMMUNITY_PATH } from "../utils/draftSim/publicSims";
 import MarginAds from "../components/MarginAds";
 import { useFullscreenHandoff, useSiteFullscreen } from "../components/SiteFullscreenButton";
 import { cssRect, viewportCssHeight } from "../utils/pageZoom";
+import UdfaFrenzy from "../components/draftSim/UdfaFrenzy";
 
 const BODY = "Arial, sans-serif";
 const FONT = "'Arial Black', Arial, sans-serif";
@@ -113,7 +115,7 @@ function Column({ wide, max, flush, isMobile, contentRef, children }) {
 // own, with the setup screen's tabs over it.
 // Every class the sim can open: the draft classes, then past drafts to re-draft (admins only).
 const ALL_YEARS = [...SIM_YEARS, ...REDRAFT_YEARS];
-const PAGE_PATHS = { profile: PROFILE_PATH, community: COMMUNITY_PATH };
+const PAGE_PATHS = { profile: PROFILE_PATH, community: COMMUNITY_PATH, drafts: RECENT_PATH };
 const PROFILE_VIEWS = [["profile", "Profile"], ["drafts", "My Drafts"]];
 export default function DraftSim({ page = null }) {
   // /draftsim/:team, /draftsim/:year (a SIM_YEARS year in the team slot) or
@@ -151,7 +153,7 @@ export default function DraftSim({ page = null }) {
   // the run's gone; This Draft brings the results back. null until the run's
   // finished.
   const [doneTab, setDoneTab] = useState(null);
-  const [doneView, setDoneView] = useState({ profile: "profile", community: "insights" });
+  const [doneView, setDoneView] = useState({ profile: "profile" });
   // Carrying a finished run over to the next class (carryOver below) — loading it.
   const [carrying, setCarrying] = useState(false);
   useEffect(() => { setDoneTab(null); }, [config]);
@@ -257,21 +259,25 @@ export default function DraftSim({ page = null }) {
   const searchTab = new URLSearchParams(location.search).get("tab");
   if (!page && searchTab === "profile") return <Navigate to={PROFILE_PATH} replace />;
   if (!page && searchTab === "saved") return <Navigate to={`${PROFILE_PATH}?view=drafts`} replace />;
-  const tab = page === "recent" || page === "community" ? "community" : page || "new";
-  const view = page === "recent" ? "recent" : page === "community" ? "insights"
-    : new URLSearchParams(location.search).get("view") === "drafts" ? "drafts" : "profile";
+  // User Drafts (/draftsim/recent) is a tab of its own beside Community
+  // (user, 2026-12-12); a team's page (/draftsim/{team}) sits under Community.
+  const tab = page === "recent" ? "drafts" : page === "community" ? "community" : page || "new";
+  const view = new URLSearchParams(location.search).get("view") === "drafts" ? "drafts" : "profile";
   const setTab = (t) => {
     if (PAGE_PATHS[t]) navigate(PAGE_PATHS[t]);
+    // New Draft from a team's page: the setup screen with that team picked.
+    else if (hub) navigate(`/draftsim${yearPath}`, { state: { teams: [validTeam] } });
     else navigate({ pathname: page ? `/draftsim${yearPath}` : location.pathname, search: "" }, { replace: !page, state: location.state });
   };
-  const setView = (v) => navigate(v === "drafts" ? `${PROFILE_PATH}?view=drafts` : v === "recent" ? RECENT_PATH : v === "insights" ? COMMUNITY_PATH : PROFILE_PATH, { replace: true });
+  const setView = (v) => navigate(v === "drafts" ? `${PROFILE_PATH}?view=drafts` : PROFILE_PATH, { replace: true });
   // The Sim Profile and Community tabs' contents, for the setup screen and a finished run.
   const tabBody = (t, v, onView) => (t === "profile" ? (
     <>
       <SubTabs views={PROFILE_VIEWS} view={v} onView={onView} />
       {v === "drafts" ? <SavedSims branding={setup.branding} isMobile={isMobile} /> : <SimProfile branding={setup.branding} names={names.teamName} isMobile={isMobile} />}
     </>
-  ) : <SimCommunity view={v} onView={onView} branding={setup.branding} names={names.teamName} nickname={names.nickname} order={setup.order} orderYear={setup.year} isMobile={isMobile} />);
+  ) : t === "drafts" ? <RecentSims branding={setup.branding} names={names.teamName} nickname={names.nickname} isMobile={isMobile} />
+    : <SimCommunity branding={setup.branding} names={names.teamName} nickname={names.nickname} order={setup.order} orderYear={setup.year} isMobile={isMobile} />);
   const doneAway = doneTab && doneTab !== "new";
 
   const names = teamNamer(setup?.branding || {});
@@ -385,7 +391,8 @@ export default function DraftSim({ page = null }) {
           </>
         ) : hub ? (
           // Its own width: the team list and Rising stand in the margins (no side ads).
-          <div ref={contentRef} style={{ maxWidth: 1640, margin: "0 auto", padding: isMobile ? "12px 10px 90px" : "18px 22px 60px" }}>
+          <div ref={contentRef} style={{ maxWidth: 1640, margin: "0 auto", padding: isMobile ? "12px 10px 90px" : "18px 20px 60px", fontFamily: FONT }}>
+            <SetupTabs tab="community" onTab={setTab} isMobile={isMobile} />
             <TeamSimHub team={validTeam} year={year} setup={setup} names={names} isMobile={isMobile} onReady={onHubReady} />
           </div>
         ) : (
@@ -396,7 +403,7 @@ export default function DraftSim({ page = null }) {
           <div ref={tabsRef} style={{ maxWidth: 1640, margin: "0 auto", padding: isMobile ? "12px 10px 0" : "18px 20px 0", fontFamily: FONT }}>
             <SetupTabs tab={tab} onTab={setTab} isMobile={isMobile} />
           </div>
-          <Column flush isMobile={isMobile} contentRef={contentRef} max={tab === "community" && view === "insights" ? 1640 : undefined}>
+          <Column flush isMobile={isMobile} contentRef={contentRef} max={tab === "community" || tab === "drafts" ? 1640 : undefined}>
             {tab !== "new" ? tabBody(tab, view, setView)
               : <Setup key={year} admin={admin} creator={isCreator(profile)} profile={profile} setup={setup} year={year} rounds={data ? classRounds(year, data.board) : null} initialTeams={location.state?.teams || []} initialBoard={location.state?.board} initialOpts={location.state?.opts} signedIn={!!user} myCount={myCount} isMobile={isMobile} names={names} onStart={start} starting={!!pending} onTeams={setSetupTeams}
               onYear={(y, extra) => navigate(`/draftsim${y === SIM_YEAR ? "" : `/${y}`}`, { replace: true, state: extra ? { ...location.state, opts: { ...(location.state?.opts || {}), ...extra, year: y } } : location.state })} />}
@@ -408,7 +415,7 @@ export default function DraftSim({ page = null }) {
       {/* Homage NFL ads in the gutters, desktop only, in the sim's dark
           colors: the user's team (the first, if several) by default, else
           random. */}
-      {setup && !error && !siteFullscreen && !(hub && !config) && !(!config && tab === "community" && view === "insights") && (
+      {setup && !error && !siteFullscreen && !(hub && !config) && !(!config && (tab === "community" || tab === "drafts")) && (
         <MarginAds contentRef={contentRef} clearRef={config || hub ? null : tabsRef} isMobile={isMobile} horizontalPadding={20} dark
           preferTeam={adTeam(config ? config.teams : hub ? [validTeam] : tab === "new" ? setupTeams : [])}
           teamLogos={adLogos(setup.branding)} watch={[!!config, tab]} />
@@ -439,7 +446,7 @@ export function SimFrame({ isMobile, children }) {
 export { Column };
 
 // A run's setup choices, to run it again or take back to Settings.
-const optsOf = (c) => ({ mode: c.mode, orderMode: c.orderMode, orderMap: c.orderMap, cpuTrades: c.cpuTrades, variance: c.variance, expanded: !!c.expanded, double: !!c.double });
+const optsOf = (c) => ({ mode: c.mode, orderMode: c.orderMode, orderMap: c.orderMap, cpuTrades: c.cpuTrades, variance: c.variance, expanded: !!c.expanded, double: !!c.double, udfa: !!c.udfa });
 const rerunOf = (c) => ({ mode: c.mode, teams: c.teams, baseRounds: c.baseRounds, rounds: c.rounds, speed: c.speed, chatter: c.chatter, board: c.board, ...optsOf(c) });
 
 // The ad's team: the one the user's drafting as (the first of several);
@@ -547,10 +554,18 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   const started = s.phase !== "intro";
   useEffect(() => { if (started && !quiet) { countSim(uid, "sims"); if (config.carry) countSim(uid, "combos"); countTeams(uid, data.year, config.teams); } }, [started]); // eslint-disable-line react-hooks/exhaustive-deps
   const finished = s.phase === "done";
+  // The UDFA Frenzy (setup option — UdfaFrenzy.jsx): once the draft's done,
+  // live bidding on the undrafted, then the results with the UDFA class.
+  // Counted, badged and saved as the draft alone — the frenzy is extra.
+  const [udfa, setUdfa] = useState(null);
+  const frenzy = finished && !!config.udfa && !quiet && config.teams.length > 0 && !udfa;
+  const frenzyView = (mobile) => <UdfaFrenzy sim={s.sim} data={data} seed={config.seed} isMobile={mobile} onDone={(sum) => { setUdfa(sum); window.scrollTo(0, 0); }} />;
   // A 2027-only run the user chose to carry over from its results: the
   // screen in between, as a "2027 + 2028" run gets on its own.
   const [rolling, setRolling] = useState(false);
-  useEffect(() => { if (finished && !quiet) { countSim(uid, "completed"); if (config.carry) countSim(uid, "combosDone"); } if (finished && !redraft) onDone?.(); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (finished && !quiet) { flushPicks(); countSim(uid, "completed"); if (config.carry) countSim(uid, "combosDone"); } if (finished && !redraft) onDone?.(); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Picks are tallied and written in batches (stats.js): leaving the sim writes what's left.
+  useEffect(() => flushPicks, []);
   // The signed-in user's Sim Profile (utils/draftSim/simProfile.js), once
   // the draft's finished: any sim keeps their streak going; only a
   // single-team sim on the default settings (speed and chatter aside)
@@ -591,7 +606,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // The page itself doesn't scroll (wd-sim-lock), the site footer is
   // hidden, and the navbar slides up out of the way, with an arrow tab at
   // the top to bring it back down (navOpen).
-  const live = isMobile && !finished;
+  const live = isMobile && (!finished || frenzy);
   const [navOpen, setNavOpen] = useState(false);
   const navHeight = useNavHeight(live);
   useEffect(() => {
@@ -625,7 +640,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
     return (
       <>
         <div style={{ position: "fixed", inset: 0, zIndex: 50, display: "flex", flexDirection: "column", padding: "6px 6px calc(6px + env(safe-area-inset-bottom))", boxSizing: "border-box", background: STAGE_BG, fontFamily: FONT }}>
-          <SimBroadcast s={s} data={data} isMobile onSettings={onSettings} onPickTeam={onPickTeam} />
+          {frenzy ? frenzyView(true) : <SimBroadcast s={s} data={data} isMobile onSettings={onSettings} onPickTeam={onPickTeam} />}
         </div>
         {toasts}
         <button onClick={() => setNavOpen((o) => !o)} aria-label={navOpen ? "Hide the menu" : "Show the menu"} aria-expanded={navOpen} style={{
@@ -649,7 +664,9 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   if (video) {
     return (
       <VideoStage log={vlog} s={s} data={data} team={config.teams[0] || ""} year={data.year} creator={videoCreator} username={profile?.username || ""} onExit={() => { if (!videoCreator) writeVideoMode("off"); setVideo(false); }}>
-        {finished && videoCreator && !interlude && !fullResults
+        {frenzy
+          ? <div style={{ height: "100%" }}>{frenzyView(false)}</div>
+          : finished && videoCreator && !interlude && !fullResults
           ? <CreatorRecap sim={s.sim} data={data} username={profile?.username || ""} onFull={() => setFullResults(true)} onNew={onSettings}
             onCarry={onCarry && carryYear ? () => setRolling(true) : undefined} carryYear={carryYear} carrying={carrying} />
           : finished
@@ -660,6 +677,14 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
             : <div style={{ height: "100%" }}><SimBroadcast s={s} data={data} isMobile={false} onSettings={onSettings} onPickTeam={onPickTeam} fill /></div>}
         {toasts}
       </VideoStage>
+    );
+  }
+  if (frenzy) {
+    return (
+      <Column wide isMobile={isMobile} contentRef={contentRef}>
+        <DesktopFill>{frenzyView(false)}</DesktopFill>
+        {toasts}
+      </Column>
     );
   }
   if (finished && !interlude) return <FinalResults>{doneView()}</FinalResults>;
@@ -685,7 +710,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
           <DoubleResults legs={[config.carry.prev, leg]} isMobile={isMobile} onRerun={onRerun} onNew={onSettings} onUndo={mock && s.canUndo ? s.undo : undefined} />
         ) : (
           <SimResults sim={s.sim} data={data} ctx={s.ctx} speed={s.speed} isMobile={isMobile} onRerun={onRerun} onNew={onSettings} mock={mock} counted={counted} onUndo={mock && s.canUndo ? s.undo : undefined}
-            badges={badges.runEarned} badgeTotal={badges.total}
+            badges={badges.runEarned} badgeTotal={badges.total} udfa={udfa}
             onCarry={onCarry && carryYear ? () => { setRolling(true); window.scrollTo(0, 0); } : undefined} carryYear={carryYear} carrying={carrying} />
         )}
         {toasts}
@@ -768,7 +793,7 @@ function SetupTabs({ tab, onTab, isMobile, thisDraft = false }) {
     border: "none", borderBottom: `3px solid ${on ? GOLD : "transparent"}`, background: "none", color: on ? "#fff" : "#8b9bb4",
     padding: "8px 4px", marginRight: isMobile ? 12 : 18, cursor: "pointer", fontFamily: FONT, fontWeight: 900, fontSize: isMobile ? 11 : 13, letterSpacing: isMobile ? "0.05em" : "0.1em", textTransform: "uppercase", whiteSpace: "nowrap", flexShrink: 0,
   });
-  const tabs = [["new", thisDraft ? "This Draft" : "New Draft", thisDraft ? "This Draft" : "New"], ["profile", "Sim Profile", "Profile"], ["community", "Community", "Community"]];
+  const tabs = [["new", thisDraft ? "This Draft" : "New Draft", thisDraft ? "This Draft" : "New"], ["profile", "Sim Profile", "Profile"], ["community", "Community", "Community"], ["drafts", "User Drafts", "Drafts"]];
   return (
     <div role="tablist" style={{ display: "flex", borderBottom: "1px solid #1f2b42", marginBottom: 14, overflowX: "auto" }}>
       {tabs.map(([key, label, short]) => (
@@ -844,6 +869,11 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
   });
   const [cpuTrades, setCpuTrades] = useState(() => (CPU_TRADES[initialOpts?.cpuTrades] ? initialOpts.cpuTrades : "normal"));
   const [variance, setVariance] = useState(() => (VARIANCE[initialOpts?.variance] ? initialOpts.variance : DEFAULT_VARIANCE));
+  // The UDFA Frenzy (components/draftSim/UdfaFrenzy.jsx): live bidding on
+  // the undrafted after a full 2027 Draft Sim (not Mock Draft, a re-draft or
+  // 2027 + 2028), drafting as at least one team. A Rounds choice, "7 + UDFA",
+  // right after 7 (user, 2026-12-12) — 7 alone stays the default.
+  const [udfa, setUdfa] = useState(() => !!initialOpts?.udfa);
   // 2027 + 2028: this class, then the next one carried over from it
   // (only from a class that has a next one — the first).
   const doubleYear = SIM_YEARS.includes(year) ? SIM_YEARS[SIM_YEARS.indexOf(year) + 1] || null : null;
@@ -856,6 +886,10 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
   const [expanded, setExpanded] = useState(() => (initialOpts?.year === year ? !!initialOpts.expanded : EXPANDED_YEARS.includes(year)));
   // More Options: the choices off their defaults, shown on the closed
   // section — open from the start when there are any (back from Settings).
+  // Shown for 2027; ready when the run can have it; on when picked and still ready.
+  const udfaShown = year === SIM_YEARS[0] && !redraft && (maxRoundsForYear == null || maxRoundsForYear >= DEFAULT_ROUNDS);
+  const udfaReady = udfaShown && mode === "sim" && !double && teams.length > 0;
+  const udfaOk = udfaReady && rounds === DEFAULT_ROUNDS;
   const changed = [
     orderMode !== "real" && (orderMode === "custom" ? "Custom order" : "Random order"),
     mode === "sim" && cpuTrades !== "normal" && `CPU trades ${CPU_TRADES[cpuTrades].label.toLowerCase()}`,
@@ -936,11 +970,17 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
               </div>
             )}
           </Field>
-          <Field label="Rounds">
+          <Field label="Rounds" note={udfaShown && udfaOk && udfa ? "All 7 rounds, then the UDFA Frenzy: 3:00 of live bidding on the best undrafted players, $1M a team." : null}>
             {ROUND_OPTIONS.map((r) => {
               const off = maxRoundsForYear != null && r > maxRoundsForYear;
-              return <button key={r} onClick={() => !off && setRounds(r)} disabled={off} aria-pressed={rounds === r} style={{ ...chipStyle(rounds === r), opacity: off ? 0.35 : 1, cursor: off ? "not-allowed" : "pointer" }}>{r}</button>;
+              const on = rounds === r && !(udfaOk && udfa);
+              return <button key={r} onClick={() => { if (!off) { setRounds(r); setUdfa(false); } }} disabled={off} aria-pressed={on} style={{ ...chipStyle(on), opacity: off ? 0.35 : 1, cursor: off ? "not-allowed" : "pointer" }}>{r}</button>;
             })}
+            {udfaShown && (
+              <button onClick={() => { if (udfaReady) { setRounds(DEFAULT_ROUNDS); setUdfa(true); } }} disabled={!udfaReady} aria-pressed={udfaOk && udfa}
+                title={udfaReady ? "7 rounds, then live bidding on the undrafted" : mode === "mock" ? "Draft Sim only — not Mock Draft" : double ? `Not with ${SIM_YEARS[0]} + ${SIM_YEARS[1]}` : "Pick a team to draft as first"}
+                style={{ ...chipStyle(udfaOk && udfa), opacity: udfaReady ? 1 : 0.35, cursor: udfaReady ? "pointer" : "not-allowed" }}>7 + UDFA</button>
+            )}
           </Field>
           {/* A re-draft's board choice sits up top (everything else stays in More Options). */}
           {redraft && (
@@ -1040,7 +1080,7 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
           </div>
         )}
 
-        <button onClick={() => onStart({ mode, teams, baseRounds: rounds, speed, chatter, board, expanded, orderMode, orderMap: orderMode === "custom" ? orderMap : null, cpuTrades: mode === "mock" || redraft ? "off" : cpuTrades, variance, double: double && !!doubleYear })} disabled={starting} style={{
+        <button onClick={() => onStart({ mode, teams, baseRounds: rounds, speed, chatter, board, expanded, orderMode, orderMap: orderMode === "custom" ? orderMap : null, cpuTrades: mode === "mock" || redraft ? "off" : cpuTrades, variance, double: double && !!doubleYear, udfa: udfaOk && udfa })} disabled={starting} style={{
           marginTop: 20, width: "100%", border: "none", borderRadius: 14, padding: isMobile ? "15px 18px" : "18px 22px", cursor: starting ? "wait" : "pointer",
           background: `linear-gradient(90deg, ${GOLD}, #ffcc66)`, color: "#fff", fontFamily: FONT, fontWeight: 900, fontSize: isMobile ? 16 : 20, letterSpacing: "0.08em",
           textTransform: "uppercase", boxShadow: "0 10px 30px rgba(246,162,29,0.25)",

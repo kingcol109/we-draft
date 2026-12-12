@@ -17,10 +17,12 @@ import { fetchDraft, UPCOMING_DRAFTS } from "../../components/UpcomingPicks";
 import { fetchProspects, fetchNflBranding } from "../draftProfileData";
 import { getSiteSnapshot } from "../siteSnapshots";
 import { averageGradesFor, GRADE_SCALE } from "../communityGrades";
-import { NFL_TEAMS } from "../coachHistory";
+import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../coachHistory";
 import { SIM_POSITIONS, SPECIALISTS, buildBoard, resolveNeeds, GRADE_SPREAD_CLASSES } from "./engine";
 import { applyDeskLines, applyDeskAvatars, applyDeskLegends, applyPlayerTakes } from "./analysts";
 import { bestGame } from "./bestGame.js";
+import { decodeSimFits, simFitTeams } from "./simFit.js";
+import { cfbStatsBySlug } from "./cfbStatsIndex.js";
 
 // SIM_YEAR / SIM_YEARS (years.js): the class drafted by default, and every
 // class it can draft. A thin class's board only fills a few rounds —
@@ -48,6 +50,36 @@ const once = (key, load) => {
   return cache[key];
 };
 
+// The class's NFL staff fits: the sim's own per-class docs
+// (compSnapshots/simFit_{year}_{pos}, utils/draftSim/simFit.js), else the
+// site-wide nflFit_{pos} (every class, ~3× the size) until they're built.
+// → { rows: { [playerId]: [{ a, s, GM, … }] }, staff }
+const SIM_FIT_TEAMS = simFitTeams(NFL_TEAM_ABBRS);
+// year null: the site-wide docs (a re-draft's players aren't a sim class).
+function loadFits(year) {
+  return once(`fits:${year}`, async () => {
+    const own = year ? await getSiteSnapshot(`simFit_${year}_QB`) : null;
+    if (own?.rows) {
+      const docs = await Promise.all(SIM_POSITIONS.map((pos) => (pos === "QB" ? own : getSiteSnapshot(`simFit_${year}_${pos}`))));
+      const rows = {};
+      docs.forEach((d) => Object.entries(d?.rows || {}).forEach(([id, str]) => { rows[id] = decodeSimFits(str, SIM_FIT_TEAMS); }));
+      return { rows, staff: own.staff || {} };
+    }
+    const docs = await Promise.all(SIM_POSITIONS.map((pos) => getSiteSnapshot(`nflFit_${pos}`).catch(() => null)));
+    const rows = {};
+    const staff = {};
+    docs.forEach((d) => {
+      Object.assign(rows, d?.rows || {});
+      Object.entries(d?.staff || {}).forEach(([team, slots]) => { staff[team] = { ...(staff[team] || {}), ...slots }; });
+    });
+    return { rows, staff };
+  });
+}
+// Just the staff names (the setup screen): the class's QB fit doc has them.
+const loadFitStaff = (year) => getSiteSnapshot(`simFit_${year}_QB`)
+  .then((d) => d?.staff || getSiteSnapshot("nflFit_QB").then((q) => q?.staff || {}))
+  .catch(() => ({}));
+
 // Just what the setup screen shows: order + branding + staff names.
 export function loadSimSetup(year = SIM_YEAR) {
   return once(`setup:${year}`, async () => {
@@ -56,7 +88,7 @@ export function loadSimSetup(year = SIM_YEAR) {
       const [redraft, branding, staff] = await Promise.all([
         loadRedraft(year),
         fetchNflBranding().catch(() => ({})),
-        pastRedraft(year) ? {} : getSiteSnapshot("nflFit_QB").then((s) => s?.staff || {}).catch(() => ({})),
+        pastRedraft(year) ? {} : loadFitStaff(SIM_YEAR),
         loadDeskLines(),
       ]);
       return { year, order: redraft.order, futureOrder: [], futureYear: null, branding, staff, redraft: true };
@@ -66,7 +98,7 @@ export function loadSimSetup(year = SIM_YEAR) {
     const [draft, branding, staff, , future] = await Promise.all([
       fetchDraft(UPCOMING_DRAFTS.find((d) => d.year === year) || UPCOMING_DRAFTS[0]),
       fetchNflBranding().catch(() => ({})),
-      getSiteSnapshot("nflFit_QB").then((s) => s?.staff || {}).catch(() => ({})),
+      loadFitStaff(year),
       loadDeskLines(),
       // Next year's picks trade too (engine FUTURE_DISCOUNT).
       next ? fetchDraft(next).then((d) => d.picks || []).catch(() => []) : [],
@@ -197,39 +229,32 @@ export function loadBestGame(playerId, season) {
 // CFBD season stats by player slug: { season, bySlug: { [slug]: {
 //   leaders: [{ key, title, group, v, rank, tied }] — national top-50 spots,
 //   lines: { passing|rushing|receiving|defensive|…: { STAT: value } } } } }.
+// The sim prospects' part comes baked into compSnapshots/simGames (weekly,
+// scripts/buildSimGamesSnapshot.mjs — the one doc the sim reads for best
+// games anyway); both cfbLeaders docs (~470 KB) only until it's built.
 export function loadCfbStats() {
   return once("cfbStats", async () => {
+    const baked = await getSiteSnapshot("simGames").catch(() => null);
+    if (baked?.stats && baked.season) return { season: baked.season, bySlug: baked.stats };
     const [cur, tables] = await Promise.all([
       getDoc(doc(db, "cfbLeaders", "current")).then((s) => s.data() || null).catch(() => null),
       getDoc(doc(db, "cfbLeaders", "tables")).then((s) => s.data() || null).catch(() => null),
     ]);
-    const bySlug = {};
-    const entry = (slug) => bySlug[slug] || (bySlug[slug] = { leaders: [], lines: {} });
-    (cur?.categories || []).forEach((c) => {
-      (c.rows || []).forEach((r) => {
-        if (!r.slug) return;
-        const first = c.rows.findIndex((x) => x.v === r.v);
-        const tied = c.rows.filter((x) => x.v === r.v).length > 1;
-        entry(r.slug).leaders.push({ key: c.key, title: c.title, group: c.group, v: r.v, rank: first + 1, tied });
-      });
-    });
-    Object.values(tables?.tables || {}).flat().forEach((r) => {
-      if (r.slug) Object.assign(entry(r.slug).lines, r.s || {});
-    });
-    return { season: cur?.season || tables?.season || null, bySlug };
+    return { season: cur?.season || tables?.season || null, bySlug: cfbStatsBySlug(cur, tables) };
   });
 }
 
 export function loadSimData(year = SIM_YEAR) {
   return once(`data:${year}`, async () => {
-    const [setup, chart, gradesSnap, prospectList, fitDocs, cfb, needs, history, stars] = await Promise.all([
+    const [setup, chart, gradesSnap, prospectList, fitData, cfb, needs, history, stars] = await Promise.all([
       loadSimSetup(year),
       getDoc(doc(db, "config", "draftTradeChart")).then((s) => (s.exists() ? s.data().values || {} : {})).catch(() => ({})),
       getSiteSnapshot("_grades").catch(() => null),
       // An older re-draft's board is its file's players (every drafted player).
       (pastRedraft(year) ? loadRedraft(year).then((r) => Object.assign(r.players.map((p) => ({ ...p, logo: "", logoDark: null, roles: [] })), { hidden: [] })) : classProspects(year))
         .then(async (list) => Object.assign((await withDarkLogos(list)).map((p) => (p.logo ? p : { ...p, logo: p.logoDark })), { hidden: list.hidden || [] })),
-      Promise.all(SIM_POSITIONS.map((pos) => getSiteSnapshot(`nflFit_${pos}`).catch(() => null))),
+      // A re-draft's (2026) board players are in today's site-wide fits.
+      loadFits(isRedraft(year) ? null : year),
       loadCfbStats().catch(() => ({ season: null, bySlug: {} })),
       // A re-draft's needs are the ones it had going in (its file's).
       // (2000–2016 files carry none: today's needs — those players are long gone.)
@@ -252,10 +277,10 @@ export function loadSimData(year = SIM_YEAR) {
     }
     const fits = {};
     const staff = { ...setup.staff };
-    if (!pastRedraft(year)) fitDocs.forEach((d) => {
-      Object.assign(fits, d?.rows || {});
-      Object.entries(d?.staff || {}).forEach(([team, slots]) => { staff[team] = { ...(staff[team] || {}), ...slots }; });
-    });
+    if (!pastRedraft(year)) {
+      Object.assign(fits, fitData.rows);
+      Object.entries(fitData.staff).forEach(([team, slots]) => { staff[team] = { ...(staff[team] || {}), ...slots }; });
+    }
     // Warm the best-games snapshot before the first pick needs it.
     simGames(cfb.season).catch(() => null);
     const redraft = isRedraft(year) ? await loadRedraft(year) : null;

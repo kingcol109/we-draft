@@ -19,7 +19,14 @@
 //                                sim; WATCH: no team, watching the CPU).
 // The site's own account (King Cold Sports) isn't counted. Fire-and-forget:
 // a failed write never touches the sim.
-import { doc, setDoc, increment } from "firebase/firestore";
+//
+// Picks are batched, not written one by one: countUserPick only tallies in
+// memory, and flushPicks writes the tally in one batch — at the end of the
+// draft, when the tab's hidden or closed, when the sim unmounts, and every
+// FLUSH_AT picks so a long multi-team draft never holds many. That's a few
+// writes a draft instead of two a pick, and the shared draftSimDaily doc
+// isn't hit on every pick of every user.
+import { doc, setDoc, increment, writeBatch } from "firebase/firestore";
 import { db } from "../../firebase";
 
 export const STATS_EXCLUDED_UIDS = [
@@ -39,13 +46,41 @@ export function countSim(uid, field) {
   quietly(setDoc(doc(db, "draftSimDaily", statsDay()), { [field]: increment(1) }, { merge: true }));
 }
 
+// Picks tallied since the last flush: per day, how many (draftSimDaily
+// picks) and, per draftSimPicks doc, each "{overall}_{playerId}" count.
+const FLUSH_AT = 12;
+let pending = { n: 0, days: {}, docs: {} };
+
 // A pick the user made: event is engine makePick's pick event.
 export function countUserPick(uid, year, event) {
   if (!counted(uid) || !event?.prospect?.id) return;
-  countSim(uid, "picks");
   const key = `${event.pick.overall}_${event.prospect.id}`;
   const day = statsDay();
-  quietly(setDoc(doc(db, "draftSimPicks", `${year}_${event.team}_${day}`), { year: String(year), team: event.team, day, p: { [key]: increment(1) } }, { merge: true }));
+  const id = `${year}_${event.team}_${day}`;
+  pending.n += 1;
+  pending.days[day] = (pending.days[day] || 0) + 1;
+  const d = pending.docs[id] || (pending.docs[id] = { year: String(year), team: event.team, day, p: {} });
+  d.p[key] = (d.p[key] || 0) + 1;
+  if (pending.n >= FLUSH_AT) flushPicks();
+}
+
+// Write the tallied picks (one batch) and start a new tally.
+export function flushPicks() {
+  if (!pending.n) return;
+  const { days, docs } = pending;
+  pending = { n: 0, days: {}, docs: {} };
+  const batch = writeBatch(db);
+  Object.entries(days).forEach(([day, n]) => batch.set(doc(db, "draftSimDaily", day), { picks: increment(n) }, { merge: true }));
+  Object.entries(docs).forEach(([id, d]) => batch.set(doc(db, "draftSimPicks", id), {
+    year: d.year, team: d.team, day: d.day, p: Object.fromEntries(Object.entries(d.p).map(([k, n]) => [k, increment(n)])),
+  }, { merge: true }));
+  quietly(batch.commit());
+}
+
+// Leaving or hiding the tab mid-draft still counts its picks.
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushPicks);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushPicks(); });
 }
 
 // The teams a started sim drafts as (none → WATCH), once per start.

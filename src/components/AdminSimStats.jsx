@@ -69,6 +69,15 @@ function PublishInsights() {
       const built = buildSimInsights({ teams, picks, daily, years: SIM_YEARS, boards, orders, positions });
       const players = await Promise.all(playerIds(built).map((id) => getDoc(doc(db, "players", id)).then((s) => (s.exists() ? { id, ...s.data() } : null)).catch(() => null)));
       const insights = withNames(built, players);
+      // Each player's dark school logo (the class rows) and headshot
+      // (playerPhotos), as scripts/buildSimInsights.mjs adds them — without
+      // these the Community page shows no headshots.
+      const rowLogo = {};
+      Object.values(rowsByYear).forEach((byPos) => Object.values(byPos).forEach((rows) => rows.forEach((r) => { rowLogo[r.i] = r.ld || r.lg || ""; })));
+      const ids = Object.keys(insights.players || {});
+      const shots = Object.fromEntries(await Promise.all(ids.map((id) => getDoc(doc(db, "playerPhotos", id))
+        .then((s) => [id, (s.exists() && s.data().headshot?.url) || ""]).catch(() => [id, ""]))));
+      ids.forEach((id) => { insights.players[id] = { ...insights.players[id], lg: insights.players[id].lg || rowLogo[id] || "", h: shots[id] || "" }; });
       await setDoc(doc(db, "compSnapshots", INSIGHTS_DOC), { version: COMP_SNAPSHOT_VERSION, ...insights, builtAt: serverTimestamp() });
       setMsg(`Published — ${insights.totals.all.sims.toLocaleString()} sims all time, ${insights.totals.week.sims.toLocaleString()} this week.`);
     } catch (e) {

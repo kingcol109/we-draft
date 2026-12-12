@@ -35,21 +35,18 @@ export const Verified = () => (
 const SITE_BLUE = "#0055a5";
 const GOLD = "#f6a21d";
 const inchesText = (h) => (typeof h === "number" ? `${Math.floor(h / 12)}'${h % 12}"` : h || "");
-const LABEL = { fontSize: 8, fontWeight: 900, letterSpacing: "0.12em", color: SITE_BLUE, textTransform: "uppercase" };
-const CHIP = { border: "1.5px solid #c8102e", borderRadius: 999, padding: "1px 7px", fontSize: 10, fontWeight: 900, color: "#c8102e" };
 
-// A rank as a small tile under the grade: label left, big number right, in
-// the picking team's colors.
-function RankTile({ label, value, edge }) {
+// One stat in the card's strip: small label over the value, hairline
+// dividers between (the first has none).
+function StatCell({ label, children, first = false }) {
   return (
-    <span style={{ width: "100%", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, borderRadius: 6, padding: "3px 7px", background: "rgba(0,0,0,0.32)", borderBottom: `2px solid ${edge}` }}>
-      <span style={{ fontSize: 7.5, fontWeight: 900, letterSpacing: "0.1em", color: "rgba(255,255,255,0.75)", textTransform: "uppercase" }}>{label}</span>
-      <span style={{ fontFamily: "'Arial Black', Arial, sans-serif", fontWeight: 900, fontSize: 14, lineHeight: 1, color: "#fff" }}>
-        <span style={{ fontSize: 9, color: edge, marginRight: 1 }}>#</span>{value}
-      </span>
-    </span>
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", justifyContent: "center", gap: 3, minWidth: 0, padding: first ? "0 10px 0 0" : "0 10px", borderLeft: first ? "none" : "1px solid rgba(255,255,255,0.1)" }}>
+      <span style={{ fontSize: 7.5, fontWeight: 900, letterSpacing: "0.14em", color: "rgba(255,255,255,0.5)", textTransform: "uppercase", whiteSpace: "nowrap" }}>{label}</span>
+      {children}
+    </div>
   );
 }
+const STAT_VALUE = { fontFamily: "'Arial Black', Arial, sans-serif", fontWeight: 900, fontSize: 14, lineHeight: 1, color: "#fff", whiteSpace: "nowrap" };
 
 // Text widths for fitting the name: Arial Black capitals at 100px, measured
 // on one shared canvas (the -0.01em letter spacing taken off).
@@ -61,32 +58,25 @@ function nameWidth100(text) {
   return measureCtx.measureText(t).width - t.length;
 }
 
-// The pick as the team's own "the pick is in" graphic, in its colors: a
-// strip in its second color (round · pick, "{Nickname} selection"), then the
-// hero on its primary — the team's logo big behind, the player's headshot,
-// name, position, college logo and school — and the scouting
-// report under it (community grade, board and position rank tiles, top
-// strengths, measurements) on the team's color, darkened. brand: the
-// team's (data.branding[team]); without one, the site's colors.
+// The pick as a card in the picking team's colors: the hero (round · pick,
+// his name, position and school logo — no school name — with his headshot
+// on the right over the team's color glow and its logo faint behind), then
+// a stat strip (grade, board and position rank, size) and his top
+// strengths as tags. brand: the team's (data.branding[team]); without one,
+// the site's colors.
 function ProfileShot({ card, brand = {} }) {
   const headshot = useHeadshot(card.id);
   const look = card.grade ? gradeLook(card.grade) : null;
   const c1 = brand.Color1 || SITE_BLUE;
   const c2 = brand.Color2 || GOLD;
   const teamLogo = brand.LogoDark || brand.Logo1 || "";
-  // The strip: the second color when it shows against the first, else white.
-  const strip = isReadable(c2, c1, 1.6) ? c2 : "#ffffff";
-  const stripInk = textOn(strip, c1);
-  // Accents on the dark panel: whichever team color reads there.
-  const edge = [c2, c1].find((c) => isReadable(c, "#0b1220", 3)) || "#ffffff";
-  const label = { ...LABEL, color: "rgba(255,255,255,0.7)" };
+  // The accent on dark: whichever team color reads there, primary first.
+  const accent = [c1, c2].find((c) => isReadable(c, "#0b1220", 3)) || "#ffffff";
+  const accentInk = textOn(accent, "#0b1220");
   // The name, first over last — a hyphenated last name breaks after its
-  // hyphen ("COLEMAN-" / "WILLIAMS") — as big as its longest line allows, up
-  // to 32px, running over the team's logo behind it (Arial Black capitals
-  // run ~0.86em; ~210px beside the headshot).
-  const nameLines = [String(card.first || ""), ...String(card.last || "").split(/(?<=-)/)].filter(Boolean);
-  // As big as the longest line allows in the room it actually has (measured,
-  // so a wide name like MESTEMAKER isn't cut off), up to 32px.
+  // hyphen ("COLEMAN-" / "WILLIAMS") — the last name as big as the room
+  // beside his headshot allows (measured, so MESTEMAKER isn't cut off).
+  const lastLines = String(card.last || "").split(/(?<=-)/).filter(Boolean);
   const nameBox = useRef(null);
   const [nameRoom, setNameRoom] = useState(0);
   useLayoutEffect(() => {
@@ -99,67 +89,64 @@ function ProfileShot({ card, brand = {} }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const longest = Math.max(...nameLines.map(nameWidth100), 1);
+  const longest = Math.max(...lastLines.map(nameWidth100), 1);
   const nameSize = nameRoom
-    ? Math.max(12, Math.min(32, Math.floor(((nameRoom - 6) / longest) * 100)))
-    : Math.max(12, Math.min(32, Math.floor((headshot ? 210 : 290) / (Math.max(...nameLines.map((l) => l.length), 4) * 0.95))));
+    ? Math.max(12, Math.min(30, Math.floor(((nameRoom - 4) / longest) * 100)))
+    : Math.max(12, Math.min(30, Math.floor((headshot ? 160 : 260) / (Math.max(...lastLines.map((l) => l.length), 4) * 0.95))));
+  const size = [card.height && inchesText(card.height), card.weight && `${card.weight}`].filter(Boolean).join(" · ");
+  const fade = "linear-gradient(90deg, transparent 0%, #000 30%)";
   return (
-    <div style={{ marginTop: 8, borderRadius: 12, overflow: "hidden", border: "1px solid rgba(255,255,255,0.1)", background: `linear-gradient(180deg, ${c1}, ${c1})`, fontFamily: "Arial, sans-serif", boxShadow: "0 6px 18px rgba(0,0,0,0.35)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 10px", background: strip, color: stripInk, fontFamily: "'Arial Black', Arial, sans-serif", fontWeight: 900, fontSize: 9.5, letterSpacing: "0.12em", textTransform: "uppercase" }}>
-        <span style={{ whiteSpace: "nowrap", flexShrink: 0 }}>{card.round ? `Rd ${card.round} · ` : ""}Pick {card.pick}{card.via ? ` · via ${card.via}` : ""}</span>
-        <span style={{ marginLeft: "auto", minWidth: 0, opacity: 0.85, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{card.nick ? `${card.nick} selection` : "The pick is in"}</span>
-      </div>
-
-      <div style={{ position: "relative", height: 122, overflow: "hidden", background: `radial-gradient(160px 120px at 85% 40%, ${c2}55, transparent 70%), linear-gradient(115deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.38) 100%)` }}>
-        <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: `repeating-linear-gradient(115deg, transparent 0 22px, ${edge} 22px 28px)`, opacity: 0.1, WebkitMaskImage: "linear-gradient(90deg, transparent 35%, #000)", maskImage: "linear-gradient(90deg, transparent 35%, #000)" }} />
-        {teamLogo && <img src={teamLogo} alt="" aria-hidden="true" style={{ position: "absolute", right: -10, top: "50%", transform: "translateY(-50%)", height: 128, maxWidth: 170, objectFit: "contain", opacity: 0.28, pointerEvents: "none" }} />}
-        {headshot && <img src={headshot} alt="" style={{ position: "absolute", left: -6, bottom: 0, height: 116, maxWidth: "none", filter: "drop-shadow(0 4px 10px rgba(0,0,0,0.4))" }} />}
-        <div ref={nameBox} style={{ position: "absolute", top: 0, bottom: 0, left: headshot ? 112 : 12, right: 10, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: headshot ? "flex-start" : "center", gap: 5 }}>
-          <div style={{ position: "relative", zIndex: 1, color: "#fff", fontFamily: "'Arial Black', Arial, sans-serif", fontWeight: 900, fontSize: nameSize, lineHeight: 0.95, letterSpacing: "-0.01em", whiteSpace: "nowrap", textTransform: "uppercase", textShadow: "2px 2px 0 rgba(0,0,0,0.35), 0 2px 8px rgba(0,0,0,0.35)" }}>
-            {nameLines.map((l, i) => <div key={i}>{l}</div>)}
+    <div style={{ marginTop: 8, borderRadius: 14, overflow: "hidden", border: "1px solid rgba(255,255,255,0.09)", background: "#0b1220", fontFamily: "Arial, sans-serif", boxShadow: "0 8px 22px rgba(0,0,0,0.35)" }}>
+      <div style={{ position: "relative", height: 132, overflow: "hidden", background: `linear-gradient(120deg, ${c1} 0%, ${c1} 50%, ${c2} 140%)` }}>
+        {/* Dark wash from the left so the name reads, the team's color
+            glowing behind him on the right. */}
+        <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(8,12,22,0.78) 0%, rgba(8,12,22,0.45) 55%, rgba(8,12,22,0.1) 100%)" }} />
+        {teamLogo && <img src={teamLogo} alt="" aria-hidden="true" style={{ position: "absolute", right: -18, top: "50%", transform: "translateY(-50%)", height: 150, maxWidth: 190, objectFit: "contain", opacity: 0.18, pointerEvents: "none" }} />}
+        <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, transparent 62%, rgba(11,18,32,0.85) 100%)" }} />
+        {headshot && (
+          <div aria-hidden="true" style={{ position: "absolute", right: -14, bottom: 0, height: 124, aspectRatio: "600 / 436", WebkitMaskImage: fade, maskImage: fade }}>
+            <img src={headshot} alt="" style={{ width: "100%", height: "100%", maxWidth: "none", objectFit: "contain", objectPosition: "bottom", filter: "drop-shadow(0 6px 14px rgba(0,0,0,0.45))" }} />
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 5, maxWidth: "100%", color: "#fff", fontSize: 10, fontWeight: 800, whiteSpace: "nowrap" }}>
-            <span style={{ background: strip, color: stripInk, borderRadius: 999, padding: "0 6px", fontWeight: 900, flexShrink: 0 }}>{card.pos}</span>
-            {card.logo && <img src={card.logo} alt="" style={{ width: 16, height: 16, objectFit: "contain", flexShrink: 0 }} />}
-            {/* The whole school name, smaller when it's long (the class is
-                implied — it's this draft). */}
-            {card.school && <span style={{ fontSize: card.school.length > 18 ? 8.5 : card.school.length > 14 ? 9.5 : 10 }}>{card.school}</span>}
+        )}
+        <span style={{ position: "absolute", top: 9, left: 10, display: "inline-flex", alignItems: "center", gap: 5, background: "rgba(8,12,22,0.55)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: 999, padding: "2px 8px", color: "#fff", fontSize: 9, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", whiteSpace: "nowrap", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)" }}>
+          <span style={{ width: 5, height: 5, borderRadius: 999, background: accent }} />
+          {card.round ? `Rd ${card.round} · ` : ""}Pick {card.pick}{card.via ? ` · via ${card.via}` : ""}
+        </span>
+        <div ref={nameBox} style={{ position: "absolute", left: 12, right: headshot ? 104 : 12, bottom: 11, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2 }}>
+          <span style={{ maxWidth: "100%", color: "rgba(255,255,255,0.75)", fontSize: 10, fontWeight: 900, letterSpacing: "0.18em", textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{card.first}</span>
+          <div style={{ color: "#fff", fontFamily: "'Arial Black', Arial, sans-serif", fontWeight: 900, fontSize: nameSize, lineHeight: 0.95, letterSpacing: "-0.01em", whiteSpace: "nowrap", textTransform: "uppercase" }}>
+            {lastLines.map((l, i) => <div key={i}>{l}</div>)}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 5 }}>
+            <span style={{ background: accent, color: accentInk, borderRadius: 4, padding: "1px 6px", fontSize: 10, fontWeight: 900, letterSpacing: "0.06em", lineHeight: 1.4 }}>{card.pos}</span>
+            {card.logo && <img src={card.logo} alt={card.school || ""} title={card.school || ""} style={{ width: 18, height: 18, objectFit: "contain", filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.5))" }} />}
           </div>
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: 10, padding: "8px 10px 10px", alignItems: "start", background: "rgba(5,10,20,0.62)", borderTop: `3px solid ${strip}` }}>
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, minWidth: 66 }}>
-          <span style={label}>Comm Grade</span>
+      <div style={{ display: "flex", alignItems: "stretch", padding: "10px 12px", borderTop: `2px solid ${accent}` }}>
+        <StatCell label="Grade" first>
           {look ? (
-            <span style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", width: 48, height: 40, borderRadius: 6, background: look.bg, border: `2px solid ${look.border}`, color: "#fff", lineHeight: 1 }}>
-              <b style={{ fontSize: 16, fontFamily: "'Arial Black', Arial, sans-serif" }}>{look.short}</b>
-              {look.qualifier && <span style={{ fontSize: 6.5, fontWeight: 900, marginTop: 2 }}>{look.qualifier}</span>}
+            <span style={{ display: "inline-flex", alignItems: "baseline", gap: 3, borderRadius: 5, background: look.bg, border: `1.5px solid ${look.border}`, color: "#fff", padding: "2px 6px", lineHeight: 1 }}>
+              {look.qualifier && <span style={{ fontSize: 7, fontWeight: 900, letterSpacing: "0.04em" }}>{look.qualifier}</span>}
+              <b style={{ fontSize: 12, fontFamily: "'Arial Black', Arial, sans-serif" }}>{look.short}</b>
             </span>
-          ) : <span style={{ fontSize: 10, color: "rgba(255,255,255,0.55)", fontStyle: "italic", height: 40, display: "flex", alignItems: "center" }}>No grades</span>}
-          {card.rank && <RankTile label="Board" value={card.rank} edge={edge} />}
-          {card.posRank && <RankTile label={card.pos} value={card.posRank} edge={edge} />}
-        </div>
-        <div style={{ minWidth: 0 }}>
-          <span style={label}>Top Strengths</span>
-          {card.strengths?.length ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 5, marginTop: 5 }}>
-              {card.strengths.map((t) => (
-                <div key={t} style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                  <span aria-hidden="true" style={{ width: 5, height: 5, borderRadius: 999, background: edge, flexShrink: 0 }} />
-                  <span style={{ fontSize: 10.5, fontWeight: 900, color: "#fff", textTransform: "uppercase", letterSpacing: "0.04em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t}</span>
-                </div>
-              ))}
-            </div>
-          ) : <div style={{ fontSize: 10, color: "rgba(255,255,255,0.55)", fontStyle: "italic", marginTop: 4 }}>No strengths yet</div>}
-          {(card.height || card.weight) && (
-            <div style={{ display: "flex", gap: 5, marginTop: 7 }}>
-              {card.height && <span style={{ ...CHIP, borderColor: edge, color: "#fff" }}>{inchesText(card.height)}</span>}
-              {card.weight && <span style={{ ...CHIP, borderColor: edge, color: "#fff" }}>{card.weight} lbs</span>}
-            </div>
-          )}
-        </div>
+          ) : <span style={{ ...STAT_VALUE, fontSize: 12, color: "rgba(255,255,255,0.45)" }}>—</span>}
+        </StatCell>
+        {card.rank && <StatCell label="Board"><span style={STAT_VALUE}>#{card.rank}</span></StatCell>}
+        {card.posRank && <StatCell label={card.pos}><span style={STAT_VALUE}>#{card.posRank}</span></StatCell>}
+        {size && <StatCell label="Size"><span style={{ ...STAT_VALUE, fontSize: 12 }}>{size}</span></StatCell>}
       </div>
+
+      {card.strengths?.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 5, padding: "0 12px 12px" }}>
+          {card.strengths.map((t) => (
+            <span key={t} style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 999, padding: "3px 9px", color: "#e6edf7", fontSize: 9.5, fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase", whiteSpace: "nowrap" }}>
+              <span aria-hidden="true" style={{ width: 4, height: 4, borderRadius: 999, background: accent }} />{t}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -13,7 +13,7 @@ import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 import { simShareText } from "../../utils/draftSim/share";
-import { deleteSim, setSimVisibility, listable } from "../../utils/draftSim/publicSims";
+import { deleteSim, setPostVisibility, listable, visibilityOf, VISIBILITIES } from "../../utils/draftSim/publicSims";
 import { textOn } from "../../utils/teamColors";
 import LoadingSpinner from "../LoadingSpinner";
 import { ShareIcon } from "../ShareSheet";
@@ -106,12 +106,12 @@ export default function SavedSims({ branding = {}, isMobile }) {
       alert("Couldn't delete that draft — try again.");
     }
   };
-  // Saved before sims could be public: private until they say otherwise.
-  const toggle = async (s) => {
-    const visibility = s.visibility === "public" ? "private" : "public";
+  // Who sees it on User Drafts: Public (their username), Anonymous or Hidden.
+  const setVisibility = async (s, visibility) => {
+    if (busy || visibility === visibilityOf(s)) return;
     setBusy(s.id);
     try {
-      await setSimVisibility(user.uid, profile?.username, s, visibility);
+      await setPostVisibility(user.uid, profile?.username, s, visibility);
       setSims((list) => list.map((x) => (x.id === s.id ? { ...x, visibility } : x)));
     } catch (e) {
       console.error("Saved draft sim visibility error:", e);
@@ -137,7 +137,6 @@ export default function SavedSims({ branding = {}, isMobile }) {
       {sims.map((s) => {
         const text = simShareText({ year: s.year, teams: s.teams || [], teamName, next: s.next || null });
         const date = s.createdAt?.toDate ? s.createdAt.toDate().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
-        const isPublic = s.visibility === "public";
         return (
           <div key={s.id} style={PANEL}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", padding: "8px 12px 0" }}>
@@ -151,12 +150,7 @@ export default function SavedSims({ branding = {}, isMobile }) {
               {s.next && (s.next.teams || []).map((t) => <SavedTeamCard key={`next-${t.team}`} t={t} branding={branding} teamName={teamName} />)}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", padding: "0 10px 10px" }}>
-              {listable(s) && (
-                <button onClick={() => toggle(s)} disabled={busy === s.id} title={isPublic ? "Showing on Recent Drafts — make it private" : "Private — show it on Recent Drafts"}
-                  style={{ ...action, color: isPublic ? "#7ee2a0" : "#9fb0c8", borderColor: isPublic ? "#2e7d4f" : "#2a3a58" }}>
-                  {busy === s.id ? "…" : isPublic ? "🌐 PUBLIC" : "🔒 PRIVATE"}
-                </button>
-              )}
+              {listable(s) && <VisibilityPicker value={visibilityOf(s)} onChange={(v) => setVisibility(s, v)} busy={busy === s.id} hasName={!!profile?.username} />}
               <a href={`sms:?&body=${encodeURIComponent(text)}`} style={{ ...action, display: "inline-flex", alignItems: "center", gap: 6 }}><ShareIcon name="message" size={14} />TEXT</a>
               <a href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer" style={{ ...action, display: "inline-flex", alignItems: "center", gap: 6 }}><ShareIcon name="x" size={13} />POST</a>
               <button onClick={() => remove(s.id)} style={{ ...action, color: "#f85149", marginLeft: "auto" }}>DELETE</button>
@@ -167,3 +161,24 @@ export default function SavedSims({ branding = {}, isMobile }) {
     </div>
   );
 }
+
+// Public / Anonymous / Hidden, as one segmented switch.
+export function VisibilityPicker({ value, onChange, busy, hasName }) {
+  return (
+    <span role="radiogroup" aria-label="Who sees this draft" style={{ display: "inline-flex", border: "1px solid #2a3a58", borderRadius: 999, overflow: "hidden", opacity: busy ? 0.6 : 1 }}>
+      {VISIBILITIES.map(([k, label, note]) => {
+        const off = k === "public" && !hasName;
+        const on = value === k;
+        return (
+          <button key={k} role="radio" aria-checked={on} disabled={busy || off} onClick={() => onChange(k)} title={off ? "Set a username on your profile to post by name" : note}
+            style={{ border: "none", padding: "5px 11px", cursor: off ? "not-allowed" : "pointer", fontFamily: "inherit", fontWeight: 900, fontSize: 10, letterSpacing: "0.06em",
+              background: on ? (k === "hidden" ? "#2a3a58" : k === "public" ? "#163a24" : "rgba(246,162,29,0.18)") : "transparent",
+              color: on ? (k === "public" ? "#7ee2a0" : k === "hidden" ? "#fff" : GOLD) : off ? "#4a5a75" : "#9fb0c8" }}>
+            {label.toUpperCase()}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+

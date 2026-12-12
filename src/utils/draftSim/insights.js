@@ -60,7 +60,11 @@ const WATCH = "WATCH";
 const dayOf = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
 export const sinceDay = (days, now = Date.now()) => dayOf(new Date(now - (days - 1) * 86400000));
 
-const ranked = (counts) => Object.entries(counts).sort((a, b) => b[1] - a[1]);
+// Most first; ties by key, so a list cut short never depends on the order
+// the counter docs were read in (or on rolled-up days — simRollup.js).
+const keyOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const byCount = (a, b) => b[1] - a[1] || keyOrder(a[0], b[0]);
+const ranked = (counts) => Object.entries(counts).sort(byCount);
 
 // The median of counted values ({ [value]: count }).
 function medianOf(counts) {
@@ -123,7 +127,7 @@ function yearInsights(teamDocs, pickDocs, ranks = {}, favoriteMin = FAVORITE_MIN
     favorites: Object.entries(early)
       .map(([id, e]) => ({ id, n: Object.values(e).reduce((a, b) => a + b, 0), median: medianOf(e) }))
       .filter((f) => f.n >= favoriteMin && f.median > 0)
-      .sort((a, b) => b.median - a.median || b.n - a.n).slice(0, TOP_FAVORITES),
+      .sort((a, b) => b.median - a.median || b.n - a.n || keyOrder(a.id, b.id)).slice(0, TOP_FAVORITES),
     firstRound: order.length ? teamRound(order, byTeam, slots, positions) : communityRound(slots),
     teamMocks: teamMocks(order, allByTeam, positions),
   };
@@ -153,7 +157,7 @@ function teamMocks(order, allByTeam, positions = {}) {
       const best = near
         .filter(([id]) => !taken.has(id) && !(positions[id] === "QB" && had.QB))
         .map(([id, n, score]) => [id, n, score * 0.5 ** (had[positions[id]] || 0)])
-        .sort((a, b) => b[2] - a[2] || b[1] - a[1])[0];
+        .sort((a, b) => b[2] - a[2] || b[1] - a[1] || keyOrder(a[0], b[0]))[0];
       const round = Number(p.Round) || Math.ceil(p.Pick / FIRST_ROUND);
       if (!best) return { overall: p.Pick, round, id: null, n: 0, of };
       taken.add(best[0]);
@@ -192,7 +196,7 @@ function teamRound(order, byTeam, slots, positions = {}) {
     const take = (id) => { taken.add(id); (had[team] = had[team] || []).push(positions[id]); };
     const best = choose(Object.entries(mine)
       .map(([id, at]) => [id, Object.entries(at).reduce((a, [o, n]) => a + n / (1 + Math.abs(o - p.Pick) / SLOT_PULL), 0)])
-      .sort((a, b) => b[1] - a[1]), team);
+      .sort(byCount), team);
     if (best) {
       take(best[0]);
       return [{ overall: p.Pick, team, id: best[0], n: total(mine[best[0]]), of: Object.values(mine).reduce((a, at) => a + total(at), 0) }];
@@ -277,15 +281,22 @@ export function communityRisers(pickDocs, week) {
     // The jump relative to where he was, times √picks (more picks, clearer
     // trend): it both ranks the list and sets the heat, so the hottest lead.
     return { id, n, now, before, delta: now - before, score: (now / before - 1) * Math.sqrt(n) };
-  }).filter((r) => r.delta > 0).sort((a, b) => b.score - a.score)
+  }).filter((r) => r.delta > 0).sort((a, b) => b.score - a.score || keyOrder(a.id, b.id))
     .map((r) => ({ ...r, level: r.score >= 6.5 ? 3 : r.score >= 3.5 ? 2 : 1 }))
     // Only the surging (user, 2026-12-11: "lets just show the hottest surging
     // players") — the hottest there are when no one's surging yet.
-    .filter((r, i, all) => r.level === 3 || !all.some((x) => x.level === 3)).slice(0, RISERS).map((r) => {
-    const { level } = r;
-    return { id: r.id, n: r.n, now: Math.round(r.now * 1e5) / 1e5, before: Math.round(r.before * 1e5) / 1e5, level, t: ranked(teamOf[r.id] || {})[0]?.[0] || null };
-  });
+    .filter((r, i, all) => r.level === 3 || !all.some((x) => x.level === 3))
+    .map((r) => ({ id: r.id, n: r.n, now: Math.round(r.now * 1e5) / 1e5, before: Math.round(r.before * 1e5) / 1e5, level: r.level, t: ranked(teamOf[r.id] || {})[0]?.[0] || null }))
+    // No more than RISER_TEAM_MAX from one team (user, 2026-12-12), so one
+    // team's fans can't fill the list; the next hottest take their spots.
+    .filter(function capTeams(r) {
+      if (!r.t) return true;
+      this[r.t] = (this[r.t] || 0) + 1;
+      return this[r.t] <= RISER_TEAM_MAX;
+    }, {})
+    .slice(0, RISERS);
 }
+const RISER_TEAM_MAX = 2;
 
 // Every player an insights doc names.
 export const playerIds = (insights) => [...new Set(Object.values(insights.years).flatMap((y) => [...(y.risers || []).map((r) => r.id), ...["all", "week"].flatMap((k) => [
@@ -367,10 +378,10 @@ function teamProfile(team, teamDocs, pickDocs, ranks, positions, order) {
   };
   const graded = Object.keys(at).filter((id) => ranks[id] != null && total(at[id]) >= TEAM_MIN);
   const listBy = (dir) => graded.map((id) => ({ id, n: total(at[id]), median: median(id, dir) }))
-    .filter((x) => x.median > 0).sort((a, b) => b.median - a.median || b.n - a.n).slice(0, TEAM_LIST);
+    .filter((x) => x.median > 0).sort((a, b) => b.median - a.median || b.n - a.n || keyOrder(a.id, b.id)).slice(0, TEAM_LIST);
   return {
     sims, rank, picks,
-    firstPick: { overall: first, of: near.reduce((a, [, n]) => a + n, 0), top: near.sort((a, b) => b[1] - a[1]).slice(0, TEAM_LIST).map(([id, n]) => ({ id, n })) },
+    firstPick: { overall: first, of: near.reduce((a, [, n]) => a + n, 0), top: near.sort(byCount).slice(0, TEAM_LIST).map(([id, n]) => ({ id, n })) },
     mock: (held.length && Object.keys(at).length ? teamMocks(order, { [team]: at }, positions)[team] : null) || [],
     positions: positionsN,
     rounds,
@@ -503,7 +514,7 @@ export function buildSimSlots(picks, year, order = []) {
       a.s += n / (1 + Math.abs(o - at));
       of += n;
     });
-    return { list: Object.entries(acc).sort((x, y) => y[1].n - x[1].n || y[1].s - x[1].s).slice(0, SLOT_LIST).map(([id, a]) => ({ id, n: a.n })), of };
+    return { list: Object.entries(acc).sort((x, y) => y[1].n - x[1].n || (Math.abs(y[1].s - x[1].s) > 1e-9 ? y[1].s - x[1].s : 0) || keyOrder(x[0], y[0])).slice(0, SLOT_LIST).map(([id, a]) => ({ id, n: a.n })), of };
   };
   const slots = {};
   order.forEach((p) => {

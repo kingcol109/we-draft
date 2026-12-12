@@ -19,6 +19,7 @@ import { db } from "../firebase";
 import HomeHero from "./HomeHero";
 import HomeOffSeason, { RecentEvals, Latest } from "./HomeOffSeason";
 import HomeInSeason from "./HomeInSeason";
+import HomeSimPulse from "./HomeSimPulse";
 import HomeInstagram from "./HomeInstagram";
 import HOME_MODERN_STYLE from "./homeModernStyle";
 import HOME_STYLE from "./homeStyle";
@@ -95,7 +96,7 @@ export default function Home() {
           <HomeHero mode={mode || "offseason"} />
           {mode === "offseason" && <HomeOffSeason rails={rails} />}
         </div>
-        {rails && <aside className="hx hx-rail" aria-label="Latest news"><Latest /></aside>}
+        {rails && <aside className="hx hx-rail" aria-label="Draft Sim and latest news"><HomeSimPulse /><Latest /></aside>}
       </div>
       {mode === "inseason" && (
         <>

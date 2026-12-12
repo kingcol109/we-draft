@@ -8,7 +8,7 @@
 // favorites, the players users take furthest ahead of the board — with
 // the top one up top, the teams users draft as, the community's first
 // round), this week or all time,
-// by class — and Recent Drafts (/draftsim/recent, RecentSims.jsx) under it.
+// by class. User Drafts (/draftsim/recent, RecentSims.jsx) is the tab beside it.
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
@@ -17,7 +17,6 @@ import { db } from "../../firebase";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
 import { SIM_YEARS, SIM_YEAR } from "../../utils/draftSim/data";
 import { INSIGHTS_DOC, TOP_FAVORITES, favoritesReady } from "../../utils/draftSim/insights";
-import RecentSims from "./RecentSims";
 import LoadingSpinner from "../LoadingSpinner";
 import {
   GOLD, INK, LINE, MUTED, SOFT, BODY, BEBAS, rgba, pct, fmt, nameOf, nameSize, KIT_CSS,
@@ -33,7 +32,6 @@ const chip = (on) => ({
 });
 
 // The sub-tabs, as the Sim Profile's: Insights and Recent Drafts.
-export const COMMUNITY_VIEWS = [["insights", "Insights"], ["recent", "Recent Drafts"]];
 export function SubTabs({ views, view, onView }) {
   return (
     <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 14, flexWrap: "wrap" }}>
@@ -42,17 +40,10 @@ export function SubTabs({ views, view, onView }) {
   );
 }
 
-// view / onView: the sub-tab; branding / names / order: the sim's setup
-// (order: this class's draft order, for the first round's teams).
-export default function SimCommunity({ view, onView, branding = {}, names, nickname = names, order = [], orderYear, isMobile }) {
-  return (
-    <div>
-      <SubTabs views={COMMUNITY_VIEWS} view={view} onView={onView} />
-      {view === "recent"
-        ? <RecentSims branding={branding} names={names} isMobile={isMobile} />
-        : <Insights branding={branding} names={names} nickname={nickname} order={order} orderYear={orderYear} isMobile={isMobile} />}
-    </div>
-  );
+// branding / names / order: the sim's setup (order: this class's draft
+// order, for the first round's teams).
+export default function SimCommunity(props) {
+  return <Insights {...props} />;
 }
 
 function Insights({ branding, names, nickname, order, orderYear, isMobile }) {

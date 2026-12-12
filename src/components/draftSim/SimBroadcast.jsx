@@ -24,7 +24,7 @@ import { SUB_TABS } from "../../utils/subPositions";
 import { useVideoLog } from "../../utils/draftSim/videoLog";
 import { useSchools } from "../DraftArchiveList";
 import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../../utils/coachHistory";
-import { textOn, readableOn } from "../../utils/teamColors";
+import { textOn, readableOn, isReadable } from "../../utils/teamColors";
 import SimFeed, { Avatar } from "./SimFeed";
 import { SPEEDS } from "./useDraftSim";
 import { PlayerName } from "./FitName";
@@ -145,7 +145,6 @@ function LeaveSimConfirm({ onStay, onLeave }) {
 // ── Top bar ──
 const BROADCAST_SKIPPABLE = ["clock", "trade", "pickIn", "reveal"];
 function BroadcastBar({ s, data, isMobile, onSettings }) {
-  const pick = currentPick(s.sim);
   const live = s.phase !== "done";
   // Mobile, once the draft's on: just the current speed with an arrow that
   // opens the others (the full row on the starting screen).
@@ -253,11 +252,8 @@ function BroadcastBar({ s, data, isMobile, onSettings }) {
         <span className="wd-sim-live-dot" style={{ background: "#fff" }} /> LIVE
       </span>
       <span style={{ color: "#fff", fontWeight: 900, fontSize: isMobile ? 13 : 15, letterSpacing: "0.08em" }}>{data.year} {data.dynasty ? "DYNASTY DRAFT" : "NFL DRAFT SIM"}</span>
-      {pick && live && s.phase !== "intro" && (
-        <span style={{ color: GOLD, fontWeight: 900, fontSize: 12, letterSpacing: "0.1em" }}>
-          RD {pick.round} · PICK {pick.inRound} · NO. {pick.overall}
-        </span>
-      )}
+      {/* No round · pick · number here — the stage shows it, and the
+          controls (with "Are You Sure?" on Skip To) need the room. */}
       <span style={{ flex: 1 }} />
       {live && (
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -290,7 +286,7 @@ const SIM_FRAME = "[data-sim-frame]";
 // data-sim-fs), which stays put from one run to the next — so a double's
 // screen in between and its second draft stay fullscreen — else the frame.
 const SIM_FS = "[data-sim-fs]";
-function FullscreenButton() {
+export function FullscreenButton() {
   const [on, setOn] = useState(() => !!document.fullscreenElement);
   useEffect(() => {
     const sync = () => setOn(!!document.fullscreenElement);
@@ -338,9 +334,10 @@ const STAGE_HEIGHT = (isMobile) => (isMobile ? 290 : 260);
 const STRIP_HEIGHT = (isMobile) => (isMobile ? 26 : 32);
 
 // strip: a row under the footer, the stage that much taller.
-function StageFrame({ look, isMobile, footer, strip, beat, children }) {
+// reserveStrip: no strip, but keep its height (the trade uses the room).
+function StageFrame({ look, isMobile, footer, strip, reserveStrip = false, beat, children }) {
   return (
-    <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, height: STAGE_HEIGHT(isMobile) + (strip ? STRIP_HEIGHT(isMobile) : 0), flexShrink: 0, display: "flex", flexDirection: "column", backgroundColor: look.c1, color: look.ink, transition: STAGE_FADE }}>
+    <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, height: STAGE_HEIGHT(isMobile) + (strip || reserveStrip ? STRIP_HEIGHT(isMobile) : 0), flexShrink: 0, display: "flex", flexDirection: "column", backgroundColor: look.c1, color: look.ink, transition: STAGE_FADE }}>
       {/* The team's second color sweeping in from the right. */}
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, backgroundColor: look.c2, WebkitMaskImage: SECOND_COLOR_MASK, maskImage: SECOND_COLOR_MASK, transition: STAGE_FADE, pointerEvents: "none" }} />
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "repeating-linear-gradient(115deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 22px)", pointerEvents: "none" }} />
@@ -579,77 +576,100 @@ function PickInFace({ pick, isMobile }) {
 // Phones: the photo tops out at 60% of the card's width and the text stops at
 // 58% (padding is a share of the card), so a wide-framed photo shrinks
 // rather than running into the name.
-const HEADSHOT_CLEAR = (isMobile) => (isMobile ? "42%" : 185);
-function CardHeadshot({ url, height = "100%", maxWidth = "none" }) {
+const HEADSHOT_CLEAR = (isMobile) => (isMobile ? "40%" : 170);
+// The headshot fades in from the left, so the name can run up to it.
+const HEADSHOT_FADE = "linear-gradient(90deg, transparent 0%, #000 26%)";
+function CardHeadshot({ url, height = "100%", maxWidth = "none", right = 0 }) {
   return (
-    <div aria-hidden="true" style={{ position: "absolute", right: 0, bottom: 0, height, maxWidth, aspectRatio: "600 / 436", pointerEvents: "none" }}>
-      <img src={url} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", maxWidth: "none", objectFit: "contain", objectPosition: "bottom" }} />
+    <div aria-hidden="true" style={{ position: "absolute", right, bottom: 0, height, maxWidth, aspectRatio: "600 / 436", pointerEvents: "none", WebkitMaskImage: HEADSHOT_FADE, maskImage: HEADSHOT_FADE }}>
+      <img src={url} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", maxWidth: "none", objectFit: "contain", objectPosition: "bottom", filter: "drop-shadow(0 8px 18px rgba(0,0,0,0.45))" }} />
     </div>
   );
 }
 
-function RevealFace({ event, data, isMobile, ink, headshot }) {
+// The team color that reads on the card's dark glass (primary first).
+const CARD_DARK = "#0a0f1c";
+const cardAccent = (look) => [look.c1, look.c2].find((c) => c && isReadable(c, CARD_DARK)) || "#ffffff";
+
+// A stat on the pick card: small label over the value, hairline between.
+function CardStat({ label, value, sub, subColor, first = false, isMobile }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", padding: first ? "0 12px 0 0" : "0 12px", borderLeft: first ? "none" : "1px solid rgba(255,255,255,0.14)", flexShrink: 0, whiteSpace: "nowrap" }}>
+      <span style={{ fontSize: 9, fontWeight: 900, letterSpacing: "0.16em", color: "rgba(255,255,255,0.55)", fontFamily: BODY }}>{label}</span>
+      <span style={{ fontSize: isMobile ? 15 : 19, fontWeight: 900, lineHeight: 1.1, color: "#fff", fontVariantNumeric: "tabular-nums" }}>{value}</span>
+      {sub && <span style={{ fontSize: 10, fontWeight: 800, color: subColor, fontFamily: BODY, lineHeight: 1.2 }}>{sub}</span>}
+    </div>
+  );
+}
+
+// The pick card's face: dark glass, the team's color glowing behind his
+// headshot, his name, position and school logo (no school name), then the
+// grade and his board and position ranks.
+function RevealFace({ event, data, isMobile, look, headshot }) {
   const p = event.prospect;
   const label = gradeLabel(p.avg);
-  const schoolLogo = p.logo || logoOf(p);
+  // The dark-background logo: the card is dark glass.
+  const schoolLogo = logoOf(p);
+  const accent = cardAccent(look);
+  const accentInk = textOn(accent, "#0b1220");
   // Off the board's order only — a pick right on it needs no note.
   const valueText = event.value === 0 ? null : event.value > 0 ? `+${event.value} value` : `${event.value} reach`;
+  const valueColor = event.value > 0 ? "#5fd38a" : "#ffb86b";
   const gradeName = p.mine ? "My Grade" : "Comm. Grade";
-  // Board rank and position rank ("WR1") side by side.
   const posRank = p.positionRank ? `${p.Position}${p.positionRank}` : null;
+  const backdrop = (
+    <>
+      <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: `radial-gradient(55% 85% at 80% 75%, ${accent}66, transparent 72%)`, pointerEvents: "none" }} />
+      <div aria-hidden="true" style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 4, background: accent }} />
+    </>
+  );
+  const posChip = <span style={{ background: accent, color: accentInk, borderRadius: 4, padding: "2px 7px", fontWeight: 900, fontSize: isMobile ? 11 : 12, letterSpacing: "0.06em", flexShrink: 0, lineHeight: 1.3 }}>{p.Position}</span>;
+  const school = schoolLogo && <img src={schoolLogo} alt={p.School || ""} title={p.School || ""} style={{ width: isMobile ? 20 : 24, height: isMobile ? 20 : 24, maxWidth: "none", objectFit: "contain", flexShrink: 0, filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.5))" }} />;
+  const first = <ShrinkText text={p.First} max={isMobile ? 13 : 15} min={10} style={{ flexShrink: 0, fontWeight: 900, lineHeight: 1.1, letterSpacing: "0.16em", color: "rgba(255,255,255,0.7)", textTransform: "uppercase" }} />;
   if (isMobile) {
     return (
-      <div style={{ display: "flex", alignItems: "center", gap: 12, height: "100%", minWidth: 0 }}>
-        {headshot && <CardHeadshot url={headshot} maxWidth="60%" />}
-        <div style={{ position: "relative", flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", paddingRight: headshot ? HEADSHOT_CLEAR(true) : 0 }}>
+      <div style={{ position: "relative", display: "flex", alignItems: "center", height: "100%", minWidth: 0 }}>
+        {backdrop}
+        {headshot ? <CardHeadshot url={headshot} maxWidth="62%" right={-14} />
+          : schoolLogo && <img src={schoolLogo} alt="" aria-hidden="true" style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", width: 96, height: 96, objectFit: "contain", opacity: 0.9 }} />}
+        <div style={{ position: "relative", flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", paddingLeft: 6, paddingRight: headshot || schoolLogo ? HEADSHOT_CLEAR(true) : 0 }}>
           {/* No "THE CHARGERS SELECT": the stage says CHARGERS right above. */}
-          <ShrinkText text={p.First} max={16} min={10} style={{ fontWeight: 900, lineHeight: 1.1, color: "#33415a", textTransform: "uppercase" }} />
-          <ShrinkText text={p.Last} max={34} min={12} style={{ flexShrink: 0, fontWeight: 900, lineHeight: 1.02, textTransform: "uppercase", color: ink, margin: "0 0 6px" }} />
-          <div style={{ display: "flex", alignItems: "center", gap: 7, fontFamily: BODY, minWidth: 0 }}>
-            <span style={{ background: ink, color: "#fff", borderRadius: 6, padding: "2px 8px", fontWeight: 900, fontSize: 12, flexShrink: 0 }}>{p.Position}</span>
-            {schoolLogo && <img src={schoolLogo} alt="" style={{ width: 18, height: 18, maxWidth: "none", objectFit: "contain", flexShrink: 0 }} />}
-            <span style={{ fontWeight: 800, fontSize: 13, color: "#0f1b2d", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.School}</span>
+          {first}
+          <ShrinkText text={p.Last} max={34} min={12} style={{ flexShrink: 0, fontWeight: 900, lineHeight: 1, textTransform: "uppercase", color: "#fff", margin: "1px 0 8px" }} />
+          <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+            {posChip}
+            {school}
+            {label && <GradeBadge label={label} small />}
           </div>
-          {/* The grade, then board and position rank under it. */}
-          {label && <div style={{ marginTop: 6, display: "flex" }}><GradeBadge label={label} small /></div>}
-          <span style={{ marginTop: 4, alignSelf: "flex-start", maxWidth: "100%", boxSizing: "border-box", fontSize: 11, fontWeight: 800, fontFamily: BODY, color: "#5b6b84", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...(headshot ? { background: "rgba(255,255,255,0.92)", borderRadius: 6, padding: "1px 6px 1px 0", marginRight: "-72%", maxWidth: "172%" } : null) }}>Board #{p.rank}{posRank ? ` · ${posRank}` : ""}{valueText ? ` (${valueText})` : ""}</span>
+          <span style={{ marginTop: 7, alignSelf: "flex-start", fontSize: 11, fontWeight: 800, fontFamily: BODY, color: "rgba(255,255,255,0.75)", whiteSpace: "nowrap", ...(headshot ? { background: "rgba(10,15,28,0.72)", borderRadius: 999, padding: "2px 8px", marginLeft: -2 } : null) }}>
+            Board #{p.rank}{posRank ? ` · ${posRank}` : ""}{valueText && <span style={{ color: valueColor }}> · {valueText}</span>}
+          </span>
         </div>
-        {!headshot && schoolLogo && <img src={schoolLogo} alt="" style={{ width: 92, height: 92, objectFit: "contain", flexShrink: 0, marginRight: -4 }} />}
       </div>
     );
   }
   return (
     <>
-      {headshot && <CardHeadshot url={headshot} />}
+      {backdrop}
+      {headshot ? <CardHeadshot url={headshot} right={-10} />
+        : schoolLogo && <img src={schoolLogo} alt="" aria-hidden="true" style={{ position: "absolute", right: 18, top: "50%", transform: "translateY(-50%)", width: 140, height: 140, objectFit: "contain", opacity: 0.9 }} />}
       {/* The name block keeps clear of the headshot's head; the stats row
           below may run over his chest. */}
-      <div style={{ position: "relative", display: "flex", flexDirection: "column", minWidth: 0, flexShrink: 0, paddingRight: headshot ? HEADSHOT_CLEAR(false) : 0 }}>
-      {/* No "THE CHARGERS SELECT" here — "CHARGERS SELECTION" beside the card says it. */}
-      {!isMobile && <ShrinkText text={p.First} max={18} min={12} style={{ flexShrink: 0, fontWeight: 900, lineHeight: 1.1, color: "#33415a", textTransform: "uppercase" }} />}
-      <ShrinkText text={isMobile ? `${p.First} ${p.Last}` : p.Last} max={isMobile ? 26 : 38} min={isMobile ? 15 : 14}
-        style={{ flexShrink: 0, fontWeight: 900, lineHeight: 1.02, textTransform: "uppercase", color: ink, margin: isMobile ? "3px 0 5px" : "0 0 8px" }} />
-      <div style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: BODY, minWidth: 0, flexShrink: 0 }}>
-        <span style={{ background: ink, color: "#fff", borderRadius: 6, padding: "2px 8px", fontWeight: 900, fontSize: 12, flexShrink: 0 }}>{p.Position}</span>
-        {schoolLogo && <img src={schoolLogo} alt="" style={{ width: 22, height: 22, objectFit: "contain", flexShrink: 0 }} />}
-        <span style={{ fontWeight: 800, fontSize: isMobile ? 12 : 14, color: "#0f1b2d", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.School}</span>
-      </div>
-      </div>
-      {isMobile ? (
-        <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 7 }}>
-          {label && <GradeBadge label={label} small />}
-          <span style={{ fontSize: 11, fontWeight: 800, fontFamily: BODY, color: "#5b6b84" }}>Board #{p.rank}{valueText ? ` (${valueText})` : ""}</span>
+      <div style={{ position: "relative", display: "flex", flexDirection: "column", minWidth: 0, flexShrink: 0, paddingLeft: 6, paddingRight: headshot || schoolLogo ? HEADSHOT_CLEAR(false) : 0 }}>
+        {/* No "THE CHARGERS SELECT" here — "CHARGERS SELECTION" beside the card says it. */}
+        {first}
+        <ShrinkText text={p.Last} max={42} min={14} style={{ flexShrink: 0, fontWeight: 900, lineHeight: 1, textTransform: "uppercase", color: "#fff", margin: "2px 0 10px" }} />
+        <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0, flexShrink: 0 }}>
+          {posChip}
+          {school}
+          {label && <span title={`${gradeName}: ${label}`} style={{ display: "flex" }}><GradeBadge label={label} small /></span>}
         </div>
-      ) : (
-        // The grade's badge, laid flat (its name on hover), then board rank
-        // and position rank under it.
-        <>
-          {label && <span title={`${gradeName}: ${label}`} style={{ position: "relative", display: "flex", marginTop: 8, flexShrink: 0, zoom: 1.25 }}><GradeBadge label={label} small /></span>}
-          <div style={{ position: "relative", display: "flex", gap: 8, alignItems: "stretch", marginTop: 6, minWidth: 0, flexShrink: 0 }}>
-            <Stat label="Board" value={`#${p.rank}`} sub={valueText} />
-            {posRank && <Stat label="Pos" value={posRank} />}
-          </div>
-        </>
-      )}
+      </div>
+      {/* Board and position rank — kept short so they stop before his face. */}
+      <div style={{ position: "relative", display: "flex", alignItems: "stretch", marginTop: 14, paddingLeft: 6, minWidth: 0, flexShrink: 0 }}>
+        <CardStat label="BOARD" value={`#${p.rank}`} sub={valueText} subColor={valueColor} first />
+        {posRank && <CardStat label="POS" value={posRank} />}
+      </div>
     </>
   );
 }
@@ -677,27 +697,14 @@ function GradeBadge({ label, small = false }) {
   );
 }
 
-function Stat({ label, value, sub }) {
-  return (
-    <span style={{ background: "#f1f4f8", color: "#0f1b2d", borderRadius: 10, padding: "5px 10px", minWidth: 64, flexShrink: 0, whiteSpace: "nowrap" }}>
-      <span style={{ display: "block", fontSize: 9, fontWeight: 900, letterSpacing: "0.12em", color: "#5b6b84" }}>{label.toUpperCase()}</span>
-      <span style={{ display: "block", fontSize: 16, fontWeight: 900, lineHeight: 1.1 }}>{value}</span>
-      {sub && <span style={{ display: "block", fontSize: 10, fontWeight: 800, color: "#5b6b84", fontFamily: BODY }}>{sub}</span>}
-    </span>
-  );
-}
-
-
-
-// The right-hand card: glass while the team's on the clock, turning over
-// to white for the pick.
+// The right-hand card: light glass while the team's on the clock, turning
+// over to dark glass for the pick.
 function StageCard({ mode, s, data, isMobile, pick, team, look, event }) {
   const reveal = mode === "reveal";
-  const ink = readableOn(look.c1, "#ffffff");
   const headshot = useHeadshot(reveal ? event?.prospect?.id : null);
   const faceKey = mode === "reveal" ? `reveal-${pick.overall}` : mode === "pickIn" ? `in-${pick.overall}` : `clock-${pick.overall}-${s.speed}`;
   let face;
-  if (reveal) face = <RevealFace event={event} data={data} isMobile={isMobile} ink={ink} headshot={headshot} />;
+  if (reveal) face = <RevealFace event={event} data={data} isMobile={isMobile} look={look} headshot={headshot} />;
   else if (mode === "pickIn") face = <PickInFace pick={pick} isMobile={isMobile} />;
   else face = <ClockFace s={s} team={team} isMobile={isMobile} isUser={mode === "user"} />;
   return (
@@ -705,9 +712,10 @@ function StageCard({ mode, s, data, isMobile, pick, team, look, event }) {
       // Wide enough on desktop for the pick's name beside his headshot.
       position: "relative", flex: isMobile ? 1 : "0 0 48%", maxWidth: isMobile ? "none" : 470, minHeight: 0,
       borderRadius: 14, overflow: "hidden",
-      background: reveal ? "#fff" : "rgba(0,0,0,0.3)",
-      border: `1px solid ${reveal ? "#fff" : "rgba(255,255,255,0.18)"}`,
-      boxShadow: reveal ? "0 14px 34px rgba(0,0,0,0.38)" : "none",
+      background: reveal ? `linear-gradient(160deg, rgba(10,15,28,0.94) 0%, rgba(10,15,28,0.84) 100%)` : "rgba(0,0,0,0.3)",
+      border: `1px solid ${reveal ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.18)"}`,
+      boxShadow: reveal ? "0 18px 40px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.08)" : "none",
+      backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
       color: "#fff",
       transition: "background-color .5s ease, border-color .5s ease, box-shadow .5s ease",
     }}>
@@ -891,19 +899,57 @@ function SimmingContent({ s, data, isMobile }) {
   );
 }
 
-// The trade announcement — the whole stage: who moves up, who moves down,
-// and what each side gets. Labels read under the (plural) nickname:
-// "JETS / MOVE UP · GET".
-// Side by side on every screen; a phone just runs everything smaller.
-function TradeSide({ brand, team, label, picks, isMobile, align }) {
+// The trade announcement — the whole stage, Up Next strip included (it's
+// hidden for the trade): split down a slanted seam, the team moving up on
+// the left in its colors, the team moving down on the right in theirs, each
+// with a giant faint logo behind big type, what it gets, and the
+// TRADE badge on the seam.
+const TRADE_SEAM = "polygon(0 0, 54% 0, 46% 100%, 0 100%)";
+const TRADE_SEAM_R = "polygon(54% 0, 100% 0, 100% 100%, 46% 100%)";
+
+function TradeHalf({ brand, team, side, verb, picks, isMobile }) {
+  const look = teamLook(brand);
+  const left = side === "left";
+  const logo = brand.LogoDark || brand.Logo1;
+  // The nickname as big as its half allows: start at the max, then shrink
+  // until it fits its column (measured — letter widths vary too much).
+  const name = brand.Team || team;
+  const maxSize = isMobile ? 30 : 72;
+  const nameRef = useRef(null);
+  const [nameSize, setNameSize] = useState(maxSize);
+  // Refit whenever its column changes width (full screen in or out).
+  useLayoutEffect(() => {
+    const el = nameRef.current;
+    if (!el) return undefined;
+    const fit = () => {
+      let size = maxSize;
+      el.style.fontSize = `${size}px`;
+      while (size > 12 && el.scrollWidth > el.clientWidth) { size -= 2; el.style.fontSize = `${size}px`; }
+      setNameSize(size);
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => { if (el.clientWidth !== w) { w = el.clientWidth; fit(); } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [name, maxSize]);
   return (
-    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: isMobile ? 5 : 8, textAlign: "center", justifyContent: align }}>
-      <span className="wd-sim-in" style={{ display: "inline-flex", filter: "drop-shadow(0 6px 14px rgba(0,0,0,0.4))" }}><TeamLogo brand={brand} team={team} size={isMobile ? 92 : 104} /></span>
-      <div style={{ minWidth: 0, maxWidth: "100%" }}>
-        <div style={{ fontSize: isMobile ? 19 : 24, fontWeight: 900, textTransform: "uppercase", lineHeight: 1.05, overflowWrap: "anywhere" }}>{brand.Team || team}</div>
-        <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: isMobile ? "0.12em" : "0.16em", opacity: 0.75, marginTop: isMobile ? 3 : 4 }}>{label}</div>
-        <div style={{ display: "flex", gap: isMobile ? 4 : 5, flexWrap: "wrap", justifyContent: "center", marginTop: 5 }}>
-          {picks.map((p) => <span key={p} style={{ background: "rgba(0,0,0,0.35)", borderRadius: 999, padding: isMobile ? "3px 9px" : "3px 10px", fontSize: isMobile ? 12 : 13, fontWeight: 900, whiteSpace: "nowrap" }}>{p}</span>)}
+    <div aria-hidden="false" style={{ position: "absolute", inset: 0, clipPath: left ? TRADE_SEAM : TRADE_SEAM_R, background: `linear-gradient(${left ? 135 : 225}deg, ${look.c1} 30%, ${look.c2} 140%)`, color: look.ink }}>
+      <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.35))" }} />
+      {/* The giant faint logo. Opacity on the wrapper: the fade-in ends at
+          opacity 1 and would override it on the image. */}
+      {logo && (
+        <div aria-hidden="true" style={{ position: "absolute", inset: 0, opacity: 0.16, pointerEvents: "none" }}>
+          <img alt="" src={logo} className="wd-sim-in" style={{ position: "absolute", top: "-25%", [left ? "left" : "right"]: isMobile ? "-22%" : "-8%", height: "150%" }} />
+        </div>
+      )}
+      <div style={{ position: "absolute", top: 0, bottom: 0, [left ? "left" : "right"]: 0, width: isMobile ? "50%" : "46%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: isMobile ? 6 : 10, padding: isMobile ? "38px 10px 10px" : "54px 28px 18px", boxSizing: "border-box", textAlign: "center" }}>
+        <div className="wd-sim-flip" style={{ fontSize: isMobile ? 12 : 16, fontWeight: 900, letterSpacing: "0.24em", opacity: 0.85 }}>{verb}</div>
+        <div ref={nameRef} style={{ fontSize: nameSize, fontWeight: 900, textTransform: "uppercase", lineHeight: 0.95, width: "100%", overflow: "hidden", whiteSpace: "nowrap", textShadow: "0 4px 18px rgba(0,0,0,0.35)" }}>{name}</div>
+        <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 5 : 8, flexWrap: "wrap", justifyContent: "center", marginTop: isMobile ? 4 : 8 }}>
+          <span style={{ fontSize: isMobile ? 11 : 14, fontWeight: 900, letterSpacing: "0.18em", opacity: 0.75 }}>GET</span>
+          {picks.map((p) => <span key={p} style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 999, padding: isMobile ? "4px 10px" : "6px 16px", fontSize: isMobile ? 14 : 20, fontWeight: 900, whiteSpace: "nowrap" }}>{p}</span>)}
         </div>
       </div>
     </div>
@@ -914,15 +960,17 @@ function TradeContent({ event, data, isMobile }) {
   const to = brandOf(data, event.to);
   const from = brandOf(data, event.from);
   return (
-    <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: isMobile ? 8 : 14, width: "100%", height: "100%", padding: isMobile ? "10px 8px 12px" : "18px 30px", boxSizing: "border-box" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: isMobile ? "center" : "flex-start", gap: isMobile ? 10 : 12, flexWrap: isMobile ? "nowrap" : "wrap", minWidth: 0 }}>
-        <span className="wd-sim-flip" style={{ display: "inline-block", flexShrink: 0, background: "#fff", color: "#a50e24", borderRadius: 8, padding: isMobile ? "3px 10px" : "4px 14px", fontSize: isMobile ? 20 : 36, fontWeight: 900, letterSpacing: "0.1em", lineHeight: 1.1 }}>TRADE</span>
-        <span style={{ fontSize: isMobile ? 12 : 15, fontWeight: 900, letterSpacing: isMobile ? "0.1em" : "0.14em", opacity: 0.85, whiteSpace: isMobile ? "nowrap" : "normal", overflow: "hidden", textOverflow: "ellipsis" }}>{pickName(event.pick).toUpperCase()} CHANGES HANDS</span>
-      </div>
-      <div style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: isMobile ? 6 : 18, flex: 1, minHeight: 0 }}>
-        <TradeSide brand={to} team={event.to} label="MOVE UP · GET" picks={[pickName(event.pick)]} isMobile={isMobile} align="center" />
-        <span aria-hidden="true" style={{ fontSize: isMobile ? 22 : 40, fontWeight: 900, color: GOLD, alignSelf: "center", lineHeight: 1 }}>⇄</span>
-        <TradeSide brand={from} team={event.from} label="MOVE DOWN · GET" picks={event.give.map(pickName)} isMobile={isMobile} align="center" />
+    <div role="group" aria-label={`Trade: the ${to.Team || event.to} move up to ${pickName(event.pick)}`} style={{ position: "absolute", inset: 0 }}>
+      <TradeHalf brand={to} team={event.to} side="left" verb="MOVE UP" picks={[pickName(event.pick)]} isMobile={isMobile} />
+      <TradeHalf brand={from} team={event.from} side="right" verb="MOVE DOWN" picks={event.give.map(pickName)} isMobile={isMobile} />
+      {/* The seam's edge, and the badge on it. */}
+      <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+        <line x1="54" y1="0" x2="46" y2="100" stroke="rgba(255,255,255,0.9)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+      </svg>
+      {/* At the top of the seam, clear of the names. */}
+      <div style={{ position: "absolute", left: "50%", top: isMobile ? 10 : 14, transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 8 }}>
+        <span className="wd-sim-flip" style={{ display: "inline-block", background: "#fff", color: "#a50e24", borderRadius: 8, padding: isMobile ? "3px 12px" : "4px 16px", fontSize: isMobile ? 17 : 24, fontWeight: 900, letterSpacing: "0.12em", lineHeight: 1.05, boxShadow: "0 8px 24px rgba(0,0,0,0.45)" }}>TRADE</span>
+        {!isMobile && <span style={{ background: "rgba(0,0,0,0.6)", color: "#fff", borderRadius: 999, padding: "5px 12px", fontSize: 12, fontWeight: 900, letterSpacing: "0.14em", whiteSpace: "nowrap" }}>{pickName(event.pick).toUpperCase()}</span>}
       </div>
     </div>
   );
@@ -954,6 +1002,7 @@ function Stage({ s, data, isMobile, onPickTeam, strip = null }) {
     }
   }, [pendingId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  let tradeOn = false;
   if (s.phase === "intro") {
     if (s.sim.userTeams.length === 1) look = teamLook(brandOf(data, s.sim.userTeams[0]));
     content = <IntroContent s={s} data={data} isMobile={isMobile} onPickTeam={onPickTeam} />;
@@ -964,6 +1013,7 @@ function Stage({ s, data, isMobile, onPickTeam, strip = null }) {
     look = TRADE_LOOK;
     key = `trade-${pendingTrade.pick.overall}`;
     beat = key;
+    tradeOn = true;
     content = <TradeContent event={pendingTrade} data={data} isMobile={isMobile} />;
   } else if (pickEvent || (pick && !tradeEvent)) {
     // Clock, pick is in, the user's clock and the pick card all share one
@@ -979,6 +1029,7 @@ function Stage({ s, data, isMobile, onPickTeam, strip = null }) {
   } else if (tradeEvent) {
     look = TRADE_LOOK;
     key = `trade-${tradeEvent.pick.overall}`;
+    tradeOn = true;
     content = <TradeContent event={tradeEvent} data={data} isMobile={isMobile} />;
   }
 
@@ -986,7 +1037,8 @@ function Stage({ s, data, isMobile, onPickTeam, strip = null }) {
     // Mobile: no wordmark behind the stage — before the draft the team's
     // logo is the background (IntroContent), and during it the stage is
     // too busy for one.
-    <StageFrame look={isMobile ? { ...look, wordmark: null } : look} isMobile={isMobile} footer={footer} strip={strip} beat={beat}>
+    // A trade takes the Up Next strip's room too (same total height).
+    <StageFrame look={isMobile ? { ...look, wordmark: null } : look} isMobile={isMobile} footer={footer} strip={tradeOn ? null : strip} reserveStrip={tradeOn && !!strip} beat={beat}>
       <div key={key} className="wd-sim-in" style={{ width: "100%", height: "100%", display: "flex", alignItems: "center" }}>{content}</div>
     </StageFrame>
   );
@@ -1748,7 +1800,10 @@ const loadRoster = (team) => rosterCache[team] || (rosterCache[team] = Promise.a
   fetchDepthOrder(team).catch(() => []),
 ]).catch((e) => { delete rosterCache[team]; throw e; }));
 
-function RosterTab({ s, data, isMobile }) {
+// udfa: { [team]: [{ id, amount }] } — the UDFA Frenzy's signings
+// (UdfaFrenzy.jsx), in each room beside the draft picks.
+// cols: chips a row (default 2 on a phone, 3 on desktop).
+export function RosterTab({ s, data, isMobile, udfa = null, cols = null }) {
   const onClock = currentPick(s.sim)?.owner;
   const [chosen, setChosen] = useState(null);
   // The user's own team by default (not whoever's on the clock) — in Mock
@@ -1777,7 +1832,11 @@ function RosterTab({ s, data, isMobile }) {
     id: `prior-${p.player.id}`, fullName: `${p.player.First} ${p.player.Last}`, position: subsOf(p.player)[0] || p.player.Position,
     rosterStatus: "active", rookie: p, prospect: p.player, priorYear: data.prior.year,
   }));
-  const groups = got ? groupRoster([...got.roster, ...prior, ...rookies], got.order) : null;
+  const udfas = (udfa?.[team] || []).map(({ id, amount }) => {
+    const pl = s.sim.byId[id];
+    return { id: `udfa-${id}`, fullName: `${pl.First} ${pl.Last}`, position: subsOf(pl)[0] || pl.Position, rosterStatus: "active", udfa: amount, prospect: pl };
+  });
+  const groups = got ? groupRoster([...got.roster, ...prior, ...rookies, ...udfas], got.order) : null;
   const look = colors(brand);
   const nameOf = (t) => (brandOf(data, t).Team ? `${brandOf(data, t).City || ""} ${brandOf(data, t).Team}`.trim() : t);
   return (
@@ -1787,6 +1846,7 @@ function RosterTab({ s, data, isMobile }) {
         <span style={{ color: "#fff", fontWeight: 900, fontSize: 12, letterSpacing: "0.12em" }}>{(brand.Team || team).toUpperCase()} ROSTER</span>
         {prior.length > 0 && <span style={{ color: PRIOR, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{prior.length} FROM {data.prior.year}</span>}
         {rookies.length > 0 && <span style={{ color: GOLD, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{rookies.length} DRAFTED</span>}
+        {udfas.length > 0 && <span style={{ color: UDFA_HUE, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{udfas.length} UDFA</span>}
         <select value={team} onChange={(e) => setChosen(e.target.value)} aria-label="Team" style={{ ...selectStyle, marginLeft: "auto", padding: "5px 10px", fontSize: 12 }}>
           {NFL_TEAM_ABBRS.map((t) => <option key={t} value={t}>{nameOf(t)}{s.sim.userTeams.includes(t) ? " (your team)" : t === onClock ? " (on the clock)" : ""}</option>)}
         </select>
@@ -1799,7 +1859,7 @@ function RosterTab({ s, data, isMobile }) {
               <span style={{ color: "#c9d4e5", fontWeight: 900, fontSize: 11, letterSpacing: "0.14em" }}>{group.toUpperCase()}</span>
               <span style={{ color: "#6f7f99", fontWeight: 900, fontSize: 11 }}>{players.length}</span>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : 3}, minmax(0, 1fr))`, gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols || (isMobile ? 2 : 3)}, minmax(0, 1fr))`, gap: 6 }}>
               {players.map((pl) => <RosterChip key={pl.id} pl={pl} c1={look.c1} year={data.year} />)}
             </div>
           </div>
@@ -1811,7 +1871,21 @@ function RosterTab({ s, data, isMobile }) {
 const ROSTER_TAGS = { reserve: "IR", suspended: "SUSP", ps: "PS" };
 // Last year's picks in a carried-over sim, apart from this draft's (gold).
 const PRIOR = "#58a6ff";
+// UDFA Frenzy signings.
+const UDFA_HUE = "#3fb950";
+const udfaMoney = (n) => `$${Math.round(n / 1000)}K`;
 function RosterChip({ pl, c1, year }) {
+  if (pl.udfa != null) {
+    return (
+      <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 9px", borderRadius: 10, minWidth: 0, background: "rgba(63,185,80,0.12)", border: `1px solid ${UDFA_HUE}`, borderLeft: `3px solid ${UDFA_HUE}` }}>
+        <span style={{ minWidth: 0, flex: 1 }}>
+          <span style={{ display: "block", color: "#fff", fontSize: 12, fontWeight: 900, textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pl.fullName}</span>
+          <span style={{ display: "block", color: UDFA_HUE, fontSize: 10, fontWeight: 800, fontFamily: BODY, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{udfaMoney(pl.udfa)} · {pl.prospect.School}</span>
+        </span>
+        <span style={{ flexShrink: 0, borderRadius: 5, padding: "1px 5px", fontSize: 9, fontWeight: 900, letterSpacing: "0.08em", background: UDFA_HUE, color: "#111" }}>UDFA</span>
+      </div>
+    );
+  }
   const r = pl.rookie;
   const hue = pl.priorYear ? PRIOR : GOLD;
   const tag = ROSTER_TAGS[pl.rosterStatus];

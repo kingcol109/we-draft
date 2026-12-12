@@ -8,8 +8,10 @@
 // Counts only, no users. Admin → Mock Draft → Statistics' "Publish
 // community insights" builds the same doc on demand.
 //
-// Cost: every counter doc (one per class per day, one per class/team/day,
-// one per day), each class's board snapshots (compSnapshots/class_{year}_
+// Cost: the counter rollup (utils/draftSim/simRollup.js — every day older
+// than the last ~9, folded once into ~70 docs) plus the recent days' raw
+// counter docs (one per class per day, one per class/team/day, one per
+// day), each class's board snapshots (compSnapshots/class_{year}_
 // {pos} — the community favorites' board spots), each class's draft order
 // (the first round's teams) plus the named players — a few thousand reads a run, every
 // 3 hours (.github/workflows/build-sim-insights.yml).
@@ -17,7 +19,8 @@
 //   node --env-file=.env scripts/buildSimInsights.mjs            # write
 //   node --env-file=.env scripts/buildSimInsights.mjs --dry-run  # build + report only
 import { createRequire } from "module";
-import { buildSimInsights, buildSimPlayers, simPlayersDoc, playerIds, withNames, boardRanks, boardPositions, BOARD_POSITIONS, INSIGHTS_DOC, buildSimTeams, teamPlayerIds, simTeamDoc, buildSimSlots, simSlotsDoc } from "../src/utils/draftSim/insights.js";
+import { foldRollup, rollupAsDocs } from "../src/utils/draftSim/simRollup.js";
+import { sinceDay, WEEK_DAYS, buildSimInsights, buildSimPlayers, simPlayersDoc, playerIds, withNames, boardRanks, boardPositions, BOARD_POSITIONS, INSIGHTS_DOC, buildSimTeams, teamPlayerIds, simTeamDoc, buildSimSlots, simSlotsDoc } from "../src/utils/draftSim/insights.js";
 import { NFL_TEAMS } from "../src/utils/coachHistory.js";
 import { SIM_YEARS } from "../src/utils/draftSim/years.js";
 import { picksFromOrder, withEffectiveOrder, followsOrder, ORDER_YEAR } from "../src/utils/draftOrder.js";
@@ -25,13 +28,33 @@ import { COMP_SNAPSHOT_VERSION } from "../src/utils/historicalStats.js";
 
 const require = createRequire(import.meta.url);
 const { getFirestore } = require("./firebaseAdmin");
-const { FieldValue } = require("firebase-admin/firestore");
+const { FieldValue, FieldPath } = require("firebase-admin/firestore");
 
 const DRY_RUN = process.argv.includes("--dry-run");
 const db = getFirestore();
 
-const all = async (name) => (await db.collection(name).get()).docs.map((d) => ({ day: d.id, ...d.data() }));
-const [teams, picks, daily] = await Promise.all([all("draftSimTeams"), all("draftSimPicks"), all("draftSimDaily")]);
+// The counters: the rollup of the old days (draftSimRollup — days before
+// `before`), then only the raw docs from `before` on. No rollup yet: every
+// raw doc, and the first write makes one.
+const ROLLUP = db.collection("draftSimRollup");
+const summarySnap = await ROLLUP.doc("summary").get();
+const before = summarySnap.exists ? summarySnap.data().before : null;
+let prev = null;
+if (before) {
+  const docs = (await ROLLUP.get()).docs;
+  prev = { summary: summarySnap.data(), picks: Object.fromEntries(docs.filter((d) => d.id.startsWith("picks_")).map((d) => [d.id, d.data()])) };
+}
+const rawOf = async (name, byId = false) => {
+  let q = db.collection(name);
+  if (before) q = q.where(byId ? FieldPath.documentId() : "day", ">=", before);
+  return (await q.get()).docs.map((d) => ({ day: d.id, ...d.data() }));
+};
+const [rawTeams, rawPicks, rawDaily] = await Promise.all([rawOf("draftSimTeams"), rawOf("draftSimPicks"), rawOf("draftSimDaily", true)]);
+const rolled = rollupAsDocs(prev);
+const teams = [...rolled.teams, ...rawTeams];
+const picks = [...rolled.picks, ...rawPicks];
+const daily = [...rolled.daily, ...rawDaily];
+console.log(before ? `Rollup before ${before} + ${rawTeams.length + rawPicks.length + rawDaily.length} raw counter docs` : `No rollup yet — every raw counter doc (${rawTeams.length + rawPicks.length + rawDaily.length})`);
 // Each class's board snapshots -> its board spots (the favorites) and each
 // player's position (the first round's one-per-position rule).
 const rowsByYear = Object.fromEntries(await Promise.all(SIM_YEARS.map(async (y) => {
@@ -122,5 +145,18 @@ if (DRY_RUN) {
   console.log(`Wrote ${simPlayers.map((s) => `compSnapshots/${simPlayersDoc(s.year)}`).join(", ")}`);
   for (const s of simSlots) await db.collection("compSnapshots").doc(simSlotsDoc(s.year)).set({ version: COMP_SNAPSHOT_VERSION, ...s, builtAt: FieldValue.serverTimestamp() });
   console.log(`Wrote ${simSlots.map((s) => `compSnapshots/${simSlotsDoc(s.year)}`).join(", ")}`);
+
+  // Fold the days that have left the week window (with two days' margin)
+  // into the rollup, so the next run doesn't read them raw again.
+  const nextBefore = sinceDay(WEEK_DAYS + 2);
+  if (!before || nextBefore > before) {
+    const old = (d) => d.day < nextBefore;
+    const roll = foldRollup({ teams: rawTeams.filter(old), picks: rawPicks.filter(old), daily: rawDaily.filter(old) }, prev);
+    const batch = db.batch();
+    Object.entries(roll.picks).forEach(([id, d]) => batch.set(ROLLUP.doc(id), { ...d, before: nextBefore }));
+    batch.set(ROLLUP.doc("summary"), { ...roll.summary, before: nextBefore, builtAt: FieldValue.serverTimestamp() });
+    await batch.commit();
+    console.log(`Rolled up the counters before ${nextBefore} (${Object.keys(roll.picks).length} pick docs)`);
+  }
 }
 process.exit(0);

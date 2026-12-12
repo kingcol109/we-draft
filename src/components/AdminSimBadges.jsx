@@ -11,7 +11,7 @@
 // when they earn one.
 import { useEffect, useState } from "react";
 import { addDoc, deleteDoc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
-import { badgesCol, badgeRef, RARITIES, rarityOf } from "../utils/draftSim/badges";
+import { badgesCol, badgeRef, RARITIES, rarityOf, publishBadges } from "../utils/draftSim/badges";
 import { isWired, BADGE_DEFAULTS } from "../utils/draftSim/badgeRules";
 import { BadgeIcon, BadgeToast } from "./draftSim/SimBadges";
 import LoadingSpinner from "./LoadingSpinner";
@@ -31,9 +31,15 @@ export default function AdminSimBadges() {
   const [busy, setBusy] = useState(false);
 
   const load = () => getDocs(query(badgesCol(), orderBy("createdAt", "asc")))
-    .then((snap) => setBadges(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
-    .catch((e) => { console.error("Badges load error:", e); setError("Couldn't load badges — check you're signed in as an admin."); setBadges([]); });
+    .then((snap) => { const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })); setBadges(list); return list; })
+    .catch((e) => { console.error("Badges load error:", e); setError("Couldn't load badges — check you're signed in as an admin."); setBadges([]); return null; });
   useEffect(() => { load(); }, []);
+  // After any change: reload, and republish the live badges' one doc
+  // (compSnapshots/_simBadges — what everyone's sim reads, badges.js).
+  const reload = async () => {
+    const list = await load();
+    if (list) await publishBadges(list).catch((e) => { console.error("Badges publish error:", e); alert("Saved, but the live badge list didn't update — try again."); });
+  };
 
   const reset = () => { setForm(EMPTY); setEditing(null); };
   const save = async () => {
@@ -44,7 +50,7 @@ export default function AdminSimBadges() {
       if (editing) await updateDoc(badgeRef(editing), data);
       else await addDoc(badgesCol(), { ...data, active: false, createdAt: serverTimestamp() });
       reset();
-      await load();
+      await reload();
     } catch (e) {
       console.error("Badge save error:", e);
       alert("Couldn't save the badge — try again.");
@@ -57,7 +63,7 @@ export default function AdminSimBadges() {
     if (!b.active && !isWired(b.id)) { alert("This badge isn't wired yet — it needs its rule in badgeRules.js before it can go live."); return; }
     try {
       await updateDoc(badgeRef(b.id), { active: !b.active, updatedAt: serverTimestamp() });
-      await load();
+      await reload();
     } catch (e) {
       console.error("Badge toggle error:", e);
       alert("Couldn't change the badge — try again.");
@@ -70,7 +76,7 @@ export default function AdminSimBadges() {
     setBusy(true);
     try {
       await setDoc(badgeRef(id), { ...d, active: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-      await load();
+      await reload();
     } catch (e) {
       console.error("Badge create error:", e);
       alert("Couldn't create the badge — try again.");
@@ -83,7 +89,7 @@ export default function AdminSimBadges() {
     try {
       await deleteDoc(badgeRef(b.id));
       if (editing === b.id) reset();
-      await load();
+      await reload();
     } catch (e) {
       console.error("Badge delete error:", e);
       alert("Couldn't delete the badge — try again.");

@@ -71,6 +71,11 @@
 //                           all 32 staffs — plus staff { [team]: { [slot]:
 //                           { n, id } } } for the names (see
 //                           buildProspectTeamFits). Also only with `coaches`.
+//   simFit_{year}_{Position}
+//                           The Draft Sim's copy of nflFit_{Position}: one
+//                           class per doc, each player's fits packed into a
+//                           string (utils/draftSim/simFit.js); the QB doc
+//                           carries the staff names. Also only with `coaches`.
 //   _staffTargets           Staff pages' Top Draft Targets + meta
 //                           description: rows { [coachId]: [{ i, F, L, P,
 //                           S, sl, s }] } — each current head coach's and
@@ -104,6 +109,8 @@ import {
 import { communityAverage, countedGrades, savedMs } from "./gradeWindow.js";
 import { NFL_TEAMS, NFL_TEAM_ABBRS, draftCredits, creditForPick } from "./coachHistory.js";
 import { historicalPickRows, currentPickRows, buildProspectTeamFits, nflFitRowsFrom, buildStaffTargets, pageScopes } from "./draftProfiles.js";
+import { buildSimFitDocs } from "./draftSim/simFit.js";
+import { SIM_YEARS } from "./draftSim/years.js";
 
 // Same scale PlayerProfile.js / Comparison.js rank the class list by.
 const GRADE_SCALE = {
@@ -484,6 +491,12 @@ export function buildSiteSnapshotDocs({ historical, players, draftOrder, evalsBy
       prospectsByPos[pos].forEach((p) => { if (fits[p.id]) posRows[p.id] = fits[p.id]; });
       if (Object.keys(posRows).length) docs.push({ id: `nflFit_${pos}`, data: { version, position: pos, rows: posRows, staff: fitStaff } });
     });
+    // The Draft Sim's copy (utils/draftSim/simFit.js): one class a doc,
+    // each player's fits packed into a string — what a sim downloads.
+    docs.push(...buildSimFitDocs({
+      version, years: SIM_YEARS, staff: fitStaff, teams: NFL_TEAM_ABBRS,
+      fitsByPos: Object.fromEntries(Object.entries(prospectsByPos).map(([pos, list]) => [pos, list.map((p) => ({ id: p.id, Eligible: p.Eligible, fits: fits[p.id] }))])),
+    }));
     // ── Team pages' Targets tab, precomputed: every active prospect's staff
     // fit for the team (with each staffer's part), its draft-history
     // matches, and the staff strip — the page filters by class/position and

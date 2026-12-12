@@ -27,13 +27,19 @@ import { textOn } from "../../utils/teamColors";
 import { renderShareImage } from "../../utils/exportImages";
 import ShareSheet, { ShareIcon, ShareImagePreview, ShareToggle, shareActions } from "../ShareSheet";
 import { Avatar, Verified } from "./SimFeed";
-import { saveSim, setSimVisibility, listable, RECENT_PATH } from "../../utils/draftSim/publicSims";
+import { saveSim, postSim, setPostVisibility, RECENT_PATH } from "../../utils/draftSim/publicSims";
+import { VisibilityPicker } from "./SavedSims";
 import { SimSnapshot } from "./SimProfile";
 import { EndBadges, SignUpPanel } from "./SimBadges";
 import PortalSimAd from "../portalSim/PortalSimAd";
 import MockExport from "./MockExport";
 import { PlayerName } from "./FitName";
 import { ProspectCardProvider, PlayerLink } from "./ProspectCard";
+import { UdfaClassCard } from "./UdfaFrenzy";
+
+// Fewer user picks than this and a finished draft isn't posted to User Drafts.
+const POST_MIN_PICKS = 3;
+// udfa: the UDFA Frenzy's signings (UdfaFrenzy.jsx udfaSummary) — under each report card.
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -63,7 +69,7 @@ export default function SimResults(props) {
   );
 }
 
-function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = false, counted = false, onUndo, badges = [], badgeTotal = 0, onCarry, carryYear, carrying = false, head = true }) {
+function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = false, counted = false, onUndo, badges = [], badgeTotal = 0, onCarry, carryYear, carrying = false, head = true, udfa = null }) {
   const { user, login, signup } = useAuth();
   const brand = (t) => data.branding[t] || {};
   const userHauls = useMemo(() => sim.userTeams.map((t) => teamHaul(sim, t)), [sim]);
@@ -78,6 +84,12 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
   const title = dynasty ? `${data.year} DYNASTY DRAFT` : redraft ? `${data.year} RE-DRAFT` : `${data.year} NFL ${mock ? "MOCK DRAFT" : "DRAFT SIM"}`;
 
   const carry = onCarry && carryYear ? <CarryPanel year={carryYear} onCarry={onCarry} busy={carrying} isMobile={isMobile} /> : null;
+  // Posted to User Drafts: one team of theirs, a regular run (not a re-draft
+  // or dynasty draft), its own results (not a tab of DoubleResults).
+  // A pick or two isn't a mock: User Drafts lists 3+ picks only (RecentSims
+  // MIN_PICKS), so shorter runs aren't posted at all — no write, no wasted read.
+  const postsHere = head && !mock && !quiet && userHauls.length === 1 && userHauls[0].rows.length >= POST_MIN_PICKS;
+  const makePostRec = () => ({ year: data.year, rounds: roundsOf(sim), speed: speed || null, teams: haulRecords(userHauls) });
 
   // Mock Draft mode: no grades and no badges — the export and the draft itself.
   if (mock) {
@@ -113,13 +125,15 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
           <div style={{ flexBasis: "100%", display: "grid", gridTemplateColumns: "1fr", gap: 8 }}>
             {hasMine && !quiet && <div style={{ display: "grid" }}><SaveButton sim={sim} data={data} hauls={userHauls} speed={speed} full /></div>}
             <button onClick={onNew} style={{ ...btn, padding: "12px 16px", fontSize: 13, background: GOLD, color: "#fff" }}>NEW SIM</button>
-            {!dynasty && <Link to={RECENT_PATH} style={{ ...btn, textAlign: "center", textDecoration: "none", background: "#1a2438", color: "#fff" }}>SEE RECENT USER DRAFTS →</Link>}
+            {!dynasty && <Link to={RECENT_PATH} style={{ ...btn, textAlign: "center", textDecoration: "none", background: "#1a2438", color: "#fff" }}>SEE USER DRAFTS →</Link>}
+            <PostNotice sim={sim} makeRec={makePostRec} enabled={postsHere} />
           </div>
         ) : (
           <>
             {hasMine && !quiet && <SaveButton sim={sim} data={data} hauls={userHauls} speed={speed} />}
             <button onClick={onNew} style={{ ...btn, background: "#1a2438", color: "#fff" }}>NEW SIM</button>
-            {!dynasty && <Link to={RECENT_PATH} style={{ ...btn, textDecoration: "none", background: "#1a2438", color: "#fff" }}>RECENT DRAFTS</Link>}
+            {!dynasty && <Link to={RECENT_PATH} style={{ ...btn, textDecoration: "none", background: "#1a2438", color: "#fff" }}>USER DRAFTS</Link>}
+            <PostNotice sim={sim} makeRec={makePostRec} enabled={postsHere} full />
           </>
         )}
       </div>}
@@ -129,6 +143,7 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
         <div style={{ display: "grid", gap: 12, minWidth: 0 }}>
           {userHauls.map((h, i) => <ReportCard key={h.team} h={h} b={brand(h.team)} take={takes[h.team]} isMobile={isMobile}
             action={i === 0 && !dynasty && <SimShare sim={sim} data={data} hauls={userHauls} isMobile={isMobile} />} />)}
+          {udfa && userHauls.map((h) => udfa[h.team] && <UdfaClassCard key={`udfa-${h.team}`} team={h.team} summary={udfa[h.team]} sim={sim} data={data} isMobile={isMobile} />)}
           {userHauls.length === 0 && <FullDraft sim={sim} data={data} isMobile={isMobile} cols={isMobile ? 1 : 3}
             action={dynasty ? null : <SimShare sim={sim} data={data} hauls={userHauls} isMobile={isMobile} size="big" />} />}
         </div>
@@ -293,40 +308,131 @@ function FullDraft({ sim, data, isMobile, cols, action }) {
   );
 }
 
-// ── Save to profile: the user's teams' picks only. ──
-// full: fill its cell (the mobile button grid), any note under the button.
-// Saved public (utils/draftSim/publicSims.js — a one-team sim shows on
-// Recent Drafts), with a switch to make it private right there.
-// makeRec: what to save, when it's not this one sim (DoubleResults: both years).
-export function SaveButton({ sim, data, hauls, speed, full, makeRec }) {
-  const { user, profile, login } = useAuth();
-  const [state, setState] = useState("idle"); // idle | waiting (for sign-in) | saving | saved | error
-  const [saved, setSaved] = useState(null); // the saved sim ({ id, year, rounds, teams, visibility })
-  const [toggling, setToggling] = useState(false);
-  const save = async (uid) => {
-    setState("saving");
+// ── User Drafts: a finished one-team run is posted there (utils/draftSim/
+// publicSims.js), anonymously, signed in or not (user, 2026-12-12) — after
+// POST_GRACE_MS on the results (with "Don't post" meanwhile), or right away
+// if they leave first. Signed in, they pick how it shows: Public (their
+// username), Anonymous or Hidden. One post per run, kept by the run's sim
+// (the results remount when a tab comes back). ──
+const POST_GRACE_MS = 10000;
+const postStates = new WeakMap(); // sim → { status, id, owned, visibility, at, saved }
+const postListeners = new WeakMap(); // sim → Set(fn)
+const leaveTimers = new WeakMap(); // sim → the post-on-leave timer
+function setPostState(sim, patch) {
+  const next = { ...(postStates.get(sim) || {}), ...patch };
+  postStates.set(sim, next);
+  (postListeners.get(sim) || new Set()).forEach((fn) => fn(next));
+  return next;
+}
+function usePostState(sim) {
+  const [state, setState] = useState(() => postStates.get(sim) || null);
+  useEffect(() => {
+    if (!sim) return undefined;
+    const set = postListeners.get(sim) || new Set();
+    postListeners.set(sim, set);
+    set.add(setState);
+    setState(postStates.get(sim) || null);
+    return () => set.delete(setState);
+  }, [sim]);
+  return state;
+}
+// The post for a sim, if it went up (DoubleResults saves under its first year's).
+export const postOfSim = (sim) => postStates.get(sim) || null;
+
+// makeRec: the run's record ({ year, rounds, speed, teams }); enabled: a
+// one-team run of the user's that posts.
+export function PostNotice({ sim, makeRec, enabled, full }) {
+  const { user, profile } = useAuth();
+  const state = usePostState(sim);
+  const [now, setNow] = useState(Date.now());
+  const [busy, setBusy] = useState(false);
+  const recRef = useRef(makeRec);
+  recRef.current = makeRec;
+  const uidRef = useRef(user?.uid || null);
+  uidRef.current = user?.uid || null;
+
+  const post = async () => {
+    const cur = postStates.get(sim);
+    if (!cur || cur.status !== "pending") return;
+    setPostState(sim, { status: "posting" });
     try {
-      const rec = makeRec ? makeRec() : { year: data.year, rounds: roundsOf(sim), speed: speed || null, teams: haulRecords(hauls) };
-      const id = await saveSim(uid, profile?.username, rec);
-      setSaved({ ...rec, id, visibility: "public" });
-      setState("saved");
+      const { id, owned } = await postSim(recRef.current(), uidRef.current);
+      setPostState(sim, { status: "posted", id, owned, visibility: "anonymous" });
     } catch (e) {
-      console.error("Draft sim save error:", e);
-      setState("error");
+      console.error("Draft sim post error:", e);
+      setPostState(sim, { status: "error" });
     }
   };
-  const toggle = async () => {
-    if (toggling) return;
-    const visibility = saved.visibility === "public" ? "private" : "public";
-    setToggling(true);
+  useEffect(() => {
+    if (!enabled || !sim) return undefined;
+    clearTimeout(leaveTimers.get(sim));
+    const cur = postStates.get(sim) || setPostState(sim, { status: "pending", at: Date.now() + POST_GRACE_MS });
+    if (cur.status !== "pending") return undefined;
+    const t = setTimeout(post, Math.max(0, cur.at - Date.now()));
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    // Leaving before the wait's up (New Sim, another page): post it now —
+    // a beat later, so a remount (a tab coming back; React's dev double
+    // mount) carries on with the wait instead.
+    return () => { clearTimeout(t); clearInterval(tick); leaveTimers.set(sim, setTimeout(post, 100)); };
+  }, [enabled, sim]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!enabled || !state) return null;
+  const line = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", color: "#9fb0c8", fontSize: 12, fontFamily: BODY, ...(full ? { flexBasis: "100%" } : {}) };
+  const link = <Link to={RECENT_PATH} style={{ color: GOLD, fontWeight: 900, textDecoration: "none" }}>User Drafts</Link>;
+  if (state.status === "pending" || state.status === "posting") {
+    const left = Math.max(0, Math.ceil((state.at - now) / 1000));
+    return (
+      <div style={line}>
+        <span>Posting to {link} anonymously{state.status === "pending" ? ` in ${left}s` : "…"}</span>
+        {state.status === "pending" && <button onClick={() => setPostState(sim, { status: "skipped" })} style={{ ...btn, padding: "4px 10px", fontSize: 10, background: "transparent", color: "#c9d4e5", border: "1px solid #2a3a58" }}>DON&apos;T POST</button>}
+      </div>
+    );
+  }
+  if (state.status === "skipped") return <div style={line}><span>Not posted to {link}.</span></div>;
+  if (state.status === "error") return <div style={line}><span>Couldn&apos;t post to {link}.</span></div>;
+  // Posted: signed in when it went up → theirs to change.
+  if (!state.owned || !user) return <div style={line}><span>✓ Posted anonymously to {link}.</span></div>;
+  const setVisibility = async (v) => {
+    if (busy || v === state.visibility) return;
+    setBusy(true);
     try {
-      await setSimVisibility(user.uid, profile?.username, saved, visibility);
-      setSaved((s) => ({ ...s, visibility }));
+      await setPostVisibility(user.uid, profile?.username, { id: state.id, ...recRef.current() }, v, { saved: !!state.saved });
+      setPostState(sim, { visibility: v });
     } catch (e) {
       console.error("Draft sim visibility error:", e);
       alert("Couldn't change that — try again.");
     } finally {
-      setToggling(false);
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={line}>
+      <span>On {link}:</span>
+      <VisibilityPicker value={state.visibility} onChange={setVisibility} busy={busy} hasName={!!profile?.username} />
+    </div>
+  );
+}
+
+// ── Save to profile: the user's teams' picks only, at the post's id when
+// it's theirs (so the two stay one draft — My Drafts changes the post). ──
+// full: fill its cell (the mobile button grid), any note under the button.
+// makeRec: what to save, when it's not this one sim (DoubleResults: both years).
+// postSim: the run whose post this save goes with (DoubleResults: its first year).
+export function SaveButton({ sim, data, hauls, speed, full, makeRec, postSim: postRun }) {
+  const { user, login } = useAuth();
+  const [state, setState] = useState("idle"); // idle | waiting (for sign-in) | saving | saved | error
+  const save = async (uid) => {
+    setState("saving");
+    try {
+      const rec = makeRec ? makeRec() : { year: data.year, rounds: roundsOf(sim), speed: speed || null, teams: haulRecords(hauls) };
+      const post = postOfSim(postRun || sim);
+      const mine = post && post.status === "posted" && post.owned;
+      await saveSim(uid, rec, mine ? { postId: post.id, visibility: post.visibility } : { visibility: post?.status === "posted" ? "anonymous" : "hidden" });
+      if (mine) setPostState(postRun || sim, { saved: true });
+      setState("saved");
+    } catch (e) {
+      console.error("Draft sim save error:", e);
+      setState("error");
     }
   };
   // Signed in from the modal → save right away.
@@ -339,18 +445,7 @@ export function SaveButton({ sim, data, hauls, speed, full, makeRec }) {
     else { setState("waiting"); login(); }
   };
   if (state === "saved") {
-    const isPublic = saved.visibility === "public";
-    return (
-      <span style={{ display: full ? "flex" : "inline-flex", flexDirection: full ? "column" : "row", alignItems: full ? "stretch" : "center", gap: 6 }}>
-        <Link to={`${PROFILE_PATH}?view=drafts`} style={{ ...btn, background: "#163a24", color: "#7ee2a0", textDecoration: "none", ...(full ? { textAlign: "center", whiteSpace: "normal" } : {}) }}>{full ? "SAVED ✓ MY DRAFTS" : "SAVED ✓ VIEW MY DRAFTS"}</Link>
-        {listable(saved) && (
-          <button onClick={toggle} disabled={toggling} title={isPublic ? "Showing on Recent Drafts — tap to make it private" : "Private — tap to show it on Recent Drafts"}
-            style={{ ...btn, padding: "7px 12px", fontSize: 11, background: "transparent", color: isPublic ? "#7ee2a0" : "#9fb0c8", border: `1px solid ${isPublic ? "#2e7d4f" : "#2a3a58"}` }}>
-            {toggling ? "…" : isPublic ? "🌐 PUBLIC · MAKE PRIVATE" : "🔒 PRIVATE · MAKE PUBLIC"}
-          </button>
-        )}
-      </span>
-    );
+    return <Link to={`${PROFILE_PATH}?view=drafts`} style={{ ...btn, background: "#163a24", color: "#7ee2a0", textDecoration: "none", ...(full ? { textAlign: "center", whiteSpace: "normal" } : {}) }}>{full ? "SAVED ✓ MY DRAFTS" : "SAVED ✓ VIEW MY DRAFTS"}</Link>;
   }
   return (
     <span style={{ display: full ? "flex" : "inline-flex", flexDirection: full ? "column-reverse" : "row", alignItems: full ? "stretch" : "center", gap: full ? 6 : 8 }}>
@@ -572,9 +667,9 @@ export function DoubleResults({ legs, isMobile, onRerun, onNew, onUndo }) {
           </>
         ) : (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", flexBasis: isMobile ? "100%" : "auto" }}>
-            {hasMine && <SaveButton sim={legs[0].sim} data={legs[0].data} hauls={hauls[0]} speed={legs[0].speed} makeRec={makeRec} />}
+            {hasMine && <SaveButton sim={legs[0].sim} data={legs[0].data} hauls={hauls[0]} speed={legs[0].speed} makeRec={makeRec} postSim={legs[0].sim} />}
             <button onClick={onNew} style={{ ...btn, background: GOLD, color: "#fff" }}>NEW SIM</button>
-            <Link to={RECENT_PATH} style={{ ...btn, textDecoration: "none", background: "#1a2438", color: "#fff" }}>RECENT DRAFTS</Link>
+            <Link to={RECENT_PATH} style={{ ...btn, textDecoration: "none", background: "#1a2438", color: "#fff" }}>USER DRAFTS</Link>
           </div>
         )}
       </div>

@@ -14,6 +14,8 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { collection, doc, getDoc, getDocs, query, orderBy, where } from "firebase/firestore";
 import { db } from "../firebase";
+import { getSiteSnapshot } from "../utils/siteSnapshots";
+import { mockCardOf, mergeCards, MOCK_HUB_DOC } from "../utils/mockHub";
 import { Helmet } from "react-helmet-async";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { fetchNflBranding } from "../utils/draftProfileData";
@@ -45,6 +47,7 @@ const HUB_CSS = `
   .wd-hub-team:hover { background: #e3ebf6; }
 `;
 
+// A whole mock's picks in order (the Weekly Mock board — the list uses cards).
 const pickList = (mock) => Object.values(mock.picks || {}).sort((a, b) => a.pickNumber - b.pickNumber);
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -67,7 +70,7 @@ export default function MockDraftHub() {
   // Each class's summary, in WEEKLY_YEARS order.
   useEffect(() => { Promise.all(WEEKLY_YEARS.map((y) => loadWeeklyMockSummary(y))).then(setWeekly); }, []);
   useEffect(() => {
-    loadRecentSims({ max: 24 }).then(setSims).catch((e) => { console.error("Recent draft sims load error:", e); setSims([]); });
+    loadRecentSims({ max: 24 }).then((r) => setSims(r.sims)).catch((e) => { console.error("Recent draft sims load error:", e); setSims([]); });
   }, []);
 
   const weeklyClasses = useMemo(
@@ -101,22 +104,30 @@ export default function MockDraftHub() {
     return () => cancelAnimationFrame(frame);
   }, [settled]);
 
+  // The public mocks as cards (utils/mockHub.js): the _mockHub snapshot (a
+  // card's worth of each, rebuilt every 3 hours), plus only the mocks changed
+  // since it was built, read whole. No snapshot: every public mock, whole.
   useEffect(() => {
     const load = async () => {
       try {
-        const snap = await getDocs(query(collection(db, "mockDrafts"), where("visibility", "==", "public"), orderBy("updatedAt", "desc")));
-        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const hub = await getSiteSnapshot(MOCK_HUB_DOC);
+        const q = hub?.asOf
+          ? query(collection(db, "mockDrafts"), where("visibility", "==", "public"), where("updatedAt", ">", hub.asOf), orderBy("updatedAt", "desc"))
+          : query(collection(db, "mockDrafts"), where("visibility", "==", "public"), orderBy("updatedAt", "desc"));
+        const snap = await getDocs(q);
+        const rows = mergeCards(hub?.rows || [], snap.docs.map((d) => mockCardOf(d.id, d.data())));
         setMocks(rows);
-        // Author names: just the listed mocks' authors, not the whole users
-        // collection.
-        const missing = [...new Set(rows.map((m) => m.ownerId).filter(Boolean))];
+        // Author names (usernames only): the snapshot's, then just the
+        // authors it doesn't have.
+        const known = hub?.authors || {};
+        const missing = [...new Set(rows.map((m) => m.ownerId).filter((uid) => uid && !(uid in known)))];
         const entries = await Promise.all(missing.map(async (uid) => {
           try {
             const u = await getDoc(doc(db, "users", uid));
-            return [uid, u.exists() ? (u.data().username || u.data().email || "") : ""];
+            return [uid, (u.exists() && u.data().username) || ""];
           } catch { return [uid, ""]; }
         }));
-        setUserMap(Object.fromEntries(entries));
+        setUserMap({ ...known, ...Object.fromEntries(entries) });
       } catch (err) { console.error("Failed to load mock drafts", err); }
       finally { setLoading(false); }
     };
@@ -128,8 +139,7 @@ export default function MockDraftHub() {
   const filtered = useMemo(() => {
     const rows = listed.filter((m) => (m.draftClass || "2026") === classFilter);
     if (sort !== "notes") return rows;
-    const notes = (m) => Object.values(m.picks || {}).filter((p) => p.note?.trim()).length;
-    return [...rows].sort((a, b) => notes(b) - notes(a));
+    return [...rows].sort((a, b) => b.notes - a.notes);
   }, [listed, classFilter, sort]);
   const isArchive = ARCHIVE_YEARS.includes(classFilter);
   const activeCount = listed.filter((m) => ACTIVE_YEARS.includes(m.draftClass || "2026")).length;
@@ -433,7 +443,8 @@ function SimStrip({ sims, teams, isMobile }) {
   const cols = isMobile ? 2 : SIM_CARDS;
   const cards = useMemo(() => {
     const seen = new Set();
-    return (sims || []).filter((s) => s.team && (s.picks || []).length && !seen.has(s.team) && seen.add(s.team)).slice(0, cols);
+    // 3+ picks, as User Drafts lists them.
+    return (sims || []).filter((s) => s.team && (s.picks || []).length + (s.next?.picks || []).length >= 3 && !seen.has(s.team) && seen.add(s.team)).slice(0, cols);
   }, [sims, cols]);
 
   return (
@@ -526,18 +537,17 @@ function Segmented({ options, value, onChange, label, isMobile }) {
 
 // One mock: its No. 1 pick in the leading team's colors, then the title,
 // byline, the start of the intro and the top of its board.
+// mock: a card (utils/mockHub.js mockCardOf), not the whole mock.
 function MockCard({ mock, author, teams, isMobile }) {
-  const picks = pickList(mock);
-  const first = picks.find((p) => p.selection) || picks[0];
+  const first = mock.lead;
   const brand = (first && teams[first.currentTeam]) || {};
   const c1 = brand.Color1 || BLUE;
   const c2 = brand.Color2 || GOLD;
-  const made = picks.filter((p) => p.selection).length;
-  const notes = picks.filter((p) => p.note?.trim()).length;
+  const { made, notes } = mock;
   const rounds = mock.rounds || 1;
-  const date = mock.updatedAt?.toDate?.()?.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const date = mock.updatedAt ? new Date(mock.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
   const leadW = isMobile ? 76 : 120;
-  const top = picks.filter((p) => p.selection).slice(1, isMobile ? 3 : 5);
+  const top = mock.top.slice(0, isMobile ? 2 : 4);
 
   return (
     <Link
@@ -551,9 +561,9 @@ function MockCard({ mock, author, teams, isMobile }) {
         {brand.LogoDark || brand.Logo1
           ? <img src={brand.LogoDark || brand.Logo1} alt="" style={{ width: isMobile ? 40 : 56, height: isMobile ? 40 : 56, objectFit: "contain", filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.3))" }} />
           : <span style={{ fontSize: 22, fontWeight: 900, color: "#fff" }}>{first?.currentTeam || "—"}</span>}
-        {first?.selection && (
+        {first?.Last && (
           <span style={{ fontSize: isMobile ? 9 : 10, fontWeight: 900, color: "#fff", textAlign: "center", lineHeight: 1.15, letterSpacing: "0.03em", textTransform: "uppercase", textShadow: "0 1px 3px rgba(0,0,0,0.35)" }}>
-            No. {first.pickNumber} · {first.selection.Last}
+            No. {first.pickNumber} · {first.Last}
           </span>
         )}
       </span>
@@ -583,7 +593,7 @@ function MockCard({ mock, author, teams, isMobile }) {
                 <span key={p.pickNumber} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 900, color: "#3a4352", textTransform: "uppercase", whiteSpace: "nowrap" }}>
                   <span style={{ color: "#9aa5b4", fontVariantNumeric: "tabular-nums" }}>{p.pickNumber}</span>
                   {b.Logo1 && <img src={b.Logo1} alt="" style={{ width: 16, height: 16, objectFit: "contain" }} />}
-                  {p.selection.Last}
+                  {p.Last}
                 </span>
               );
             })}

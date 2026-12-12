@@ -22,6 +22,8 @@ import { db } from "../../firebase";
 import { streakRef, simProfileRef, profileWritten, liveStreak } from "./simProfile";
 import { SIM_YEARS } from "./years";
 import { isWired, profileBadges, classOf } from "./badgeRules";
+import { getSiteSnapshot } from "../siteSnapshots";
+import { COMP_SNAPSHOT_VERSION } from "../historicalStats";
 
 export const badgesCol = () => collection(db, "simBadges");
 export const badgeRef = (id) => doc(db, "simBadges", id);
@@ -40,11 +42,31 @@ const rarityIndex = (key) => Math.max(0, RARITIES.findIndex((r) => r.key === key
 
 // The badges that can be earned, commonest first → { [id]: badge }: the
 // active, wired ones (admin: every wired one).
+// Everyone but admins reads the live badges from one doc,
+// compSnapshots/_simBadges ({ version, badges: { [id]: badge } } — active
+// ones only), not one read per badge. Admin → Badges republishes it on
+// every change (publishBadges). Admins read the collection (inactive ones
+// too); so does anyone if the doc's missing.
+export const BADGES_DOC = "_simBadges";
+const sorted = (list) => Object.fromEntries(list.filter((b) => isWired(b.id))
+  .sort((a, b) => rarityIndex(a.rarity) - rarityIndex(b.rarity) || (a.title || "").localeCompare(b.title || ""))
+  .map((b) => [b.id, b]));
+
 export async function loadBadges(admin = false) {
+  if (!admin) {
+    const snap = await getSiteSnapshot(BADGES_DOC);
+    if (snap?.badges) return sorted(Object.entries(snap.badges).map(([id, b]) => ({ ...b, id })));
+  }
   const snap = await getDocs(admin ? badgesCol() : query(badgesCol(), where("active", "==", true)));
-  const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((b) => isWired(b.id))
-    .sort((a, b) => rarityIndex(a.rarity) - rarityIndex(b.rarity) || (a.title || "").localeCompare(b.title || ""));
-  return Object.fromEntries(list.map((b) => [b.id, b]));
+  return sorted(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+}
+
+// Admin: write the live badges' doc from the full list ([{ id, …badge }]).
+export function publishBadges(list) {
+  const badges = Object.fromEntries(list.filter((b) => b.active).map((b) => [b.id, {
+    title: b.title || "", description: b.description || "", rarity: b.rarity || "", icon: b.icon || "", active: true,
+  }]));
+  return setDoc(doc(db, "compSnapshots", BADGES_DOC), { version: COMP_SNAPSHOT_VERSION, badges, builtAt: serverTimestamp(), builtBy: "admin" });
 }
 
 // The user's earned badges ({ [id]: { at, year, team } }); none → {}.

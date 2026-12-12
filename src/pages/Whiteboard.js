@@ -704,12 +704,18 @@ export default function Whiteboard() {
     const out = {};
     if (!board) return out;
     ROUNDS.forEach((round) => {
-      const members = new Set(POSITIONS.flatMap((pos) => board[round][pos]));
-      const pattern = (bigOrder[round] || []).filter((id) => members.has(id)).map((id) => groupOf(playerById.get(id)));
-      const seen = new Set((bigOrder[round] || []).filter((id) => members.has(id)));
-      POSITIONS.forEach((pos) => board[round][pos].forEach((id) => { if (!seen.has(id)) pattern.push(pos); }));
+      // A round or position column the saved board doesn't have reads as empty.
+      const col = (pos) => board[round]?.[pos] || [];
+      const members = new Set(POSITIONS.flatMap(col));
+      // Only saved slots whose player is still in that position's column: a
+      // player whose position changed since the save (or whose group isn't a
+      // board column) would point at a column that doesn't hold him.
+      const kept = (bigOrder[round] || []).filter((id) => members.has(id) && col(groupOf(playerById.get(id))).includes(id));
+      const pattern = kept.map((id) => groupOf(playerById.get(id)));
+      const seen = new Set(kept);
+      POSITIONS.forEach((pos) => col(pos).forEach((id) => { if (!seen.has(id)) pattern.push(pos); }));
       const next = {};
-      out[round] = pattern.map((pos) => board[round][pos][(next[pos] = (next[pos] ?? -1) + 1)]).filter(Boolean);
+      out[round] = pattern.map((pos) => col(pos)[(next[pos] = (next[pos] ?? -1) + 1)]).filter(Boolean);
     });
     return out;
   }, [board, bigOrder, playerById]);
@@ -746,7 +752,7 @@ export default function Whiteboard() {
 
   const roundOf = useMemo(() => {
     const m = {};
-    if (board) ROUNDS.forEach((r) => POSITIONS.forEach((p) => board[r][p].forEach((id) => { m[id] = r; })));
+    if (board) ROUNDS.forEach((r) => POSITIONS.forEach((p) => (board[r]?.[p] || []).forEach((id) => { m[id] = r; })));
     return m;
   }, [board]);
 
