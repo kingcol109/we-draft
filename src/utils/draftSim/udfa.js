@@ -34,7 +34,10 @@ import { available, needFor, teamRank, rngNext, positionValue, needWeight, isSpe
 
 export const UDFA_BUDGET = 1000000;
 export const UDFA_CLOCK_MS = 180000;
-export const UDFA_TICK_MS = 1000;
+export const UDFA_TICK_MS = 500;
+// The CPU teams make their offers in rounds this far apart (user,
+// 2026-12-13: not instantly) — decisions and auto-bids still run every tick.
+export const CPU_CYCLE_MS = 2500;
 // No new offer for this long → he signs with the top one.
 export const QUIET_MS = 20000;
 export const MAX_SIGNINGS = 15;
@@ -43,8 +46,15 @@ export const BIDS = {
   market: { label: "Bid Medium", step: 10000, open: 60000 },
   high: { label: "Bid High", step: 25000, open: 75000 },
 };
-// At most this many CPU offers a second.
-const MAX_CPU_BIDS = 14;
+// Auto-bid (user, 2026-12-13): the user sets a max; whenever he's topped,
+// his team answers with the top offer + AUTO_STEP, up to the max. The whole
+// max is held against the budget while it's live; what's left of it comes
+// back once the player signs (or the auto-bid runs out).
+export const AUTO_STEP = 25000;
+// The CPU's odds were set per second; a cycle is CPU_CYCLE_MS of them.
+const PER_CYCLE = CPU_CYCLE_MS / 1000;
+// At most this many CPU offers a cycle.
+const MAX_CPU_BIDS = Math.round(14 * PER_CYCLE);
 const URGENT = ["Upgrade Needed", "Expiring Contract", "Aging Talent", "Upgrade Wanted"];
 
 // The market for the i-th best undrafted player (0 = the best): ~$250K at
@@ -124,6 +134,8 @@ export function initUdfa(sim, { teams, userTeams = [], seed = 1 } = {}) {
     state.players[p.id] = { id: p.id, pos: p.Position, value, top: 0, leader: null, lastAt: null, bids: 0, bidders: [], status: "open" };
   });
   state.plans = Object.fromEntries(state.teams.map((team) => [team, planFor(state, sim, team, cands)]));
+  // The War Room's class for each user team (no rng).
+  state.room = Object.fromEntries(state.user.map((team) => [team, roomFor(sim, team, cands)]));
   // Counters: teams with a need at his spot (or who like him), and what
   // they'd go to if he draws an offer they're not already in on.
   state.react = {};
@@ -142,24 +154,121 @@ export function initUdfa(sim, { teams, userTeams = [], seed = 1 } = {}) {
   // The offers each team is leading on, summed (kept as offers come and go).
   state.lead = Object.fromEntries(state.teams.map((t) => [t, 0]));
   state.signed = Object.fromEntries(state.teams.map((t) => [t, []]));
+  // The user's auto-bids: { [team]: { [playerId]: max } }.
+  state.auto = Object.fromEntries(state.user.map((t) => [t, {}]));
   state.log = [];
   return state;
 }
 
-// The War Room: a team's plan as it stands — the targets still open, top
-// first, as many as it means to sign. [{ id, tier, ceiling, need }].
-export function warRoomTargets(state, team) {
-  const plan = state.plans[team];
-  if (!plan) return [];
-  const slots = Math.max(0, plan.goal - state.signed[team].length);
-  return plan.list.filter((e) => state.players[e.id].status === "open").slice(0, slots);
+// ── The War Room (user, 2026-12-13): the user team's staff picks out its
+// signing class — ROOM_SIZE players, the "staff would pay" prices fitting
+// the budget, a sensible mix of positions (one quarterback at most), and
+// none of the top UDFA quarterbacks for a team that just drafted one early.
+// Built once at the start (no rng — the CPU's bidding is untouched); each
+// call fills the class from it as things stand: their signings count, a
+// player signed elsewhere or bid past what the staff would pay is replaced
+// by the next one that fits.
+export const ROOM_SIZE = MAX_SIGNINGS;
+// Most of one position in a class.
+const ROOM_CAPS = { QB: 1, RB: 2, WR: 3, TE: 2, OL: 4, DL: 2, EDGE: 2, LB: 2, DB: 4, K: 1, P: 1 };
+const EARLY_ROUND = 3;
+// A team with an early quarterback: no UDFA quarterback above this, and none of the best few.
+const QB_BACKUP_MAX = 60000;
+const TOP_QBS = 5;
+const ROOM_TOP = 100000;
+const ROOM_TOP_MAX = 5;
+
+function roomFor(sim, team, cands) {
+  const drafted = (sim.picks || []).filter((pk) => pk.owner === team && pk.selection).map((pk) => ({ pos: sim.byId[pk.selection]?.Position, round: pk.round }));
+  const caps = { ...ROOM_CAPS };
+  Object.keys(caps).forEach((pos) => {
+    const mine = drafted.filter((d) => d.pos === pos);
+    // Drafted early at a spot, or two there: one fewer in the class.
+    if (pos !== "QB" && (mine.some((d) => d.round <= EARLY_ROUND) || mine.length >= 2)) caps[pos] = Math.max(caps[pos] > 1 ? 1 : 0, caps[pos] - 1);
+  });
+  const earlyQb = drafted.some((d) => d.pos === "QB" && d.round <= EARLY_ROUND);
+  const topQbs = new Set(cands.filter(({ p }) => p.Position === "QB").slice(0, TOP_QBS).map(({ p }) => p.id));
+  const list = cands.map(({ p, value }) => {
+    const { factor, need, needKey, grade } = interestOf(sim, team, p);
+    const ceiling = round5k(Math.max(BIDS.low.open, value * factor));
+    return { id: p.id, pos: p.Position, ceiling, need, needKey, grade, score: value * factor };
+  }).filter((c) => {
+    // A kicker or punter only when they need one.
+    if (SPECIALISTS.includes(c.pos)) return !!c.need;
+    if (c.pos === "QB" && earlyQb) return !topQbs.has(c.id) && c.ceiling <= QB_BACKUP_MAX;
+    return true;
+  }).sort((a, b) => b.score - a.score);
+  return { caps, list };
 }
 
-// Spent + the offers they're leading on.
-export const committed = (state, team) => state.spent[team] + state.lead[team];
+export function warRoomTargets(state, team) {
+  const room = state.room?.[team];
+  if (!room) return [];
+  const signed = state.signed[team] || [];
+  const caps = { ...room.caps };
+  signed.forEach((id) => { const pos = state.players[id].pos; if (caps[pos] != null) caps[pos] -= 1; });
+  let left = UDFA_BUDGET - state.spent[team];
+  let slots = ROOM_SIZE - signed.length;
+  let tops = 0;
+  const out = [];
+  for (const c of room.list) {
+    if (slots <= 0) break;
+    const pl = state.players[c.id];
+    if (pl.status !== "open" || !((caps[c.pos] ?? 0) > 0)) continue;
+    const theirs = pl.leader === team;
+    // Bid past what the staff would pay (by someone else): they move on.
+    if (!theirs && pl.top + BIDS.low.step > c.ceiling) continue;
+    const cost = theirs ? Math.max(pl.top, c.ceiling) : c.ceiling;
+    // The price fits, with the $50K minimum still there for every other slot.
+    if (cost + (slots - 1) * BIDS.low.open > left) continue;
+    const tier = tops < ROOM_TOP_MAX && c.ceiling >= ROOM_TOP ? "top" : "depth";
+    if (tier === "top") tops += 1;
+    out.push({ ...c, tier });
+    caps[c.pos] -= 1;
+    left -= cost;
+    slots -= 1;
+  }
+  return out;
+}
+
+// The rest of each live auto-bid's max (the part not already in a leading offer).
+export const autoHeld = (state, team) => Object.entries(state.auto?.[team] || {}).reduce((sum, [id, max]) => {
+  const pl = state.players[id];
+  return pl?.status === "open" ? sum + Math.max(0, max - (pl.leader === team ? pl.top : 0)) : sum;
+}, 0);
+// Spent + the offers they're leading on + what their auto-bids hold back.
+export const committed = (state, team) => state.spent[team] + state.lead[team] + autoHeld(state, team);
 export const budgetLeft = (state, team) => UDFA_BUDGET - committed(state, team);
 
 export const bidAmount = (pl, kind) => (pl.top ? pl.top + BIDS[kind].step : BIDS[kind].open);
+
+// His worth (user, 2026-12-13): a guide for the user only — the CPU never
+// looks at it. His market value, never under the $50K minimum.
+export const worthOf = (pl) => Math.max(BIDS.low.open, pl?.value || 0);
+
+// What an auto-bid offers now: the top + AUTO_STEP (an opening offer at
+// Bid High's), never past the max. null when it can't top him.
+export function autoAmount(pl, max) {
+  const want = pl.top ? pl.top + AUTO_STEP : BIDS.high.open;
+  const amount = Math.min(want, max);
+  return amount > (pl.top || 0) && amount >= BIDS.low.open ? amount : null;
+}
+
+// Why the user can't set this auto-bid (null when they can).
+export function autoBlock(state, team, id, max) {
+  const pl = state.players[id];
+  if (state.done || !pl || pl.status !== "open") return "closed";
+  if (!(max >= BIDS.low.open)) return "min";
+  if (max <= (pl.leader === team ? 0 : pl.top)) return "low";
+  const leading = state.pool.reduce((n, pid) => (state.players[pid].status === "open" && state.players[pid].leader === team ? n + 1 : n), 0);
+  if (pl.leader !== team && state.signed[team].length + leading >= MAX_SIGNINGS) return "full";
+  // The whole max comes out of the budget (less an old auto-bid on him, and
+  // his offer from them on top now).
+  const old = state.auto?.[team]?.[id];
+  const freed = old != null ? Math.max(0, old - (pl.leader === team ? pl.top : 0)) : 0;
+  if (max - (pl.leader === team ? pl.top : 0) > budgetLeft(state, team) + freed) return "budget";
+  return null;
+}
 
 // Why a team can't make this offer now (null when it can).
 export function bidBlock(state, team, id, kind) {
@@ -175,9 +284,9 @@ export function bidBlock(state, team, id, kind) {
   return null;
 }
 
-function applyBid(state, team, id, kind) {
+function applyBid(state, team, id, kind, exact = null) {
   const pl = state.players[id];
-  const amount = bidAmount(pl, kind);
+  const amount = exact ?? bidAmount(pl, kind);
   const prev = pl.leader;
   state.lead = { ...state.lead, [team]: state.lead[team] + amount, ...(prev ? { [prev]: state.lead[prev] - pl.top } : {}) };
   state.players = {
@@ -192,6 +301,44 @@ export function userBid(prev, team, id, kind) {
   if (!prev.user.includes(team) || bidBlock(prev, team, id, kind)) return prev;
   const state = { ...prev };
   applyBid(state, team, id, kind);
+  return state;
+}
+
+// Auto-bids answer: each one that's been topped offers the top +
+// AUTO_STEP (up to its max); one that can't top him any more is done, and
+// what it held goes back to the budget.
+function runAutos(state) {
+  state.user.forEach((team) => {
+    const autos = state.auto?.[team] || {};
+    Object.entries(autos).forEach(([id, max]) => {
+      const pl = state.players[id];
+      if (!pl || pl.status !== "open") { dropAuto(state, team, id); return; }
+      if (pl.leader === team) return;
+      const amount = autoAmount(pl, max);
+      const leading = state.pool.reduce((n, pid) => (state.players[pid].status === "open" && state.players[pid].leader === team ? n + 1 : n), 0);
+      if (amount == null || state.signed[team].length + leading >= MAX_SIGNINGS) { dropAuto(state, team, id, "auto-out"); return; }
+      applyBid(state, team, id, "auto", amount);
+    });
+  });
+}
+function dropAuto(state, team, id, logType = null) {
+  const { [id]: _gone, ...rest } = state.auto[team] || {};
+  state.auto = { ...state.auto, [team]: rest };
+  if (logType) state.log = [...state.log, { t: state.t, type: logType, team, id }];
+}
+
+// Set (or change) an auto-bid: max in dollars. It answers right away if
+// he's not theirs (before the clock too — that offer goes out at the start).
+export function setAutoBid(prev, team, id, max) {
+  if (!prev.user.includes(team) || autoBlock(prev, team, id, max)) return prev;
+  const state = { ...prev, auto: { ...prev.auto, [team]: { ...(prev.auto?.[team] || {}), [id]: max } } };
+  runAutos(state);
+  return state;
+}
+export function clearAutoBid(prev, team, id) {
+  if (!prev.auto?.[team]?.[id]) return prev;
+  const state = { ...prev };
+  dropAuto(state, team, id);
   return state;
 }
 
@@ -249,7 +396,7 @@ function cpuBids(state) {
       if (pl.leader === team || state.t < e.wake) return;
       const cap = capFor(state, team, e.id, e.ceiling, open);
       if (bidAmount(pl, "low") > cap) return;
-      options.push({ team, id: e.id, cap, tier: e.tier, chance: (e.tier === "top" ? 0.035 : 0.02 * pressure) * (1 + 3 * urgency(pl)) });
+      options.push({ team, id: e.id, cap, tier: e.tier, chance: Math.min(0.9, PER_CYCLE * (e.tier === "top" ? 0.035 : 0.02 * pressure) * (1 + 3 * urgency(pl))) });
     });
     // List run dry (its players signed elsewhere): the best open players
     // nobody's offered yet, at the minimum — every team means to fill its
@@ -263,7 +410,7 @@ function cpuBids(state) {
       const from = Math.floor(rand(state) * Math.min(12, free.length));
       free.slice(from, from + short).forEach((id) => {
         const cap = capFor(state, team, id, BIDS.market.open, open);
-        if (BIDS.low.open <= cap) options.push({ team, id, cap, tier: "depth", chance: 0.03 * pressure });
+        if (BIDS.low.open <= cap) options.push({ team, id, cap, tier: "depth", chance: PER_CYCLE * 0.03 * pressure });
       });
     }
     // Counters on players with an offer they're not in on yet.
@@ -274,7 +421,7 @@ function cpuBids(state) {
       if (!ceiling) return;
       const cap = capFor(state, team, id, ceiling, open);
       if (bidAmount(pl, "low") > cap) return;
-      options.push({ team, id, cap, tier: "depth", chance: 0.005 * (1 + 3 * urgency(pl)) });
+      options.push({ team, id, cap, tier: "depth", chance: PER_CYCLE * 0.005 * (1 + 3 * urgency(pl)) });
     });
   });
   // Shuffled, then each takes its chance until the second's quota is met.
@@ -305,7 +452,7 @@ function cpuBids(state) {
   }
 }
 
-// One second of the clock (dt ms): decisions, then the CPU's offers; at
+// One tick of the clock (dt ms): decisions, the CPU's offers (each CPU_CYCLE_MS), auto-bids; at
 // 0:00, everyone with an offer signs.
 export function tickUdfa(prev, dt = UDFA_TICK_MS) {
   if (prev.done) return prev;
@@ -316,11 +463,14 @@ export function tickUdfa(prev, dt = UDFA_TICK_MS) {
   });
   if (state.t >= state.clock) {
     state.pool.forEach((id) => { if (state.players[id].status === "open") sign(state, id); });
+    state.auto = Object.fromEntries(state.user.map((t) => [t, {}]));
     state.done = true;
     state.log = [...state.log, { t: state.t, type: "end" }];
     return state;
   }
-  cpuBids(state);
+  // The CPU in rounds, every CPU_CYCLE_MS; the user's auto-bids answer every tick.
+  if (Math.floor(state.t / CPU_CYCLE_MS) !== Math.floor(prev.t / CPU_CYCLE_MS)) cpuBids(state);
+  runAutos(state);
   return state;
 }
 

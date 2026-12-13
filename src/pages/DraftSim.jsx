@@ -558,8 +558,9 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // live bidding on the undrafted, then the results with the UDFA class.
   // Counted, badged and saved as the draft alone — the frenzy is extra.
   const [udfa, setUdfa] = useState(null);
-  const frenzy = finished && !!config.udfa && !quiet && config.teams.length > 0 && !udfa;
-  const frenzyView = (mobile) => <UdfaFrenzy sim={s.sim} data={data} seed={config.seed} isMobile={mobile} onDone={(sum) => { setUdfa(sum); window.scrollTo(0, 0); }} />;
+  // No team (a whole-league sim) watches it; more than one team can't have it (setup).
+  const frenzy = finished && !!config.udfa && !quiet && config.teams.length <= 1 && !udfa;
+  const frenzyView = (mobile) => <UdfaFrenzy sim={s.sim} data={data} seed={config.seed} isMobile={mobile} onRan={() => countSim(uid, "udfa")} onDone={(sum) => { setUdfa(sum); window.scrollTo(0, 0); }} />;
   // A 2027-only run the user chose to carry over from its results: the
   // screen in between, as a "2027 + 2028" run gets on its own.
   const [rolling, setRolling] = useState(false);
@@ -888,7 +889,8 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
   // section — open from the start when there are any (back from Settings).
   // Shown for 2027; ready when the run can have it; on when picked and still ready.
   const udfaShown = year === SIM_YEARS[0] && !redraft && (maxRoundsForYear == null || maxRoundsForYear >= DEFAULT_ROUNDS);
-  const udfaReady = udfaShown && mode === "sim" && !double && teams.length > 0;
+  // No team (the whole league) or one — not two or more (user, 2026-12-13).
+  const udfaReady = udfaShown && mode === "sim" && !double && teams.length <= 1;
   const udfaOk = udfaReady && rounds === DEFAULT_ROUNDS;
   const changed = [
     orderMode !== "real" && (orderMode === "custom" ? "Custom order" : "Random order"),
@@ -978,7 +980,7 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
             })}
             {udfaShown && (
               <button onClick={() => { if (udfaReady) { setRounds(DEFAULT_ROUNDS); setUdfa(true); } }} disabled={!udfaReady} aria-pressed={udfaOk && udfa}
-                title={udfaReady ? "7 rounds, then live bidding on the undrafted" : mode === "mock" ? "Draft Sim only — not Mock Draft" : double ? `Not with ${SIM_YEARS[0]} + ${SIM_YEARS[1]}` : "Pick a team to draft as first"}
+                title={udfaReady ? "7 rounds, then live bidding on the undrafted" : mode === "mock" ? "Draft Sim only — not Mock Draft" : double ? `Not with ${SIM_YEARS[0]} + ${SIM_YEARS[1]}` : "One team at most — not with more than one team picked"}
                 style={{ ...chipStyle(udfaOk && udfa), opacity: udfaReady ? 1 : 0.35, cursor: udfaReady ? "pointer" : "not-allowed" }}>7 + UDFA</button>
             )}
           </Field>

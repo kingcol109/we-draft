@@ -78,6 +78,7 @@ import { readMobileV2 } from "../utils/mobileV2";
 import { usePreviewMode } from "../utils/previewLinks";
 import { PUBLIC_PROSPECT_YEARS } from "../utils/prospectYears";
 import { PITCH_STRENGTHS } from "../components/PitchGraphic";
+import { lateGamesFor } from "../utils/postseasonGames";
 
 // ── Grade lock: 2026 prospects only, locked at 8PM ET April 23rd 2026 ────────
 const GRADE_LOCK_DATE = new Date("2026-04-23T20:00:00-04:00");
@@ -3536,16 +3537,21 @@ useEffect(() => {
           getDocs(query(collection(db, "schedule26"), where("Home", "==", player.School))),
           getDocs(query(collection(db, "schedule26"), where("Away", "==", player.School))),
         ]);
-        const games = [...home.docs, ...away.docs]
-          .map((d) => d.data())
+        const rows = [...home.docs, ...away.docs].map((d) => d.data());
+        const games = rows
           .filter((g) => g.Final && g.HomeScore != null && g.AwayScore != null && (g.Home === player.School || g.Away === player.School))
           .map((g) => ({
             id: g.Slug,
             opponent: g.Home === player.School ? g.Away : g.Home,
             dateMs: g.Date?.toDate ? g.Date.toDate().getTime() : (g.Date ? new Date(g.Date).getTime() : 0),
           }))
-          .filter((g) => g.id)
-          .sort((a, b) => b.dateMs - a.dateMs);
+          .filter((g) => g.id);
+        // Conference title games, bowls and playoff games once played (not on
+        // our schedule — utils/postseasonGames.js), keyed like the Scouting Terminal's.
+        const ours = new Set(rows.map((g) => Number(g.CFBDGameId)).filter(Boolean));
+        const late = await lateGamesFor(player.School, ours).catch(() => []);
+        games.push(...late.map((g) => ({ id: `cfbd-${g.id}`, opponent: g.opponent, dateMs: g.dateMs })));
+        games.sort((a, b) => b.dateMs - a.dateMs);
         setAvailableGames(games);
       } catch (e) {
         console.error("Game Notes fetch error:", e);

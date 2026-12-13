@@ -47,6 +47,7 @@ import { db } from "../firebase";
 import { loadPffByCfbdId, PFF_TO_WD, rankPct } from "./pffData";
 import { groupOf, production, statLine } from "./seasonStats";
 import { matchHighSchool, stateName, hsKey, NATIONAL_SCHOOLS } from "../utils/highSchoolMatch";
+import { firstClassFor, lastClassFor } from "../utils/eligibility";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -79,6 +80,21 @@ export const eligibleFor = (p) => String(BY_SIGNING[p.rc] || BY_SIGNING[p.yr] ||
 // class, or a newly added freshman's class year; null when CFBD has neither.
 export const recruitYearFor = (p) => (p.rc ? String(p.rc) : p.yr > 1000 ? String(p.yr) : null);
 const ELIGIBLE_CHOICES = [SEASON + 1, SEASON + 2, SEASON + 3, SEASON + 4].map(String);
+// The classes he can be added to (user, 2026-12-13), from his recruit year
+// (utils/eligibility.js — first class = recruit year + 3): never before his
+// first class (a true 2028 can't go in 2027). Later classes stay open — one
+// past his last class (5 seasons) asks first (outOfEligibility). No recruit
+// year yet: every class.
+export const classChoicesFor = (recruitYear) => {
+  const first = /^\d{4}$/.test(String(recruitYear || "")) ? firstClassFor(recruitYear) : null;
+  return first ? ELIGIBLE_CHOICES.filter((c) => Number(c) >= first) : ELIGIBLE_CHOICES;
+};
+// Past his last class? → that last class (for the warning), else null.
+export const outOfEligibility = (eligible, recruitYear, current = String(SEASON + 1)) => {
+  if (!/^\d{4}$/.test(String(recruitYear || ""))) return null;
+  const last = lastClassFor(recruitYear, current);
+  return Number(eligible) > last ? last : null;
+};
 const CLASS = (yr) => (yr == null ? "" : yr > 1000 ? "FR" : ["", "FR", "SO", "JR", "SR"][yr] || "GR");
 const heightOf = (ht) => (ht ? `${Math.floor(ht / 12)}'${ht % 12}"` : "");
 const norm = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -111,6 +127,13 @@ export async function linkRosterPlayer(p, roster, wdId, slug) {
     .then(({ promoteProspectEvals }) => promoteProspectEvals(p.id, wdId, `${p.first || ""} ${p.last || ""}`.trim()))
     .then((n) => { if (n) console.log(`Scouting Terminal: carried ${n} evaluation(s) over to ${slug}.`); })
     .catch((e) => console.error("Scouting Terminal carry-over:", e));
+  // His Film Manager plays tagged before he had a profile (key cfbd_<id>)
+  // move to his We-Draft key — one person in the film, not two (user,
+  // 2026-12-13; utils/film/data.js relinkFilmPerson). Never blocks the add.
+  await import("../utils/film/data")
+    .then(({ relinkFilmPerson }) => relinkFilmPerson(p.id, wdId))
+    .then((n) => { if (n) console.log(`Film: moved ${n} play(s) over to ${slug}.`); })
+    .catch((e) => console.error("Film carry-over:", e));
   if (!roster) return null;
   const players = roster.players.map((x) => (String(x.id) === String(p.id) ? { ...x, slug } : x));
   await setDoc(doc(db, "cfbRosters", roster.id), { players }, { merge: true });
@@ -256,7 +279,12 @@ export default function CfbUniverseSearch({ allPlayers, generateSlug, stateNames
       .slice(0, MAX_RESULTS);
   }, [universe, q, schoolFilter]);
 
-  const editOf = (p) => ({ pos: PFF_TO_WD[p.pff?.pos] || POS_MAP[p.pos] || "", eligible: eligibleFor(p), recruitYear: recruitYearFor(p) || "", live: true, ...edits[p.id] });
+  const editOf = (p) => {
+    const e = { pos: PFF_TO_WD[p.pff?.pos] || POS_MAP[p.pos] || "", eligible: eligibleFor(p), recruitYear: recruitYearFor(p) || "", live: true, ...edits[p.id] };
+    // A class before his first (e.g. a recruit year typed in later): his first class.
+    const choices = classChoicesFor(e.recruitYear);
+    return choices.includes(e.eligible) ? e : { ...e, eligible: choices[0] };
+  };
   const setEdit = (p, field, value) => setEdits((prev) => ({ ...prev, [p.id]: { ...editOf(p), ...prev[p.id], [field]: value } }));
 
   const applyRoster = (p, players) => {
@@ -273,6 +301,9 @@ export default function CfbUniverseSearch({ allPlayers, generateSlug, stateNames
     const { pos, eligible, live, recruitYear } = editOf(p);
     if (!pos || !eligible) { alert("Pick a position and draft class first."); return; }
     if (!/^\d{4}$/.test(recruitYear)) { alert("Enter a recruit year (their first college season) — CFBD doesn't have one for this player."); return; }
+    if (!classChoicesFor(recruitYear).includes(eligible)) { alert(`${p.first} ${p.last} isn't draft-eligible until ${firstClassFor(recruitYear)} (recruit year ${recruitYear}).`); return; }
+    const last = outOfEligibility(eligible, recruitYear);
+    if (last && !window.confirm(`${p.first} ${p.last} looks out of eligibility for ${eligible}: recruit year ${recruitYear} puts his last class at ${last} (5 seasons).\n\nAdd him as a ${eligible} prospect anyway?`)) return;
     setBusy(p.id);
     try {
       const { player, rosterPlayers } = await addRosterPlayer(p, rosters.find((r) => r.id === p.rosterId), { pos, eligible, live, recruitYear }, { allPlayers, generateSlug, stateNames });
@@ -391,7 +422,7 @@ export default function CfbUniverseSearch({ allPlayers, generateSlug, stateNames
                         </td>
                         <td style={td}>
                           <select value={e.eligible} onChange={(ev) => setEdit(p, "eligible", ev.target.value)} style={sel}>
-                            {ELIGIBLE_CHOICES.map((x) => <option key={x} value={x}>{x}</option>)}
+                            {classChoicesFor(e.recruitYear).map((x) => <option key={x} value={x}>{x}{outOfEligibility(x, e.recruitYear) ? " ⚠" : ""}</option>)}
                           </select>
                         </td>
                         <td style={td}>

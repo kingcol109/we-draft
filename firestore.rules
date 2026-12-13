@@ -419,9 +419,9 @@ service cloud.firestore {
     match /draftSimDaily/{day} {
       allow read: if isAdmin();
       allow create, update: if day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && request.resource.data.keys().hasOnly(['sims', 'completed', 'picks', 'combos', 'combosDone'])
+        && request.resource.data.keys().hasOnly(['sims', 'completed', 'picks', 'combos', 'combosDone', 'udfa'])
         && bumpedByOne('sims') && bumpedByOne('completed') && bumpedByOne('picks')
-        && bumpedByOne('combos') && bumpedByOne('combosDone');
+        && bumpedByOne('combos') && bumpedByOne('combosDone') && bumpedByOne('udfa');
     }
     // Instagram posts saved from Admin → Content → Instagram
     // (src/components/AdminInstagram.jsx): admins only. Publishing is the

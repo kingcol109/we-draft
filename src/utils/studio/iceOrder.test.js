@@ -23,7 +23,7 @@ test("defaultOrder: most plays first, ties A–Z", () => {
   expect(defaultOrder(plays)).toBe("Vision\nBurst\nBalance");
 });
 
-test("groupPlays: Great→Good→Okay by trait; Bad/Very bad in Other; Neutral not shown", () => {
+test("groupPlays: Great→Good→Okay by trait; Neutral then Bad/Very bad in Other; no level not shown", () => {
   const plays = [
     P("bad", ["Patience"], "Bad"),
     P("great", ["Vision"], "Great", "2026-10-01"),
@@ -41,9 +41,13 @@ test("groupPlays: Great→Good→Okay by trait; Bad/Very bad in Other; Neutral n
   expect(g.map((x) => x.label)).toEqual(["Vision & Patience", "Burst", "Other", "Not shown"]);
   expect(g[0].plays.map((p) => p.id)).toEqual(["great2", "great", "good", "okay"]);
   expect(g[1].plays.map((p) => p.id)).toEqual(["burst"]);
-  expect(g[2].plays.map((p) => p.id)).toEqual(["bad", "vbad"]);
+  expect(g[2].plays.map((p) => p.id)).toEqual(["neutral", "bad", "vbad"]);
   expect(g[3].hidden).toBe(true);
-  expect(g[3].plays.map((p) => p.id)).toEqual(["stray", "neutral", "none"]);
+  expect(g[3].plays.map((p) => p.id)).toEqual(["stray", "none"]);
+  // Other is listed even with nothing in it (a place to drop plays).
+  const e = groupPlays([P("only", ["Vision"], "Good")], order);
+  expect(e.map((x) => x.key)).toEqual([g[0].key, "other"]);
+  expect(e[1].plays).toEqual([]);
   // A nudge inside a group wins.
   const n = groupPlays(plays, order, { [g[0].key]: ["okay", "good"] });
   expect(n[0].plays.map((p) => p.id)).toEqual(["okay", "good", "great2", "great"]);
@@ -68,7 +72,7 @@ test("named groups and buckets", () => {
   expect(groupKey(o[1])).toBe("n:highlights");
   const plays = [P("a", ["Vision"], "Good"), P("b", ["Patience"], "Great")];
   const g = groupPlays(plays, o, {}, { b: "n:highlights" });
-  expect(g.map((x) => [x.label, x.plays.map((p) => p.id)])).toEqual([["Big Plays", ["a"]], ["Highlights", ["b"]]]);
+  expect(g.map((x) => [x.label, x.plays.map((p) => p.id)])).toEqual([["Big Plays", ["a"]], ["Highlights", ["b"]], ["Other", []]]);
   const l = orderLines("Big Plays = Vision + Burst\n1:10 Highlights =");
   expect(l).toEqual([{ time: "", name: "Big Plays", traits: ["Vision", "Burst"] }, { time: "1:10 ", name: "Highlights", traits: [] }]);
   expect(writeLines(l)).toBe("Big Plays = Vision + Burst\n1:10 Highlights =");

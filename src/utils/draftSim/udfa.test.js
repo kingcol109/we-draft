@@ -1,5 +1,5 @@
 import { buildBoard, initSim, stepCpu } from "./engine";
-import { initUdfa, tickUdfa, userBid, warRoomTargets, finishUdfa, budgetLeft, bidBlock, udfaSummary, committed, UDFA_BUDGET, QUIET_MS, BIDS } from "./udfa";
+import { initUdfa, tickUdfa, userBid, warRoomTargets, finishUdfa, budgetLeft, bidBlock, udfaSummary, committed, UDFA_BUDGET, UDFA_TICK_MS, QUIET_MS, BIDS, setAutoBid, clearAutoBid, autoBlock, autoAmount, AUTO_STEP, CPU_CYCLE_MS } from "./udfa";
 
 const TEAMS = Array.from({ length: 32 }, (_, i) => `T${String(i).padStart(2, "0")}`);
 const POS = ["QB", "WR", "EDGE", "OL", "DB", "RB", "LB", "DL", "TE", "OL", "DB", "WR"];
@@ -35,7 +35,7 @@ test("UDFA frenzy: pool, budgets, signings at the clock", () => {
   expect(u.pool).toHaveLength(450 - 96);
   // Halfway: the running totals match the offers on the board.
   let mid = u;
-  for (let i = 0; i < 90; i += 1) mid = tickUdfa(mid);
+  for (let i = 0; i < 90000 / UDFA_TICK_MS; i += 1) mid = tickUdfa(mid);
   TEAMS.forEach((t) => {
     const leading = mid.pool.reduce((sum, id) => (mid.players[id].status === "open" && mid.players[id].leader === t ? sum + mid.players[id].top : sum), 0);
     expect(committed(mid, t)).toBe(mid.spent[t] + leading);
@@ -66,7 +66,7 @@ test("UDFA frenzy: the user's buttons", () => {
   expect(userBid(u, "T00", id, "low")).toBe(u);
   // Nobody tops it for QUIET_MS → he signs (unless a CPU team jumps in).
   let t = u;
-  for (let i = 0; i < QUIET_MS / 1000; i += 1) t = tickUdfa(t);
+  for (let i = 0; i < QUIET_MS / UDFA_TICK_MS; i += 1) t = tickUdfa(t);
   const pl = t.players[id];
   expect(pl.leader !== "T00" || pl.status === "signed").toBe(true);
   const done = finishUdfa(t);
@@ -86,7 +86,7 @@ test("UDFA frenzy: CPU plans spread out, lone low offers get contested", () => {
   picks.forEach((id) => { u = userBid(u, "T00", id, "low"); });
   // The first minute: who's drawn a CPU offer, by pool spot.
   let t = u;
-  for (let i = 0; i < 60; i += 1) t = tickUdfa(t);
+  for (let i = 0; i < 60000 / UDFA_TICK_MS; i += 1) t = tickUdfa(t);
   const offered = t.pool.map((id, i) => [i, t.players[id]]).filter(([, pl]) => pl.bidders.some((b) => b !== "T00"));
   const bucket = (lo, hi) => offered.filter(([i]) => i >= lo && i < hi).length;
   const done = finishUdfa(t);
@@ -99,4 +99,63 @@ test("UDFA frenzy: CPU plans spread out, lone low offers get contested", () => {
   expect(Math.min(...counts)).toBeGreaterThanOrEqual(6);
   expect(Math.max(...counts)).toBeLessThanOrEqual(15);
   expect(bucket(30, 150)).toBeGreaterThan(10);
+});
+
+test("UDFA frenzy: auto-bid holds the max, answers +$25K, gives the rest back", () => {
+  const sim = drafted(["T00"]);
+  let u = initUdfa(sim, { teams: TEAMS, userTeams: ["T00"], seed: 7 });
+  const id = u.pool[0];
+  // Below the minimum / over the budget: refused.
+  expect(autoBlock(u, "T00", id, 40000)).toBe("min");
+  expect(autoBlock(u, "T00", id, UDFA_BUDGET + 5000)).toBe("budget");
+  // $200K max: opens at Bid High's $75K, the whole $200K held.
+  u = setAutoBid(u, "T00", id, 200000);
+  expect(u.players[id]).toMatchObject({ top: BIDS.high.open, leader: "T00" });
+  expect(committed(u, "T00")).toBe(200000);
+  expect(budgetLeft(u, "T00")).toBe(UDFA_BUDGET - 200000);
+  // Topped by $5K → it answers with the top + $25K, still holding $200K in all.
+  u = { ...u, players: { ...u.players, [id]: { ...u.players[id], top: 90000, leader: "T01" } }, lead: { ...u.lead, T00: 0, T01: 90000 } };
+  u = tickUdfa(u);
+  expect(u.players[id]).toMatchObject({ leader: "T00", top: 115000 });
+  expect(committed(u, "T00")).toBe(200000);
+  // Past the max: never more than the max.
+  expect(autoAmount({ top: 190000 }, 200000)).toBe(200000);
+  expect(autoAmount({ top: 200000 }, 200000)).toBe(null);
+  expect(autoAmount({ top: 100000 }, 200000)).toBe(100000 + AUTO_STEP);
+  // Cleared: only the leading offer stays committed.
+  const c = clearAutoBid(u, "T00", id);
+  expect(committed(c, "T00")).toBe(c.players[id].leader === "T00" ? c.players[id].top : 0);
+  // At 0:00 he signs for his offer — what's left of the max is back.
+  const done = finishUdfa(u);
+  expect(committed(done, "T00")).toBe(done.spent.T00);
+});
+
+test("UDFA frenzy: the CPU bids only on its cycle", () => {
+  const sim = drafted([]);
+  let u = initUdfa(sim, { teams: TEAMS, userTeams: [], seed: 4 });
+  const offersAt = [];
+  for (let i = 0; i < 30000 / UDFA_TICK_MS; i += 1) {
+    const before = u.log.length;
+    u = tickUdfa(u);
+    if (u.log.slice(before).some((e) => e.type === "bid")) offersAt.push(u.t);
+  }
+  expect(offersAt.length).toBeGreaterThan(0);
+  offersAt.forEach((t) => expect(t % CPU_CYCLE_MS).toBe(0));
+});
+
+test("UDFA War Room: a 15-man class that fits the budget, one QB, none of the top QBs after an early one", () => {
+  const sim = drafted();
+  const qbTeam = TEAMS.find((t) => sim.picks.some((pk) => pk.owner === t && pk.selection && sim.byId[pk.selection].Position === "QB"));
+  const other = TEAMS.find((t) => !sim.picks.some((pk) => pk.owner === t && pk.selection && sim.byId[pk.selection].Position === "QB"));
+  const u = initUdfa(sim, { teams: TEAMS, userTeams: [qbTeam, other].filter(Boolean), seed: 3 });
+  const topQbs = u.pool.filter((id) => u.players[id].pos === "QB").slice(0, 5);
+  [qbTeam, other].filter(Boolean).forEach((team) => {
+    const list = warRoomTargets(u, team);
+    expect(list).toHaveLength(15);
+    expect(list.reduce((s, e) => s + e.ceiling, 0)).toBeLessThanOrEqual(UDFA_BUDGET);
+    expect(list.filter((e) => e.pos === "QB").length).toBeLessThanOrEqual(1);
+    expect(team === qbTeam && list.some((e) => topQbs.includes(e.id))).toBe(false);
+    // eslint-disable-next-line no-console
+    console.log(team, list.map((e) => `${e.pos}:${e.ceiling / 1000}`).join(" "));
+  });
 });

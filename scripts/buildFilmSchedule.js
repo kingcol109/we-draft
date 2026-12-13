@@ -10,9 +10,16 @@
 // Row: { id, week, type ("regular"|"postseason"), date (ISO), home, away,
 // neutral, hp, ap }.
 //
-//   node -r dotenv/config scripts/buildFilmSchedule.js                 (2026, report only)
+//   node -r dotenv/config scripts/buildFilmSchedule.js                 (this season, report only)
 //   node -r dotenv/config scripts/buildFilmSchedule.js --season 2025   (report only)
 //   node -r dotenv/config scripts/buildFilmSchedule.js --write         (writes prod)
+//
+// Also writes compSnapshots/_postseason_{season} (public): the games late in
+// the season that our own schedule (schedule26) doesn't have — conference
+// title games, bowls, the CFP, the FCS playoffs (week 14+ or postseason) —
+// for the "games watched" pickers (src/utils/postseasonGames.js). Rows:
+// { id, w, t ("p" postseason), d (ISO), h, a, hp, ap, n (neutral) }. Kept
+// current by .github/workflows/sync-film-schedule.yml (daily).
 
 const { FieldValue } = require("firebase-admin/firestore");
 const { getFirestore } = require("./firebaseAdmin");
@@ -20,7 +27,9 @@ const { cfbd } = require("../server/live/cfbdClient");
 
 const args = process.argv.slice(2);
 const at = args.indexOf("--season");
-const season = at >= 0 ? Number(args[at + 1]) : 2026;
+// Default: the season being played (Aug–Dec), or just finished (Jan–Jul: bowls, CFP).
+const now = new Date();
+const season = at >= 0 ? Number(args[at + 1]) : (now.getUTCMonth() >= 7 ? now.getUTCFullYear() : now.getUTCFullYear() - 1);
 const write = args.includes("--write");
 if (!season || season < 2000) { console.error("Bad --season"); process.exit(1); }
 
@@ -57,5 +66,10 @@ const TBD = (t) => !t || /^tbd$|to be determined/i.test(String(t).trim());
   if (!write) { console.log("Report only — pass --write to save."); process.exit(0); }
   await ref.set({ version: 1, season: String(season), games, builtAt: FieldValue.serverTimestamp() });
   console.log(`Saved compSnapshots/_filmSchedule_${season}.`);
+  const ours = new Set((await getFirestore().collection("schedule26").select("CFBDGameId").get()).docs.map((d) => Number(d.data().CFBDGameId)).filter(Boolean));
+  const late = games.filter((g) => (g.type === "postseason" || g.week >= 14) && !ours.has(Number(g.id)))
+    .map((g) => ({ id: g.id, w: g.week, t: g.type === "postseason" ? "p" : "r", d: g.date, h: g.home, a: g.away, hp: g.hp, ap: g.ap, n: g.neutral }));
+  await getFirestore().collection("compSnapshots").doc(`_postseason_${season}`).set({ season: String(season), games: late, builtAt: FieldValue.serverTimestamp() });
+  console.log(`Saved compSnapshots/_postseason_${season}: ${late.length} games (${late.filter((g) => g.hp != null).length} final).`);
   process.exit(0);
 })().catch((e) => { console.error(e.message || e); process.exit(1); });

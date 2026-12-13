@@ -9,8 +9,8 @@
 //   Pass pro
 //
 // A play goes in the first line any of its traits is on; plays matching no
-// line go last ("Other"). Only Great / Good / Okay plays go by trait; Bad and
-// Very bad always go to Other, Neutral isn't shown (see groupPlays). Inside a
+// line go last ("Other"). Only Great / Good / Okay plays go by trait; Neutral,
+// then Bad and Very bad, always go to Other (see groupPlays). Inside a
 // group: Great → Good → Okay, then by date. Each group is a YouTube chapter.
 import { LABELS } from "../film/data";
 
@@ -72,12 +72,12 @@ const levelRank = (label) => {
 };
 
 // The levels (user, 2026-12-01): Great → Good → Okay make the video, in their
-// trait groups; Neutral (and no level) isn't shown; every Bad / Very bad play
-// goes to the end, in "Other" — whatever its traits. A good play in no group
-// isn't shown either, so by default Other is ONLY the bad plays (a play moved
-// there by hand still goes).
-const HIDE = new Set(["Neutral", ""]);
-const BAD = new Set(["Bad", "Very bad"]);
+// trait groups. "Other" goes at the end, whatever the play's traits: every
+// Neutral play, then every Bad / Very bad one (user, 2026-12-13). A play with
+// no level, or a good play in no group, isn't shown. Other is a group like the
+// rest: always listed (empty too), plays moved in/out/reordered by hand.
+const HIDE = new Set([""]);
+const TO_OTHER = new Set(["Neutral", "Bad", "Very bad"]);
 export const HIDDEN = "Not shown";
 // Keyed by its traits (a rename keeps its moved plays); a bucket by its name.
 export const groupKey = (g) => (g.traits.length ? `t:${g.traits.join("+")}` : `n:${norm(g.name || g.label)}`);
@@ -97,13 +97,14 @@ export function groupPlays(plays, groups, manual = {}, assign = {}) {
     if (moved) { moved.plays.push(p); return; }
     const lv = p.label || "";
     if (HIDE.has(lv)) { hidden.plays.push(p); return; }
-    if (BAD.has(lv)) { other.plays.push(p); return; }
+    if (TO_OTHER.has(lv)) { other.plays.push(p); return; }
     const ts = (p.traits || []).map(norm);
     const i = groups.findIndex((g) => g.traits.some((t) => ts.includes(t)));
-    // In no group: not shown (user, 2026-12-01: Other is only the bad plays by default).
+    // A good play in no group: not shown (Other is the Neutral + bad plays by default).
     (i >= 0 ? out[i] : hidden).plays.push(p);
   });
-  const all = [...out, other, hidden].filter((g) => g.plays.length);
+  // Other stays even when empty — somewhere to drop plays.
+  const all = [...out, other, hidden].filter((g) => g === other || g.plays.length);
   all.forEach((g) => {
     const pos = Object.fromEntries((manual[g.key] || []).map((id, i) => [id, i]));
     g.plays.sort((a, b) => (pos[a.id] ?? 1e6) - (pos[b.id] ?? 1e6)

@@ -28,6 +28,7 @@
 //   wash is only ever a VERSION: the play itself (in / out, full frame) stays the source of truth.
 import { addDoc, arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, increment, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { db } from "../../firebase";
+import { cfbdIdsIn, relinkPlay } from "./relink";
 
 // Labels only — for finding plays later (user, 2026-11-25).
 export const LABELS = ["Great", "Good", "Okay", "Neutral", "Bad", "Very bad"];
@@ -80,10 +81,19 @@ export async function listGames() {
 // so the Players search finds anyone tagged (a CFBD-only player, a class
 // outside the site's search list), not just the board's 2027–29 classes. ──
 const INDEX = doc(GAMES, "_players");
+let indexRead = null;
+const readIndex = () => {
+  indexRead = indexRead || getDoc(INDEX).then((d) => (d.exists() ? d.data() : {})).catch(() => ({}));
+  return indexRead.finally(() => setTimeout(() => { indexRead = null; }, 2000));
+};
 export async function filmPeople() {
-  const d = await getDoc(INDEX).catch(() => null);
-  return d?.exists() ? Object.values(d.data().players || {}) : [];
+  const d = await readIndex();
+  const moved = d.aliases || {};
+  return Object.values(d.players || {}).filter((p) => !moved[p.key]);
 }
+// Old keys → the We-Draft key they moved to ({ "cfbd_123": "wd_abc" }) — so a
+// pick saved in this browser under an old key isn't a second person.
+export const filmAliases = () => readIndex().then((d) => d.aliases || {});
 export const indexPeople = (people) => (people.length
   ? setDoc(INDEX, { players: Object.fromEntries(people.map((p) => [personKey(p), person(p)])) }, { merge: true }).catch(() => {})
   : Promise.resolve());
@@ -97,11 +107,75 @@ export async function addGames(games) {
   }
 }
 
+// ── One key a man (user, 2026-12-13) ──
+// Tagged before he was on We-Draft.com → "cfbd_<id>"; linked since (by the CFB
+// Universe add or a sync's name match) → his tags belong under "wd_<id>".
+// Every read of plays heals: an old key whose CFBD row is now linked is moved
+// onto the We-Draft key (utils/film/relink.js), in Firestore too, so he's one
+// person everywhere — Film Manager, studios, Progress — however he got linked.
+const linkCache = {}; // cfbd id → Promise<wd id | null>
+const linkedWd = (cfbdId) => {
+  if (!(cfbdId in linkCache)) {
+    linkCache[cfbdId] = getDoc(doc(db, "cfbdPlayers", String(cfbdId))).then((s) => (s.exists() && s.data().wedraftPlayerId) || null).catch(() => null);
+  }
+  return linkCache[cfbdId];
+};
+// Old key → new in the people index and the games' focus lists.
+async function relinkIndex(moves, gameIds) {
+  if (!moves.length) return;
+  const people = Object.fromEntries(moves.map((m) => [m.from, deleteField()]));
+  moves.forEach((m) => { people[m.to.key] = person(m.to); });
+  await setDoc(INDEX, { players: people, aliases: Object.fromEntries(moves.map((m) => [m.from, m.to.key])) }, { merge: true }).catch(() => {});
+  const from = new Map(moves.map((m) => [m.from, m.to]));
+  const games = await gamesByIds(gameIds);
+  await Promise.all(games.filter((g) => (g.focus || []).some((p) => from.has(p.key))).map((g) => {
+    const seen = new Set();
+    const focus = g.focus.map((p) => (from.has(p.key) ? person(from.get(p.key)) : p)).filter((p) => (seen.has(p.key) ? false : seen.add(p.key)));
+    return updateDoc(doc(GAMES, g.id), { focus }).catch(() => {});
+  }));
+}
+// Plays → the same plays with any now-linked old keys moved (and saved).
+export async function healPlays(plays) {
+  const ids = cfbdIdsIn(plays);
+  if (!ids.length) return plays;
+  const wd = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await linkedWd(id)])));
+  if (!Object.values(wd).some(Boolean)) return plays;
+  const moves = new Map();
+  const out = await Promise.all(plays.map(async (p) => {
+    let cur = p;
+    Object.keys(p.players || {}).concat(p.playerIds || []).filter((k) => k.startsWith("cfbd_") && wd[k.slice(5)]).forEach((k) => {
+      const old = cur.players?.[k] || {};
+      const to = { key: `wd_${wd[k.slice(5)]}`, wd: wd[k.slice(5)], cfbd: k.slice(5), name: old.name || "", pos: old.pos || "", team: old.team || "" };
+      const next = relinkPlay(cur, k, to);
+      if (next) { cur = { ...cur, ...next }; moves.set(k, to); }
+    });
+    if (cur === p) return p;
+    await updateDoc(doc(PLAYS, p.id), { players: cur.players, playerIds: cur.playerIds, updatedAt: serverTimestamp() }).catch(() => {});
+    return cur;
+  }));
+  await relinkIndex([...moves].map(([from, to]) => ({ from, to })), out.filter((p, i) => p !== plays[i]).map((p) => p.gameId));
+  return out;
+}
+// Right when he's linked (components/CfbUniverseSearch.js): his old film moves over.
+export async function relinkFilmPerson(cfbdId, wdId) {
+  if (!cfbdId || !wdId) return 0;
+  linkCache[cfbdId] = Promise.resolve(wdId);
+  const snap = await getDocs(query(PLAYS, where("playerIds", "array-contains", `cfbd_${cfbdId}`)));
+  const plays = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  if (!plays.length) {
+    // No plays, maybe still in the index / a focus list.
+    await setDoc(INDEX, { players: { [`cfbd_${cfbdId}`]: deleteField() }, aliases: { [`cfbd_${cfbdId}`]: `wd_${wdId}` } }, { merge: true }).catch(() => {});
+    return 0;
+  }
+  await healPlays(plays);
+  return plays.length;
+}
+
 // ── Plays ──
 const withId = (d) => ({ id: d.id, ...d.data() });
 export async function playsForGame(gameId) {
   const snap = await getDocs(query(PLAYS, where("gameId", "==", gameId)));
-  return snap.docs.map(withId).sort((a, b) => a.in - b.in);
+  return (await healPlays(snap.docs.map(withId))).sort((a, b) => a.in - b.in);
 }
 // Some games by id (a player's plays' games — a few reads, not the whole library).
 export async function gamesByIds(ids) {
@@ -114,16 +188,30 @@ export async function playsForGames(ids) {
     const snap = await getDocs(query(PLAYS, where("gameId", "in", ids.slice(i, i + 30)))); // eslint-disable-line no-await-in-loop
     out.push(...snap.docs.map(withId));
   }
-  return out;
+  return healPlays(out);
 }
 // Every play (the Progress tab's totals — one read a play).
 export async function allPlays() {
   const snap = await getDocs(PLAYS);
-  return snap.docs.map(withId);
+  return healPlays(snap.docs.map(withId));
 }
+// His plays. A We-Draft player's also takes in any still under his CFBD key
+// (tagged before he was added) and moves them over.
 export async function playsForPlayer(key) {
+  // An old key (a recent pick saved in this browser) for a man linked since → his We-Draft key.
+  if (key.startsWith("cfbd_")) { const wd = await linkedWd(key.slice(5)); if (wd) key = `wd_${wd}`; }
   const snap = await getDocs(query(PLAYS, where("playerIds", "array-contains", key)));
-  return snap.docs.map(withId).sort((a, b) => String(a.gameId).localeCompare(String(b.gameId)) || a.in - b.in);
+  let plays = snap.docs.map(withId);
+  if (key.startsWith("wd_")) {
+    const links = await getDocs(query(collection(db, "cfbdPlayers"), where("wedraftPlayerId", "==", key.slice(3)))).catch(() => null);
+    for (const c of links?.docs || []) {
+      linkCache[c.id] = Promise.resolve(key.slice(3));
+      const old = await getDocs(query(PLAYS, where("playerIds", "array-contains", `cfbd_${c.id}`))); // eslint-disable-line no-await-in-loop
+      const have = new Set(plays.map((p) => p.id));
+      plays = plays.concat(old.docs.map(withId).filter((p) => !have.has(p.id)));
+    }
+  }
+  return (await healPlays(plays)).sort((a, b) => String(a.gameId).localeCompare(String(b.gameId)) || a.in - b.in);
 }
 export async function getPlay(id) {
   const d = await getDoc(doc(PLAYS, id));

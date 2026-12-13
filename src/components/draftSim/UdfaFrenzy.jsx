@@ -14,7 +14,7 @@
 // user's UDFA class for the results (UdfaClassCard).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { needFor, needName, SIM_POSITIONS, SPECIALISTS } from "../../utils/draftSim/engine";
-import { initUdfa, tickUdfa, userBid, finishUdfa, bidBlock, bidAmount, budgetLeft, decideIn, udfaSummary, warRoomTargets, udfaClass, biggestDeals, money, BIDS, UDFA_BUDGET, UDFA_TICK_MS, QUIET_MS, MAX_SIGNINGS } from "../../utils/draftSim/udfa";
+import { initUdfa, tickUdfa, userBid, finishUdfa, bidBlock, bidAmount, budgetLeft, decideIn, udfaSummary, warRoomTargets, udfaClass, biggestDeals, money, worthOf, setAutoBid, clearAutoBid, autoBlock, autoHeld, BIDS, AUTO_STEP, UDFA_BUDGET, UDFA_TICK_MS, QUIET_MS, MAX_SIGNINGS } from "../../utils/draftSim/udfa";
 import { NFL_TEAM_ABBRS } from "../../utils/coachHistory";
 import { textOn } from "../../utils/teamColors";
 import { ProspectCardProvider, PlayerLink } from "./ProspectCard";
@@ -57,14 +57,21 @@ export default function UdfaFrenzy(props) {
   );
 }
 
-function Frenzy({ sim, data, seed, isMobile, onDone }) {
+// No team of their own (user, 2026-12-13: "7 + UDFA" for a whole-league
+// sim): they watch — no budget, buttons, Board or War Room. onRan: the
+// frenzy reached 0:00 (Admin → Sim Stats counts it).
+function Frenzy({ sim, data, seed, isMobile, onDone, onRan }) {
   const userTeams = sim.userTeams;
+  const watching = !userTeams.length;
   const [u, setU] = useState(() => initUdfa(sim, { teams: NFL_TEAM_ABBRS, userTeams, seed: (seed | 0) + 17 }));
   const [running, setRunning] = useState(false);
   const [team, setTeam] = useState(userTeams[0]);
   // The user's Board: the players they've starred (ids), BOARD_MAX at most.
   const [stars, setStars] = useState(() => new Set());
+  // A player they're leading on (or auto-bidding for) stays on the Board (user, 2026-12-13).
+  const starLocked = (id) => u.players[id]?.status === "open" && (u.players[id].leader === team || !!u.auto?.[team]?.[id]);
   const toggleStar = (id) => setStars((prev) => {
+    if (prev.has(id) && starLocked(id)) return prev;
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else if (next.size < BOARD_MAX) next.add(id);
     return next;
@@ -72,7 +79,7 @@ function Frenzy({ sim, data, seed, isMobile, onDone }) {
   // The console's list and the phone's tab live up here, so nothing a tab
   // switch remounts can reset them. The clock starting opens their Board
   // (once — never again after that).
-  const [view, setView] = useState("warroom");
+  const [view, setView] = useState(watching ? "open" : "warroom");
   const [mobileTab, setMobileTab] = useState("board");
   const opened = useRef(false);
   const start = () => {
@@ -90,16 +97,24 @@ function Frenzy({ sim, data, seed, isMobile, onDone }) {
     setU((x) => userBid(x, team, id, kind));
     setStars((prev) => (prev.has(id) || prev.size >= BOARD_MAX ? prev : new Set([...prev, id])));
   };
+  // Auto-bid (desktop): max in dollars; it goes on their Board too.
+  const auto = (id, max) => {
+    setU((x) => setAutoBid(x, team, id, max));
+    setStars((prev) => (prev.has(id) || prev.size >= BOARD_MAX ? prev : new Set([...prev, id])));
+  };
+  const unAuto = (id) => setU((x) => clearAutoBid(x, team, id));
   const simToEnd = () => { setRunning(true); opened.current = true; setU((x) => finishUdfa(x)); };
+  const ran = useRef(false);
+  useEffect(() => { if (u.done && !ran.current) { ran.current = true; onRan?.(); } }, [u.done]); // eslint-disable-line react-hooks/exhaustive-deps
   const finish = () => onDone(udfaSummary(u));
   // Every team's signings so far, for the Roster tab.
   const classes = useMemo(() => Object.fromEntries(u.teams.map((t) => [t, udfaClass(u, t)])), [u.signed]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const stage = <FrenzyStage u={u} stars={stars} data={data} team={team} setTeam={setTeam} userTeams={userTeams} running={running} isMobile={isMobile}
+  const stage = <FrenzyStage u={u} stars={stars} data={data} team={team} setTeam={setTeam} userTeams={userTeams} watching={watching} running={running} isMobile={isMobile}
     onStart={start} onSimToEnd={simToEnd} onFinish={finish} />;
   const board = u.done
-    ? <EndView u={u} sim={sim} data={data} team={team} isMobile={isMobile} classes={classes} />
-    : <BidBoard u={u} sim={sim} data={data} team={team} isMobile={isMobile} onBid={bid} stars={stars} onStar={toggleStar} view={view} setView={setView} classes={classes} />;
+    ? <EndView u={u} sim={sim} data={data} team={team} watching={watching} isMobile={isMobile} classes={classes} />
+    : <BidBoard u={u} sim={sim} data={data} team={team} watching={watching} isMobile={isMobile} onBid={bid} onAuto={auto} onUnAuto={unAuto} stars={stars} onStar={toggleStar} view={view} setView={setView} classes={classes} />;
   const desk = <Desk u={u} sim={sim} data={data} userTeams={userTeams} isMobile={isMobile} />;
   if (isMobile) {
     return (
@@ -147,7 +162,8 @@ function ListTabs({ tabs, active, onChange, isMobile }) {
 }
 
 // ── The stage (still): the clock | the user's board | the user's money ──
-function FrenzyStage({ u, stars, data, team, setTeam, userTeams, running, isMobile, onStart, onSimToEnd, onFinish }) {
+function FrenzyStage({ u, stars, data, team, setTeam, userTeams, watching, running, isMobile, onStart, onSimToEnd, onFinish }) {
+  if (watching) return <WatchStage u={u} running={running} isMobile={isMobile} onStart={onStart} onSimToEnd={onSimToEnd} onFinish={onFinish} />;
   const b = brandOf(data, team);
   const c1 = b.Color1 || "#0d2f5c";
   const left = u.clock - u.t;
@@ -157,7 +173,7 @@ function FrenzyStage({ u, stars, data, team, setTeam, userTeams, running, isMobi
   return (
     <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, flexShrink: 0, background: `linear-gradient(115deg, #0a1324 0%, #0a1324 46%, ${c1} 120%)`, color: "#fff", border: "1px solid #1f2b42" }}>
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "repeating-linear-gradient(115deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 22px)", pointerEvents: "none" }} />
-      <div style={{ position: "relative", display: "grid", gridTemplateColumns: isMobile ? "auto minmax(0, 1fr)" : "200px minmax(0, 1fr) 230px", alignItems: "stretch" }}>
+      <div style={{ position: "relative", display: "grid", gridTemplateColumns: isMobile ? "auto minmax(0, 1fr)" : "180px minmax(0, 1fr) minmax(360px, 420px)", alignItems: "stretch" }}>
         {/* The clock. */}
         <div style={{ padding: isMobile ? "10px 12px" : "18px 20px", borderRight: "1px solid rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", justifyContent: "center" }}>
           <div style={{ color: GOLD, fontSize: isMobile ? 10 : 12, fontWeight: 900, letterSpacing: "0.18em" }}>UDFA FRENZY</div>
@@ -176,16 +192,9 @@ function FrenzyStage({ u, stars, data, team, setTeam, userTeams, running, isMobi
                 : <MyBoard u={u} stars={stars} team={team} isMobile={false} />}
           </div>
         )}
-        {/* The user's money. */}
-        <div style={{ padding: isMobile ? "10px 12px" : "16px 18px", borderLeft: isMobile ? "none" : "1px solid rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", justifyContent: "center", gap: 6, minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Logo brand={b} team={team} size={isMobile ? 36 : 52} />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.14em", color: "#c9d4e5" }}>BUDGET LEFT</div>
-              <div style={{ fontSize: isMobile ? 24 : 30, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{money(budgetLeft(u, team))}</div>
-              <div style={{ fontSize: 11, color: "#8b9bb4", fontFamily: BODY, fontWeight: 700 }}>of {money(UDFA_BUDGET)} · {mySigned.length} signed</div>
-            </div>
-          </div>
+        {/* The user's money — the biggest thing on the stage (user, 2026-12-13). */}
+        <div style={{ padding: isMobile ? "10px 12px" : "14px 18px", borderLeft: isMobile ? "none" : "1px solid rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", justifyContent: "center", gap: 6, minWidth: 0 }}>
+          <BudgetMeter u={u} team={team} b={b} isMobile={isMobile} />
           {userTeams.length > 1 && (
             <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
               {userTeams.map((t) => (
@@ -218,6 +227,64 @@ function FrenzyStage({ u, stars, data, team, setTeam, userTeams, running, isMobi
   );
 }
 
+// The stage with no team of their own: the clock and the league's numbers.
+function WatchStage({ u, running, isMobile, onStart, onSimToEnd, onFinish }) {
+  const left = u.clock - u.t;
+  const late = running && !u.done && left <= 30000;
+  const all = u.pool.map((id) => u.players[id]);
+  const open = all.filter((pl) => pl.status === "open");
+  const signed = all.filter((pl) => pl.status === "signed");
+  const spent = signed.reduce((n, pl) => n + pl.top, 0);
+  const top = signed.reduce((m, pl) => Math.max(m, pl.top), 0);
+  const btn = { border: "none", borderRadius: 999, padding: isMobile ? "8px 14px" : "10px 18px", cursor: "pointer", fontFamily: "inherit", fontWeight: 900, fontSize: isMobile ? 12 : 13, letterSpacing: "0.08em" };
+  const tiles = [
+    ["ON THE BOARD", `${open.length}`, "unsigned", GOLD],
+    ["LIVE OFFERS", `${open.filter((pl) => pl.leader).length}`, "players with one", BLUE],
+    ["SIGNED", `${signed.length}`, money(spent), GREEN],
+    ["BIGGEST DEAL", top ? money(top) : "—", "so far", "#fff"],
+  ];
+  return (
+    <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, flexShrink: 0, background: "linear-gradient(115deg, #0a1324 0%, #0a1324 46%, #0d2f5c 120%)", color: "#fff", border: "1px solid #1f2b42" }}>
+      <div style={{ position: "relative", display: "grid", gridTemplateColumns: isMobile ? "1fr" : "200px minmax(0, 1fr)", alignItems: "stretch" }}>
+        <div style={{ padding: isMobile ? "10px 12px" : "18px 20px", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.08)" }}>
+          <div style={{ color: GOLD, fontSize: isMobile ? 10 : 12, fontWeight: 900, letterSpacing: "0.18em" }}>UDFA FRENZY · LEAGUE</div>
+          <div style={{ fontSize: isMobile ? 38 : 68, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums", color: late ? RED : "#fff" }}>{clockText(left)}</div>
+          <div style={{ color: "#8b9bb4", fontSize: isMobile ? 10 : 12, fontWeight: 800, fontFamily: BODY, marginTop: 2 }}>{u.done ? "Signing period's over" : "32 teams · $1M each"}</div>
+        </div>
+        <div style={{ padding: isMobile ? "8px 12px 12px" : "16px 20px", minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: 10 }}>
+          {!running ? (
+            <>
+              <div style={{ fontSize: isMobile ? 13 : 15, color: "#c9d4e5", fontFamily: BODY, lineHeight: 1.4 }}>Watch all 32 teams spend {money(UDFA_BUDGET)} each on the players nobody drafted — 3:00 on the clock. A player signs once nobody tops his offer for {QUIET_MS / 1000} seconds.</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button onClick={onStart} style={{ ...btn, background: `linear-gradient(90deg, ${GOLD}, #ffcc66)`, color: "#fff" }}>START THE CLOCK →</button>
+                <button onClick={onSimToEnd} style={{ ...btn, background: "rgba(0,0,0,0.35)", color: "#c9d4e5" }}>SKIP IT</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: isMobile ? 6 : 10 }}>
+                {tiles.map(([label, value, sub, color]) => (
+                  <div key={label} style={{ background: "rgba(0,0,0,0.28)", borderRadius: 10, padding: isMobile ? "6px 8px" : "10px 12px", borderTop: `3px solid ${color}` }}>
+                    <div style={{ fontSize: isMobile ? 9 : 10, fontWeight: 900, letterSpacing: "0.14em", color: "#c9d4e5", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div>
+                    <div style={{ fontSize: isMobile ? 18 : 30, fontWeight: 900, lineHeight: 1.05, fontVariantNumeric: "tabular-nums", color }}>{value}</div>
+                    {!isMobile && <div style={{ fontSize: 11, color: "#8b9bb4", fontFamily: BODY, fontWeight: 700, whiteSpace: "nowrap" }}>{sub}</div>}
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                {u.done
+                  ? <button onClick={onFinish} style={{ ...btn, background: `linear-gradient(90deg, ${GOLD}, #ffcc66)`, color: "#fff" }}>SEE THE RESULTS →</button>
+                  : <button onClick={onSimToEnd} style={{ ...btn, padding: "4px 10px", fontSize: 11, border: "1px solid rgba(255,255,255,0.25)", background: "rgba(0,0,0,0.25)", color: "#c9d4e5" }}>SIM TO THE END ⏭</button>}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      {!isMobile && <div style={{ position: "absolute", top: 8, right: 8 }}><FullscreenButton /></div>}
+    </div>
+  );
+}
+
 const START_COPY = `Every team has ${money(UDFA_BUDGET)} and 3:00 to sign the players nobody drafted. Check the War Room, star (★) who you're after and make your opening offers now — they go out when the clock starts. A player signs once nobody tops his offer for ${QUIET_MS / 1000} seconds.`;
 
 function StartPanel({ onStart, onSimToEnd, btn }) {
@@ -246,6 +313,54 @@ function EndPanel({ u, team, onFinish, btn }) {
   );
 }
 
+// The budget, as a picture (user, 2026-12-13): what's left, big, over one
+// bar of the $1M split into signed / live bids / auto-bids / left, and a
+// legend with each amount (and how many players).
+function BudgetMeter({ u, team, b, isMobile }) {
+  const open = u.pool.map((id) => u.players[id]).filter((pl) => pl.status === "open");
+  const parts = [
+    { key: "signed", label: "SIGNED", n: (u.signed[team] || []).length, amount: u.spent[team] || 0, color: "#ffffff" },
+    { key: "bids", label: "LIVE BIDS", n: open.filter((pl) => pl.leader === team).length, amount: u.lead[team] || 0, color: GREEN },
+    { key: "auto", label: "AUTO-BIDS", n: Object.keys(u.auto?.[team] || {}).length, amount: autoHeld(u, team), color: GOLD },
+  ];
+  const left = budgetLeft(u, team);
+  const pct = (x) => `${Math.max(0, Math.min(100, (x / UDFA_BUDGET) * 100))}%`;
+  const stripes = "repeating-linear-gradient(135deg, rgba(0,0,0,0.22) 0 4px, transparent 4px 8px)";
+  return (
+    <div style={{ display: "grid", gap: isMobile ? 6 : 9, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 8 : 12 }}>
+        <Logo brand={b} team={team} size={isMobile ? 34 : 54} />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontSize: isMobile ? 9 : 11, fontWeight: 900, letterSpacing: "0.16em", color: "#c9d4e5" }}>BUDGET LEFT</div>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+            <span style={{ fontSize: isMobile ? 26 : 44, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums", color: left < 100000 ? RED : "#fff" }}>{money(left)}</span>
+            <span style={{ fontSize: isMobile ? 10 : 12, color: "#8b9bb4", fontFamily: BODY, fontWeight: 700 }}>of {money(UDFA_BUDGET)}</span>
+          </div>
+        </div>
+      </div>
+      {/* One bar: signed | live bids | auto-bids | left. */}
+      <div role="img" aria-label={`${money(left)} left: ${parts.map((p) => `${money(p.amount)} ${p.label.toLowerCase()}`).join(", ")}`}
+        style={{ display: "flex", height: isMobile ? 10 : 16, borderRadius: 999, overflow: "hidden", background: "rgba(255,255,255,0.1)", boxShadow: "inset 0 1px 3px rgba(0,0,0,0.5)" }}>
+        {parts.map((p) => (
+          <div key={p.key} style={{ width: pct(p.amount), background: p.key === "auto" ? `${stripes}, ${p.color}` : p.color, transition: "width .45s ease", borderRight: p.amount ? "1px solid rgba(0,0,0,0.35)" : "none" }} />
+        ))}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: isMobile ? 4 : 8 }}>
+        {parts.map((p) => (
+          <div key={p.key} style={{ minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: isMobile ? 8 : 10, fontWeight: 900, letterSpacing: "0.1em", color: "#c9d4e5", whiteSpace: "nowrap" }}>
+              <span style={{ width: 8, height: 8, borderRadius: 2, flexShrink: 0, background: p.key === "auto" ? `${stripes}, ${p.color}` : p.color }} />{p.label}
+            </div>
+            <div style={{ fontSize: isMobile ? 13 : 17, fontWeight: 900, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+              {money(p.amount)}<span style={{ fontSize: isMobile ? 9 : 11, color: "#8b9bb4", fontWeight: 800 }}> · {p.n}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // The user's own picture, as numbers in fixed boxes: nothing moves but the counts.
 function MyBoard({ u, stars, team, isMobile }) {
   const open = u.pool.map((id) => u.players[id]).filter((pl) => pl.status === "open");
@@ -259,12 +374,12 @@ function MyBoard({ u, stars, team, isMobile }) {
     ["SIGNED", `${(u.signed[team] || []).length}`, `${money(u.spent[team])}`, "#fff"],
   ];
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: isMobile ? 6 : 10, width: "100%" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: isMobile ? 6 : 8, width: "100%" }}>
       {tiles.map(([label, value, sub, color]) => (
-        <div key={label} style={{ background: "rgba(0,0,0,0.28)", borderRadius: 10, padding: isMobile ? "6px 8px" : "10px 12px", borderTop: `3px solid ${color}` }}>
+        <div key={label} style={{ background: "rgba(0,0,0,0.28)", borderRadius: 10, padding: isMobile ? "6px 8px" : "7px 10px", borderTop: `3px solid ${color}` }}>
           <div style={{ fontSize: isMobile ? 9 : 10, fontWeight: 900, letterSpacing: "0.14em", color: "#c9d4e5" }}>{label}</div>
-          <div style={{ fontSize: isMobile ? 20 : 34, fontWeight: 900, lineHeight: 1.05, fontVariantNumeric: "tabular-nums", color }}>{value}</div>
-          {!isMobile && <div style={{ fontSize: 11, color: "#8b9bb4", fontFamily: BODY, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</div>}
+          <div style={{ fontSize: isMobile ? 20 : 24, fontWeight: 900, lineHeight: 1.05, fontVariantNumeric: "tabular-nums", color }}>{value}</div>
+          {!isMobile && <div style={{ fontSize: 10, color: "#8b9bb4", fontFamily: BODY, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</div>}
         </div>
       ))}
     </div>
@@ -284,29 +399,44 @@ function DecideBar({ u, pl, thin = false }) {
 }
 
 // ── The console: every player, three buttons each ──
-function BidBoard({ u, sim, data, team, isMobile, onBid, stars, onStar, view, setView, classes }) {
+function BidBoard({ u, sim, data, team, watching, isMobile, onBid, onAuto, onUnAuto, stars, onStar, view, setView, classes }) {
   // The staff's board for this team, as it stands (the next ones up as targets sign elsewhere).
-  const targets = useMemo(() => warRoomTargets(u, team), [u, team]);
+  const targets = useMemo(() => (watching ? [] : warRoomTargets(u, team)), [u, team, watching]);
   const plan = useMemo(() => new Map(targets.map((e) => [e.id, e])), [targets]);
   const [pos, setPos] = useState("");
   const [limit, setLimit] = useState(PAGE);
-  useEffect(() => { setLimit(PAGE); }, [view, pos]);
+  // A new tab or position starts at the top of the list (user, 2026-12-13).
+  const scroller = useRef(null);
+  useEffect(() => { setLimit(PAGE); if (scroller.current) scroller.current.scrollTop = 0; }, [view, pos]);
   const players = u.pool.map((id) => u.players[id]);
-  const mineIds = new Set(u.log.filter((e) => e.type === "bid" && e.team === team).map((e) => e.id));
-  const counts = { warroom: targets.length, board: stars.size, open: players.filter((p) => p.status === "open").length, mine: mineIds.size, signed: players.filter((p) => p.status === "signed").length };
-  const inView = (pl) => (view === "warroom" ? plan.has(pl.id) : view === "board" ? stars.has(pl.id) : view === "open" ? pl.status === "open" : view === "mine" ? mineIds.has(pl.id) : pl.status !== "open");
+  const counts = { warroom: targets.length, board: stars.size, open: players.filter((p) => p.status === "open").length, signed: players.filter((p) => p.status === "signed").length };
+  // (No "My Offers" tab — the Board tracks it all; user, 2026-12-13.)
+  const inView = (pl) => (view === "warroom" ? plan.has(pl.id) : view === "board" ? stars.has(pl.id) : view === "open" ? pl.status === "open" : pl.status !== "open");
+  // The Board's order (user, 2026-12-13): players they're bidding on, then
+  // the rest still open, then their signings, then players signed elsewhere
+  // (then any who went unsigned) — each group by board rank.
+  const boardGroup = (pl) => {
+    if (pl.status === "open") return pl.bidders.includes(team) || u.auto?.[team]?.[pl.id] ? 0 : 1;
+    if (pl.status === "signed") return pl.leader === team ? 2 : 3;
+    return 4;
+  };
+  const rankOf = (pl) => sim.byId[pl.id]?.rank ?? 9999;
   const matched = view === "warroom"
     ? targets.map((e) => u.players[e.id]).filter((pl) => !pos || pl.pos === pos)
-    : players.filter((pl) => inView(pl) && (!pos || pl.pos === pos));
+    : view === "board"
+      ? players.filter((pl) => inView(pl) && (!pos || pl.pos === pos)).sort((a, b) => boardGroup(a) - boardGroup(b) || rankOf(a) - rankOf(b))
+      : players.filter((pl) => inView(pl) && (!pos || pl.pos === pos));
   const shown = matched.slice(0, limit);
-  const needs = useMemo(() => Object.fromEntries(u.pool.map((id) => [id, needFor(sim, team, sim.byId[id])?.label || null])), [u.pool, sim, team]);
+  const needs = useMemo(() => (watching ? {} : Object.fromEntries(u.pool.map((id) => [id, needFor(sim, team, sim.byId[id])?.label || null]))), [u.pool, sim, team, watching]);
   const chip = (on) => ({ border: "none", borderRadius: 999, padding: "4px 9px", cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 900, background: on ? "#1f2b42" : "transparent", color: on ? "#fff" : "#8b9bb4" });
-  const full = (u.signed[team] || []).length + players.filter((pl) => pl.status === "open" && pl.leader === team).length >= MAX_SIGNINGS;
+  const full = !watching && (u.signed[team] || []).length + players.filter((pl) => pl.status === "open" && pl.leader === team).length >= MAX_SIGNINGS;
+  const tabs = watching
+    ? [["open", "Available", counts.open], ["signed", "Signed", counts.signed], ["roster", "Roster"]]
+    : [["warroom", "War Room", counts.warroom], ["board", "★ Board", `${counts.board}/${BOARD_MAX}`], ["open", "Available", counts.open], ["signed", "Signed", counts.signed], ["roster", "Roster"]];
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: 6, borderBottom: "1px solid #1f2b42", background: "#0b1322" }}>
-        <ListTabs isMobile={isMobile} active={view} onChange={setView}
-          tabs={[["warroom", "War Room", counts.warroom], ["board", "★ Board", `${counts.board}/${BOARD_MAX}`], ["open", "Available", counts.open], ["mine", "My Offers", counts.mine], ["signed", "Signed", counts.signed], ["roster", "Roster"]]} />
+        <ListTabs isMobile={isMobile} active={view} onChange={setView} tabs={tabs} />
         {view !== "roster" && <div className="wd-sim-scroll" style={{ display: "flex", gap: 2, overflowX: "auto", maxWidth: "100%" }}>
           <button onClick={() => setPos("")} style={chip(!pos)}>ALL</button>
           {POSITIONS.map((p) => <button key={p} onClick={() => setPos(pos === p ? "" : p)} style={chip(pos === p)}>{p}</button>)}
@@ -314,12 +444,12 @@ function BidBoard({ u, sim, data, team, isMobile, onBid, stars, onStar, view, se
       </div>
       {full && <div style={{ padding: "6px 12px", background: "rgba(246,162,29,0.1)", color: GOLD, fontSize: 12, fontWeight: 800, fontFamily: BODY }}>Your class is full: {MAX_SIGNINGS} signed or winning. Lose an offer to make another.</div>}
       {view === "board" && stars.size >= BOARD_MAX && <div style={{ padding: "6px 12px", background: "rgba(246,162,29,0.1)", color: GOLD, fontSize: 12, fontWeight: 800, fontFamily: BODY }}>Your Board is full ({BOARD_MAX}). Take someone off to add another.</div>}
-      <div className="wd-sim-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" }}>
+      <div ref={scroller} className="wd-sim-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" }}>
         {view === "roster" ? <RosterTab s={{ sim, quick: false }} data={data} isMobile={isMobile} udfa={classes} cols={isMobile ? 1 : 3} /> : view === "warroom" ? (
-          <WarRoom u={u} sim={sim} data={data} team={team} targets={targets.filter((e) => !pos || u.players[e.id].pos === pos)} isMobile={isMobile} onBid={onBid} stars={stars} onStar={onStar} needs={needs} />
+          <WarRoom u={u} sim={sim} data={data} team={team} targets={targets.filter((e) => !pos || u.players[e.id].pos === pos)} isMobile={isMobile} onBid={onBid} onAuto={onAuto} onUnAuto={onUnAuto} stars={stars} onStar={onStar} needs={needs} />
         ) : <>
-        {shown.length === 0 && <div style={{ padding: 20, color: "#6f7f99", fontSize: 13, fontFamily: BODY }}>{view === "board" ? "Your Board is empty — tap ★ next to a player to add him here." : view === "mine" ? "No offers made yet." : "Nobody here."}</div>}
-        {shown.map((pl) => <BidRow key={pl.id} u={u} pl={pl} p={sim.byId[pl.id]} data={data} team={team} need={needs[pl.id]} isMobile={isMobile} onBid={onBid} starred={stars.has(pl.id)} onStar={onStar} />)}
+        {shown.length === 0 && <div style={{ padding: 20, color: "#6f7f99", fontSize: 13, fontFamily: BODY }}>{view === "board" ? "Your Board is empty — tap ★ next to a player to add him here." : "Nobody here."}</div>}
+        {shown.map((pl) => <BidRow key={pl.id} u={u} pl={pl} p={sim.byId[pl.id]} data={data} team={team} watching={watching} need={needs[pl.id]} isMobile={isMobile} onBid={onBid} onAuto={onAuto} onUnAuto={onUnAuto} starred={stars.has(pl.id)} onStar={onStar} />)}
         {matched.length > shown.length && (
           <button onClick={() => setLimit((l) => l + PAGE)} style={{ display: "block", width: "100%", border: "none", borderTop: "1px solid #1a2438", padding: "12px 0", background: "transparent", color: GOLD, fontFamily: "inherit", fontWeight: 900, fontSize: 12, letterSpacing: "0.08em", cursor: "pointer" }}>
             SHOW MORE · {matched.length - shown.length} LEFT
@@ -331,17 +461,21 @@ function BidBoard({ u, sim, data, team, isMobile, onBid, stars, onStar, view, se
   );
 }
 
-function BidRow({ u, pl, p, data, team, need, isMobile, onBid, starred, onStar, target = null }) {
-  const mine = pl.leader === team;
-  const outbid = !mine && pl.status === "open" && pl.bidders.includes(team);
+// Every row is the same size whatever the bidding does (user, 2026-12-13):
+// fixed columns, the offer's status line and decision bar always take their
+// room, the buttons are one fixed-height strip.
+function BidRow({ u, pl, p, data, team, watching = false, need, isMobile, onBid, onAuto, onUnAuto, starred, onStar, target = null }) {
+  const mine = !watching && pl.leader === team;
+  const outbid = !watching && !mine && pl.status === "open" && pl.bidders.includes(team);
   const lb = pl.leader ? brandOf(data, pl.leader) : null;
   const signed = pl.status === "signed";
   const accent = mine ? GREEN : outbid ? RED : "transparent";
+  const cols = isMobile ? "minmax(0, 1fr) 104px" : watching ? "34px minmax(0, 1fr) 160px 90px" : "34px minmax(0, 1fr) 150px auto";
   return (
-    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr) auto" : "34px minmax(0, 1fr) 150px 260px", alignItems: "center", gap: isMobile ? "6px 10px" : 12, padding: isMobile ? "9px 10px" : "9px 14px", borderBottom: "1px solid #1a2438", borderLeft: `3px solid ${accent}`, opacity: pl.status === "unsigned" ? 0.5 : 1 }}>
+    <div style={{ display: "grid", gridTemplateColumns: cols, alignItems: "center", gap: isMobile ? "6px 10px" : 12, padding: isMobile ? "9px 10px" : "9px 14px", borderBottom: "1px solid #1a2438", borderLeft: `3px solid ${accent}`, opacity: pl.status === "unsigned" ? 0.5 : 1 }}>
       {!isMobile && <div style={{ color: "#6f7f99", fontWeight: 900, fontSize: 13, textAlign: "right" }}>{p.rank}</div>}
       <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 8 }}>
-        <button onClick={() => onStar(pl.id)} aria-pressed={starred} aria-label={starred ? `Unstar ${nameOf(p)}` : `Star ${nameOf(p)}`} style={{ all: "unset", cursor: "pointer", flexShrink: 0, fontSize: isMobile ? 20 : 22, lineHeight: 1, color: starred ? GOLD : "#3a4a66", padding: "2px 2px" }}>{starred ? "★" : "☆"}</button>
+        {!watching && <button onClick={() => onStar(pl.id)} aria-pressed={starred} aria-label={starred ? `Unstar ${nameOf(p)}` : `Star ${nameOf(p)}`} title={starred && pl.status === "open" && (mine || !!u.auto?.[team]?.[pl.id]) ? "You're in on him — he stays on your Board" : undefined} style={{ all: "unset", cursor: starred && pl.status === "open" && (mine || !!u.auto?.[team]?.[pl.id]) ? "default" : "pointer", flexShrink: 0, fontSize: isMobile ? 20 : 22, lineHeight: 1, color: starred ? GOLD : "#3a4a66", padding: "2px 2px" }}>{starred ? "★" : "☆"}</button>}
         <div style={{ minWidth: 0, flex: 1 }}>
         <PlayerLink p={p} style={{ display: "block", color: "#fff", fontWeight: 900, fontSize: isMobile ? 14 : 15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nameOf(p)}</PlayerLink>
         <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#8b9bb4", fontSize: 11, fontFamily: BODY, fontWeight: 700, minWidth: 0 }}>
@@ -354,23 +488,25 @@ function BidRow({ u, pl, p, data, team, need, isMobile, onBid, starred, onStar, 
       </div>
       {/* The top offer + who has it. */}
       <div style={{ textAlign: isMobile ? "right" : "left", minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: isMobile ? "flex-end" : "flex-start" }}>
-          {pl.leader && <Logo brand={lb} team={pl.leader} size={22} />}
-          <span style={{ color: pl.top ? "#fff" : "#6f7f99", fontWeight: 900, fontSize: 15, fontVariantNumeric: "tabular-nums" }}>{pl.top ? money(pl.top) : "No offers"}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, height: 22, justifyContent: isMobile ? "flex-end" : "flex-start" }}>
+          {pl.leader ? <Logo brand={lb} team={pl.leader} size={22} /> : <span style={{ width: 22, flexShrink: 0 }} />}
+          <span style={{ color: pl.top ? "#fff" : "#6f7f99", fontWeight: 900, fontSize: 15, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{pl.top ? money(pl.top) : "No offers"}</span>
         </div>
-        <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.08em", color: signed ? (mine ? GREEN : "#8b9bb4") : mine ? GREEN : outbid ? RED : "#6f7f99" }}>
+        <div style={{ height: 13, fontSize: 10, fontWeight: 900, letterSpacing: "0.08em", whiteSpace: "nowrap", overflow: "hidden", color: signed ? (mine ? GREEN : "#8b9bb4") : mine ? GREEN : outbid ? RED : "#6f7f99" }}>
           {signed ? `SIGNED · ${pl.leader}` : pl.status === "unsigned" ? "UNSIGNED" : mine ? "YOU LEAD" : outbid ? "OUTBID" : pl.leader ? "LEADER" : ""}
         </div>
-        {pl.status === "open" && <DecideBar u={u} pl={pl} thin />}
+        <div style={{ height: 7 }}>{pl.status === "open" && <DecideBar u={u} pl={pl} thin />}</div>
       </div>
-      {/* The buttons. */}
-      <div style={{ gridColumn: isMobile ? "1 / -1" : "auto" }}><BidButtons u={u} pl={pl} team={team} onBid={onBid} /></div>
+      {/* His worth (watching: the only number), or the buttons. */}
+      {watching
+        ? !isMobile && <Worth pl={pl} />
+        : <div style={{ gridColumn: isMobile ? "1 / -1" : "auto" }}><BidButtons u={u} pl={pl} team={team} onBid={onBid} onAuto={onAuto} onUnAuto={onUnAuto} isMobile={isMobile} /></div>}
     </div>
   );
 }
 
 // ── The War Room: the staff's plan for the user's team ──
-// What a CPU front office would do with this team (udfa.js warRoomTargets):
+// The class the staff would sign, fit to the budget (udfa.js warRoomTargets):
 // the priority targets as big cards with the staff's case for each, then
 // the depth they'd fill needs with — every one with the bid buttons.
 const pickLine = (lines, id) => lines[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % lines.length];
@@ -384,12 +520,13 @@ function staffLine(e, p) {
   return e.need ? `Depth at ${spot}.` : "Our board likes him more than the market does.";
 }
 
-function WarRoom({ u, sim, data, team, targets, isMobile, onBid, stars, onStar, needs }) {
+function WarRoom({ u, sim, data, team, targets, isMobile, onBid, onAuto, onUnAuto, stars, onStar, needs }) {
   const b = brandOf(data, team);
   const c1 = b.Color1 || BLUE;
   const c2 = b.Color2 || GOLD;
   const ink = textOn(c1, c2);
-  const plan = u.plans[team];
+  const signedN = (u.signed[team] || []).length;
+  const cost = targets.reduce((sum, e) => sum + e.ceiling, 0);
   const top = targets.filter((e) => e.tier === "top");
   const depth = targets.filter((e) => e.tier === "depth");
   const spots = [...new Set(depth.map((e) => e.needKey).filter(Boolean))].slice(0, 3).map((k) => needName(k));
@@ -409,22 +546,22 @@ function WarRoom({ u, sim, data, team, targets, isMobile, onBid, stars, onStar, 
             <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.2em", opacity: 0.85 }}>UDFA WAR ROOM</div>
             <div style={{ fontSize: isMobile ? 20 : 28, fontWeight: 900, lineHeight: 1.05, textTransform: "uppercase" }}>The {b.Team || team} staff&apos;s plan</div>
             <div style={{ fontSize: isMobile ? 12 : 13, fontFamily: BODY, fontWeight: 700, marginTop: 4, opacity: 0.92, lineHeight: 1.35 }}>
-              {plan?.goal || 10}-man class: {top.length} priority target{top.length === 1 ? "" : "s"}, then depth{spots.length ? ` at ${spots.join(", ")}` : ""}.
+              {MAX_SIGNINGS}-man class{signedN ? ` (${signedN} signed)` : ""}: {top.length} priority target{top.length === 1 ? "" : "s"}, then depth{spots.length ? ` at ${spots.join(", ")}` : ""} — {money(cost)} at what the staff would pay, inside the budget.
             </div>
           </div>
           {unstarred.length > 0 && stars.size < BOARD_MAX && <button onClick={() => unstarred.forEach((e) => onStar(e.id))} style={{ flexShrink: 0, border: "none", borderRadius: 999, padding: isMobile ? "7px 10px" : "8px 14px", background: "rgba(0,0,0,0.35)", color: "#fff", fontFamily: "inherit", fontWeight: 900, fontSize: 11, letterSpacing: "0.06em", cursor: "pointer" }}>★ ADD ALL TO BOARD</button>}
         </div>
       </div>
       {top.length > 0 && heading("PRIORITY TARGETS", "the bidding wars — go get them")}
-      {top.map((e, i) => <TargetCard key={e.id} e={e} n={i + 1} u={u} p={sim.byId[e.id]} data={data} team={team} c1={c1} isMobile={isMobile} onBid={onBid} starred={stars.has(e.id)} onStar={onStar} />)}
+      {top.map((e, i) => <TargetCard key={e.id} e={e} n={i + 1} u={u} p={sim.byId[e.id]} data={data} team={team} c1={c1} isMobile={isMobile} onBid={onBid} onAuto={onAuto} onUnAuto={onUnAuto} starred={stars.has(e.id)} onStar={onStar} />)}
       {depth.length > 0 && heading("DEPTH", "fill out the class — cheaper, but teams will counter")}
-      {depth.map((e) => <BidRow key={e.id} u={u} pl={u.players[e.id]} p={sim.byId[e.id]} data={data} team={team} need={needs[e.id]} isMobile={isMobile} onBid={onBid} starred={stars.has(e.id)} onStar={onStar} target={e} />)}
+      {depth.map((e) => <BidRow key={e.id} u={u} pl={u.players[e.id]} p={sim.byId[e.id]} data={data} team={team} need={needs[e.id]} isMobile={isMobile} onBid={onBid} onAuto={onAuto} onUnAuto={onUnAuto} starred={stars.has(e.id)} onStar={onStar} target={e} />)}
       {!targets.length && <div style={{ padding: 20, color: "#6f7f99", fontSize: 13, fontFamily: BODY }}>The staff&apos;s board is empty — every target&apos;s signed.</div>}
     </div>
   );
 }
 
-function TargetCard({ e, n, u, p, data, team, c1, isMobile, onBid, starred, onStar }) {
+function TargetCard({ e, n, u, p, data, team, c1, isMobile, onBid, onAuto, onUnAuto, starred, onStar }) {
   const pl = u.players[e.id];
   const headshot = useHeadshot(e.id);
   const lb = pl.leader ? brandOf(data, pl.leader) : null;
@@ -460,7 +597,7 @@ function TargetCard({ e, n, u, p, data, team, c1, isMobile, onBid, starred, onSt
         </div>
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <button onClick={() => onStar(e.id)} aria-pressed={starred} aria-label={starred ? `Take ${nameOf(p)} off your Board` : `Add ${nameOf(p)} to your Board`} style={{ all: "unset", cursor: "pointer", fontSize: 20, lineHeight: 1, color: starred ? GOLD : "#3a4a66" }}>{starred ? "★" : "☆"}</button>
+            <button onClick={() => onStar(e.id)} aria-pressed={starred} aria-label={starred ? `Take ${nameOf(p)} off your Board` : `Add ${nameOf(p)} to your Board`} title={starred && pl.status === "open" && (pl.leader === team || !!u.auto?.[team]?.[e.id]) ? "You're in on him — he stays on your Board" : undefined} style={{ all: "unset", cursor: starred && pl.status === "open" && (pl.leader === team || !!u.auto?.[team]?.[e.id]) ? "default" : "pointer", fontSize: 20, lineHeight: 1, color: starred ? GOLD : "#3a4a66" }}>{starred ? "★" : "☆"}</button>
             <PlayerLink p={p} style={{ display: "block", color: "#fff", fontWeight: 900, fontSize: isMobile ? 16 : 19, textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nameOf(p)}</PlayerLink>
           </div>
           <div style={{ color: "#c9d4e5", fontSize: 11, fontFamily: BODY, fontWeight: 700 }}>{p.Position} · {p.School} · No. {p.rank} on the board{e.need ? ` · ${e.need}` : ""}</div>
@@ -469,36 +606,97 @@ function TargetCard({ e, n, u, p, data, team, c1, isMobile, onBid, starred, onSt
         {!isMobile && price}
       </div>
       {isMobile && <div style={{ padding: "0 10px 8px" }}>{price}</div>}
-      <div style={{ padding: isMobile ? "0 10px 10px" : "0 14px 12px" }}><BidButtons u={u} pl={pl} team={team} onBid={onBid} /></div>
+      <div style={{ padding: isMobile ? "0 10px 10px" : "0 14px 12px" }}><BidButtons u={u} pl={pl} team={team} onBid={onBid} onAuto={onAuto} onUnAuto={onUnAuto} isMobile={isMobile} /></div>
     </div>
   );
 }
 
-// The three buttons (or "your offer leads").
-function BidButtons({ u, pl, team, onBid }) {
-  if (pl.status !== "open") return null;
-  if (pl.leader === team) return <div style={{ textAlign: "center", border: `1px solid ${GREEN}`, borderRadius: 8, padding: "7px 0", color: GREEN, fontWeight: 900, fontSize: 12, letterSpacing: "0.08em" }}>YOUR OFFER LEADS</div>;
+// One height for every cell in the strip, so nothing in a row moves.
+const STRIP_H = 38;
+const cellBox = { height: STRIP_H, boxSizing: "border-box", borderRadius: 8, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.1, minWidth: 0 };
+
+// His worth (user, 2026-12-13): a guide only — the CPU never looks at it.
+function Worth({ pl }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 5 }}>
-      {KINDS.map((k) => {
-        // Before the clock too: the offer goes out when it starts.
-        const block = bidBlock(u, team, pl.id, k);
-        const look = KIND_LOOK[k];
-        return (
-          <button key={k} onClick={() => onBid(pl.id, k)} disabled={!!block} title={block === "budget" ? "Not enough budget left" : undefined}
-            style={{ border: "none", borderRadius: 8, padding: "5px 0", cursor: block ? "not-allowed" : "pointer", fontFamily: "inherit", background: look.bg, color: look.fg, opacity: block ? 0.35 : 1, lineHeight: 1.1 }}>
-            <div style={{ fontSize: 9, fontWeight: 900, letterSpacing: "0.1em", opacity: 0.85 }}>{BIDS[k].label.replace("Bid ", "").toUpperCase()}</div>
-            <div style={{ fontSize: 13, fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>{money(bidAmount(pl, k))}</div>
-          </button>
-        );
-      })}
+    <div title="What he's worth on the market — a guide only. Go under it or over it; the other teams don't use it." style={{ ...cellBox, border: "1px dashed #3a4a66", color: "#c9d4e5" }}>
+      <div style={{ fontSize: 9, fontWeight: 900, letterSpacing: "0.1em", color: "#8b9bb4" }}>WORTH</div>
+      <div style={{ fontSize: 13, fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>~{money(worthOf(pl))}</div>
+    </div>
+  );
+}
+
+const AUTO_HELP = `Auto-bid: type the most you'll pay for him (in thousands — 200 = $200K) and set it. Whenever another team tops your offer, you automatically bid ${money(AUTO_STEP)} over the top offer, until your max. Your whole max comes out of your budget while the auto-bid is live; when he signs, whatever you didn't use comes back. Lose him past your max and it all comes back.`;
+
+// Auto-bid (desktop only — user, 2026-12-13): a max, or the live one with a ✕.
+function AutoBid({ u, pl, team, onAuto, onUnAuto }) {
+  const live = u.auto?.[team]?.[pl.id];
+  const [text, setText] = useState("");
+  const n = Number(text.replace(/[^0-9.]/g, ""));
+  const max = !text ? 0 : n < 5000 ? Math.round(n) * 1000 : Math.round(n / 1000) * 1000;
+  const block = text ? autoBlock(u, team, pl.id, max) : "empty";
+  const why = { min: `At least ${money(BIDS.low.open)}`, low: "Has to beat the top offer", budget: "Not enough budget left for that max", full: "Your class is full", closed: "Bidding's closed" }[block];
+  // The header across the top, ⓘ beside it (user, 2026-12-13); the max (or the live one) under it.
+  const header = (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4, width: "100%", fontSize: 9, fontWeight: 900, letterSpacing: "0.1em", color: live ? GOLD : "#8b9bb4" }}>
+      AUTO-BID
+      <span title={AUTO_HELP} aria-label={AUTO_HELP} style={{ cursor: "help", fontSize: 11, lineHeight: 1 }}>ⓘ</span>
+    </div>
+  );
+  const set = () => { if (!block) { onAuto(pl.id, max); setText(""); } };
+  return (
+    <div style={{ ...cellBox, gap: 2, padding: "2px 6px", border: `1px solid ${live ? GOLD : "#24324d"}`, background: "#0b1322" }}>
+      {header}
+      {live ? (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 20 }}>
+          <span style={{ fontSize: 13, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: "#fff" }}>up to {money(live)}</span>
+          <button onClick={() => onUnAuto(pl.id)} title="Stop the auto-bid" aria-label="Stop the auto-bid" style={{ all: "unset", cursor: "pointer", color: "#c9d4e5", fontSize: 12, fontWeight: 900 }}>✕</button>
+        </div>
+      ) : (
+        <div style={{ display: "flex", alignItems: "center", gap: 4, height: 20, width: "100%" }}>
+          <input value={text} onChange={(e) => setText(e.target.value.replace(/[^0-9.]/g, "").slice(0, 7))} onKeyDown={(e) => { if (e.key === "Enter") set(); }}
+            inputMode="numeric" placeholder="max" aria-label="Auto-bid max, in thousands" title={why || "Your max, in thousands (200 = $200K)"}
+            style={{ flex: 1, minWidth: 0, height: 20, boxSizing: "border-box", border: `1px solid ${text && block ? RED : "#3a4a66"}`, borderRadius: 5, background: "#060b16", color: "#fff", fontFamily: "inherit", fontWeight: 900, fontSize: 12, padding: "0 5px" }} />
+          <button onClick={set} disabled={!!block} title={why} style={{ height: 20, border: "none", borderRadius: 5, padding: "0 8px", fontFamily: "inherit", fontWeight: 900, fontSize: 10, letterSpacing: "0.06em", background: block ? "#1a2438" : GOLD, color: block ? "#6f7f99" : "#111", cursor: block ? "not-allowed" : "pointer" }}>SET</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Worth | Low · Medium · High (or "your offer leads") | auto-bid (desktop).
+// The same strip in every row, open or not — so a row never changes size.
+function BidButtons({ u, pl, team, onBid, onAuto, onUnAuto, isMobile }) {
+  const open = pl.status === "open";
+  const cols = isMobile ? "64px repeat(3, minmax(0, 1fr))" : "72px repeat(3, 76px) 178px";
+  const leads = pl.leader === team;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: cols, gap: 5, height: STRIP_H, visibility: open ? "visible" : "hidden" }}>
+      <Worth pl={pl} />
+      {leads
+        ? <div style={{ ...cellBox, gridColumn: "span 3", border: `1px solid ${GREEN}`, color: GREEN, fontWeight: 900, fontSize: 12, letterSpacing: "0.08em" }}>YOUR OFFER LEADS</div>
+        : KINDS.map((k) => {
+          // Before the clock too: the offer goes out when it starts.
+          const block = open ? bidBlock(u, team, pl.id, k) : "closed";
+          const look = KIND_LOOK[k];
+          return (
+            <button key={k} onClick={() => onBid(pl.id, k)} disabled={!!block} title={block === "budget" ? "Not enough budget left" : undefined}
+              style={{ ...cellBox, border: "none", padding: 0, cursor: block ? "not-allowed" : "pointer", fontFamily: "inherit", background: look.bg, color: look.fg, opacity: block ? 0.35 : 1 }}>
+              <div style={{ fontSize: 9, fontWeight: 900, letterSpacing: "0.1em", opacity: 0.85 }}>{BIDS[k].label.replace("Bid ", "").toUpperCase()}</div>
+              <div style={{ fontSize: 13, fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>{money(bidAmount(pl, k))}</div>
+            </button>
+          );
+        })}
+      {!isMobile && (open ? <AutoBid u={u} pl={pl} team={team} onAuto={onAuto} onUnAuto={onUnAuto} /> : <div />)}
     </div>
   );
 }
 
 // ── 0:00: the user's class, the league's biggest deals, the rosters ──
-function EndView({ u, sim, data, team, isMobile, classes }) {
-  const [tab, setTab] = useState("mine");
+function EndView({ u, sim, data, team, watching, isMobile, classes }) {
+  const [tab, setTab] = useState(watching ? "deals" : "mine");
+  // A new tab starts at the top (user, 2026-12-13).
+  const scroller = useRef(null);
+  useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [tab]);
   const mine = udfaClass(u, team);
   const deals = useMemo(() => biggestDeals(u, 25), [u]);
   const b = brandOf(data, team);
@@ -515,9 +713,9 @@ function EndView({ u, sim, data, team, isMobile, classes }) {
   return (
     <>
       <div style={{ padding: 6, borderBottom: "1px solid #1f2b42", background: "#0b1322" }}>
-        <ListTabs isMobile={isMobile} active={tab} onChange={setTab} tabs={[["mine", `${b.Team || team} Signings`, mine.length], ["deals", "Biggest Contracts"], ["roster", "Roster"]]} />
+        <ListTabs isMobile={isMobile} active={tab} onChange={setTab} tabs={[...(watching ? [] : [["mine", `${b.Team || team} Signings`, mine.length]]), ["deals", "UDFA Wrap-Up"], ["roster", "Roster"]]} />
       </div>
-      <div className="wd-sim-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" }}>
+      <div ref={scroller} className="wd-sim-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" }}>
         {tab === "roster" && <RosterTab s={{ sim, quick: false }} data={data} isMobile={isMobile} udfa={classes} cols={isMobile ? 1 : 3} />}
         {tab === "mine" && (
           <>
@@ -552,7 +750,7 @@ function EndView({ u, sim, data, team, isMobile, classes }) {
               <Logo brand={db} team={d.team} size={26} />
             </span>
           ), p, (
-            <div style={{ textAlign: "right", flexShrink: 0 }}>
+            <div style={{ textAlign: "right", flexShrink: 0, width: 92 }}>
               <div style={{ color: "#fff", fontWeight: 900, fontSize: 15, fontVariantNumeric: "tabular-nums" }}>{money(d.amount)}</div>
               <div style={{ color: "#6f7f99", fontSize: 10, fontWeight: 900 }}>{d.bidders} TEAM{d.bidders === 1 ? "" : "S"} BID</div>
             </div>
@@ -588,9 +786,10 @@ function SigningCard({ n, p, pl, amount, team, data, isMobile }) {
         <PlayerLink p={p} style={{ display: "block", color: ink, fontWeight: 900, fontSize: isMobile ? 16 : 20, lineHeight: 1.05, textTransform: "uppercase", ...(isMobile ? { overflowWrap: "anywhere" } : { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }) }}>{nameOf(p)}</PlayerLink>
         <div style={{ fontSize: 11, fontFamily: BODY, fontWeight: 700, opacity: 0.85, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.Position} · {p.School}{isMobile ? ` · #${p.rank}` : ` · No. ${p.rank} on the board`}</div>
       </div>
-      <div style={{ position: "relative", flexShrink: 0, padding: isMobile ? "8px 10px" : "10px 16px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "flex-end", background: "rgba(0,0,0,0.25)" }}>
+      {/* One width on every card (user, 2026-12-13: the edge moved with the number). */}
+      <div style={{ position: "relative", flexShrink: 0, width: isMobile ? 96 : 128, boxSizing: "border-box", padding: isMobile ? "8px 10px" : "10px 16px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "flex-end", background: "rgba(0,0,0,0.25)" }}>
         <div style={{ fontSize: isMobile ? 20 : 26, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums", color: "#fff" }}>{money(amount)}</div>
-        <div style={{ fontSize: 9, fontWeight: 900, letterSpacing: "0.1em", color: "#fff", opacity: 0.8, marginTop: 3 }}>{beat > 0 ? `BEAT ${beat} TEAM${beat === 1 ? "" : "S"}` : "UNCONTESTED"}</div>
+        <div style={{ fontSize: 9, fontWeight: 900, letterSpacing: "0.1em", color: "#fff", opacity: 0.8, marginTop: 3, whiteSpace: "nowrap" }}>{beat > 0 ? `BEAT ${beat} TEAM${beat === 1 ? "" : "S"}` : "UNCONTESTED"}</div>
       </div>
     </div>
   );

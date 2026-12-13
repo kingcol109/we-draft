@@ -52,6 +52,7 @@ import { GRADE_SCALE, gradeLabel } from "./gradeScale";
 import { gradeCounts } from "./gradeWindow";
 import { nextHistory, pickBaseline } from "./whiteboardLists";
 import { statsDay } from "./draftSim/stats";
+import { lateGamesFor } from "./postseasonGames";
 
 export const GAME_NOTE_MAX_WORDS = 500;
 export const GENERAL_NOTE_MAX_WORDS = 1000;
@@ -455,7 +456,15 @@ export async function loadGameLog(p) {
     getDocs(query(collection(db, "schedule26"), where("Home", "==", p.school))).catch(() => null),
     getDocs(query(collection(db, "schedule26"), where("Away", "==", p.school))).catch(() => null),
   ]);
-  return [...(home?.docs || []), ...(away?.docs || [])].map((d) => d.data())
+  const rows = [...(home?.docs || []), ...(away?.docs || [])].map((d) => d.data());
+  // Conference title games, bowls, playoffs once played (not on our schedule —
+  // utils/postseasonGames.js): no wdSlug, so their note id is "cfbd-<id>".
+  const ours = new Set(rows.map((g) => Number(g.CFBDGameId)).filter(Boolean));
+  const late = (await lateGamesFor(p.school, ours).catch(() => [])).map((g) => ({
+    id: g.id, wdSlug: null, week: g.week, dateMs: g.dateMs, opponent: g.opponent, oppAbbr: "", oppLogo: "", home: g.home,
+    result: g.pts > g.opp ? "W" : g.pts < g.opp ? "L" : "T", score: `${g.pts}-${g.opp}`, blocks: [], season: SEASON,
+  }));
+  return rows
     .filter((g) => g.Final && g.Slug)
     .map((g) => {
       const isHome = g.Home === p.school;
@@ -468,6 +477,7 @@ export async function loadGameLog(p) {
         result: pts > opp ? "W" : pts < opp ? "L" : "T", score: `${pts}-${opp}`, blocks: [], season: SEASON,
       };
     })
+    .concat(late)
     .sort((a, b) => a.dateMs - b.dateMs);
 }
 

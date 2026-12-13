@@ -152,7 +152,7 @@ export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, f
   const ruleText = rule ?? autoRule;
   const parsed = useMemo(() => parseOrder(ruleText), [ruleText]);
   const groups = useMemo(() => groupPlays(inSeason, parsed, manual, assign), [inSeason, parsed, manual, assign]);
-  // The video's plays (Neutral ones aren't shown).
+  // The video's plays (the Not shown group isn't in it).
   const list = useMemo(() => groups.filter((g) => !g.hidden).flatMap((g) => g.plays), [groups]);
   useEffect(() => { save(storeKey, { rule, manual, assign, off, seasons, cardOn, showChip, showSection }); }, [rule, manual, assign, off, seasons, cardOn, showChip, showSection]); // eslint-disable-line react-hooks/exhaustive-deps
   // Where a play can go: each written group, Other, Not shown.
@@ -584,7 +584,7 @@ export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, f
   const sections = (() => {
     const rows = groups.filter((g) => !g.hidden).flatMap((g) => g.plays.map((p, i) => ({ p, g, i })));
     const hid = groups.find((g) => g.hidden);
-    const hiddenSec = hid ? [{ key: "hidden", label: `${HIDDEN} — Neutral, no level, or in no group`, group: hid, hidden: true, rows: hid.plays.map((p, i) => ({ p, g: hid, i })) }] : [];
+    const hiddenSec = hid ? [{ key: "hidden", label: `${HIDDEN} — no level, or in no group`, group: hid, hidden: true, rows: hid.plays.map((p, i) => ({ p, g: hid, i })) }] : [];
     if (!timed.length) {
       // Every written group, empty ones too (a new bucket to drop plays into), then Other.
       const byKey = Object.fromEntries(groups.map((g) => [g.key, g]));
@@ -704,7 +704,7 @@ export default function IceStudio({ player, outlineSvg, makeOutline, hasStats, f
                   <button type="button" style={{ ...mini, justifySelf: "start" }} onClick={newBucket} title="An empty, named group — drop plays into it, rename it">＋ New group</button>
                 </div>
               )}
-              <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>In a group: Great → Good → Okay. Neutral, no-level and no-group plays aren&apos;t shown; Other (last) is only the Bad / Very bad plays unless you move one there. A play goes in the first group one of its labels is in. Move any play with its menu, or drag it onto another play or a group&apos;s header. {timed.length ? "Lines with a time are the sections and chapters, as written." : "Each group is a chapter in the description."}</div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>In a group: Great → Good → Okay. Other (last) is every Neutral play, then every Bad / Very bad one — add, take out and reorder its plays like any group. No-level and no-group plays aren&apos;t shown. A play goes in the first group one of its labels is in. Move any play with its menu, or drag it onto another play or a group&apos;s header. {timed.length ? "Lines with a time are the sections and chapters, as written." : "Each group is a chapter in the description."}</div>
             </div>
 
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>

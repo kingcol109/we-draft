@@ -36,7 +36,7 @@ import ScrubRow, { useFastMotion } from "./Scrub";
 import { answerAsk, forget, learnPhrase, loadAliases, nameScore, norm, parseVoice, teach } from "../../utils/film/voice";
 import useSpeech from "./useSpeech";
 import { clipFile, gameFile, filmIdFor, resolveIds, pathUnder, pickFilmFile, saveFileHandle, parseGameName, pickRoot, rootAccess, savedRoot, scanGames, seasonOf, lostRoot, storagePersisted, isTvFolder, tvFolderFor } from "../../utils/film/library";
-import { addGames, cleanWash, cutPlay, deletePlay, editTag, updatePlay, filmPeople, importPlay, LABEL_COLORS, LABELS, listGames, person, traitsFor, playsForGame, playsForGames, playsForPlayer, roster, forSide, saveGame, tagPlayer, untagPlayer } from "../../utils/film/data";
+import { addGames, cleanWash, cutPlay, deletePlay, editTag, updatePlay, filmAliases, filmPeople, importPlay, LABEL_COLORS, LABELS, listGames, person, traitsFor, playsForGame, playsForGames, playsForPlayer, roster, forSide, saveGame, tagPlayer, untagPlayer } from "../../utils/film/data";
 import { legacyCuts, sameCut } from "../../utils/film/legacy";
 import { parsePrproj, prprojText } from "../../utils/studio/prproj";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
@@ -1391,7 +1391,7 @@ function ReviewStrip({ review, who, setWho, gamePlays }) {
   );
 }
 
-function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setWho, review, preset = null }) {
+function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, filmMoved = {}, who, setWho, review, preset = null }) {
   const [plays, setPlays] = useState(null);
   const [labelF, setLabelF] = useState("all");
   const [circleF, setCircleF] = useState("any");
@@ -1431,7 +1431,7 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, who, setW
   const api = useRef(null);
   const stageRef = useRef(null);
   const recent = useMemo(() => { try { return JSON.parse(localStorage.getItem("wd.film.recent") || "[]"); } catch { return []; } }, [who]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pool = useMemo(() => { const m = new Map(); [...recent, ...filmPool.map((p) => ({ ...p, film: true })), ...games.flatMap((g) => g.focus || []), ...wdPeople].forEach((p) => { if (p?.key && !m.has(p.key)) m.set(p.key, p); }); return [...m.values()]; }, [recent, games, wdPeople, filmPool]);
+  const pool = useMemo(() => { const m = new Map(); [...recent, ...filmPool.map((p) => ({ ...p, film: true })), ...games.flatMap((g) => g.focus || []), ...wdPeople].forEach((p) => { if (p?.key && !filmMoved[p.key] && !m.has(p.key)) m.set(p.key, p); }); return [...m.values()]; }, [recent, games, wdPeople, filmPool, filmMoved]); // an old key (moved to his We-Draft key) is never a second person
 
   useEffect(() => {
     if (!who) return;
@@ -2113,9 +2113,11 @@ export default function FilmManager() {
   const [schedules, setSchedules] = useState({});
   // Everyone with film (filmGames/_players) — the Players search's first list.
   const [filmPool, setFilmPool] = useState([]);
+  const [filmMoved, setFilmMoved] = useState({}); // old film keys → his We-Draft key (utils/film/data.js healPlays)
 
   useEffect(() => {
     filmPeople().then(setFilmPool).catch(() => {});
+    filmAliases().then(setFilmMoved).catch(() => {});
     listGames().then(setGames).catch((e) => setMsg(`Couldn't load the games: ${e.message}`));
     // The seasons' schedules (compSnapshots/_filmSchedule_{season}) — one read a season.
     // Read straight from Firestore: these docs aren't versioned like the site
@@ -2345,7 +2347,7 @@ export default function FilmManager() {
       </div>
       {tab === "progress" && <ProgressTab openPlayer={openPlayer} />}
       {tab === "cut" && <CutTab games={games} setGames={setGames} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} wdPeople={wdPeople} schools={schools} openPlayer={openPlayer} schedules={schedules} onConnect={connect} onLink={linkFilm} onReview={startReview} tv={tv} />}
-      {tab === "players" && <PlayersTab games={games} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} wdPeople={wdPeople} filmPool={filmPool} who={who} setWho={setWho} review={review} preset={preset} />}
+      {tab === "players" && <PlayersTab games={games} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} wdPeople={wdPeople} filmPool={filmPool} filmMoved={filmMoved} who={who} setWho={setWho} review={review} preset={preset} />}
       {tab === "viewer" && <ViewerTab games={games} fileFor={fileFor} gate={gate} ready={access === "granted" ? 1 + Object.keys(handles).length : 0} filmPool={filmPool} />}
       {tab === "hs" && <HsFilmTab root={root} access={access} onAllow={allow} wdPeople={wdPeople} filmPool={filmPool} />}
       {tab === "import" && <ImportTab games={games} setGames={setGames} wdPeople={wdPeople} gamePaths={new Set(Object.keys(handles))} />}

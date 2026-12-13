@@ -5,7 +5,7 @@
 //   drawSpot     his Film Manager circle / arrow on the play, from the play's
 //                start until the moment it was put down (as the Film Manager shows it)
 //   drawChip     the game, top left of the film window, as each play starts:
-//                the opponent's logo, "VS NEW MEXICO STATE", the year
+//                the opponent's logo and the year (the name only without a logo)
 //   drawSection  the section's label, bottom right of the film window —
 //                frosted, see-through, a few flakes
 // and the left panel's turn: cardAt(cards, t) → { a, b, mix }.
@@ -60,15 +60,17 @@ export function drawSpot(ctx, box, spot, playIn, srcT) {
 // under the ice, the new game shows through as it thaws. Same game: it stays as is.
 const CHIP_H = 64;
 const sameGame = (a, b) => !!a && !!b && a.opp === b.opp && String(a.year || "") === String(b.year || "");
+// Just the opponent's logo and the year (user, 2026-12-13: no "VS TCU") — the
+// name only when there's no logo to show.
 function chipSize(ctx, play, logo) {
-  const name = `VS ${String(play.opp).toUpperCase()}`;
+  const name = logo ? "" : `VS ${String(play.opp).toUpperCase()}`;
   const year = String(play.year || "");
   ctx.font = FONT(30);
-  const nw = ctx.measureText(name).width;
+  const nw = name ? ctx.measureText(name).width + 14 : 0;
   ctx.font = FONT(20);
   const yw = year ? ctx.measureText(year).width + 22 : 0;
   const ls = logo ? 48 : 0;
-  return { name, year, nw, yw, ls, w: 20 + (ls ? ls + 12 : 0) + nw + (yw ? 14 + yw : 0) + 20 };
+  return { name, year, nw, yw, ls, w: 20 + (ls ? ls + (yw ? 12 : 0) : 0) + nw + yw + 20 };
 }
 function chipContent(ctx, x, y, m, logo, alpha, w = m.w) {
   if (alpha <= 0) return;
@@ -80,11 +82,13 @@ function chipContent(ctx, x, y, m, logo, alpha, w = m.w) {
   ctx.clip();
   let cx = x + 20;
   if (logo) { ctx.drawImage(logo, cx, y + (h - m.ls) / 2, m.ls, m.ls); cx += m.ls + 12; }
-  ctx.fillStyle = ICE_NAVY;
-  ctx.font = FONT(30);
   ctx.textBaseline = "middle";
-  ctx.fillText(m.name, cx, y + h / 2 + 1);
-  cx += m.nw + 14;
+  if (m.name) {
+    ctx.fillStyle = ICE_NAVY;
+    ctx.font = FONT(30);
+    ctx.fillText(m.name, cx, y + h / 2 + 1);
+  }
+  cx += m.nw;
   if (m.year) {
     round(ctx, cx, y + 17, m.yw, 30, 15);
     ctx.fillStyle = ICE_NAVY;
