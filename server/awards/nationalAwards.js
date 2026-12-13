@@ -12,6 +12,7 @@
 //                       season in one doc, so the player page's Info tab
 //                       (components/PlayerEligibilityInfo.jsx) is one read; a
 //                       player's ESPN id is playerPhotos/{id}.headshot.espnId.
+//                       Rows in awards/_manual (same shape) are merged in.
 // Nothing is written to players.
 //
 // ESPN posts the winners in December–January, so a season with no winners
@@ -66,6 +67,13 @@ async function syncNationalAwards(db, { through } = {}) {
     seasons.push(season);
     awards.forEach((a) => a.winners.forEach((w) => (byAthlete[w.espnId] ||= []).push([season, a.name, a.desc])));
   }
+  // Hand-entered winners ESPN hasn't posted yet (awards/_manual, same row
+  // shape). Skipped once ESPN lists the same season + award for him.
+  const manual = (await db.collection("awards").doc("_manual").get()).data()?.rows || {};
+  Object.entries(manual).forEach(([espnId, rows]) => rows.forEach((r) => {
+    const list = (byAthlete[espnId] ||= []);
+    if (!list.some((x) => x[0] === r[0] && x[1] === r[1])) list.push(r);
+  }));
   await db.collection("awards").doc("_byAthlete").set({ rows: byAthlete, seasons, syncedAt: FieldValue.serverTimestamp() });
   return { seasons, athletes: Object.keys(byAthlete).length, durationMs: Date.now() - startedAt };
 }

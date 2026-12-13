@@ -394,11 +394,12 @@ export function useCareerPath(player, espnId, draft) {
     return any >= 0 ? any : 0;
   };
   const awardsAt = (i, s) => [
-    // National title teams they were on — first in their season.
+    // National title teams they were on — first in their season (after a Heisman).
     ...championSeasons(s).map((season) => ({ season, rank: -1, key: `${season}-champ`, text: `${season} · National Champion`, icon: accoladeIcon(icons, "award", "National Champion") })),
     ...awards
       .filter(([season]) => covers(s, season) || (i === 0 && !stops.some((x) => covers(x, season))))
-      .map(([season, name, desc]) => ({ season, rank: 0, key: `${season}-${name}`, text: `${season} · ${name}`, title: desc, icon: accoladeIcon(icons, "award", name) })),
+      // The Heisman leads its season, even ahead of a national title.
+      .map(([season, name, desc]) => ({ season, rank: /heisman/i.test(name) ? -2 : 0, key: `${season}-${name}`, text: `${season} · ${name}`, title: desc, icon: accoladeIcon(icons, "award", name) })),
     ...honors
       .filter((h) => honorStop(h) === i)
       // All-America honors ahead of all-conference ones from the same season.
