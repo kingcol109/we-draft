@@ -12,11 +12,13 @@ import MarginAds, { useAdSelection, teamNameFromAbbr } from "./MarginAds";
 import { MobileAdCard, MOBILE_AD_HEIGHT } from "./AdBanner";
 import { TopProspectsRail, RecentVideosRail } from "./DraftSideRails";
 import DraftNowButton from "./DraftNowButton";
-import { SIM_YEAR } from "../utils/draftSim/years";
+import { SIM_YEAR, SIM_YEARS } from "../utils/draftSim/years";
 import { viewportCssWidth } from "../utils/pageZoom";
 import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../utils/coachHistory";
 import { weeklyMockHref } from "../utils/weeklyMockNews";
-import { textOn } from "../utils/teamColors";
+import { textOn, readableOn } from "../utils/teamColors";
+import { getSiteSnapshot } from "../utils/siteSnapshots";
+import { INSIGHTS_DOC } from "../utils/draftSim/insights";
 import verifiedBadge from "../assets/verified.png";
 
 export const BLUE = "#0055a5";
@@ -77,7 +79,7 @@ export function MockPageShell({ width = 1000, year = "2027", rails: allowRails =
               <div style={{ position: "sticky", top: 16 }}>{leftRail || <TopProspectsRail year={year} />}</div>
             </div>
             <div style={{ position: "absolute", top: 24, bottom: 60, right: 0, width: RAIL_WIDTH }}>
-              <div style={{ position: "sticky", top: 16 }}><RecentVideosRail playerIds={videoPlayerIds} /></div>
+              <div style={{ position: "sticky", top: 16 }}><SimStatsRail year={year} /><RecentVideosRail playerIds={videoPlayerIds} /></div>
             </div>
           </>
         )}
@@ -342,32 +344,230 @@ export function MakeYourOwnBanner(props) {
   );
 }
 const teamLabel = (props) => props.teamName || props.team;
+// The banner (user, 2026-12-13: "upgrade … to look better", then "make it
+// a better sell", no slanted watermark): the page's colors with a dark sweep
+// and faint yard lines, a second-color bar on top, a DRAFT SIM eyebrow with
+// the sim icon, "Don't like the picks?" over a big "Make your own!" in the
+// second color (white when it won't read on the first), what you get
+// (every pick, trades, a grade), the Draft button and — once the sim
+// stats load — how many mock drafts fans ran this week under it. Phones
+// keep the button in the middle.
 function BannerBody({ team = "", teamName = "", nick = "", year = "", c1, c2, ink, isMobile, margin = "0 0 18px" }) {
+  const stats = useSimInsights();
+  const week = stats?.totals?.week?.sims || 0;
   const draftButton = <DraftNowButton team={team} teamName={teamName} year={year && year !== SIM_YEAR ? year : ""} c1={c1} c2={c2} isMobile={isMobile} compact play />;
+  const accent = readableOn(c2, c1);
+  const frame = {
+    position: "relative", overflow: "hidden", margin, color: ink, borderRadius: 16,
+    background: [
+      "repeating-linear-gradient(90deg, rgba(255,255,255,0.06) 0 2px, transparent 2px 56px)",
+      "linear-gradient(115deg, rgba(0,0,0,0.34) 0%, rgba(0,0,0,0.1) 45%, rgba(0,0,0,0) 70%)",
+      `linear-gradient(115deg, ${c1} 0%, ${c1} 58%, ${c2} 150%)`,
+    ].join(", "),
+    boxShadow: "0 10px 26px rgba(0,0,0,0.22), inset 0 0 0 1px rgba(255,255,255,0.08)",
+  };
+  const bar = <div aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, right: 0, height: 4, background: c2 }} />;
+  const eyebrow = (
+    <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: isMobile ? 9 : 11, fontWeight: 900, letterSpacing: "0.18em", textTransform: "uppercase", opacity: 0.9 }}>
+      <SimIcon size={isMobile ? 13 : 16} color={accent} />
+      {nick ? `Draft Sim · Run the ${nick}' war room` : "Draft Sim · Run your own mock"}
+    </div>
+  );
+  const sells = ["Make every pick", "Get live reactions", "Sign UDFAs"];
+  const check = (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <circle cx="6" cy="6" r="6" fill={accent} opacity="0.22" />
+      <path d="M3.3 6.2 5.2 8 8.8 4.2" fill="none" stroke={accent} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+  const proof = week > 0 && (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: isMobile ? 10 : 11, fontWeight: 800, opacity: 0.85, whiteSpace: "nowrap" }}>
+      <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px rgba(34,197,94,0.9)" }} />
+      {fmtN(week)} mock drafts this week
+    </div>
+  );
   if (isMobile) {
-    const half = { fontWeight: 900, lineHeight: 1.1, minWidth: 0 };
     return (
-      <div style={{
-        display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 10, margin,
-        background: `linear-gradient(120deg, ${c1} 0%, ${c1} 55%, ${c2} 130%)`, color: ink, borderRadius: 14,
-        boxShadow: "0 6px 18px rgba(0,0,0,0.16)", padding: "12px 12px",
-      }}>
-        <span style={{ ...half, fontSize: 15, textAlign: "right" }}>Don&apos;t like<br />the picks?</span>
-        {draftButton}
-        <span style={{ ...half, fontSize: 19, textAlign: "left" }}>Make your<br />own!</span>
+      <div style={{ ...frame, padding: "14px 12px 12px" }}>
+        {bar}
+        <div style={{ display: "flex", justifyContent: "center", marginBottom: 8 }}>{eyebrow}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 10 }}>
+          <span style={{ fontWeight: 900, lineHeight: 1.1, minWidth: 0, fontSize: 15, textAlign: "right" }}>Don&apos;t like<br />the picks?</span>
+          {draftButton}
+          <span style={{ fontWeight: 900, lineHeight: 1.05, minWidth: 0, fontSize: 19, textAlign: "left", color: accent, textTransform: "uppercase" }}>Make your<br />own!</span>
+        </div>
+        <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "4px 10px", marginTop: 10, fontSize: 10.5, fontWeight: 800 }}>
+          {sells.map((t) => <span key={t} style={{ display: "flex", alignItems: "center", gap: 4 }}>{check}{t}</span>)}
+        </div>
+        {proof && <div style={{ marginTop: 6 }}>{proof}</div>}
       </div>
     );
   }
   return (
-    <div style={{
-      display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, flexWrap: "wrap", margin,
-      background: `linear-gradient(120deg, ${c1} 0%, ${c1} 55%, ${c2} 130%)`, color: ink, borderRadius: 14,
-      boxShadow: "0 6px 18px rgba(0,0,0,0.16)", padding: isMobile ? "14px 16px" : "16px 24px",
-    }}>
-      <span style={{ fontSize: isMobile ? 17 : 21, fontWeight: 900 }}>
-        Don&apos;t like the picks? {nick ? `Draft as the ${nick} and make your own!` : "Make your own!"}
-      </span>
-      {draftButton}
+    <div style={{ ...frame, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 18, padding: "20px 26px 18px" }}>
+      {bar}
+      <div style={{ position: "relative", minWidth: 0 }}>
+        {eyebrow}
+        <div style={{ marginTop: 6, fontSize: 18, fontWeight: 900, lineHeight: 1.1 }}>Don&apos;t like the picks?</div>
+        <div style={{ fontSize: 30, fontWeight: 900, lineHeight: 1.05, color: accent, textTransform: "uppercase", letterSpacing: "0.01em", textShadow: "0 2px 10px rgba(0,0,0,0.25)" }}>
+          Make your own!
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 16px", marginTop: 10, fontSize: 12, fontWeight: 800 }}>
+          {sells.map((t) => <span key={t} style={{ display: "flex", alignItems: "center", gap: 6 }}>{check}{t}</span>)}
+        </div>
+      </div>
+      <div style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        {draftButton}
+        {proof}
+      </div>
+    </div>
+  );
+}
+
+// The community insights snapshot (compSnapshots/simInsights — rebuilt
+// every 3 hours; getSiteSnapshot reads it once a page): null until loaded
+// or when it's missing.
+function useSimInsights() {
+  const [doc, setDoc] = useState(null);
+  useEffect(() => {
+    let live = true;
+    getSiteSnapshot(INSIGHTS_DOC).then((d) => live && setDoc(d || null));
+    return () => { live = false; };
+  }, []);
+  return doc;
+}
+
+// The Draft Sim's icon: a pick board (three rows, the top one on the clock).
+export function SimIcon({ size = 16, color = "currentColor" }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ flexShrink: 0, display: "block" }}>
+      <rect x="2.5" y="3" width="19" height="18" rx="3" fill="none" stroke={color} strokeWidth="2" />
+      <rect x="6" y="7" width="12" height="2.6" rx="1.3" fill={color} />
+      <rect x="6" y="11.2" width="9" height="2.6" rx="1.3" fill={color} opacity="0.6" />
+      <rect x="6" y="15.4" width="6" height="2.6" rx="1.3" fill={color} opacity="0.35" />
+    </svg>
+  );
+}
+
+// Sim stats, above the videos in a mock page's right rail (user,
+// 2026-12-13; dark, led by a trending player — "make it show trending
+// player there and dark theme"): the class's top riser this week (headshot,
+// name to his page, how hot as a meter — no numbers, as on the sim's
+// Rising lists) and the next two, mock drafts this week and all time, and
+// a button into the sim. No risers yet: the fans' most common No. 1 pick
+// in their place. No snapshot: just the button.
+const fmtN = (n) => Number(n || 0).toLocaleString();
+const RAIL_BG = "linear-gradient(160deg, #0b1830 0%, #0a1222 60%, #10233f 100%)";
+function HeatMeter({ level = 1, size = 14 }) {
+  return (
+    <svg width={size} height={size * 1.07} viewBox="0 0 30 32" aria-label={["", "Rising", "Hot", "On fire"][level] || "Rising"} role="img" style={{ flexShrink: 0, overflow: "visible" }}>
+      {[2, 1, 0].map((k) => (
+        <path key={k} d={`M4 ${28 - k * 9} L15 ${18 - k * 9} L26 ${28 - k * 9}`} fill="none" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"
+          stroke={level > k ? GOLD : "rgba(255,255,255,0.14)"} />
+      ))}
+    </svg>
+  );
+}
+export function SimStatsRail({ year = SIM_YEAR }) {
+  const doc = useSimInsights();
+  const [badImg, setBadImg] = useState(false);
+  // An old class's mock (or "all"): the sim's current class.
+  const simYear = SIM_YEARS.includes(String(year)) ? String(year) : SIM_YEAR;
+  const y = simYear !== SIM_YEAR ? simYear : "";
+  const week = doc?.totals?.week?.sims || 0;
+  const all = doc?.totals?.all?.sims || 0;
+  const yd = doc?.years?.[simYear];
+  const players = doc?.players || {};
+  const risers = (yd?.risers || []).filter((r) => players[r.id]?.L).slice(0, 3);
+  const lead = risers[0];
+  const lp = lead ? players[lead.id] : null;
+  const top = (yd?.week?.firstRound?.[0]?.id ? yd.week : yd?.all)?.firstRound?.[0];
+  const topPlayer = !lead && top?.id ? players[top.id] : null;
+  const name = (p, children, style) => (p.sl
+    ? <Link to={`/player/${p.sl}`} style={{ color: "inherit", textDecoration: "none", ...style }}>{children}</Link>
+    : <span style={style}>{children}</span>);
+  const stat = (n, label) => (
+    <div style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, padding: "8px 6px", textAlign: "center" }}>
+      <div style={{ fontSize: 17, fontWeight: 900, color: "#fff", lineHeight: 1 }}>{fmtN(n)}</div>
+      <div style={{ marginTop: 4, fontSize: 8.5, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(255,255,255,0.55)" }}>{label}</div>
+    </div>
+  );
+  return (
+    <div style={{ position: "relative", overflow: "hidden", background: RAIL_BG, borderRadius: 14, padding: 14, marginBottom: 14, fontFamily: FONT, color: "#fff", boxShadow: "0 8px 22px rgba(0,0,0,0.22), inset 0 0 0 1px rgba(255,255,255,0.07)" }}>
+      <div aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, right: 0, height: 3, background: GOLD }} />
+      <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+        <div style={{ width: 30, height: 30, borderRadius: 8, display: "grid", placeItems: "center", background: "rgba(246,162,29,0.14)", border: "1px solid rgba(246,162,29,0.4)" }}>
+          <SimIcon size={17} color={GOLD} />
+        </div>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.06em" }}>Draft Sim</div>
+        {week > 0 && (
+          <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 9, fontWeight: 900, letterSpacing: "0.14em", color: "#86efac" }}>
+            <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px rgba(34,197,94,0.9)" }} />LIVE
+          </span>
+        )}
+      </div>
+
+      {lp && (
+        <>
+          <div style={{ marginTop: 12, fontSize: 9, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: GOLD }}>Trending this week</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
+            <div style={{ position: "relative", width: 54, height: 54, flexShrink: 0, borderRadius: "50%", background: "rgba(255,255,255,0.08)", border: `2px solid ${GOLD}`, overflow: "hidden" }}>
+              {lp.h && !badImg
+                ? <img src={lp.h} alt="" onError={() => setBadImg(true)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
+                : lp.lg ? <img src={lp.lg} alt="" style={{ width: "70%", height: "70%", margin: "15%", objectFit: "contain" }} /> : null}
+            </div>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              {name(lp, <>
+                <div style={{ fontSize: 11, fontWeight: 800, color: "rgba(255,255,255,0.75)", lineHeight: 1.1 }}>{lp.F}</div>
+                <div style={{ fontSize: 17, fontWeight: 900, lineHeight: 1.05, textTransform: "uppercase", overflowWrap: "anywhere" }}>{lp.L}</div>
+              </>, { display: "block" })}
+              <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3, fontSize: 10, fontWeight: 800, color: "rgba(255,255,255,0.6)", fontFamily: BODY_FONT }}>
+                {lp.lg && <img src={lp.lg} alt="" style={{ width: 14, height: 14, objectFit: "contain" }} />}
+                {lp.pos && <span>{lp.pos}</span>}
+              </div>
+            </div>
+            <HeatMeter level={lead.level} size={18} />
+          </div>
+          {risers.length > 1 && (
+            <div style={{ marginTop: 10, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+              {risers.slice(1).map((r) => {
+                const p = players[r.id];
+                return (
+                  <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+                    {p.lg ? <img src={p.lg} alt="" style={{ width: 18, height: 18, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 18 }} />}
+                    {name(p, `${p.F} ${p.L}`, { flex: 1, minWidth: 0, fontSize: 11.5, fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" })}
+                    <span style={{ fontSize: 9, fontWeight: 900, color: "rgba(255,255,255,0.5)" }}>{p.pos}</span>
+                    <HeatMeter level={r.level} size={12} />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+      {topPlayer && (
+        <div style={{ marginTop: 12, fontSize: 11, color: "rgba(255,255,255,0.7)", fontFamily: BODY_FONT, lineHeight: 1.35 }}>
+          Fans&apos; No. 1 pick: <b style={{ color: "#fff" }}>{topPlayer.F} {topPlayer.L}</b>
+        </div>
+      )}
+
+      {all > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: week ? "1fr 1fr" : "1fr", gap: 6, marginTop: 12 }}>
+          {week > 0 && stat(week, "Mocks this week")}
+          {stat(all, "All time")}
+        </div>
+      )}
+      <Link to={`/draftsim${y ? `/${y}` : ""}`} style={{
+        display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 12, padding: "10px 12px", borderRadius: 999,
+        background: `linear-gradient(180deg, #ffc25a 0%, ${GOLD} 60%, #dc8a0c 100%)`, color: "#1a1206", textDecoration: "none",
+        fontSize: 13, fontWeight: 900, letterSpacing: "0.1em", textTransform: "uppercase", boxShadow: "0 4px 14px rgba(246,162,29,0.35)",
+      }}>
+        <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#e11d2e", boxShadow: "0 0 6px rgba(225,29,46,0.8)" }} />
+        Run the sim
+      </Link>
+      <Link to="/draftsim/community" style={{ display: "block", marginTop: 8, textAlign: "center", fontSize: 10.5, fontWeight: 900, color: "rgba(255,255,255,0.7)", textDecoration: "none" }}>
+        See what fans draft →
+      </Link>
     </div>
   );
 }

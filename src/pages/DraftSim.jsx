@@ -383,7 +383,10 @@ export default function DraftSim({ page = null }) {
               </SimErrorBoundary>
             </div>
             {doneAway && (
-              <Column wide isMobile={isMobile}>
+              // Community and User Drafts on their own pages' 1640 frame: in
+              // the narrower WIDE_MAX one their team rail and side column
+              // squeezed the drafts to "Dy…" names (bug, 2026-12-13).
+              <Column wide max={doneTab === "community" || doneTab === "drafts" ? 1640 : undefined} isMobile={isMobile}>
                 <SetupTabs tab={doneTab} thisDraft onTab={openDoneTab} isMobile={isMobile} />
                 {tabBody(doneTab, doneView[doneTab], (v) => setDoneView((d) => ({ ...d, [doneTab]: v })))}
               </Column>

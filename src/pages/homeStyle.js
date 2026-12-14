@@ -97,9 +97,9 @@ const HOME_STYLE = `
 .hx-ft-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .hx-ft-label { font-size: 9.5px; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase; }
 .hx-ft-label.s { color: #6ee7a0; } .hx-ft-label.w { color: #ff8f8f; }
-.hx-ft-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; height: 23px; overflow: hidden; } /* one line: chips that don't fit drop out */
-.hx-ft-none { font-size: 11.5px; color: rgba(255,255,255,0.4); line-height: 23px; }
-.hx-ft-chip { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+.hx-ft-chips { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 5px; min-width: 0; height: 24px; overflow: hidden; } /* one line: chips that don't fit drop out */
+.hx-ft-none { font-size: 11.5px; color: rgba(255,255,255,0.4); line-height: 24px; }
+.hx-ft-chip { font-size: 11.5px; font-weight: 700; line-height: 16px; border-radius: 999px; padding: 3px 9px; white-space: nowrap; box-sizing: border-box; }
 .hx-ft-chip.s { background: rgba(34,197,94,0.16); color: #c9f7da; border: 1px solid rgba(34,197,94,0.35); }
 .hx-ft-chip.w { background: rgba(239,68,68,0.14); color: #ffd2d2; border: 1px solid rgba(239,68,68,0.35); }
 .hx-feature-nav { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
