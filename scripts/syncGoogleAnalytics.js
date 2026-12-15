@@ -134,7 +134,11 @@ function classifyPath(pagePath) {
     let slug = path.slice(base.length);
     if (parse) slug = parse(slug.split("/").filter(Boolean));
     if (match && !match(slug)) continue;
-    return slug ? { type, slug } : null;
+    // A slug is a Firestore doc id, which can't hold "/": a sub-page under a
+    // prefix with no parse (e.g. /player/{slug}/news) isn't tracked — it
+    // would fail the whole write batch and stop the sync.
+    if (!slug || slug.includes("/")) return null;
+    return { type, slug };
   }
   return null;
 }
