@@ -10,6 +10,7 @@
 
 import { TUNING } from "./config.js";
 import { ratingsFor, BASELINE_TRAITS } from "./ratings.js";
+import { bodyFor } from "./body.js";
 
 export { BASELINE_TRAITS };
 
@@ -42,6 +43,9 @@ export function createPlayer(o) {
     home: { x: o.x, y: o.y },
     ratings: ratingsFor(o.position),
     traits: ratingsFor(o.position),
+    // Height / weight / arms (body.js): the average man at his spot until
+    // a rostered player fills it.
+    body: bodyFor(o.position, o.id),
 
     assignment: o.assignment || {},
     intent: null, // committed { key, label, reason, ... }

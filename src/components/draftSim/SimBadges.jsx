@@ -16,7 +16,7 @@ const GOLD = "#f6a21d";
 const BODY = "Arial, sans-serif";
 const FONT = "'Arial Black', Arial, sans-serif";
 // How long each pop-up stays up.
-const TOAST_MS = 4500;
+const TOAST_MS = 6000;
 // The way out.
 const LEAVE_MS = 450;
 // Rarest first (the end screen).
@@ -60,6 +60,27 @@ export function BadgeToast({ b, isMobile = false }) {
   );
 }
 
+// The streak pop-up (DraftSim.jsx, on the day's first pick): a flame and
+// the day count, gold, in the badge pop-up's shape.
+export function StreakToast({ t, isMobile = false }) {
+  const n = t.current || 1;
+  const head = n === 1 ? "STREAK STARTED" : "STREAK EXTENDED";
+  const sub = n === 1 ? "Make a pick tomorrow to keep it going." : t.best > n ? `Best ${t.best} · pick again tomorrow to keep it alive.` : n > 1 && t.best === n ? "Your best yet · pick again tomorrow to keep it alive." : "Pick again tomorrow to keep it alive.";
+  return (
+    <div style={{
+      display: "flex", alignItems: "center", gap: "12px", background: "linear-gradient(90deg, #2a1606, #14213a)", border: `1px solid ${GOLD}`,
+      borderRadius: isMobile ? "18px" : "999px", padding: isMobile ? "8px 14px 8px 8px" : "8px 20px 8px 8px", boxShadow: `0 8px 28px rgba(0,0,0,0.4), 0 0 22px ${GOLD}44`, fontFamily: FONT, maxWidth: "100%", boxSizing: "border-box",
+    }}>
+      <span className="wd-streak-flame" aria-hidden style={{ width: isMobile ? 44 : 48, height: isMobile ? 44 : 48, flexShrink: 0, borderRadius: "50%", border: `3px solid ${GOLD}`, background: "#0b1322", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: isMobile ? 22 : 24, boxShadow: `0 0 12px ${GOLD}77`, boxSizing: "border-box" }}>🔥</span>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ color: GOLD, fontSize: "10px", fontWeight: 900, letterSpacing: "0.12em" }}>{head}</div>
+        <div style={{ color: "#fff", fontSize: "16px", fontWeight: 900, whiteSpace: "nowrap" }}>{n}-DAY STREAK</div>
+        <div style={{ color: "#9fb0c8", fontSize: "11px", fontFamily: BODY, ...(isMobile ? { ...clamp2, lineHeight: 1.3 } : { whiteSpace: "nowrap" }) }}>{sub}</div>
+      </div>
+    </div>
+  );
+}
+
 // The queue of pop-ups (useSimBadges' toasts), one at a time at the top
 // of the screen, over everything; a tap clears the one showing. Each slides
 // down in and eases back up out (LEAVE_MS) before the next.
@@ -86,8 +107,10 @@ export function BadgeToasts({ queue, onDone, isMobile }) {
       <style>{`@keyframes wdBadgeIn{0%{opacity:0;transform:translateY(-16px) scale(.96)}100%{opacity:1;transform:none}}
 @keyframes wdBadgeOut{0%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-20px) scale(.94)}}
 .wd-badge-pop>div{animation:wdBadgeIn .35s ease-out both}
-.wd-badge-pop.out>div{animation:wdBadgeOut ${LEAVE_MS}ms cubic-bezier(.4,0,.2,1) both}`}</style>
-      <BadgeToast b={b} isMobile={isMobile} />
+.wd-badge-pop.out>div{animation:wdBadgeOut ${LEAVE_MS}ms cubic-bezier(.4,0,.2,1) both}
+@keyframes wdFlame{0%,100%{transform:scale(1) rotate(-4deg)}50%{transform:scale(1.12) rotate(4deg)}}
+.wd-streak-flame{animation:wdFlame 1.1s ease-in-out infinite}`}</style>
+      {b.kind === "streak" ? <StreakToast t={b} isMobile={isMobile} /> : <BadgeToast b={b} isMobile={isMobile} />}
     </div>
   );
 }

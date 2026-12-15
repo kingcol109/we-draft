@@ -37,11 +37,11 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from "react-route
 import LoadingSpinner from "../components/LoadingSpinner";
 import { useMobileStuckPageWatchdog } from "../hooks/useMobileStuckPageWatchdog";
 import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../utils/coachHistory";
-import { loadSimSetup, loadSimData, loadExpandedBoard, loadMyGrades, SIM_YEAR, SIM_YEARS, REDRAFT_YEARS, WEDRAFT_BOARD_YEARS, isRedraft, classRounds, teamNamer } from "../utils/draftSim/data";
+import { loadSimSetup, loadSimData, loadExpandedBoard, loadMyGrades, SIM_YEAR, SIM_YEARS, REDRAFT_YEARS, WEDRAFT_BOARD_YEARS, isRedraft, classRounds, teamNamer, udfaYear } from "../utils/draftSim/data";
 import { applyBoardOrder, applyMyGrades, teamHaul, shuffleOrder, relabelOrder, orderTeams, randomTeamMap, swapTeams, CPU_TRADES, VARIANCE, DEFAULT_VARIANCE } from "../utils/draftSim/engine";
 import { useAuth } from "../context/AuthContext";
 import { countSim, countTeams, countUserPick, flushPicks } from "../utils/draftSim/stats";
-import { recordSimProfile, recordStreak, onDefaults, PROFILE_PATH } from "../utils/draftSim/simProfile";
+import { recordSimProfile, extendStreak, onDefaults, PROFILE_PATH } from "../utils/draftSim/simProfile";
 import { CHATTER, DEFAULT_CHATTER } from "../utils/draftSim/analysts";
 import { setHeadshotOverrides } from "../components/draftSim/simHeadshots";
 import { DYNASTY_YEARS } from "../utils/dynastySim/engine";
@@ -58,9 +58,11 @@ import SimProfile from "../components/draftSim/SimProfile";
 import SimCommunity, { SubTabs } from "../components/draftSim/SimCommunity";
 import RecentSims from "../components/draftSim/RecentSims";
 import TeamSimHub from "../components/draftSim/TeamSimHub";
+import SimSetupGuide from "../components/draftSim/SimSetupGuide";
 import useSimBadges from "../components/draftSim/useSimBadges";
 import { BadgeToasts } from "../components/draftSim/SimBadges";
 import { RECENT_PATH, COMMUNITY_PATH } from "../utils/draftSim/publicSims";
+import { anchorHeight } from "../ads/anchorWatch";
 import MarginAds from "../components/MarginAds";
 import { useFullscreenHandoff, useSiteFullscreen } from "../components/SiteFullscreenButton";
 import { cssRect, viewportCssHeight } from "../utils/pageZoom";
@@ -218,6 +220,11 @@ export default function DraftSim({ page = null }) {
   const hub = !!validTeam && !playing && SIM_YEARS.includes(year);
   const [hubReady, setHubReady] = useState(false);
   const onHubReady = useCallback(() => setHubReady(true), []);
+  // The setup screen of a sim class (/draftsim, /draftsim/2028) has what
+  // fans draft under it (SimSetupGuide) — bots wait for that too.
+  const guide = !validTeam && !page && SIM_YEARS.includes(year);
+  const [guideReady, setGuideReady] = useState(false);
+  const onGuideReady = useCallback(() => setGuideReady(true), []);
   // Stuck on the spinner (a request a backgrounded tab abandoned, or one
   // that just never comes back): one real page reload after 5 seconds, as
   // player pages do — on desktop too.
@@ -229,10 +236,10 @@ export default function DraftSim({ page = null }) {
   // Prerender.io the page is ready to snapshot (public/index.html starts it
   // false) — without it the bots' copy waits out Prerender's timeout.
   useEffect(() => {
-    if (stuckLoading || (hub && !hubReady)) return undefined;
+    if (stuckLoading || (hub && !hubReady) || (guide && !guideReady)) return undefined;
     const frame = requestAnimationFrame(() => { window.prerenderReady = true; });
     return () => cancelAnimationFrame(frame);
-  }, [stuckLoading, hub, hubReady]);
+  }, [stuckLoading, hub, hubReady, guide, guideReady]);
 
   // /draftsim/:team is the team's page (TeamSimHub — what fans draft as
   // them; user, 2026-12-11); its Draft as the … button adds ?play=1, which
@@ -410,6 +417,7 @@ export default function DraftSim({ page = null }) {
             {tab !== "new" ? tabBody(tab, view, setView)
               : <Setup key={year} admin={admin} creator={isCreator(profile)} profile={profile} setup={setup} year={year} rounds={data ? classRounds(year, data.board) : null} initialTeams={location.state?.teams || []} initialBoard={location.state?.board} initialOpts={location.state?.opts} signedIn={!!user} myCount={myCount} isMobile={isMobile} names={names} onStart={start} starting={!!pending} onTeams={setSetupTeams}
               onYear={(y, extra) => navigate(`/draftsim${y === SIM_YEAR ? "" : `/${y}`}`, { replace: true, state: extra ? { ...location.state, opts: { ...(location.state?.opts || {}), ...extra, year: y } } : location.state })} />}
+            {tab === "new" && guide && <SimSetupGuide year={year} setup={setup} names={names} isMobile={isMobile} onReady={onGuideReady} />}
           </Column>
           </>
         )}
@@ -552,7 +560,19 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // (Embedded — a video being recorded: counted nowhere either.)
   const quiet = redraft || !!embed;
   const uid = quiet ? null : user?.uid || null;
-  const onUserPick = useCallback((event) => { if (!quiet) countUserPick(uid, data.year, event); }, [uid, data.year, quiet]);
+  // The streak (simProfile.js extendStreak): the user's first pick of the
+  // run counts, and when it's the day's first, it pops up over the sim
+  // (BadgeToasts) right then.
+  const streakTried = useRef(false);
+  const pushToast = useRef(null);
+  const onUserPick = useCallback((event) => {
+    if (quiet) return;
+    countUserPick(uid, data.year, event);
+    if (uid && !streakTried.current) {
+      streakTried.current = true;
+      extendStreak(uid).then((r) => { if (r?.fresh) pushToast.current?.({ kind: "streak", id: `streak-${r.current}`, current: r.current, best: r.best }); });
+    }
+  }, [uid, data.year, quiet]);
   const s = useDraftSim(data, { userTeams: config.teams, rounds, speed: config.speed, chatter: config.chatter, seed: config.seed, cpuTrades: config.cpuTrades, variance: config.variance, quick: mock, onUserPick });
   const started = s.phase !== "intro";
   useEffect(() => { if (started && !quiet) { countSim(uid, "sims"); if (config.carry) countSim(uid, "combos"); countTeams(uid, data.year, config.teams); } }, [started]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -561,8 +581,16 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // live bidding on the undrafted, then the results with the UDFA class.
   // Counted, badged and saved as the draft alone — the frenzy is extra.
   const [udfa, setUdfa] = useState(null);
-  // No team (a whole-league sim) watches it; more than one team can't have it (setup).
-  const frenzy = finished && !!config.udfa && !quiet && config.teams.length <= 1 && !udfa;
+  // Whether this run can have one at all: a full 7-round Draft Sim of a
+  // class that drafts 7 (udfaYear — never 2028 while it's capped at 3, and
+  // never the second year of a carried-over pair, which keeps the first
+  // year's settings), no team (a whole-league sim watches it) or one.
+  const udfaFits = !quiet && !mock && !config.carry && udfaYear(data.year) && rounds >= DEFAULT_ROUNDS && config.teams.length <= 1;
+  // Picked on the setup screen, or added from the end screen afterward
+  // (user, 2026-12-14 — SimResults' "Add the UDFA Frenzy").
+  const [udfaAdded, setUdfaAdded] = useState(false);
+  const frenzy = finished && udfaFits && (!!config.udfa || udfaAdded) && !udfa;
+  const addUdfa = udfaFits && !config.udfa && !udfaAdded && !udfa ? () => { setUdfaAdded(true); window.scrollTo(0, 0); } : undefined;
   const frenzyView = (mobile) => <UdfaFrenzy sim={s.sim} data={data} seed={config.seed} isMobile={mobile} onRan={() => countSim(uid, "udfa")} onDone={(sum) => { setUdfa(sum); window.scrollTo(0, 0); }} />;
   // A 2027-only run the user chose to carry over from its results: the
   // screen in between, as a "2027 + 2028" run gets on its own.
@@ -571,7 +599,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // Picks are tallied and written in batches (stats.js): leaving the sim writes what's left.
   useEffect(() => flushPicks, []);
   // The signed-in user's Sim Profile (utils/draftSim/simProfile.js), once
-  // the draft's finished: any sim keeps their streak going; only a
+  // the draft's finished (the streak's counted on their first pick, above): only a
   // single-team sim on the default settings (speed and chatter aside)
   // goes on the profile. Once a run — and a run finished signed out counts
   // when they sign in from the end screen (its sign-in prompt).
@@ -580,12 +608,12 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   useEffect(() => {
     if (!finished || !uid || profiled.current) return;
     profiled.current = true;
-    recordStreak(uid);
     if (counted) recordSimProfile(uid, { year: data.year, hauls: config.teams.map((t) => teamHaul(s.sim, t)) });
   }, [finished, uid]); // eslint-disable-line react-hooks/exhaustive-deps
   // Badges (components/draftSim/useSimBadges.js): popped up as they're
   // earned, saved at the end. My Board's ranks don't count for the value ones.
   const badges = useSimBadges({ sim: s.sim, year: data.year, valueBoard: config.board !== "mine", uid, admin: profile?.role === "admin", off: mock || quiet, double: !!config.carry });
+  pushToast.current = badges.push;
   const toasts = <BadgeToasts queue={badges.queue} onDone={badges.dismiss} isMobile={isMobile} />;
   // Video mode (admins, desktop — components/draftSim/VideoMode.jsx, the
   // NFL Drafthouse videos): the run in a camera-ready frame over the team's
@@ -643,7 +671,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   if (live) {
     return (
       <>
-        <div style={{ position: "fixed", inset: 0, zIndex: 50, display: "flex", flexDirection: "column", padding: "6px 6px calc(6px + env(safe-area-inset-bottom))", boxSizing: "border-box", background: STAGE_BG, fontFamily: FONT }}>
+        <div style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 50, display: "flex", flexDirection: "column", padding: "6px 6px calc(6px + env(safe-area-inset-bottom))", boxSizing: "border-box", background: STAGE_BG, fontFamily: FONT }}>
           {frenzy ? frenzyView(true) : <SimBroadcast s={s} data={data} isMobile onSettings={onSettings} onPickTeam={onPickTeam} />}
         </div>
         {toasts}
@@ -714,7 +742,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
           <DoubleResults legs={[config.carry.prev, leg]} isMobile={isMobile} onRerun={onRerun} onNew={onSettings} onUndo={mock && s.canUndo ? s.undo : undefined} />
         ) : (
           <SimResults sim={s.sim} data={data} ctx={s.ctx} speed={s.speed} isMobile={isMobile} onRerun={onRerun} onNew={onSettings} mock={mock} counted={counted} onUndo={mock && s.canUndo ? s.undo : undefined}
-            badges={badges.runEarned} badgeTotal={badges.total} udfa={udfa}
+            badges={badges.runEarned} badgeTotal={badges.total} udfa={udfa} onUdfa={addUdfa}
             onCarry={onCarry && carryYear ? () => { setRolling(true); window.scrollTo(0, 0); } : undefined} carryYear={carryYear} carrying={carrying} />
         )}
         {toasts}
@@ -752,13 +780,20 @@ function DesktopFill({ children }) {
       const fs = !!document.fullscreenElement && !!ref.current && document.fullscreenElement.contains(ref.current);
       setFull(fs);
       if (fs) setHeight(window.innerHeight - FULLSCREEN_PAD * 2);
-      else if (ref.current) setHeight(Math.max(420, Math.floor(viewportCssHeight() - cssRect(ref.current).top - FILL_BOTTOM_GAP)));
+      else if (ref.current) {
+        // A sticky footer ad (ads/anchorWatch.js) takes the bottom of the
+        // screen: the frame stops above it. Its height is in screen px.
+        const anchorCss = anchorHeight() * (viewportCssHeight() / (window.innerHeight || 1));
+        setHeight(Math.max(420, Math.floor(viewportCssHeight() - cssRect(ref.current).top - FILL_BOTTOM_GAP - anchorCss)));
+      }
     };
     read();
     window.addEventListener("resize", read);
+    window.addEventListener("wd-anchor", read);
     document.addEventListener("fullscreenchange", read);
     return () => {
       window.removeEventListener("resize", read);
+      window.removeEventListener("wd-anchor", read);
       document.removeEventListener("fullscreenchange", read);
       html.classList.remove("wd-sim-lock");
       document.body.classList.remove("wd-sim-nofooter");
@@ -891,7 +926,7 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
   // More Options: the choices off their defaults, shown on the closed
   // section — open from the start when there are any (back from Settings).
   // Shown for 2027; ready when the run can have it; on when picked and still ready.
-  const udfaShown = year === SIM_YEARS[0] && !redraft && (maxRoundsForYear == null || maxRoundsForYear >= DEFAULT_ROUNDS);
+  const udfaShown = udfaYear(year) && !redraft && (maxRoundsForYear == null || maxRoundsForYear >= DEFAULT_ROUNDS);
   // No team (the whole league) or one — not two or more (user, 2026-12-13).
   const udfaReady = udfaShown && mode === "sim" && !double && teams.length <= 1;
   const udfaOk = udfaReady && rounds === DEFAULT_ROUNDS;

@@ -13,6 +13,7 @@
 
 import { TUNING } from "../config.js";
 import { angDiff, clamp } from "../math.js";
+import { catchReach, highPoint, catchPointReach } from "../body.js";
 
 function quality(p, b, d, reach, tracking, now) {
   const C = TUNING.catch;
@@ -34,7 +35,8 @@ function quality(p, b, d, reach, tracking, now) {
   const behind = clamp((Math.acos(clamp(faceAlign, -1, 1)) - Math.PI / 2) / (Math.PI / 4), 0, 1);
   const fOrient = tracking ? front + (shoulder - front) * behind : 0.25;
   const fSpeed = speed > 28 ? 0.85 : 1;
-  const fHeight = b.z > 2.5 ? 0.75 : b.z < 0.5 ? 0.7 : 1;
+  // A ball over his head is harder — how far over depends on his height and arms.
+  const fHeight = b.z > 2.5 + highPoint(p) ? 0.75 : b.z < 0.5 ? 0.7 : 1;
   return {
     q: C.base * p.traits.hands * fDist * fOrient * fSpeed * fHeight * fReady,
     parts: { fDist, fOrient, fSpeed, fHeight, fReady },
@@ -54,7 +56,8 @@ export function resolveCatch(world) {
   const b = world.ball;
   if (b.state !== "air") return null;
   const C = TUNING.catch;
-  if (b.z > C.maxHeight || b.z < C.minHeight) return null;
+  // (The tallest, longest-armed man on the field can go a little higher — per player below.)
+  if (b.z > C.maxHeight + 0.45 || b.z < C.minHeight) return null;
   // A touch / lofted ball isn't catchable until it comes down where it was
   // thrown (ball.js catchWindow) — it's over everyone's heads till then.
   if (b.catchFrom != null && world.t < b.catchFrom) return null;
@@ -64,13 +67,15 @@ export function resolveCatch(world) {
     if (p.attempted || p.id === "QB") continue;
     const bk = p.perception.ball;
     const tracking = bk.acquired && bk.seeing;
-    // A taller man (longer arms) gets a little more catch radius.
-    const tall = 1 + 0.012 * clamp((p.traits.height ?? 73) - 73, -6, 8);
-    const reach = (tracking ? C.reachTracking : C.reachUntracked) * tall;
+    // Longer arms (and a taller frame) reach more of the ball (body.js),
+    // and play it higher.
+    const reach = (tracking ? C.reachTracking : C.reachUntracked) * catchReach(p);
+    const up = highPoint(p);
+    if (b.z > C.maxHeight + up) continue;
     const d = Math.hypot(b.x - p.x, b.y - p.y);
     if (d > reach) continue;
     // Not tracking it: only a ball that actually hits his body counts.
-    if (!tracking && b.z > 1.9) continue;
+    if (!tracking && b.z > 1.9 + up) continue;
     // A player tracking the ball lets it come in to his body and down to his
     // hands — he plays it at its closest point, not the moment it's in reach.
     if (tracking) {
@@ -78,7 +83,7 @@ export function resolveCatch(world) {
       const nz = b.z + b.vz * dt;
       const dn = Math.hypot(b.x + b.vx * dt - (p.x + p.vx * dt), b.y + b.vy * dt - (p.y + p.vy * dt));
       const stillComing = dn < d - 0.005 && nz > 0.3;
-      const tooHigh = b.z > 2.2 && dn <= reach && nz > 0.3;
+      const tooHigh = b.z > 2.2 + up && dn <= reach && nz > 0.3;
       if (stillComing || tooHigh) continue;
     }
     cands.push({ p, d, reach, tracking });
@@ -125,9 +130,10 @@ export function resolveCatch(world) {
         dm = o;
       }
     }
-    // Contested catch skill and the height matchup at the catch point.
-    const hGap = dm ? (p.traits.height ?? 73) - (dm.traits.height ?? 73) : 0;
-    const penalty = (C.contestPenalty * clamp(1 - 0.05 * hGap, 0.7, 1.3)) / (p.traits.contested ?? 1);
+    // Contested catch skill and the reach matchup at the catch point:
+    // height + arms, his against the man on him (body.js).
+    const reachGap = dm ? catchPointReach(p) - catchPointReach(dm) : 0;
+    const penalty = (C.contestPenalty * clamp(1 - 0.035 * reachGap, 0.7, 1.3)) / (p.traits.contested ?? 1);
     const contest = 1 - clamp(penalty, 0, 0.9) * clamp((1.8 - dn) / 1.2, 0, 1);
     const qc = q * contest;
     const cd = `${detail}${contest < 1 ? `, contested ×${contest.toFixed(2)} (DB ${dn.toFixed(1)} yd)` : ""}`;

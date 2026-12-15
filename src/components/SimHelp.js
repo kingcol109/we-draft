@@ -67,7 +67,7 @@ export default function SimHelp({ onClose }) {
   return (
     <div
       onClick={onClose}
-      style={{ position: "fixed", inset: 0, background: "rgba(2,6,23,0.75)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "24px 16px", overflowY: "auto" }}
+      style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", background: "rgba(2,6,23,0.75)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "24px 16px", overflowY: "auto" }}
     >
       <div
         role="dialog"

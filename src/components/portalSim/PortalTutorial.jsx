@@ -75,7 +75,7 @@ export default function PortalTutorial({ isMobile, onColor = false }) {
       </button>
       {open && (
         <div role="dialog" aria-modal="true" aria-label="How the Transfer Portal Sim works" onClick={() => setOpen(false)}
-          style={{ position: "fixed", inset: 0, zIndex: 20000, background: "rgba(3,7,14,0.78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, overscrollBehavior: "contain" }}>
+          style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 20000, background: "rgba(3,7,14,0.78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, overscrollBehavior: "contain" }}>
           <div onClick={(e) => e.stopPropagation()} className="wd-sim-pop" style={{ width: "100%", maxWidth: 520, background: "#0e1626", border: `1px solid ${LINE}`, borderRadius: 18, overflow: "hidden", boxShadow: "0 24px 60px rgba(0,0,0,0.6)", color: "#eef2f8", fontFamily: "Arial, sans-serif" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px", borderBottom: `1px solid ${LINE}`, background: "linear-gradient(120deg, #0d2f5c, #0a1430)" }}>
               <img src="/logos/transfer-portal-white.svg" alt="" aria-hidden="true" style={{ width: 24, height: 24 }} />

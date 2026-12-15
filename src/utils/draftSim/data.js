@@ -27,8 +27,8 @@ import { cfbStatsBySlug } from "./cfbStatsIndex.js";
 // SIM_YEAR / SIM_YEARS (years.js): the class drafted by default, and every
 // class it can draft. A thin class's board only fills a few rounds —
 // maxRounds says how many.
-import { SIM_YEAR, SIM_YEARS, ROUND_CAPS, REDRAFT_YEARS, WEDRAFT_BOARD_YEARS } from "./years";
-export { SIM_YEAR, SIM_YEARS, REDRAFT_YEARS, WEDRAFT_BOARD_YEARS };
+import { SIM_YEAR, SIM_YEARS, ROUND_CAPS, REDRAFT_YEARS, WEDRAFT_BOARD_YEARS, udfaYear } from "./years";
+export { SIM_YEAR, SIM_YEARS, REDRAFT_YEARS, WEDRAFT_BOARD_YEARS, udfaYear };
 
 // A re-draft year's file (scripts/buildRedraft.mjs): { order, actual, needs,
 // qbTeams, headshots, mix, locks, players? }, its own chunk.

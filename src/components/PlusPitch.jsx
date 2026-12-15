@@ -40,7 +40,7 @@ export function PlusModal({ uid, profile, isMobile, onClose }) {
     return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
   }, [onClose]);
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(5,12,25,.7)", overflowY: "auto", padding: isMobile ? "12px 10px" : "40px 20px" }}>
+    <div onClick={onClose} style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 3000, background: "rgba(5,12,25,.7)", overflowY: "auto", padding: isMobile ? "12px 10px" : "40px 20px" }}>
       <div onClick={(e) => e.stopPropagation()} role="dialog" aria-label="We-Draft+" style={{ position: "relative", maxWidth: 880, margin: "0 auto", background: "#f3f5f9", borderRadius: 20, padding: isMobile ? 10 : 16 }}>
         <button type="button" aria-label="Close" onClick={onClose}
           style={{ position: "absolute", top: isMobile ? 18 : 26, right: isMobile ? 18 : 28, zIndex: 2, width: 34, height: 34, borderRadius: "50%", border: "none", background: "rgba(255,255,255,.14)", color: "#fff", fontSize: 16, cursor: "pointer" }}>✕</button>
@@ -66,7 +66,7 @@ export function PlusNudge({ uid, profile, isMobile, onClose }) {
       <style>{CSS}</style>
       <div role="complementary" aria-label="We-Draft+"
         style={{
-          position: "fixed", zIndex: 2900, right: isMobile ? 10 : 22, left: isMobile ? 10 : "auto", bottom: isMobile ? 12 : 22, width: isMobile ? "auto" : 350,
+          position: "fixed", zIndex: 2900, right: isMobile ? 10 : 22, left: isMobile ? 10 : "auto", bottom: `calc(${isMobile ? 12 : 22}px + var(--wd-anchor, 0px))`, width: isMobile ? "auto" : 350,
           borderRadius: 16, overflow: "hidden", color: "#fff", boxShadow: "0 18px 44px rgba(5,12,25,.35)",
           background: "linear-gradient(130deg, #0b2545 0%, #133b70 60%, #0b2545 100%)", border: `1px solid ${GOLD}55`,
           transform: shown ? "translateY(0)" : "translateY(30px)", opacity: shown ? 1 : 0, transition: "transform .35s ease, opacity .35s ease",

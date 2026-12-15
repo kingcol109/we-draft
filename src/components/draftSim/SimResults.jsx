@@ -55,6 +55,8 @@ const btn = { border: "none", borderRadius: 999, padding: "9px 16px", cursor: "p
 // onUndo (Mock Draft mode): take back the last pick, back into the draft.
 // onCarry (a finished class with a next one — pages/DraftSim.jsx): draft
 // the next class on top of this one (carryYear; carrying while it loads).
+// onUdfa (a 7-round Draft Sim finished without the UDFA Frenzy — pages/
+// DraftSim.jsx): run it now, on this draft's undrafted.
 // head: false leaves the title and buttons off (DoubleResults has its own).
 // counted: this run counts toward the Sim Profile (default settings — utils/draftSim/simProfile.js onDefaults).
 // badges: the badges this run unlocked (useSimBadges runEarned) — under the
@@ -69,7 +71,7 @@ export default function SimResults(props) {
   );
 }
 
-function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = false, counted = false, onUndo, badges = [], badgeTotal = 0, onCarry, carryYear, carrying = false, head = true, udfa = null }) {
+function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = false, counted = false, onUndo, badges = [], badgeTotal = 0, onCarry, carryYear, carrying = false, head = true, udfa = null, onUdfa }) {
   const { user, login, signup } = useAuth();
   const brand = (t) => data.branding[t] || {};
   const userHauls = useMemo(() => sim.userTeams.map((t) => teamHaul(sim, t)), [sim]);
@@ -83,7 +85,12 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
   const quiet = redraft || dynasty;
   const title = dynasty ? `${data.year} DYNASTY DRAFT` : redraft ? `${data.year} RE-DRAFT` : `${data.year} NFL ${mock ? "MOCK DRAFT" : "DRAFT SIM"}`;
 
-  const carry = onCarry && carryYear ? <CarryPanel year={carryYear} onCarry={onCarry} busy={carrying} isMobile={isMobile} /> : null;
+  const carry = (onUdfa || (onCarry && carryYear)) ? (
+    <>
+      {onUdfa && <UdfaPanel onUdfa={onUdfa} isMobile={isMobile} />}
+      {onCarry && carryYear && <CarryPanel year={carryYear} onCarry={onCarry} busy={carrying} isMobile={isMobile} />}
+    </>
+  ) : null;
   // Posted to User Drafts: one team of theirs, a regular run (not a re-draft
   // or dynasty draft), its own results (not a tab of DoubleResults).
   // A pick or two isn't a mock: User Drafts lists 3+ picks only (RecentSims
@@ -612,6 +619,25 @@ function SimShare({ sim, data, hauls, isMobile, size = "card" }) {
 
 
 const roundsOf = (sim) => Math.max(1, ...sim.picks.map((p) => p.round));
+
+// A 7-round Draft Sim finished without the UDFA Frenzy: run it now.
+const UDFA_HUE = "#3fb950";
+function UdfaPanel({ onUdfa, isMobile }) {
+  return (
+    <div style={{ ...PANEL, border: `1px solid ${UDFA_HUE}`, display: "flex", alignItems: "center", gap: 14, flexWrap: isMobile ? "wrap" : "nowrap", padding: isMobile ? 12 : "14px 18px", marginBottom: 12 }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ color: UDFA_HUE, fontSize: 11, fontWeight: 900, letterSpacing: "0.16em" }}>THE DRAFT&apos;S OVER — THE SIGNING ISN&apos;T</div>
+        <div style={{ color: "#fff", fontSize: isMobile ? 18 : 22, fontWeight: 900, lineHeight: 1.1 }}>ADD THE UDFA FRENZY</div>
+        <div style={{ color: "#9fb0c8", fontSize: 12, fontFamily: BODY, lineHeight: 1.5, marginTop: 4 }}>
+          3:00 of live bidding on everyone this draft left on the board, $1M a team. Your draft stays as it is — the signings are added to it.
+        </div>
+      </div>
+      <button onClick={onUdfa} style={{ ...btn, padding: "12px 18px", fontSize: 13, background: UDFA_HUE, color: "#fff", flexBasis: isMobile ? "100%" : "auto" }}>
+        START THE FRENZY →
+      </button>
+    </div>
+  );
+}
 
 // Under a finished class's results: draft the next class on top of it.
 function CarryPanel({ year, onCarry, busy, isMobile }) {

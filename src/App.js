@@ -1,4 +1,5 @@
 // src/App.js
+import { AdRuntime } from "./ads/adRuntime";
 import { lazy, Suspense } from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate, useParams } from "react-router-dom";
 import { wePickHref } from "./utils/wePickRoutes";
@@ -24,7 +25,7 @@ import { isUnreleasedYear, isUnreleasedSlug, useIsAdmin } from "./utils/prospect
 import { classIntroPath } from "./utils/classIntro";
 import { EARLY_LOOK } from "./utils/earlyLook";
 import { PreviewContext, usePreviewLink } from "./utils/previewLinks";
-import { WEEKLY_YEARS, MAIN_WEEKLY_YEAR, weeklyMockHref, weeklyYearHref, hasTeamPages } from "./utils/weeklyMockNews";
+import { WEEKLY_YEARS, MAIN_WEEKLY_YEAR, weeklyMockHref, weeklyYearHref, hasTeamPages, roundFromSlug } from "./utils/weeklyMockNews";
 import { hsPath } from "./utils/hsRanks";
 
 // A cold landing on /player/:slug starts its player query now, alongside
@@ -381,7 +382,7 @@ function MainLayout() {
                 the editor at the plain /mocks/:mockId path below. */}
             <Route path="/mocks/:mockId/view" element={<ViewMock />} />
             <Route path="/mocks/:mockId" element={<MockOrTeam />} />
-            <Route path="/mocks/:mockId/:year" element={<TeamMockYear />} />
+            <Route path="/mocks/:mockId/:year" element={<MockOrTeam />} />
             {/* Open to everyone, no account needed (saving and My Board
                 ask for one). SEO tags: DraftSimMeta.jsx. */}
             <Route path="/draftsim" element={<><DraftSimMeta /><DraftSim /></>} />
@@ -424,6 +425,7 @@ function MainLayout() {
           Terms/Privacy/Guidelines/Cookie Policy links referenced from
           AuthModal.jsx's signup disclosure. */}
       <Footer />
+      <AdRuntime />
       <Analytics />
     </>
   );
@@ -437,8 +439,14 @@ function MainLayout() {
 // team code in capitals (/mocks/MIA) goes to the lowercase URL, the one
 // canonical and in the sitemap.
 function MockOrTeam() {
-  const { mockId } = useParams();
-  if (WEEKLY_YEARS.includes(mockId)) return <WeeklyYearPage key={mockId} year={mockId} />;
+  const { mockId, year } = useParams();
+  // /mocks/{year} and /mocks/{year}/round-{n} (both routes render this, so
+  // switching rounds keeps the page — no reload): one round of the class's mock.
+  if (WEEKLY_YEARS.includes(mockId)) {
+    if (year !== undefined && roundFromSlug(year) < 2) return <Navigate to={weeklyYearHref(mockId)} replace />;
+    return <WeeklyYearPage key={mockId} year={mockId} round={roundFromSlug(year) || 1} />;
+  }
+  if (year !== undefined) return <TeamMockYear />;
   if (!/^[a-z]{2,3}$/i.test(mockId || "")) return <CreateMock />;
   if (mockId !== mockId.toLowerCase()) return <Navigate to={`/mocks/${mockId.toLowerCase()}`} replace />;
   return <WeeklyTeamMock key={mockId} team={mockId.toUpperCase()} />;

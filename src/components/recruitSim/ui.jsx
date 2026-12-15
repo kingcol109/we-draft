@@ -172,7 +172,7 @@ export function Modal({ onClose, children, width = 880 }) {
     return () => { window.removeEventListener("keydown", k); document.body.style.overflow = prev; };
   }, [onClose]);
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(3,7,14,0.78)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "calc(70px / var(--pz, 1)) 10px 20px", overflowY: "auto" }}>
+    <div onClick={onClose} style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 1000, background: "rgba(3,7,14,0.78)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "calc(70px / var(--pz, 1)) 10px 20px", overflowY: "auto" }}>
       <div onClick={(e) => e.stopPropagation()} className="rs-pop" style={{ ...PANEL, width: "100%", maxWidth: width, color: INK, fontFamily: "Arial, sans-serif", boxShadow: "0 20px 60px rgba(0,0,0,0.6)" }}>
         {children}
       </div>

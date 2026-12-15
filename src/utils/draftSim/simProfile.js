@@ -5,7 +5,7 @@
 // Profile page (components/draftSim/SimProfile.jsx) and the end screen's
 // snapshot. Only finished single-team sims on the default settings count
 // (onDefaults — speed and desk chatter don't matter), so the numbers
-// compare like with like; the streak counts any finished sim.
+// compare like with like; the streak counts any day the user makes a pick.
 // Owner-only docs (firestore.rules):
 //   users/{uid}/simProfile/{year}
 //     { sims (finished), picks,
@@ -18,8 +18,8 @@
 //       bestDraft: the highest-graded team ({ score, letter, team, year, day }),
 //       lastAt }
 //   users/{uid}/simProfile/streak
-//     { current, best, lastDay } — days in a row (Eastern time) with any
-//     sim finished, any class or settings.
+//     { current, best, lastDay } — days in a row (Eastern time) with a
+//     pick made in any sim, any class or settings.
 // Fire-and-forget, like stats.js: a failed write never touches the sim.
 import { doc, getDoc, setDoc, increment, serverTimestamp } from "firebase/firestore";
 import { db } from "../../firebase";
@@ -82,18 +82,25 @@ export function recordSimProfile(uid, run) {
   if (uid) track(writeProfile(uid, run));
 }
 
-// Any finished sim keeps the streak going — whatever its settings.
-export function recordStreak(uid) {
-  if (uid) track(writeStreak(uid));
+// The streak counts the day's first pick the user makes in any sim (user,
+// 2026-12-14) — not finishing one. Resolves { current, best, fresh }:
+// fresh when this pick extended it (the first of the day), null signed
+// out or when it couldn't be read/written.
+export function extendStreak(uid) {
+  if (!uid) return Promise.resolve(null);
+  const p = writeStreak(uid);
+  track(p);
+  return p.catch(() => null);
 }
 
 async function writeStreak(uid) {
   const today = statsDay();
-  let cur = {};
-  try { cur = (await getDoc(streakRef(uid))).data() || {}; } catch (e) { /* start one */ }
-  if (cur.lastDay === today) return undefined;
+  const cur = (await getDoc(streakRef(uid))).data() || {};
+  if (cur.lastDay === today) return { current: cur.current || 0, best: cur.best || 0, fresh: false };
   const current = cur.lastDay === shiftDay(today, -1) ? (cur.current || 0) + 1 : 1;
-  return quietly(setDoc(streakRef(uid), { current, best: Math.max(current, cur.best || 0), lastDay: today }));
+  const best = Math.max(current, cur.best || 0);
+  await setDoc(streakRef(uid), { current, best, lastDay: today });
+  return { current, best, fresh: true };
 }
 
 async function writeProfile(uid, { year, hauls }) {

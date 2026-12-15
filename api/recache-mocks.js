@@ -30,9 +30,15 @@ const TEAMS = [
 ];
 const RUN_HOUR_ET = 8;
 
-// Every Weekly Mock page (weeklyMockHref / weeklyYearHref).
-function mockUrls() {
+// Each class's summary doc (weeklyMockNews.js summaryDocId) — for its rounds.
+const summaryDocId = (y) => (y === "2027" ? "weeklyMock" : `weeklyMock${y}`);
+
+// Every Weekly Mock page (weeklyMockHref / weeklyYearHref / weeklyRoundHref):
+// rounds: { [year]: rounds in this week's mock } — its rounds past the
+// first are pages of their own (/mocks/{year}/round-{n}).
+function mockUrls(rounds = {}) {
   const urls = WEEKLY_YEARS.map((y) => `${SITE}/mocks/${y}`);
+  WEEKLY_YEARS.forEach((y) => { for (let r = 2; r <= (rounds[y] || 1); r++) urls.push(`${SITE}/mocks/${y}/round-${r}`); });
   WEEKLY_YEARS.filter((y) => TEAM_PAGE_YEARS.includes(y)).forEach((y, i) => TEAMS.forEach((t) => urls.push(`${SITE}/mocks/${t.toLowerCase()}${i === 0 ? "" : `/${y}`}`)));
   return urls;
 }
@@ -51,12 +57,13 @@ module.exports = async function handler(req, res) {
   const force = String(req.query?.force || "") === "1";
   if (!force && easternHour() !== RUN_HOUR_ET) return res.status(200).json({ skipped: `not ${RUN_HOUR_ET}am Eastern` });
   if (!process.env.PRERENDER_TOKEN) return res.status(500).json({ error: "PRERENDER_TOKEN not set" });
-  const urls = mockUrls();
   try {
-    // Our own copies of them (api/bot-render.js) go stale too, so the next
-    // bot visit picks up the new week.
     const { getFirestore } = require("../scripts/firebaseAdmin");
     const db = getFirestore();
+    const summaries = await Promise.all(WEEKLY_YEARS.map((y) => db.collection("config").doc(summaryDocId(y)).get().catch(() => null)));
+    const urls = mockUrls(Object.fromEntries(WEEKLY_YEARS.map((y, i) => [y, Number(summaries[i]?.exists ? summaries[i].data().rounds : 0) || 1])));
+    // Our own copies of them (api/bot-render.js) go stale too, so the next
+    // bot visit picks up the new week.
     const ours = await db.collection("prerenderCache").where("type", "==", "mocks").get();
     if (!ours.empty) {
       const batch = db.batch();

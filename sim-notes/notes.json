@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "notes": {
+    "O|doubleSlants|spreadStrongQueen|H": [
+      {
+        "id": "mxovekjywttb",
+        "text": "should run into the flat",
+        "status": "open",
+        "at": "2026-12-15T15:42:43.342Z"
+      }
+    ]
+  },
+  "formations": {
+    "O|outsideZone": {
+      "added": [],
+      "removed": []
+    },
+    "O|fourVerts": {
+      "added": [
+        "tripsRight"
+      ],
+      "removed": []
+    },
+    "O|doubleSlants": {
+      "added": [
+        "spreadStrongQueen"
+      ],
+      "removed": []
+    }
+  },
+  "plays": [],
+  "saved": "2026-12-15T15:51:46.602Z"
+}

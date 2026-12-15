@@ -1,5 +1,5 @@
 // src/pages/AdminPanel.js
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import LiveDropWipe from "../components/studio/LiveDropWipe";
 import { cleanXHandle, xProfileUrl } from "../utils/socialHandles";
 import { matchHighSchool, STATE_NAME as HS_STATE_NAME } from "../utils/highSchoolMatch";
@@ -11,7 +11,6 @@ import AdminDailyVisitors from "../components/AdminDailyVisitors";
 import AdminUserTiers from "../components/AdminUserTiers";
 import { auth, db } from "../firebase";
 import { Helmet } from "react-helmet-async";
-import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { DndContext, closestCenter, useSensor, useSensors, PointerSensor } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from "@dnd-kit/sortable";
@@ -93,6 +92,9 @@ import { canonicalEvalData } from "../utils/evaluationCopies";
 import { loadImageAsPngBlob } from "../utils/clipboardImage";
 import { FRESH_GRADE_CLASSES, gradeIsFresh } from "../utils/gradeWindow";
 import { labelCreator } from "../utils/creators";
+
+// Admin → Football Sim: playbook AI map + the admin's notes, general rules, Motion Lab (components/simAdmin/FootballSimAdmin.jsx).
+const FootballSimAdmin = lazy(() => import("../components/simAdmin/FootballSimAdmin"));
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -665,31 +667,7 @@ function ComingSoonPane({ label }) {
   );
 }
 
-// ── Football Sim Lab — the only way in to /sim (admin-only, unlisted,
-// noindexed; see src/pages/SimPage.js and src/sim/). ──
-function SimLabPane() {
-  return (
-    <div style={{ border: "2px solid #eaf1ff", borderRadius: "12px", padding: "28px 24px", background: "#fff" }}>
-      <div style={{ fontSize: "20px", fontWeight: 900, color: BLUE, textTransform: "uppercase", letterSpacing: "0.04em" }}>
-        Football Sim Lab
-      </div>
-      <div style={{ fontSize: "13px", fontWeight: 700, color: "#666", marginTop: "8px", maxWidth: "640px", lineHeight: 1.5 }}>
-        Prototype football mechanics laboratory — Spread formation, Smash / Inside Zone vs. 4-3 / 3-4 in Tampa 2 or Man.
-        Runs entirely in the browser; nothing is saved to Firestore.
-      </div>
-      <Link
-        to="/sim"
-        style={{
-          display: "inline-block", marginTop: "18px", padding: "10px 18px", borderRadius: "8px",
-          background: BLUE, color: "#fff", fontWeight: 900, fontSize: "13px",
-          textTransform: "uppercase", letterSpacing: "0.04em", textDecoration: "none",
-        }}
-      >
-        Open the Sim →
-      </Link>
-    </div>
-  );
-}
+// (Football Sim lives in components/simAdmin/FootballSimAdmin.jsx — the way in to /sim, admin-only.)
 
 function SchoolCombobox({ value, onChange, options, getLabel }) {
   const [open, setOpen] = useState(false);
@@ -15963,7 +15941,7 @@ export default function AdminPanel() {
             {activeSection === "requests" && <RequestsSection />}
             {activeSection === "users" && <UsersSection />}
             {activeSection === "talk" && <AdminTalkReports />}
-            {activeSection === "sim" && <SimLabPane />}
+            {activeSection === "sim" && <Suspense fallback={<div style={{ color: "#9fb0c8" }}>Loading Football Sim…</div>}><FootballSimAdmin /></Suspense>}
             {activeSection === "weu" && <AdminWeU />}
             {activeSection === "streams" && <AdminStreamManager />}
             {activeSection === "sync" &&<ComingSoonPane label="Sync / System Status" />}

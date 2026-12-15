@@ -404,7 +404,7 @@ export function MobileSheet({ open, onClose, title, color, children }) {
   }, [open]);
   if (!open) return null;
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} style={{ position: "fixed", inset: 0, zIndex: 10050 }}>
+    <div role="dialog" aria-modal="true" aria-label={title} style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 10050 }}>
       <style>{`
         @keyframes wdmsUp { from { transform: translateY(100%); } to { transform: none; } }
         @keyframes wdmsFade { from { opacity: 0; } to { opacity: 1; } }
@@ -427,7 +427,7 @@ export function MobileSheet({ open, onClose, title, color, children }) {
 // The floating action bar. children: the buttons, left to right.
 export function MobileDock({ color1, color2, children }) {
   return (
-    <div style={{ position: "fixed", left: 12, right: 12, bottom: "calc(12px + env(safe-area-inset-bottom, 0px))", zIndex: 50,
+    <div style={{ position: "fixed", left: 12, right: 12, bottom: "calc(12px + max(env(safe-area-inset-bottom, 0px), var(--wd-anchor, 0px)))", zIndex: 50,
       display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 10px", borderRadius: 999,
       background: color1, border: `2px solid ${color2}`, boxShadow: "0 12px 32px rgba(0,0,0,0.32)" }}>
       {children}

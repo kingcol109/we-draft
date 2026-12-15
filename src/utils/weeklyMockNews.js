@@ -45,6 +45,17 @@ export const weeklyMockHref = (abbr, year = MAIN_WEEKLY_YEAR) =>
   `/mocks/${String(abbr).toLowerCase()}${String(year) === MAIN_WEEKLY_YEAR ? "" : `/${year}`}`;
 // A class's whole Weekly Mock — its current week, at a permanent URL (ViewMock.js).
 export const weeklyYearHref = (year = MAIN_WEEKLY_YEAR) => `/mocks/${year}`;
+// One round of it (round tabs are links, so every round is a page search
+// engines can reach — 2026-12-15): Round 1 is the class's page itself,
+// the rest /mocks/{year}/round-{n}. generate-sitemap.js and
+// api/recache-mocks.js build the same URLs from the summary's rounds.
+export const weeklyRoundHref = (year = MAIN_WEEKLY_YEAR, round = 1) =>
+  (Number(round) > 1 ? `/mocks/${year}/round-${Number(round)}` : weeklyYearHref(year));
+// "round-3" → 3; anything else → 0.
+export const roundFromSlug = (slug) => {
+  const m = /^round-([1-9])$/.exec(String(slug || ""));
+  return m ? Number(m[1]) : 0;
+};
 
 // The next class's picks that a trade in the main class's mock moved
 // (weeklyMock.js carryTrades — the week's carriedTrades: [{ round, original,

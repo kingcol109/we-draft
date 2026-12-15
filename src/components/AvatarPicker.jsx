@@ -110,7 +110,7 @@ export default function AvatarPicker({ open, onClose, current, name, onSaved, is
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Profile picture" onClick={onClose}
-      style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(6,20,40,0.55)", display: "flex", alignItems: isMobile ? "flex-end" : "center", justifyContent: "center" }}>
+      style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 1000, background: "rgba(6,20,40,0.55)", display: "flex", alignItems: isMobile ? "flex-end" : "center", justifyContent: "center" }}>
       <div onClick={(e) => e.stopPropagation()}
         style={{ width: isMobile ? "100%" : 560, maxHeight: isMobile ? "88vh" : "84vh", display: "flex", flexDirection: "column", background: "#fff",
           borderRadius: isMobile ? "18px 18px 0 0" : 18, boxShadow: "0 20px 60px rgba(0,0,0,0.3)", overflow: "hidden", fontFamily: "'Arial Black', Arial, sans-serif" }}>

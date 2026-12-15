@@ -1744,7 +1744,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     const head = (t) => <div style={{ margin: "16px 0 10px", fontSize: "12px", fontWeight: 900, color: h1, textTransform: "uppercase", letterSpacing: "0.08em" }}>{t}</div>;
     return (
       <div role="dialog" aria-modal="true" aria-label={`${card.n} — player card`} onClick={() => setCard(null)} style={{
-        position: "fixed", inset: 0, zIndex: 2000, background: "rgba(15,27,45,0.55)", display: "flex", alignItems: isMobile ? "flex-end" : "center", justifyContent: "center", padding: isMobile ? 0 : "20px",
+        position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 2000, background: "rgba(15,27,45,0.55)", display: "flex", alignItems: isMobile ? "flex-end" : "center", justifyContent: "center", padding: isMobile ? 0 : "20px",
       }}>
         <div onClick={(e) => e.stopPropagation()} style={{
           // Divided by the site's CSS zoom (--pz) so the card really fits the

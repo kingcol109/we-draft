@@ -10,6 +10,7 @@ import { ANALYSTS } from "../../utils/draftSim/analysts";
 import { gradeLook } from "../../utils/communityGrades";
 import { useHeadshot } from "./simHeadshots";
 import { isReadable, textOn } from "../../utils/teamColors";
+import AdSlot from "../../ads/AdSlot";
 
 const FILTERS = [["all", "All"], ["mine", "My Picks"], ["trade", "Trades"]];
 
@@ -186,7 +187,7 @@ function UserPickShot({ card, brand, year }) {
           style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", objectFit: "cover", opacity: loaded ? 1 : 0, transition: "opacity .35s" }} />}
       </button>
       {big && (
-        <div role="dialog" aria-label={`${card.first} ${card.last}, the pick`} onClick={() => setBig(false)} style={{ position: "fixed", inset: 0, zIndex: 20000, background: "rgba(0,0,0,0.82)", display: "grid", placeItems: "center", padding: 16, cursor: "zoom-out" }}>
+        <div role="dialog" aria-label={`${card.first} ${card.last}, the pick`} onClick={() => setBig(false)} style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 20000, background: "rgba(0,0,0,0.82)", display: "grid", placeItems: "center", padding: 16, cursor: "zoom-out" }}>
           <img src={src} alt="" style={{ maxWidth: "min(540px, 100%)", maxHeight: "92vh", borderRadius: 12, display: "block", boxShadow: "0 20px 50px rgba(0,0,0,0.5)" }} />
         </div>
       )}
@@ -199,41 +200,37 @@ function UserPickShot({ card, brand, year }) {
 // shows his pick graphic (UserPickShot).
 // filters: [key, label] tabs (default All / My Picks / Trades — the Portal
 // Sim passes its own; "mine" = posts flagged userInvolved).
-export default function SimFeed({ feed, height, isMobile, branding = {}, filters = FILTERS, cardPick = null }) {
+// The Desk's ad: its own neutral card (no team colors, logos or names on
+// or around it — user, 2026-12-15, unlicensed team marks), labeled.
+function DeskAd({ overall }) {
+  return <AdSlot name="sim-desk" index={overall - 1} style={{ padding: "12px 14px", borderBottom: "1px solid #18233a", boxSizing: "border-box" }} />;
+}
+
+// deskAd: { onClock: overall | null, done: [overall…] } — the ad team's
+// picks (SimBroadcast deskAdOf); none on other feeds (Portal Sim).
+export default function SimFeed({ feed, height, isMobile, branding = {}, filters = FILTERS, cardPick = null, deskAd = null }) {
   const [filter, setFilter] = useState("all");
   const shown = feed.filter((p) => filter === "all" || (filter === "mine" ? p.userInvolved : p.kind === "trade"));
 
-  // Mobile: it sits under the console's own "The Desk" tab, so just the
-  // posts — no title, lineup or filters, and no frame of its own.
-  return (
-    <div style={{ display: "flex", flexDirection: "column", height, minHeight: 0, background: "#0e1626", ...(isMobile ? {} : { borderRadius: 16, border: "1px solid #1f2b42" }), overflow: "hidden" }}>
-      {!isMobile && <div style={{ padding: "12px 14px 10px", borderBottom: "1px solid #1f2b42" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-          <span className="wd-sim-live-dot" />
-          <span style={{ color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: "0.12em" }}>THE DESK</span>
-          <span style={{ marginLeft: "auto", display: "flex" }}>
-            {ANALYSTS.map((a, i) => (
-              <span key={a.id} title={a.enabled ? `${a.name} — ${a.role}` : `${a.name} — coming soon`} style={{ marginLeft: i ? -8 : 0, opacity: a.enabled ? 1 : 0.35, filter: a.enabled ? "none" : "grayscale(1)" }}>
-                <Avatar analyst={a} size={24} />
-              </span>
-            ))}
-          </span>
-        </div>
-        <div style={{ display: "flex", gap: 6 }}>
-          {filters.map(([k, label]) => (
-            <button key={k} onClick={() => setFilter(k)} aria-pressed={filter === k} style={{
-              border: "none", borderRadius: 999, padding: "4px 10px", cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 900, letterSpacing: "0.04em",
-              background: filter === k ? "#f6a21d" : "#1a2438", color: filter === k ? "#111" : "#9fb0c8",
-            }}>{label}</button>
-          ))}
-        </div>
-      </div>}
+  // One ad per pick of the user's ad team (deskAd, from SimBroadcast): while
+  // that team is on the clock it's the top of the feed; once the pick's
+  // posts land it sits right under them (below the oldest), so the pick's
+  // info is always above it and it scrolls down with the feed. One flat
+  // keyed list, and posts only ever arrive above or below an ad — never
+  // move one — so an ad that's loaded is never reloaded. Not on Trades.
+  const flat = [];
+  if (deskAd && filter !== "trade") {
+    const oldest = new Map(); // overall → index of its oldest shown post
+    shown.forEach((p, i) => { if (p.overall != null) oldest.set(p.overall, i); });
+    const ads = [...(deskAd.done || []), ...(deskAd.onClock != null ? [deskAd.onClock] : [])];
+    const top = ads.filter((n) => !oldest.has(n)).sort((x, y) => y - x);
+    top.forEach((n) => flat.push({ ad: n }));
+    const after = new Map();
+    ads.forEach((n) => { if (oldest.has(n)) after.set(oldest.get(n), n); });
+    shown.forEach((p, i) => { flat.push({ p }); if (after.has(i)) flat.push({ ad: after.get(i) }); });
+  } else shown.forEach((p) => flat.push({ p }));
 
-      <div className="wd-sim-scroll" style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
-        {shown.length === 0 && (
-          <div style={{ padding: 24, textAlign: "center", color: "#6f7f99", fontSize: 13, fontFamily: "Arial, sans-serif" }}>Nothing here yet.</div>
-        )}
-        {shown.map((p) => (
+  const renderPost = (p) => (
           <article key={p.id} className="wd-sim-post" style={{
             display: "flex", gap: 10, padding: "12px 14px", borderBottom: "1px solid #18233a",
             background: p.userInvolved ? "rgba(246,162,29,0.07)" : "transparent",
@@ -280,7 +277,39 @@ export default function SimFeed({ feed, height, isMobile, branding = {}, filters
               )}
             </div>
           </article>
-        ))}
+  );
+
+  // Mobile: it sits under the console's own "The Desk" tab, so just the
+  // posts — no title, lineup or filters, and no frame of its own.
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height, minHeight: 0, background: "#0e1626", ...(isMobile ? {} : { borderRadius: 16, border: "1px solid #1f2b42" }), overflow: "hidden" }}>
+      {!isMobile && <div style={{ padding: "12px 14px 10px", borderBottom: "1px solid #1f2b42" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+          <span className="wd-sim-live-dot" />
+          <span style={{ color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: "0.12em" }}>THE DESK</span>
+          <span style={{ marginLeft: "auto", display: "flex" }}>
+            {ANALYSTS.map((a, i) => (
+              <span key={a.id} title={a.enabled ? `${a.name} — ${a.role}` : `${a.name} — coming soon`} style={{ marginLeft: i ? -8 : 0, opacity: a.enabled ? 1 : 0.35, filter: a.enabled ? "none" : "grayscale(1)" }}>
+                <Avatar analyst={a} size={24} />
+              </span>
+            ))}
+          </span>
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          {filters.map(([k, label]) => (
+            <button key={k} onClick={() => setFilter(k)} aria-pressed={filter === k} style={{
+              border: "none", borderRadius: 999, padding: "4px 10px", cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 900, letterSpacing: "0.04em",
+              background: filter === k ? "#f6a21d" : "#1a2438", color: filter === k ? "#111" : "#9fb0c8",
+            }}>{label}</button>
+          ))}
+        </div>
+      </div>}
+
+      <div className="wd-sim-scroll" style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
+        {shown.length === 0 && (
+          <div style={{ padding: 24, textAlign: "center", color: "#6f7f99", fontSize: 13, fontFamily: "Arial, sans-serif" }}>Nothing here yet.</div>
+        )}
+        {flat.map((it) => (it.ad != null ? <DeskAd key={`ad-${it.ad}`} overall={it.ad} /> : renderPost(it.p)))}
       </div>
     </div>
   );

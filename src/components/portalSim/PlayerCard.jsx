@@ -349,7 +349,7 @@ export default function PlayerCard({ pid, sim, team, brand, isMobile, onClose })
     <PopLayer>
     {/* Over the page (PopLayer) and scrolling inside the card itself —
         user, 2026-11-22: the popups didn't scroll. */}
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 20000, background: "rgba(3,7,14,0.72)", display: "flex", alignItems: isMobile ? "stretch" : "center", justifyContent: "center", padding: isMobile ? 0 : 20, overscrollBehavior: "contain", fontFamily: "Arial, sans-serif" }}>
+    <div onClick={onClose} style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 20000, background: "rgba(3,7,14,0.72)", display: "flex", alignItems: isMobile ? "stretch" : "center", justifyContent: "center", padding: isMobile ? 0 : 20, overscrollBehavior: "contain", fontFamily: "Arial, sans-serif" }}>
       <div ref={sheetRef} role="dialog" aria-label={p.name} onClick={(e) => e.stopPropagation()} className="wd-sim-pop wd-sim-scroll" style={{
         position: "relative", width: "100%", maxWidth: 860, background: "#0e1626", border: isMobile ? "none" : `1px solid ${LINE}`, borderRadius: isMobile ? 0 : 18, overflow: "hidden", color: INK,
         maxHeight: isMobile ? "100%" : popMaxHeight(40), overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain", boxShadow: "0 20px 60px rgba(0,0,0,0.6)",

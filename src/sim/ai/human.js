@@ -88,6 +88,7 @@ export function startCut(p, world, side) {
   p.cut = { dir, lateral, start: world.t, until: world.t + JUMP_TIME, land: world.t + JUMP_TIME + LAND_TIME, side };
   if (world.stats) world.stats.cuts++;
   world.log(p, `Jump cut ${side > 0 ? "left" : "right"}`, `from ${sp.toFixed(1)} yd/s — ${lateral.toFixed(1)} yd/s sideways`);
+  if (world.emit) world.emit("cut", { by: p.id, side });
 }
 
 // ── Burst (W): hit it downhill — full effort straight at the goal line for
@@ -102,6 +103,7 @@ export function startBurst(p, world) {
   p.burst = { from, until: from + BURST_TIME };
   if (world.stats) world.stats.bursts++;
   world.log(p, "Burst downhill", `at ${Math.hypot(p.vx, p.vy).toFixed(1)} yd/s`);
+  if (world.emit) world.emit("burst", { by: p.id });
 }
 
 const RAC_TAKEOVER_PX = 40; // mouse travel (screen px) after a catch that hands you the runner

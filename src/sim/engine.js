@@ -33,10 +33,14 @@ import { thinkOffense, meshTrack } from "./ai/offense.js";
 import { thinkDefender } from "./ai/defense.js";
 import { hold } from "./ai/intent.js";
 import { qbControl, carrierControl, startCut, startBurst } from "./ai/human.js";
+import { thinkQB } from "./ai/qb.js";
 import { assignPassPro, assignStalk } from "./ai/protection.js";
 import { assignScreen } from "./ai/screens.js";
 import { traitsFor, throwScatter } from "./dynasty/traits.js";
 import { updateZone, buildZoneCall } from "./ai/zoneScheme.js";
+import { buildFrame } from "./frame.js";
+import { bodyFor } from "./body.js";
+import { startRecording, noteStep, noteCommand, finishRecording } from "./recorder.js";
 
 const FAKE_END = 0.8; // s after the snap the play-action fake lasts
 // What "juiced" (config.juice) multiplies for the favored team in a demo.
@@ -83,6 +87,8 @@ export class SimEngine {
   }
 
   reset(seed) {
+    // The rep that's ending, if it was snapped: kept as a replay (replay.js).
+    if (this.rec && this.snapAt != null) this.lastRecording = finishRecording(this.rec);
     // config.seed pins every rep to the same roll (Learn's demos replay
     // identically each loop).
     this.seed = seed ?? this.config.seed ?? (Math.random() * 1e9) >>> 0;
@@ -122,6 +128,8 @@ export class SimEngine {
         const rp = lineup[p.team] && lineup[p.team][slot];
         if (!rp) continue;
         p.info = { id: rp.id, first: rp.first, last: rp.last, number: rp.number, pos: rp.pos, ovr: rp.ovr, team: lineup.teams && lineup.teams[p.team] };
+        // His own body: height and weight off the roster, arms measured or read off his height (body.js).
+        p.body = bodyFor(p.position, p.id, { height: rp.height, weight: rp.weight, arm: rp.arm, pos: rp.pos }, rp.id);
         p.ratings = traitsFor(rp, p);
       }
     }
@@ -184,6 +192,8 @@ export class SimEngine {
     this.result = null;
     this.endAt = null;
     this.events = [];
+    // The play's physical moments, for renderers (frame.js TIMELINE).
+    this.timeline = [];
     this.throwInfo = null;
     // What happened on the snap, for the post-play recap (see recap.js).
     this.stats = { missed: [], beatBlocks: [], cuts: 0, bursts: 0, catch: null, tackler: null, pressure: null };
@@ -201,8 +211,11 @@ export class SimEngine {
     this.zone = null;
     this.zonePreview = null;
     this.readMade = false; // autopilot: the QB has made his read this rep
+    this.qbPlan = null; // the computer QB's read plan (ai/qb.js), made at the snap
     // Play action: which way the run is faked (the boot goes the other way).
     this.fakeSide = OFFENSE_PLAYS[this.config.play].fake ? playsideOf(this.config.formation) : null;
+    // Record this rep from here (replay.js) — unless it's a replay itself.
+    this.rec = this.recording === false ? null : startRecording(this);
   }
 
   // ── Autopilot (Learn mode's demos): nobody's at the controls, the play
@@ -285,6 +298,17 @@ export class SimEngine {
     if (this.popups.length > 6) this.popups.shift();
   }
 
+  // A physical moment (frame.js TIMELINE lists every kind) — what an
+  // animation fires on. events (log, below) are the AI's decisions.
+  emit(type, data = {}) {
+    this.timeline.push({ t: this.snapAt == null ? 0 : this.t - this.snapAt, type, ...data });
+  }
+
+  // Everything a renderer draws, as plain data (frame.js).
+  frame() {
+    return buildFrame(this);
+  }
+
   log(p, label, reason, prev) {
     this.events.push({ t: this.snapAt == null ? 0 : this.t - this.snapAt, id: p.id, team: p.team, label, reason, prev });
     if (this.events.length > 300) this.events.shift();
@@ -292,6 +316,9 @@ export class SimEngine {
 
   // ── Controls ──
   snap() {
+    return this.external("snap", [], () => this._snap());
+  }
+  _snap() {
     if (this.state !== "PRE_SNAP") return;
     this.state = "SNAP";
     this.snapAt = this.t;
@@ -304,11 +331,15 @@ export class SimEngine {
     // Option / draw: the QB runs the play himself until you move the mouse.
     if (this.play.qbRun) this.input.moveAccum = 0;
     this.log(this.byId.C, "Snap", this.config.play);
+    this.emit("snap", { by: "C" });
   }
 
   // Pre-snap look at the blocking call (for the play art) — the same call the
   // line will make at the snap, from what they see of the alignment now.
   previewZoneCall() {
+    return this.external("previewZoneCall", [], () => this._previewZoneCall());
+  }
+  _previewZoneCall() {
     if (this.playType !== "run" && !this.fakeSide) return null;
     if (!this.zonePreview) {
       for (const p of this.offense) updatePerception(p, this, 0);
@@ -333,12 +364,18 @@ export class SimEngine {
 
   // W: burst downhill for the runner you control.
   burst() {
+    return this.external("burst", [], () => this._burst());
+  }
+  _burst() {
     const p = this.runnerControlled();
     if (p) startBurst(p, this);
   }
 
   // A / D: hard cut left / right for the runner you control.
   hardCut(side) {
+    return this.external("hardCut", [side], () => this._hardCut(side));
+  }
+  _hardCut(side) {
     const p = this.runnerControlled();
     if (p) startCut(p, this, side);
   }
@@ -356,11 +393,15 @@ export class SimEngine {
 
   // The read is yours: it's a give unless you pull it.
   pull() {
+    return this.external("pull", [], () => this._pull());
+  }
+  _pull() {
     if (!this.canPull()) return;
     const qb = this.byId.QB;
     const readId = this.zone && this.zone.readId;
     this.qbKeep = true;
     this.log(qb, "QB pulls it", readId ? `pulled on ${readId} — ${qb.intent ? qb.intent.reason : ""}` : "pulled");
+    this.emit("keep", { by: "QB", why: "pulled" });
     // RPO: pulled, he's a passer — throw the route or take it himself.
     if (OFFENSE_PLAYS[this.config.play].rpo) {
       this.rpoPass = true;
@@ -398,6 +439,9 @@ export class SimEngine {
   }
 
   pitch() {
+    return this.external("pitch", [], () => this._pitch());
+  }
+  _pitch() {
     if (!this.canPitch()) return;
     const qb = this.byId.QB;
     const rb = this.byId.RB;
@@ -439,6 +483,7 @@ export class SimEngine {
     }
     const key = this.zone && this.zone.optionKeyId;
     this.log(qb, "Pitch", key ? `pitched off ${key}` : "pitched");
+    this.emit("pitch", { from: "QB", to: "RB", x: qb.x, y: qb.y, speed: this.throwInfo.speed });
   }
 
   // A pitch nobody caught is a live ball — the offense falls on it where it
@@ -446,6 +491,7 @@ export class SimEngine {
   loosePitch(why) {
     const b = this.ball;
     b.state = "ground";
+    this.emit("incomplete", { why: "pitch", by: null, x: b.x, y: b.y, z: b.z });
     this.popup("LOOSE BALL", b.x, b.y, "#fde047", "pitch on the ground — offense recovers");
     return this.end("TACKLE", `Pitch on the ground — ${why}`, Math.min(b.y, goalLineY) - LOS);
   }
@@ -469,6 +515,9 @@ export class SimEngine {
   }
 
   beginThrow(nowMs) {
+    return this.external("beginThrow", [], () => this._beginThrow(nowMs));
+  }
+  _beginThrow(nowMs) {
     if (!this.canThrow()) return;
     if (this.rpoRideThrow()) this.pull();
     this.throwCharging = true;
@@ -481,13 +530,44 @@ export class SimEngine {
 
   releaseThrow(nowMs) {
     if (!this.throwCharging) return;
-    const hold = this.chargeSeconds(nowMs);
-    this.throwCharging = false;
-    if (!this.canThrow()) return;
-    this.throwBall(hold, this.input.mouse.x, this.input.mouse.y);
+    this.releaseHold(this.chargeSeconds(nowMs));
+  }
+
+  // The release, by how long it was held (what a replay plays back — the
+  // wall clock isn't part of the sim).
+  releaseHold(hold) {
+    return this.external("release", [hold], () => {
+      if (!this.throwCharging) return;
+      this.throwCharging = false;
+      if (!this.canThrow()) return;
+      this.throwBall(hold, this.input.mouse.x, this.input.mouse.y);
+    });
+  }
+
+  // A command from outside the loop (the page, a person): noted for the
+  // replay with the input as it is right now — once, by the outermost call
+  // (one command calling another, or the engine calling its own during a
+  // step, isn't the outside world).
+  external(cmd, args, fn) {
+    if (this.inside || !this.rec) return fn();
+    this.inside = true;
+    try {
+      noteCommand(this, this.rec, cmd, args);
+      return fn();
+    } finally {
+      this.inside = false;
+    }
+  }
+
+  // The rep so far, as a replay (replay.js createReplay plays it back).
+  recording() {
+    return finishRecording(this.rec);
   }
 
   throwBall(hold, tx, ty) {
+    return this.external("throwBall", [hold, tx, ty], () => this._throwBall(hold, tx, ty));
+  }
+  _throwBall(hold, tx, ty) {
     const qb = this.byId.QB;
     // A rated QB doesn't put it exactly where you aimed: placement error by
     // distance (short / intermediate / deep accuracy), worse on the move
@@ -602,6 +682,7 @@ export class SimEngine {
       bk.run = { x: p.x, y: p.y, vx: p.vx, vy: p.vy, t: this.t };
       p.perception.ball = bk;
     }
+    this.emit("throw", { by: "QB", intended: this.throwInfo.intended, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, speed: s.speed, angle: s.angle, kind: s.type });
     const R = Math.hypot(tx - qb.x, ty - qb.y);
     this.log(
       qb,
@@ -613,7 +694,25 @@ export class SimEngine {
   }
 
   // ── Main step ──
+  // Each player's acceleration over the whole step (legs, contact,
+  // collisions, a jump cut) — p.ax / p.ay, for renderers (lean, plant).
   step(dt = TUNING.dt) {
+    if (this.rec) noteStep(this, this.rec, dt);
+    const v0 = this.players.map((p) => [p.vx, p.vy]);
+    const was = this.inside;
+    this.inside = true; // (the engine's own calls during a step aren't recorded)
+    try {
+      this.advance(dt);
+    } finally {
+      this.inside = was;
+    }
+    this.players.forEach((p, i) => {
+      p.ax = (p.vx - v0[i][0]) / dt;
+      p.ay = (p.vy - v0[i][1]) / dt;
+    });
+  }
+
+  advance(dt) {
     this.dt = dt;
     this.t += dt;
 
@@ -673,7 +772,10 @@ export class SimEngine {
     for (const p of this.players) {
       if (p.id === ctrl) {
         if (p.id === "QB" && this.faking()) thinkOffense(p, this); // the fake, then he's yours
-        else if (p.id === "QB" && this.passing && !this.qbScramble) qbControl(p, this.input, this);
+        else if (p.id === "QB" && this.passing && !this.qbScramble) {
+          if (this.config.cpuQB) thinkQB(p, this); // the computer QB (ai/qb.js)
+          else qbControl(p, this.input, this);
+        }
         else if (this.meshing()) meshTrack(p, this, this.input.mouse);
         else carrierControl(p, this, this.input);
       } else if (p.team === "O") {
@@ -735,6 +837,7 @@ export class SimEngine {
         b.state = "held";
         b.carrierId = "QB";
         qb.hasBall = true;
+        this.emit("exchange", { to: "QB" });
         this.state = this.playType === "pass" ? "PLAY_DEVELOPMENT" : "RUN_DEVELOPMENT";
         if (this.play.qbRun) {
           this.qbKeep = true;
@@ -780,9 +883,11 @@ export class SimEngine {
         rb.hasBall = true;
         b.carrierId = "RB";
         this.log(rb, "Handoff", qb.intent ? qb.intent.reason : "mesh complete");
+        this.emit("handoff", { from: "QB", to: "RB", x: rb.x, y: rb.y });
       } else if (this.sinceSnap > giveAt + 0.7) {
         this.qbKeep = true;
         this.log(qb, "QB keeps it", "RB never got to the mesh");
+        this.emit("keep", { by: "QB", why: "no mesh" });
       }
     }
 
@@ -791,6 +896,7 @@ export class SimEngine {
       this.qbScramble = true;
       this.state = "RUN_DEVELOPMENT";
       this.log(qb, "Scramble past the line", "can no longer throw");
+      this.emit("scramble", { by: "QB" });
     }
 
     if (b.state === "air") {
@@ -805,6 +911,7 @@ export class SimEngine {
           b.carrierId = p.id;
           p.hasBall = true;
           this.log(p, "CATCH", res.detail);
+          this.emit("catch", { by: p.id, x: b.x, y: b.y, z: b.z, side: arrivalSide(p, b), contested: !!res.contested, defender: res.defender || null });
           // Judged on the throw: on his path = on the money; he had to go get
           // it = a tough catch (not a great throw, but he made the play).
           const adj = this.throwInfo && this.throwInfo.miss ? this.throwInfo.miss[p.id] ?? null : null;
@@ -820,7 +927,10 @@ export class SimEngine {
           if (!this.throwInfo || !this.throwInfo.pitch) this.popup("CAUGHT", p.x, p.y, "#4ade80", sub);
           this.stats.catch = { id: p.id, x: p.x, y: p.y, t: this.t, onMoney, tough, contested: !!res.contested, defender: res.defender || null };
           this.stride(p);
-          if (p.y >= goalLineY) return this.end("TOUCHDOWN", res.detail);
+          if (p.y >= goalLineY) {
+            this.emit("touchdown", { by: p.id, x: p.x, y: p.y });
+            return this.end("TOUCHDOWN", res.detail);
+          }
           this.state = "RUN_AFTER_CATCH";
           // He keeps going upfield on his own until you move the mouse.
           p.caughtAt = this.t;
@@ -831,14 +941,17 @@ export class SimEngine {
           b.carrierId = p.id;
           p.hasBall = true;
           this.log(p, "INTERCEPTION", res.detail);
+          this.emit("interception", { by: p.id, x: b.x, y: b.y, z: b.z, side: arrivalSide(p, b) });
           this.popup("INTERCEPTED", p.x, p.y, "#f87171", res.why === "undercut" ? `${p.id} undercut it` : "thrown into coverage");
           return this.end("INTERCEPTION", `${p.id} — ${res.detail}`);
         } else if (this.throwInfo && this.throwInfo.pitch) {
           this.log(res.player, "Pitch not handled", res.detail);
+          this.emit("incomplete", { why: "pitch", by: res.player.id, x: b.x, y: b.y, z: b.z });
           return this.loosePitch(`${res.player.id} couldn't handle it`);
         } else {
           b.state = "ground";
           this.log(res.player, "Incomplete", res.detail);
+          this.emit("incomplete", { why: res.why || "incomplete", by: res.player.id, x: b.x, y: b.y, z: b.z });
           const pl = res.player.id;
           // "Good throw" only if the throw really was on him.
           const miss = this.throwInfo && this.throwInfo.miss ? this.throwInfo.miss[pl] : null;
@@ -859,11 +972,13 @@ export class SimEngine {
         return this.loosePitch("nobody got to it");
       } else if (b.z <= 0) {
         b.state = "ground";
+        this.emit("incomplete", { why: "ground", by: null, x: b.x, y: b.y, z: b.z });
         const [head, sub] = this.missReason();
         this.popup(head, b.x, b.y, "#e5e7eb", sub);
         return this.end("INCOMPLETE", `Ball hit the ground — ${head.toLowerCase()}${sub ? ", " + sub : ""}`);
       } else if (!inBounds(b.x, b.y) && b.z < 2) {
         b.state = "ground";
+        this.emit("incomplete", { why: "out", by: null, x: b.x, y: b.y, z: b.z });
         this.popup("INCOMPLETE — out of bounds", b.x, b.y, "#e5e7eb");
         return this.end("INCOMPLETE", "Out of bounds");
       }
@@ -876,10 +991,17 @@ export class SimEngine {
         this.log(tk.by, `Tackle on ${c.id}`, tk.detail);
         this.stats.tackler = tk.by.id;
         const sack = c.id === "QB" && this.passing && !this.qbScramble && c.y < LOS;
+        this.emit("tackle", { by: tk.by.id, carrier: c.id, x: c.x, y: c.y, dive: !!tk.dive, ...tk.contact, sack });
         return this.end(sack ? "SACK" : "TACKLE", `${tk.by.id} — ${tk.detail}`);
       }
-      if (c.x < 0 || c.x > FIELD.width) return this.end("OUT_OF_BOUNDS", `${c.id} stepped out`);
-      if (c.team === "O" && c.y >= goalLineY) return this.end("TOUCHDOWN", `${c.id} broke away`);
+      if (c.x < 0 || c.x > FIELD.width) {
+        this.emit("outOfBounds", { by: c.id, x: c.x, y: c.y });
+        return this.end("OUT_OF_BOUNDS", `${c.id} stepped out`);
+      }
+      if (c.team === "O" && c.y >= goalLineY) {
+        this.emit("touchdown", { by: c.id, x: c.x, y: c.y });
+        return this.end("TOUCHDOWN", `${c.id} broke away`);
+      }
     }
   }
 
@@ -930,6 +1052,7 @@ export class SimEngine {
     if (c && c.team === "O" && type !== "INCOMPLETE") yards = Math.min(c.y, goalLineY) - LOS;
     if (yardsOverride != null) yards = yardsOverride;
     this.result = { type, detail, yards };
+    this.emit("end", { result: { ...this.result } });
     this.state = "PLAY_END";
     this.endAt = this.t;
     this.throwCharging = false;
@@ -964,4 +1087,14 @@ export class SimEngine {
       events: this.events.slice(-40),
     };
   }
+}
+
+// Where the ball reached him from, against his chest (frame.js TIMELINE
+// "catch"): 0 = straight on, + = from his left, ±π = over his back.
+function arrivalSide(p, b) {
+  const from = Math.atan2(-(b.vy || 0), -(b.vx || 0));
+  let d = from - p.facing;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return d;
 }

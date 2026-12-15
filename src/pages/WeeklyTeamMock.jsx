@@ -22,6 +22,8 @@
 // editor swapped in, with no saved logo, costs his position's class snapshot).
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import AdSlot from "../ads/AdSlot";
+import { homageRetired } from "../ads/adRuntime";
 import { collection, doc, getDoc, getDocs, query, where, documentId } from "firebase/firestore";
 import { Helmet } from "react-helmet-async";
 import { db } from "../firebase";
@@ -436,6 +438,8 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR }) {
                 {ri === Math.min(PHONE_AD_ROUND, shownRounds.length) - 1 && <div style={{ marginTop: 16 }}><PhoneAd isMobile={isMobile} preferTeam={team} /></div>}
               </Fragment>
             ))}
+            {/* The network's unit, once, after the last pick (user, 2026-12-15). */}
+            {homageRetired() && shownRounds.length > 0 && <AdSlot name="teammock-end" style={{ marginTop: 18 }} />}
             {recap && <div style={{ marginTop: 18 }}>{recap}</div>}
             {changes && <div style={{ marginTop: 18 }}><WhatChanged changes={changes} isMobile={isMobile} /></div>}
           </>

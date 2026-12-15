@@ -81,7 +81,7 @@ export default function FirstPickSetup({ player, shot, onSave, onClose }) {
   };
 
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(10,16,28,0.55)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
+    <div onClick={onClose} style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", background: "rgba(10,16,28,0.55)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: "14px", padding: "18px", display: "grid", gridTemplateColumns: "minmax(260px, 300px) minmax(280px, 440px)", gap: "18px", maxHeight: "calc(100vh - 40px)", overflowY: "auto", fontFamily: "Arial, sans-serif" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           <div>

@@ -1387,7 +1387,7 @@ function MapPanel({ isMobile, title, mode, values, heat, dots, focus, metric, id
 
   return (
     <div style={full ? {
-      position: "fixed", inset: 0, zIndex: 100000, background: "#fff", padding: isMobile ? "10px" : "16px 24px", display: "flex", flexDirection: "column", fontFamily: HEAD,
+      position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 100000, background: "#fff", padding: isMobile ? "10px" : "16px 24px", display: "flex", flexDirection: "column", fontFamily: HEAD,
     } : { position: "relative", background: "radial-gradient(ellipse at 50% 40%, rgba(0,85,165,0.06), #fff 70%)", border: `1px solid ${EDGE}`, borderRadius: "20px", padding: isMobile ? "12px" : "22px", boxShadow: "0 4px 14px rgba(15,27,45,0.05)" }}>
       {full && (
         <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "10px" }}>

@@ -31,6 +31,8 @@ import { db } from "../firebase";
 import LoadingSpinner from "../components/LoadingSpinner";
 import MarginAds, { useAdSelection, teamNameFromAbbr } from "../components/MarginAds";
 import { MobileAdCard, MOBILE_AD_HEIGHT } from "../components/AdBanner";
+import AdSlot from "../ads/AdSlot";
+import { homageRetired } from "../ads/adRuntime";
 import { usePlayerSidebarData, PlayerVideosCard, PlayerNewsCard } from "../components/PlayerSidebars";
 // "Playing now" + Follow Live while the loaded prospect's team is on the
 // field — the same card / button as their player page.
@@ -2071,6 +2073,9 @@ export default function Comparison() {
                 })}
               </div>
 
+              {/* The network's unit between the top 3 and More Matches — every
+                  width (the Homage card was phones only; tablets got nothing). */}
+              {homageRetired() && <AdSlot name="comparison-top" style={{ marginBottom: 16 }} />}
               {/* Phone Homage card, between the top 3 and More Matches. */}
               {isMobile && !phoneAd.adFree && (phoneAd.adData ? (
                 <div style={{ marginBottom: "16px" }}>

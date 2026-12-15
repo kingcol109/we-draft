@@ -9,6 +9,7 @@
 import { useMemo, useState } from "react";
 import { ATTR_LABELS, ATTR_SHORT, POSITION_ATTRS, POSITION_ORDER, heightLabel } from "../sim/dynasty/attributes";
 import { depthChart, offenseLineup, defenseLineup, teamRatings, fullName } from "../sim/dynasty/lineup";
+import { rosterArm, armLabel } from "../sim/body";
 
 const ORANGE = "#F6A21D";
 const PANEL = "#0f172a";
@@ -152,6 +153,7 @@ function PlayerCard({ p, b, college, onClose }) {
         <div style={{ display: "flex", gap: 16, padding: "10px 14px", fontSize: 12, color: "#cbd5e1", borderBottom: `1px solid ${LINE}` }}>
           <span>Height <b>{heightLabel(p.height)}</b></span>
           <span>Weight <b>{p.weight}</b></span>
+          <span>Arms <b>{armLabel(rosterArm(p))}</b></span>
           <span>Age <b>{p.age}</b></span>
           {college ? (
             <span>Class <b>{["Fr", "So", "Jr", "Sr", "Gr"][Math.min(4, p.exp)]}</b></span>

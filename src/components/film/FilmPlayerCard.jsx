@@ -216,7 +216,7 @@ export default function FilmPlayerCard({ p, jersey, stats, noBox = false, onClos
 
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-label={`${p.name} — player card`} onClick={onClose} style={{
-      position: "fixed", inset: 0, zIndex: 2000, background: "rgba(5,10,20,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+      position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 2000, background: "rgba(5,10,20,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
     }}>
       <div onClick={(e) => e.stopPropagation()} style={{
         width: 500, maxWidth: "100%", maxHeight: "92vh", overflowY: "auto", overscrollBehavior: "contain", background: "#fff", color: INK,

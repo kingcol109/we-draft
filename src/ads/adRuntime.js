@@ -1,0 +1,136 @@
+// src/ads/adRuntime.js
+//
+// Decides, per visitor and page, whether ads run, and loads the network's
+// script — late, once, and never for We-Draft+ members, bots, or the
+// no-ad pages (adConfig.js). See adConfig.js for the provider switch and
+// the ?ads=preview / ?anchor=N preview.
+//
+// Performance (user, 2026-12-15: "very wary about impacting site
+// performance"):
+//  • Nothing loads before auth has resolved (members never get a flash of
+//    ads; profile is loaded by then — AuthContext authReady).
+//  • AdSense loads after the page is idle (~2.5 s after load) or on the
+//    first scroll/tap, whichever comes first — or straight away if a slot
+//    is about to scroll into view. Its units only fill near the viewport
+//    (AdSlot.jsx).
+//  • Raptive's script loads once auth resolves (their script lazy-loads its
+//    own units); it never loads for members at all.
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import { useAdFree } from "../utils/adFree";
+import { AD_PROVIDER, ADSENSE_CLIENT, RAPTIVE_SITE_ID, IS_BOT, routeAllowsAds } from "./adConfig";
+import { startAnchorWatch } from "./anchorWatch";
+
+// ── Preview flags (sessionStorage, so they survive in-site navigation) ──
+function readFlag(param, key) {
+  try {
+    const q = new URLSearchParams(window.location.search).get(param);
+    if (q != null) {
+      if (q === "off" || q === "0") sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, q);
+    }
+    return sessionStorage.getItem(key);
+  } catch { return null; }
+}
+const previewOn = () => readFlag("ads", "wdAdsPreview") === "preview";
+const fakeAnchorPx = () => Math.min(200, Math.max(0, Number(readFlag("anchor", "wdAnchorPreview")) || 0));
+
+// Homage is retired the moment a network is picked (or while previewing):
+// its rails, cards and banners render nothing and fetch nothing, and the
+// AdSlots in their spots take over.
+export const homageRetired = () => AD_PROVIDER !== "none" || (typeof window !== "undefined" && previewOn());
+
+// ── The one question every slot asks ──
+// live:    a real network runs for this visitor on this page
+// preview: placeholder boxes (no network) — ?ads=preview, any visitor,
+//          members included, so the site's own account can check layouts
+export function useAdsState() {
+  const { pathname } = useLocation();
+  const { authReady } = useAuth() || {};
+  const adFree = useAdFree();
+  const preview = typeof window !== "undefined" && previewOn();
+  const allowed = routeAllowsAds(pathname) && !IS_BOT;
+  const live = AD_PROVIDER !== "none" && !!authReady && !adFree && allowed;
+  return { live, preview: !live && preview && allowed, provider: AD_PROVIDER, pathname };
+}
+
+// ── Script loading ──
+let scriptPromise = null;
+function injectScript(src, attrs = {}) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.async = true;
+    s.src = src;
+    Object.entries(attrs).forEach(([k, v]) => s.setAttribute(k, v));
+    s.onload = resolve;
+    s.onerror = reject; // ad blockers — slots stay collapsed, nothing breaks
+    document.head.appendChild(s);
+  });
+}
+
+// Load the network script now (idempotent). AdSlot calls this when a slot
+// nears the viewport before the idle timer has fired.
+export function ensureAdScript() {
+  if (scriptPromise || AD_PROVIDER === "none") return scriptPromise;
+  if (AD_PROVIDER === "adsense" && ADSENSE_CLIENT) {
+    scriptPromise = injectScript(
+      `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(ADSENSE_CLIENT)}`,
+      { crossorigin: "anonymous" }
+    ).catch(() => null);
+  } else if (AD_PROVIDER === "raptive" && RAPTIVE_SITE_ID) {
+    // Replace with the exact snippet Raptive sends at onboarding if it differs.
+    window.adthrive = window.adthrive || {};
+    window.adthrive.cmd = window.adthrive.cmd || [];
+    window.adthrive.host = "ads.adthrive.com";
+    scriptPromise = injectScript(`https://ads.adthrive.com/sites/${encodeURIComponent(RAPTIVE_SITE_ID)}/ads.min.js`, { "data-no-optimize": "1" }).catch(() => null);
+  }
+  return scriptPromise;
+}
+
+// After load + idle, or on the first scroll/tap — whichever is first.
+function loadWhenIdle() {
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    ["scroll", "pointerdown", "keydown"].forEach((e) => window.removeEventListener(e, go));
+    ensureAdScript();
+  };
+  ["scroll", "pointerdown", "keydown"].forEach((e) => window.addEventListener(e, go, { once: true, passive: true }));
+  const idle = () => (window.requestIdleCallback ? window.requestIdleCallback(go, { timeout: 2000 }) : setTimeout(go, 500));
+  if (document.readyState === "complete") setTimeout(idle, 2500);
+  else window.addEventListener("load", () => setTimeout(idle, 2500), { once: true });
+}
+
+// ── Mounted once in App.js MainLayout ──
+export function AdRuntime() {
+  const { live, preview } = useAdsState();
+  const [anchorPx] = useState(() => (typeof window !== "undefined" ? fakeAnchorPx() : 0));
+
+  useEffect(() => {
+    if (!live) return;
+    startAnchorWatch();
+    if (AD_PROVIDER === "raptive") ensureAdScript();
+    else loadWhenIdle();
+  }, [live]);
+
+  // Raptive: a script already on the page (visitor navigated from a mock
+  // into a no-ad page, or just joined Plus) is told to stand down.
+  // Class name per Raptive's ad-free docs — confirm at onboarding.
+  useEffect(() => {
+    if (AD_PROVIDER !== "raptive" || !scriptPromise) return;
+    document.body.classList.toggle("adthrive-disable-all", !live);
+  }, [live]);
+
+  useEffect(() => { if (preview || anchorPx) startAnchorWatch(); }, [preview, anchorPx]);
+
+  return anchorPx > 0 ? (
+    <div data-wd-fake-anchor="" style={{
+      position: "fixed", left: 0, right: 0, bottom: 0, height: anchorPx, zIndex: 2147483000,
+      background: "repeating-linear-gradient(45deg,#e9edf3,#e9edf3 10px,#dfe4ec 10px,#dfe4ec 20px)",
+      borderTop: "1px solid #c5ccd8", display: "flex", alignItems: "center", justifyContent: "center",
+      font: "700 12px Arial, sans-serif", color: "#56627a", letterSpacing: ".06em", textTransform: "uppercase",
+    }}>Sticky footer ad preview · {anchorPx}px</div>
+  ) : null;
+}

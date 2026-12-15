@@ -94,7 +94,7 @@ export default function AuthModal() {
       <div
         onClick={closeAuthModal}
         style={{
-          position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)",
+          position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", background: "rgba(0,0,0,0.55)",
           zIndex: 99998, backdropFilter: "blur(2px)",
         }}
       />

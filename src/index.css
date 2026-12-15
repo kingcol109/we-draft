@@ -10,6 +10,11 @@
 /* Phones (user, 2026-11-20 — 75% of traffic): the content starts just
    under the 66px navbar instead of ~40px further down. .wd-main is
    App.js's MainLayout wrapper. */
+/* Sticky footer ads (ads/anchorWatch.js): --wd-anchor is the height of the
+   one showing (0px when none). The page gets that much room at its end, and
+   everything of ours pinned to the bottom of the screen sits above it. */
+:root { --wd-anchor: 0px; }
+body { padding-bottom: var(--wd-anchor); }
 .wd-main { padding-top: 25px; }
 @media (max-width: 767px) {
   body { padding-top: 66px; }

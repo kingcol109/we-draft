@@ -57,10 +57,28 @@ const PER_CYCLE = CPU_CYCLE_MS / 1000;
 const MAX_CPU_BIDS = Math.round(14 * PER_CYCLE);
 const URGENT = ["Upgrade Needed", "Expiring Contract", "Aging Talent", "Upgrade Wanted"];
 
-// The market for the i-th best undrafted player (0 = the best): ~$250K at
-// the top (~$300K once teams fight over him), under the $50K floor past
-// the first 25 or so.
-export const marketValue = (i) => 40000 + 285000 * Math.exp(-i / 7);
+// A player's market by BOARD rank (user, 2026-12-14) — not where he
+// falls among the undrafted: a top-10 talent who somehow went undrafted is
+// worth the max to everyone; the usual best UDFA (a board rank around 200
+// after seven rounds) ~$250K; #300 ~$100K; past ~#500 the $50K minimum or
+// under. Each CPU team reads it off its own board (engine teamRank — the
+// draft's randomized team boards), so teams value him differently.
+// Anchors: [board rank, dollars], log-rank between them.
+export const MAX_VALUE = 500000;
+const CURVE = [[1, MAX_VALUE], [32, MAX_VALUE], [100, 380000], [200, 250000], [250, 165000], [300, 110000], [350, 82000], [425, 62000], [500, 50000], [700, 40000]];
+export function rankValue(rank) {
+  const r = Math.max(1, rank || 1);
+  if (r >= CURVE[CURVE.length - 1][0]) return CURVE[CURVE.length - 1][1];
+  for (let k = 1; k < CURVE.length; k += 1) {
+    const [r1, v1] = CURVE[k];
+    if (r <= r1) {
+      const [r0, v0] = CURVE[k - 1];
+      const f = (Math.log(r) - Math.log(r0)) / (Math.log(r1) - Math.log(r0) || 1);
+      return v0 + f * (v1 - v0);
+    }
+  }
+  return CURVE[CURVE.length - 1][1];
+}
 const round5k = (n) => Math.round(n / 5000) * 5000;
 export const money = (n) => (n >= 1000000 ? `$${(n / 1000000).toFixed(n % 1000000 ? 2 : 0)}M` : `$${Math.round(n / 1000)}K`);
 
@@ -70,14 +88,19 @@ function rand(state) {
   return r.value;
 }
 
-// His market value, as the draft values positions (user, 2026-12-12): the
-// i-th best undrafted player's market, over how early real drafts take his
-// position at his board rank (engine positionValue — under 1 goes earlier,
-// so worth more); a kicker or punter near the minimum.
-export function playerValue(p, i) {
-  if (isSpecialist(p)) return Math.min(marketValue(i), 55000);
-  return marketValue(i) / positionValue(p.Position, p.rank || i + 1);
+// His market value at a board rank (the consensus p.rank, or a team's own),
+// as the draft values positions (user, 2026-12-12): over how early real
+// drafts take his position there (engine positionValue — under 1 goes
+// earlier, so worth more), never past MAX_VALUE; a kicker or punter near
+// the minimum.
+export function playerValue(p, rank = p.rank) {
+  if (isSpecialist(p)) return Math.min(rankValue(rank), 55000);
+  return Math.min(MAX_VALUE, rankValue(rank) / positionValue(p.Position, rank));
 }
+// Worth the max on this team's board (MAX_VALUE runs to board rank 32).
+const elite = (sim, team, p) => !isSpecialist(p) && teamRank(sim, team, p) <= 32;
+// What one team thinks he's worth: off its own board.
+export const teamValue = (sim, team, p) => playerValue(p, teamRank(sim, team, p));
 
 // How much a CPU team wants him, ×market value: their own board against
 // the consensus, and a need at his spot — weighed, as in the draft, by how
@@ -89,26 +112,41 @@ export function interestOf(sim, team, p) {
   const base = !need ? -0.1 : need.label === "Crowded Room" ? -0.35 : URGENT.includes(need.label) ? 0.3 : need.label === "Depth Needed" ? 0.12 : 0;
   const needF = base > 0 ? base * needWeight(need.key) : base;
   const open = need && need.label !== "Crowded Room";
-  return { factor: 0.75 + grade + needF, grade, need: open ? need.label : null, needKey: open ? need.key : null };
+  // fit: × his value on their own board (teamValue) — the board already
+  // carries how they grade him, so only the need moves it.
+  return { factor: 0.75 + grade + needF, fit: 0.85 + needF, grade, need: open ? need.label : null, needKey: open ? need.key : null };
 }
 
 const NEED_WEIGHT = (need) => (!need ? 0.2 : URGENT.includes(need) ? 1 : need === "Depth Needed" ? 0.6 : 0.5);
 
-// A team's plan: { goal, list: [{ id, tier: "top" | "depth", ceiling, wake, need }] },
-// top targets first. cands: [{ p, i, value }] in board order.
+// A team's plan: { goal, list: [{ id, tier: "top" | "mid" | "depth", ceiling, wake, need }] },
+// top targets first, then the mid tier (user, 2026-12-14: the middle of the
+// board went untouched for a minute and signed at the minimum), then depth.
+// cands: [{ p, i, value }] in board order.
+export const TOP_MIN = 140000;
+export const MID_MIN = 70000;
 function planFor(state, sim, team, cands) {
   const scored = cands.map(({ p, value }) => {
-    const { factor, need, needKey, grade } = interestOf(sim, team, p);
-    return { p, value, need, needKey, grade, base: value * (factor + (rand(state) - 0.5) * 0.24) };
+    const { fit, need, needKey, grade } = interestOf(sim, team, p);
+    const own = teamValue(sim, team, p);
+    return { p, value, need, needKey, grade, base: own * (fit + (rand(state) - 0.5) * 0.24) };
   });
-  const nTop = 3 + Math.floor(rand(state) * 3);
-  const top = scored
-    .filter((c) => c.base >= 90000)
+  const pickTier = (pool, n) => pool
     .map((c) => ({ c, k: c.base * (0.8 + rand(state) * 0.4) }))
     .sort((a, b) => b.k - a.k)
-    .slice(0, nTop)
-    .map(({ c }) => ({ id: c.p.id, tier: "top", ceiling: round5k(c.base), wake: rand(state) * 4000, need: c.need, needKey: c.needKey, grade: c.grade }));
+    .slice(0, n)
+    .map(({ c }) => c);
+  const top = pickTier(scored.filter((c) => c.base >= TOP_MIN), 3 + Math.floor(rand(state) * 3))
+    // An elite talent (a first-rounder on their board — "if Jeremiah Smith
+    // went undrafted"): the max, every team, every time.
+    .map((c) => ({ id: c.p.id, tier: "top", ceiling: elite(sim, team, c.p) ? MAX_VALUE : Math.min(round5k(c.base), MAX_VALUE - 25000), wake: rand(state) * 4000, need: c.need, needKey: c.needKey, grade: c.grade }));
   const taken = new Set(top.map((t) => t.id));
+  // Mid: the next names on their board they'd pay real money for — weighted
+  // to their needs, in from the first seconds.
+  const mid = pickTier(scored.filter((c) => !taken.has(c.p.id) && !isSpecialist(c.p) && c.base >= MID_MIN && c.base < TOP_MIN * 1.6)
+    .map((c) => ({ ...c, base: c.base })), 3 + Math.floor(rand(state) * 3))
+    .map((c) => ({ id: c.p.id, tier: "mid", ceiling: round5k(c.base * (c.need ? 1.1 : 1)), wake: rand(state) * 8000, need: c.need, needKey: c.needKey, grade: c.grade }));
+  mid.forEach((m) => taken.add(m.id));
   const depth = scored
     .filter((c) => !taken.has(c.p.id) && (c.need || c.grade > 0))
     .map((c) => ({ c, k: NEED_WEIGHT(c.need) * (c.needKey ? needWeight(c.needKey) : 1) + c.grade + rand(state) * 0.5 + Math.min(c.value / 300000, 0.3) }))
@@ -116,9 +154,9 @@ function planFor(state, sim, team, cands) {
     .slice(0, 60)
     .map(({ c }) => {
       const floor = isSpecialist(c.p) ? BIDS.low.open : BIDS.low.open + (URGENT.includes(c.need) ? 30000 : c.need ? 15000 : 5000) * (c.needKey ? needWeight(c.needKey) : 1) * (0.6 + rand(state) * 0.8);
-      return { id: c.p.id, tier: "depth", ceiling: round5k(Math.max(c.base, Math.min(floor, Math.max(c.base, 95000)))), wake: 2000 + rand(state) * 25000, need: c.need, needKey: c.needKey, grade: c.grade };
+      return { id: c.p.id, tier: "depth", ceiling: round5k(Math.max(c.base, Math.min(floor, Math.max(c.base, 95000)))), wake: 1000 + rand(state) * 11000, need: c.need, needKey: c.needKey, grade: c.grade };
     });
-  return { goal: 10 + Math.floor(rand(state) * 6), list: [...top, ...depth] };
+  return { goal: 10 + Math.floor(rand(state) * 6), list: [...top, ...mid, ...depth] };
 }
 
 // sim: the finished draft (engine state); userTeams: the user's teams (they
@@ -129,7 +167,7 @@ export function initUdfa(sim, { teams, userTeams = [], seed = 1 } = {}) {
   const pool = available(sim);
   state.pool = pool.map((p) => p.id);
   state.players = {};
-  const cands = pool.map((p, i) => ({ p, i, value: round5k(playerValue(p, i)) }));
+  const cands = pool.map((p, i) => ({ p, i, value: round5k(playerValue(p)) }));
   cands.forEach(({ p, value }) => {
     state.players[p.id] = { id: p.id, pos: p.Position, value, top: 0, leader: null, lastAt: null, bids: 0, bidders: [], status: "open" };
   });
@@ -143,9 +181,9 @@ export function initUdfa(sim, { teams, userTeams = [], seed = 1 } = {}) {
     const r = {};
     state.teams.forEach((team) => {
       if (state.user.includes(team)) return;
-      const { factor, need, needKey } = interestOf(sim, team, p);
+      const { factor, fit, need, needKey } = interestOf(sim, team, p);
       if (!need && factor < 1) return;
-      const ceiling = round5k(Math.max(value * factor, need && !isSpecialist(p) ? BIDS.low.open + (URGENT.includes(need) ? 20000 : 5000) * needWeight(needKey) * rand(state) : 0));
+      const ceiling = round5k(Math.max(teamValue(sim, team, p) * fit, need && !isSpecialist(p) ? BIDS.low.open + (URGENT.includes(need) ? 20000 : 5000) * needWeight(needKey) * rand(state) : 0));
       if (ceiling >= BIDS.low.open + BIDS.low.step) r[team] = ceiling;
     });
     state.react[p.id] = r;
@@ -189,9 +227,10 @@ function roomFor(sim, team, cands) {
   const earlyQb = drafted.some((d) => d.pos === "QB" && d.round <= EARLY_ROUND);
   const topQbs = new Set(cands.filter(({ p }) => p.Position === "QB").slice(0, TOP_QBS).map(({ p }) => p.id));
   const list = cands.map(({ p, value }) => {
-    const { factor, need, needKey, grade } = interestOf(sim, team, p);
-    const ceiling = round5k(Math.max(BIDS.low.open, value * factor));
-    return { id: p.id, pos: p.Position, ceiling, need, needKey, grade, score: value * factor };
+    const { fit, need, needKey, grade } = interestOf(sim, team, p);
+    const own = teamValue(sim, team, p) * fit;
+    const ceiling = round5k(Math.max(BIDS.low.open, own));
+    return { id: p.id, pos: p.Position, ceiling, need, needKey, grade, score: own };
   }).filter((c) => {
     // A kicker or punter only when they need one.
     if (SPECIALISTS.includes(c.pos)) return !!c.need;
@@ -365,6 +404,9 @@ function capFor(state, team, id, ceiling, open) {
   const same = state.signed[team].filter((sid) => state.players[sid].pos === pos).length;
   const left = budgetLeft(state, team);
   const reserve = Math.max(0, open - 1) * BIDS.low.open;
+  // The max for an elite talent: full price as long as the money's there
+  // (no slots held back) — they'd fill fewer slots to land him.
+  if (ceiling >= MAX_VALUE) return Math.min(MAX_VALUE, left);
   // The $50K minimum is always on the table for a player they're after.
   return Math.min(Math.max(BIDS.low.open, ceiling * (0.65 + 0.35 * (left / UDFA_BUDGET)) * Math.pow(0.85, same)), left - reserve);
 }
@@ -390,13 +432,15 @@ function cpuBids(state) {
     if (open <= 0) return;
     const mine = new Set(active.map((e) => e.id));
     // The clock running down: teams short of their goal push harder (up to 3×).
-    const pressure = 1 + 2 * (state.t / state.clock);
+    // (Gentler than it was — user, 2026-12-14: depth offers go out early.)
+    const pressure = 1 + state.t / state.clock;
     active.forEach((e) => {
       const pl = state.players[e.id];
       if (pl.leader === team || state.t < e.wake) return;
       const cap = capFor(state, team, e.id, e.ceiling, open);
       if (bidAmount(pl, "low") > cap) return;
-      options.push({ team, id: e.id, cap, tier: e.tier, chance: Math.min(0.9, PER_CYCLE * (e.tier === "top" ? 0.035 : 0.02 * pressure) * (1 + 3 * urgency(pl))) });
+      const perSec = e.tier === "top" ? 0.035 : e.tier === "mid" ? 0.03 : 0.03 * pressure;
+      options.push({ team, id: e.id, cap, tier: e.tier, chance: Math.min(0.9, PER_CYCLE * perSec * (1 + 3 * urgency(pl))) });
     });
     // List run dry (its players signed elsewhere): the best open players
     // nobody's offered yet, at the minimum — every team means to fill its
@@ -421,7 +465,8 @@ function cpuBids(state) {
       if (!ceiling) return;
       const cap = capFor(state, team, id, ceiling, open);
       if (bidAmount(pl, "low") > cap) return;
-      options.push({ team, id, cap, tier: "depth", chance: PER_CYCLE * 0.005 * (1 + 3 * urgency(pl)) });
+      // Mid-board players (worth real money to them) draw counters more.
+      options.push({ team, id, cap, tier: ceiling >= MID_MIN + 15000 ? "mid" : "depth", chance: PER_CYCLE * (ceiling >= MID_MIN + 15000 ? 0.014 : 0.006) * (1 + 3 * urgency(pl)) });
     });
   });
   // Shuffled, then each takes its chance until the second's quota is met.
@@ -442,7 +487,9 @@ function cpuBids(state) {
     const r = rand(state);
     const kind = o.tier === "top"
       ? (room > 100000 && r < 0.3 ? "high" : room > 30000 && r < 0.75 ? "market" : "low")
-      : (room > 20000 && r < 0.3 ? "market" : "low");
+      : o.tier === "mid"
+        ? (room > 60000 && r < 0.2 ? "high" : room > 15000 && r < 0.65 ? "market" : "low")
+        : (room > 20000 && r < 0.3 ? "market" : "low");
     const pick = bidAmount(pl, kind) <= o.cap ? kind : "low";
     if (bidBlock(state, o.team, o.id, pick) || bidAmount(pl, pick) > o.cap) continue;
     if (pl.leader) leadingAll[pl.leader] -= 1;

@@ -17,7 +17,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 const CSS = `
-.wdss-back{position:fixed;inset:0;z-index:10002;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(6,10,18,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:wdss-fade .16s ease-out}
+.wdss-back{position:fixed;inset:0 0 var(--wd-anchor,0px) 0;z-index:10002;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(6,10,18,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:wdss-fade .16s ease-out}
 .wdss{--bg:#fff;--fg:#0f172a;--mut:#64748b;--line:#e2e8f0;--soft:#f1f5f9;--soft2:#e2e8f0;--pri:#0f172a;--pri-fg:#fff;
   position:relative;width:100%;max-width:440px;max-height:calc(92vh / var(--pz, 1));max-height:calc(92dvh / var(--pz, 1));overflow-y:auto;background:var(--bg);color:var(--fg);border-radius:22px;padding:18px 20px 20px;box-sizing:border-box;
   box-shadow:0 30px 80px rgba(0,0,0,.35),0 0 0 1px rgba(15,23,42,.06);font-family:Inter,"Segoe UI",system-ui,-apple-system,Arial,sans-serif;text-align:left;animation:wdss-pop .2s cubic-bezier(.2,.9,.3,1.15)}

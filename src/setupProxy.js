@@ -25,6 +25,12 @@ module.exports = function setupLocalApi(app) {
   Object.entries(vars).forEach(([k, v]) => { if (!k.startsWith("REACT_APP_")) process.env[k] = v; });
   const express = require("express");
   const fresh = (dir) => Object.keys(require.cache).forEach((k) => { if (k.startsWith(path.join(ROOT, dir) + path.sep)) delete require.cache[k]; });
+  // Admin → Motion Lab: play files, film frames and tags from this PC's disk (scripts/motion-lab/api.cjs).
+  try { require(path.join(ROOT, "scripts", "motion-lab", "api.cjs"))(app, express); }
+  catch (e) { console.error("[local api] motion lab:", e.message); }
+  // Admin → Football Sim → Playbook: the admin's AI notes, in sim-notes/notes.json (scripts/sim-notes/api.cjs).
+  try { require(path.join(ROOT, "scripts", "sim-notes", "api.cjs"))(app, express); }
+  catch (e) { console.error("[local api] sim notes:", e.message); }
   LOCAL_APIS.forEach((name) => {
     app.all(`/api/${name}`, express.json({ limit: "4mb" }), async (req, res) => {
       try {

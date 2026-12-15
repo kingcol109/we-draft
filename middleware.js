@@ -12,6 +12,19 @@ const SEARCH_BOTS = ['googlebot', 'bingbot', 'yandex', 'baiduspider', 'applebot'
 const SOCIAL_BOTS = [
   'facebookexternalhit', 'twitterbot', 'linkedinbot',
   'slackbot', 'discordbot', 'whatsapp',
+  // Reddit's link cards (draft fans share mocks in team subreddits; it got
+  // the generic site before — 2026-12-15).
+  'redditbot',
+];
+// AI search engines' crawlers and their on-demand fetchers (ChatGPT search,
+// Perplexity, Claude): they read raw HTML without running JavaScript, so
+// without a prerender they got the empty app. Answered like search crawlers
+// (past-class player pages skipped). Training-only crawlers (GPTBot,
+// ClaudeBot, CCBot) are left out on purpose — they send no visitors, and
+// each page they'd pull through is a billed render.
+const AI_SEARCH_BOTS = [
+  'oai-searchbot', 'chatgpt-user', 'perplexitybot', 'perplexity-user',
+  'claude-searchbot', 'claude-user',
 ];
 
 // Player-scoped pages for past classes don't need regular prerendering —
@@ -60,7 +73,7 @@ async function fromBotCache(req) {
 
 export default async function middleware(req) {
   const ua = req.headers.get('user-agent')?.toLowerCase() || '';
-  const isSearchBot = SEARCH_BOTS.some((bot) => ua.includes(bot));
+  const isSearchBot = SEARCH_BOTS.some((bot) => ua.includes(bot)) || AI_SEARCH_BOTS.some((bot) => ua.includes(bot));
   const isSocialBot = SOCIAL_BOTS.some((bot) => ua.includes(bot));
   if (!isSearchBot && !isSocialBot) return;
   const { pathname, searchParams } = new URL(req.url);

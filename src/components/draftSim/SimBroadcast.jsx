@@ -35,7 +35,22 @@ import { startSimPickCard } from "../FirstPickGraphic";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
 import { simSlotsDoc } from "../../utils/draftSim/insights";
 import { SIM_YEARS } from "../../utils/draftSim/years";
+import { optimizedImageUrl } from "../../utils/imgOptimize";
 
+
+// The Desk's ad (SimFeed deskAd): one per pick of ONE user team — the first
+// they're running — so a multi-team draft isn't an ad every few picks
+// (user, 2026-12-15). onClock: that team's pick while it's on the clock;
+// done: its picks already made.
+function deskAdOf(s) {
+  const team = s.sim.userTeams[0];
+  if (!team) return null;
+  const cp = currentPick(s.sim);
+  const done = s.sim.picks.slice(0, s.sim.idx).filter((p) => p.owner === team && !p.future).map((p) => p.overall);
+  // Not tied to the phase: from on the clock through the pick's reveal, the
+  // ad must stay put (dropping out for a beat would reload it).
+  return { onClock: cp && !cp.future && cp.owner === team ? cp.overall : null, done };
+}
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
 const PANEL = { background: "#0e1626", border: "1px solid #1f2b42", borderRadius: 16, overflow: "hidden" };
@@ -62,6 +77,31 @@ export const SIM_CSS = `
   .wd-sim-sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.14), transparent); animation: wdSimSweep 1.2s ease-out both; pointer-events: none; }
   .wd-sim-envelope { animation: wdSimEnvelope 1.2s ease-in-out infinite; }
   .wd-sim-cardglow { animation: wdSimGlow 1.2s ease-in-out infinite; }
+  /* Desktop stage card: it grows with the stage (full screen), and once it's
+     wide its face goes side by side — the headline on the left, the team's
+     picks / needs on the right — instead of a tall stack with empty room
+     beside it (user, 2026-12-15). */
+  .wd-stage-card { container-type: inline-size; }
+  /* Stage transitions (user, 2026-12-15).
+     Trade: the team moving up slams in from the left to the seam, holds,
+     then its half sweeps across the whole stage, and that dissolves into
+     "the pick is in" (a still copy of it fading on top). */
+  @keyframes wdTradeIn { from { clip-path: polygon(0 0, 0 0, -8% 100%, 0 100%); } to { clip-path: polygon(0 0, 54% 0, 46% 100%, 0 100%); } }
+  @keyframes wdTradeGrow { from { clip-path: polygon(0 0, 54% 0, 46% 100%, 0 100%); } to { clip-path: polygon(0 0, 162% 0, 154% 100%, 0 100%); } }
+  @keyframes wdSimFadeOut { from { opacity: 1; } to { opacity: 0; } }
+  .wd-stage-fade { animation: wdSimFadeOut .45s ease both; }
+  /* The next team: the old logo / wordmark fade out in place as the new
+     ones fade in — no blink to an empty stage between them. */
+  .wd-sim-xin { animation: wdSimFade .55s ease both; }
+  .wd-sim-xout { animation: wdSimFadeOut .45s ease both; }
+  /* The leaving copy is a still frame: nothing inside it replays. */
+  .wd-sim-still * { animation: none !important; transition: none !important; }
+  .wd-face-row { display: flex; flex-direction: column; align-items: flex-start; }
+  @container (min-width: 600px) {
+    .wd-face-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 28px; }
+    .wd-face-row > .wd-face-side { align-items: flex-end; text-align: right; }
+    .wd-face-row > .wd-face-side > * { justify-content: flex-end; }
+  }
   @keyframes wdSimPulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
   @keyframes wdSimClock { from { transform: scaleX(0); } to { transform: scaleX(1); } }
   @keyframes wdSimFade { from { opacity: 0; } to { opacity: 1; } }
@@ -126,7 +166,7 @@ function LeaveSimConfirm({ onStay, onLeave }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onStay]);
   return (
-    <div role="presentation" onClick={onStay} style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(3,8,18,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+    <div role="presentation" onClick={onStay} style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 10000, background: "rgba(3,8,18,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
       <div role="alertdialog" aria-modal="true" aria-labelledby="wd-leave-sim-title" onClick={(e) => e.stopPropagation()}
         style={{ width: "100%", maxWidth: 380, background: "#0e1626", border: "1px solid #24324d", borderRadius: 16, padding: "22px 22px 18px", boxShadow: "0 18px 50px rgba(0,0,0,0.55)", color: "#fff", textAlign: "center", whiteSpace: "normal" }}>
         <div id="wd-leave-sim-title" style={{ fontSize: 18, fontWeight: 900, letterSpacing: "0.02em" }}>Leave this draft?</div>
@@ -316,7 +356,7 @@ const barBtn = { border: "none", borderRadius: 999, padding: "6px 12px", cursor:
 // One persistent frame for every stage state. Its colors cross-fade from
 // team to team and only the content inside fades in — swapping whole cards
 // let the dark page blink through between them.
-const STAGE_FADE = "background-color 1.2s ease, color 1.2s ease";
+const STAGE_FADE = "background-color .7s ease, color .7s ease";
 const SECOND_COLOR_MASK = "linear-gradient(115deg, transparent 48%, #000 135%)";
 
 const teamLook = (brand) => {
@@ -335,28 +375,72 @@ const STRIP_HEIGHT = (isMobile) => (isMobile ? 26 : 32);
 
 // strip: a row under the footer, the stage that much taller.
 // reserveStrip: no strip, but keep its height (the trade uses the room).
-function StageFrame({ look, isMobile, footer, strip, reserveStrip = false, beat, children }) {
+// The value that was just replaced, for `ms` after it changes (null
+// otherwise) — so the old logo / wordmark can fade out under the new one.
+function useDeparting(value, ms = 500) {
+  const last = useRef(value);
+  const [gone, setGone] = useState(null);
+  useLayoutEffect(() => {
+    if (last.current !== value) { setGone({ v: last.current, id: Date.now() }); last.current = value; }
+  }, [value]);
+  useEffect(() => {
+    if (!gone) return undefined;
+    const t = setTimeout(() => setGone(null), ms);
+    return () => clearTimeout(t);
+  }, [gone, ms]);
+  return gone ? gone.v : null;
+}
+
+// The frame's background: the first color (on the frame itself), the
+// second sweeping in from the right, the stripes, the wordmark.
+function StageBackdrop({ look, instant = false }) {
+  const oldMark = useDeparting(instant ? null : look.wordmark);
   return (
-    <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, height: STAGE_HEIGHT(isMobile) + (strip || reserveStrip ? STRIP_HEIGHT(isMobile) : 0), flexShrink: 0, display: "flex", flexDirection: "column", backgroundColor: look.c1, color: look.ink, transition: STAGE_FADE }}>
+    <>
       {/* The team's second color sweeping in from the right. */}
-      <div aria-hidden="true" style={{ position: "absolute", inset: 0, backgroundColor: look.c2, WebkitMaskImage: SECOND_COLOR_MASK, maskImage: SECOND_COLOR_MASK, transition: STAGE_FADE, pointerEvents: "none" }} />
+      <div aria-hidden="true" style={{ position: "absolute", inset: 0, backgroundColor: look.c2, WebkitMaskImage: SECOND_COLOR_MASK, maskImage: SECOND_COLOR_MASK, transition: instant ? "none" : STAGE_FADE, pointerEvents: "none" }} />
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "repeating-linear-gradient(115deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 22px)", pointerEvents: "none" }} />
       {/* The wordmark, right side and vertically centered. The opacity sits
           on the wrapper — the image's fade-in animation ends at opacity 1 and
           would override it. */}
-      {look.wordmark && (
+      {(look.wordmark || oldMark) && (
         <div aria-hidden="true" style={{ position: "absolute", inset: 0, opacity: 0.25, pointerEvents: "none" }}>
-          <img key={look.wordmark} className="wd-sim-in" src={look.wordmark} alt="" style={{
-            position: "absolute", right: "-4%", top: "50%", transform: "translateY(-50%)", height: "140%", maxWidth: "72%",
-            objectFit: "contain", objectPosition: "right center",
-          }} />
+          {[oldMark && oldMark !== look.wordmark ? [oldMark, "wd-sim-xout"] : null, look.wordmark ? [look.wordmark, "wd-sim-xin"] : null].filter(Boolean).map(([src, cls]) => (
+            <img key={`${cls}-${src}`} className={cls} src={src} alt="" style={{
+              position: "absolute", right: "-4%", top: "50%", transform: "translateY(-50%)", height: "140%", maxWidth: "72%",
+              objectFit: "contain", objectPosition: "right center",
+            }} />
+          ))}
         </div>
       )}
+    </>
+  );
+}
+
+// leaving: the stage that's going, drawn as a still copy over the new one
+// and faded away — { kind: "fade", look, content, full }.
+// instant: the new colors land at once (the copy hides the change), not
+// cross-faded.
+function StageFrame({ look, isMobile, footer, strip, reserveStrip = false, beat, instant = false, leaving = null, children }) {
+  return (
+    <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, height: STAGE_HEIGHT(isMobile) + (strip || reserveStrip ? STRIP_HEIGHT(isMobile) : 0), flexShrink: 0, display: "flex", flexDirection: "column", backgroundColor: look.c1, color: look.ink, transition: instant ? "none" : STAGE_FADE }}>
+      <StageBackdrop look={look} instant={instant} />
       {/* One light sweep across the stage per beat. */}
       {beat && <div key={beat} aria-hidden="true" className="wd-sim-sweep" />}
       <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", alignItems: "center" }}>{children}</div>
       {footer}
       {strip}
+      {leaving && (
+        <>
+          <div key={`l-${leaving.id}`} aria-hidden="true" className={`wd-sim-still wd-stage-${leaving.kind}`} style={{ position: "absolute", inset: 0, zIndex: 5, display: "flex", flexDirection: "column", backgroundColor: leaving.look.c1, color: leaving.look.ink, pointerEvents: "none" }}>
+            <StageBackdrop look={leaving.look} instant />
+            <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", alignItems: "center" }}>{leaving.content}</div>
+            {/* The old clock bar and Up Next band (their room, not their text). */}
+            {!leaving.full && <div style={{ position: "relative", height: 6, background: "rgba(0,0,0,0.28)" }} />}
+            {!leaving.full && strip && <div style={{ position: "relative", height: STRIP_HEIGHT(isMobile), background: "rgba(0,0,0,0.38)" }} />}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -423,13 +507,90 @@ function ShrinkText({ text, max, min, style }) {
 // pick. ──
 const LOGO_SIZE = (isMobile) => (isMobile ? 76 : 156);
 
-function StageLogo({ brand, team, isMobile }) {
-  const size = LOGO_SIZE(isMobile);
+// fill: fit the logo to its box (width and height 100%) instead of a
+// square — a wide logo (the Jets') runs wide and a round one tall
+// (full screen, user 2026-12-15). On a team change the old logo fades out
+// where it stood as the new one fades in.
+// Logo files are square with transparent padding, so a wide logo (the
+// Jets') is a thin strip in a big square and "contain" leaves it small.
+// The painted area is measured once per file (alpha bounding box) and the
+// fill view sizes that area, not the square, to the box. A file that can't
+// be read (no CORS) falls back to the plain square.
+const LOGO_TRIM = new Map();
+const LOGO_TRIM_WAIT = new Set();
+function measureLogo(src) {
+  if (LOGO_TRIM.has(src)) return;
+  LOGO_TRIM.set(src, null);
+  const done = () => LOGO_TRIM_WAIT.forEach((f) => f());
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    try {
+      const W = img.naturalWidth, H = img.naturalHeight;
+      const c = document.createElement("canvas");
+      c.width = W; c.height = H;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, W, H).data;
+      let x0 = W, y0 = H, x1 = -1, y1 = -1;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          if (d[(y * W + x) * 4 + 3] > 16) {
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+          }
+        }
+      }
+      if (x1 >= x0 && y1 >= y0) LOGO_TRIM.set(src, { W, H, x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+    } catch { /* tainted canvas: keep the square */ }
+    done();
+  };
+  img.onerror = done;
+  // The small copy (proportions are all that's measured), at its own URL:
+  // the page's copy was loaded without CORS and can't be read.
+  const small = optimizedImageUrl(src);
+  img.src = `${small}${small.includes("?") ? "&" : "?"}trim=1`;
+}
+function useLogoTrim(src) {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!src) return undefined;
+    const f = () => bump((n) => n + 1);
+    LOGO_TRIM_WAIT.add(f);
+    measureLogo(src);
+    return () => { LOGO_TRIM_WAIT.delete(f); };
+  }, [src]);
+  return src ? LOGO_TRIM.get(src) || null : null;
+}
+
+function FillLogo({ brand, team }) {
+  const src = brand.LogoDark || brand.Logo1;
+  const t = useLogoTrim(src);
+  if (!src || !t) return <TeamLogo brand={brand} team={team} size="100%" />;
+  const r = t.w / t.h;
   return (
-    <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
-      <div key={team} className="wd-sim-in" style={{ position: "absolute", inset: 0, filter: "drop-shadow(0 6px 14px rgba(0,0,0,0.35))" }}>
-        <TeamLogo brand={brand} team={team} size={size} />
-      </div>
+    <div style={{ position: "relative", width: `min(100cqw, ${r} * 100cqh)`, height: `min(100cqh, 100cqw / ${r})` }}>
+      <img src={src} alt={team} style={{ position: "absolute", maxWidth: "none", left: `${(-t.x0 / t.w) * 100}%`, top: `${(-t.y0 / t.h) * 100}%`, width: `${(t.W / t.w) * 100}%`, height: `${(t.H / t.h) * 100}%` }} />
+    </div>
+  );
+}
+
+function StageLogo({ brand, team, isMobile, fill = false }) {
+  const size = LOGO_SIZE(isMobile);
+  const brands = useRef({});
+  brands.current[team] = brand;
+  const oldTeam = useDeparting(team);
+  const layer = (t, b, cls) => (
+    <div key={`${cls}-${t}`} className={cls} style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", filter: "drop-shadow(0 6px 14px rgba(0,0,0,0.35))" }}>
+      {fill ? <FillLogo brand={b} team={t} /> : <TeamLogo brand={b} team={t} size={size} />}
+    </div>
+  );
+  return (
+    <div style={fill ? { position: "relative", width: "100%", maxWidth: 460, height: "100%", margin: "0 auto", containerType: "size" } : { position: "relative", width: size, height: size, flexShrink: 0 }}>
+      {oldTeam && oldTeam !== team && brands.current[oldTeam] && layer(oldTeam, brands.current[oldTeam], "wd-sim-xout")}
+      {layer(team, brand, "wd-sim-xin")}
     </div>
   );
 }
@@ -525,17 +686,21 @@ function ClockFace({ s, team, isMobile, isUser }) {
       );
     }
     return (
-      <>
-        <span style={cardLabel}>ON THE CLOCK</span>
-        <div style={{ fontSize: 40, fontWeight: 900, lineHeight: 1, margin: "6px 0 10px", color: GOLD }}>YOUR PICK</div>
-        <div style={{ fontSize: 12, fontWeight: 700, fontFamily: BODY, opacity: 0.85, marginBottom: 10 }}>Draft from the board below.</div>
-        {s.quick && <TopNeeds s={s} team={team} />}
-        <TeamPicks s={s} team={team} isMobile={isMobile} />
-      </>
+      <div className="wd-face-row">
+        <div>
+          <span style={cardLabel}>ON THE CLOCK</span>
+          <div style={{ fontSize: 40, fontWeight: 900, lineHeight: 1, margin: "6px 0 10px", color: GOLD }}>YOUR PICK</div>
+          <div style={{ fontSize: 12, fontWeight: 700, fontFamily: BODY, opacity: 0.85, marginBottom: 10 }}>Draft from the board below.</div>
+        </div>
+        <div className="wd-face-side" style={{ display: "flex", flexDirection: "column" }}>
+          {s.quick && <TopNeeds s={s} team={team} />}
+          <TeamPicks s={s} team={team} isMobile={isMobile} />
+        </div>
+      </div>
     );
   }
   return (
-    <div style={{ display: "flex", flexDirection: isMobile ? "row" : "column", alignItems: isMobile ? "center" : "flex-start", gap: isMobile ? 16 : 0 }}>
+    <div className={isMobile ? undefined : "wd-face-row"} style={isMobile ? { display: "flex", flexDirection: "row", alignItems: "center", gap: 16 } : undefined}>
       <div>
         <span style={cardLabel}>{s.paused ? "PAUSED" : "TIME LEFT"}</span>
         <div style={{ fontSize: isMobile ? 44 : 72, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums", margin: isMobile ? "2px 0 0" : "4px 0 10px", color: secs <= 3 && !s.paused ? "#ffd2d2" : "#fff", transition: "color .3s ease" }}>
@@ -617,6 +782,20 @@ function RevealFace({ event, data, isMobile, look, headshot }) {
   const valueColor = event.value > 0 ? "#5fd38a" : "#ffb86b";
   const gradeName = p.mine ? "My Grade" : "Comm. Grade";
   const posRank = p.positionRank ? `${p.Position}${p.positionRank}` : null;
+  // Desktop: on a wide card (full screen) the name grows into the room
+  // instead of leaving a gap before the headshot (user, 2026-12-15).
+  const nameRef = useRef(null);
+  const [nameRoom, setNameRoom] = useState(0);
+  useLayoutEffect(() => {
+    const el = nameRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const read = () => setNameRoom(el.clientWidth);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const wide = nameRoom - 176 > 380; // room left of the headshot (HEADSHOT_CLEAR + padding)
   const backdrop = (
     <>
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: `radial-gradient(55% 85% at 80% 75%, ${accent}66, transparent 72%)`, pointerEvents: "none" }} />
@@ -655,10 +834,10 @@ function RevealFace({ event, data, isMobile, look, headshot }) {
         : schoolLogo && <img src={schoolLogo} alt="" aria-hidden="true" style={{ position: "absolute", right: 18, top: "50%", transform: "translateY(-50%)", width: 140, height: 140, objectFit: "contain", opacity: 0.9 }} />}
       {/* The name block keeps clear of the headshot's head; the stats row
           below may run over his chest. */}
-      <div style={{ position: "relative", display: "flex", flexDirection: "column", minWidth: 0, flexShrink: 0, paddingLeft: 6, paddingRight: headshot || schoolLogo ? HEADSHOT_CLEAR(false) : 0 }}>
+      <div ref={nameRef} style={{ position: "relative", display: "flex", flexDirection: "column", minWidth: 0, flexShrink: 0, paddingLeft: 6, paddingRight: headshot || schoolLogo ? HEADSHOT_CLEAR(false) : 0 }}>
         {/* No "THE CHARGERS SELECT" here — "CHARGERS SELECTION" beside the card says it. */}
         {first}
-        <ShrinkText text={p.Last} max={42} min={14} style={{ flexShrink: 0, fontWeight: 900, lineHeight: 1, textTransform: "uppercase", color: "#fff", margin: "2px 0 10px" }} />
+        <ShrinkText text={p.Last} max={wide ? 64 : 42} min={14} style={{ flexShrink: 0, fontWeight: 900, lineHeight: 1, textTransform: "uppercase", color: "#fff", margin: "2px 0 10px" }} />
         <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0, flexShrink: 0 }}>
           {posChip}
           {school}
@@ -708,9 +887,12 @@ function StageCard({ mode, s, data, isMobile, pick, team, look, event }) {
   else if (mode === "pickIn") face = <PickInFace pick={pick} isMobile={isMobile} />;
   else face = <ClockFace s={s} team={team} isMobile={isMobile} isUser={mode === "user"} />;
   return (
-    <div className={mode === "pickIn" ? "wd-sim-cardglow" : undefined} style={{
-      // Wide enough on desktop for the pick's name beside his headshot.
-      position: "relative", flex: isMobile ? 1 : "0 0 48%", maxWidth: isMobile ? "none" : 470, minHeight: 0,
+    <div className={`wd-stage-card${mode === "pickIn" ? " wd-sim-cardglow" : ""}`} style={{
+      // Wide enough on desktop for the pick's name beside his headshot, up
+      // to 600px on a wide stage (full screen) — 760 was too wide (user,
+      // 2026-12-15). It follows the team block (PickStage), so any spare
+      // room ends up on the right, over the wordmark, not in the middle.
+      position: "relative", flex: isMobile ? 1 : "0 0 auto", width: isMobile ? "auto" : "min(600px, 52%)", minHeight: 0,
       borderRadius: 14, overflow: "hidden",
       background: reveal ? `linear-gradient(160deg, rgba(10,15,28,0.94) 0%, rgba(10,15,28,0.84) 100%)` : "rgba(0,0,0,0.3)",
       border: `1px solid ${reveal ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.18)"}`,
@@ -733,14 +915,31 @@ function PickStage({ s, data, isMobile, mode, pick, team, look, event, trade }) 
   const brand = brandOf(data, team);
   const isUser = s.sim.userTeams.includes(team);
   const { c1 } = colors(brand);
+  // Wide stage (full screen): the team side and the card are the same
+  // width, side by side in the middle, and the team side's logo and name
+  // grow to fill its half (user, 2026-12-15). The normal view is unchanged.
+  const rowRef = useRef(null);
+  const [rowW, setRowW] = useState(0);
+  useLayoutEffect(() => {
+    const el = rowRef.current;
+    if (isMobile || !el || typeof ResizeObserver === "undefined") return undefined;
+    const read = () => setRowW(el.clientWidth);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isMobile]);
+  const wide = !isMobile && rowW >= 1150;
   const info = (
-    <div style={{ minWidth: 0, flex: 1 }}>
+    <div style={{ minWidth: 0, flex: wide ? "0 1 auto" : 1 }}>
       {/* The pick itself drops the tag ("OFFICIAL PICK"): on desktop the
           name reads "CHARGERS / SELECTION"; on phones the card gets the room. */}
-      {mode !== "reveal" && <StageTag mode={mode} isUser={isUser} isMobile={isMobile} />}
+      {/* The user's own clock drops the tag too: the card already reads
+          "ON THE CLOCK · YOUR PICK" (user, 2026-12-15). */}
+      {mode !== "reveal" && !(isUser && (mode === "user" || mode === "clock")) && <StageTag mode={mode} isUser={isUser} isMobile={isMobile} />}
       <div style={{ margin: isMobile ? "4px 0 6px" : "8px 0 10px" }}>
         <div key={team} className="wd-sim-flip">
-          <ShrinkText text={brand.Team || team} max={isMobile ? 30 : 52} min={isMobile ? 16 : 22} style={{ fontWeight: 900, lineHeight: 1.05, textTransform: "uppercase" }} />
+          <ShrinkText text={brand.Team || team} max={isMobile ? 30 : wide ? 76 : 52} min={isMobile ? 16 : 22} style={{ fontWeight: 900, lineHeight: 1.05, textTransform: "uppercase" }} />
         </div>
         {mode === "reveal" && !isMobile && (
           <div className="wd-sim-flip" style={{ fontSize: 22, fontWeight: 900, letterSpacing: "0.28em", lineHeight: 1.1, opacity: 0.85, marginTop: 2 }}>SELECTION</div>
@@ -759,9 +958,16 @@ function PickStage({ s, data, isMobile, mode, pick, team, look, event, trade }) 
   );
   const card = <StageCard mode={mode} s={s} data={data} isMobile={isMobile} pick={pick} team={team} look={look} event={event} />;
   return (
-    <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: "stretch", gap: isMobile ? 12 : 26, padding: isMobile ? "14px" : "22px 26px", height: "100%", width: "100%", boxSizing: "border-box" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 14 : 26, flex: isMobile ? "0 0 auto" : 1, minWidth: 0 }}>
-        <StageLogo brand={brand} team={team} isMobile={isMobile} />
+    <div ref={rowRef} style={{ display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: "stretch", gap: isMobile ? 12 : wide ? 40 : 26, padding: isMobile ? "14px" : wide ? "22px 7% 22px 26px" : "22px 26px", height: "100%", width: "100%", boxSizing: "border-box" }}>
+      {/* Desktop: sized to its content (shrinks to fit when tight, the name
+          shrinking with it), so the card sits right after it. */}
+      {/* Wide: this side runs from the stage's left edge to the card, the
+          logo (bigger) centered in the room left of the name (user,
+          2026-12-15). */}
+      <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 14 : 26, flex: isMobile ? "0 0 auto" : wide ? "1 1 0" : "0 1 auto", minWidth: 0 }}>
+        {wide
+          ? <div style={{ flex: 1, minWidth: 0, alignSelf: "stretch", margin: "-16px 0" }}><StageLogo brand={brand} team={team} isMobile={isMobile} fill /></div>
+          : <StageLogo brand={brand} team={team} isMobile={isMobile} />}
         {info}
       </div>
       {card}
@@ -907,7 +1113,7 @@ function SimmingContent({ s, data, isMobile }) {
 const TRADE_SEAM = "polygon(0 0, 54% 0, 46% 100%, 0 100%)";
 const TRADE_SEAM_R = "polygon(54% 0, 100% 0, 100% 100%, 46% 100%)";
 
-function TradeHalf({ brand, team, side, verb, picks, isMobile }) {
+function TradeHalf({ brand, team, side, verb, picks, isMobile, extra = null }) {
   const look = teamLook(brand);
   const left = side === "left";
   const logo = brand.LogoDark || brand.Logo1;
@@ -935,7 +1141,7 @@ function TradeHalf({ brand, team, side, verb, picks, isMobile }) {
     return () => ro.disconnect();
   }, [name, maxSize]);
   return (
-    <div aria-hidden="false" style={{ position: "absolute", inset: 0, clipPath: left ? TRADE_SEAM : TRADE_SEAM_R, background: `linear-gradient(${left ? 135 : 225}deg, ${look.c1} 30%, ${look.c2} 140%)`, color: look.ink }}>
+    <div aria-hidden="false" style={{ position: "absolute", inset: 0, clipPath: left ? TRADE_SEAM : TRADE_SEAM_R, background: `linear-gradient(${left ? 135 : 225}deg, ${look.c1} 30%, ${look.c2} 140%)`, color: look.ink, ...extra }}>
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.35))" }} />
       {/* The giant faint logo. Opacity on the wrapper: the fade-in ends at
           opacity 1 and would override it on the image. */}
@@ -956,13 +1162,27 @@ function TradeHalf({ brand, team, side, verb, picks, isMobile }) {
   );
 }
 
-function TradeContent({ event, data, isMobile }) {
+// The takeover (user, 2026-12-15): the team moving up slams in from the
+// left to the seam (over the stage still in the other team's colors), the
+// seam and TRADE badge land, and for the announcement's last ~0.8 s its half
+// sweeps across the whole stage. ms: the trade beat's length (no sweep
+// without it); grown: drawn already swept across (the still copy that
+// dissolves into "the pick is in").
+const TRADE_FULL = "polygon(0 0, 162% 0, 154% 100%, 0 100%)";
+function TradeContent({ event, data, isMobile, ms = 0, paused = false, grown = false }) {
   const to = brandOf(data, event.to);
   const from = brandOf(data, event.from);
+  const growAt = ms > 1100 ? Math.max(250, ms - 850) : 0;
+  const play = paused ? "paused" : "running";
+  const leftAnim = grown ? { clipPath: TRADE_FULL }
+    : { animation: `wdTradeIn .75s cubic-bezier(.2,.9,.25,1.05) both${growAt ? `, wdTradeGrow .8s cubic-bezier(.65,0,.35,1) ${growAt}ms forwards` : ""}`, animationPlayState: play };
+  const seamAnim = grown ? { display: "none" }
+    : { animation: `wdSimFade .3s ease .55s both${growAt ? `, wdSimFadeOut .25s ease ${growAt}ms forwards` : ""}`, animationPlayState: play };
   return (
     <div role="group" aria-label={`Trade: the ${to.Team || event.to} move up to ${pickName(event.pick)}`} style={{ position: "absolute", inset: 0 }}>
-      <TradeHalf brand={to} team={event.to} side="left" verb="MOVE UP" picks={[pickName(event.pick)]} isMobile={isMobile} />
       <TradeHalf brand={from} team={event.from} side="right" verb="MOVE DOWN" picks={event.give.map(pickName)} isMobile={isMobile} />
+      <TradeHalf brand={to} team={event.to} side="left" verb="MOVE UP" picks={[pickName(event.pick)]} isMobile={isMobile} extra={leftAnim} />
+      <div style={{ position: "absolute", inset: 0, pointerEvents: "none", ...seamAnim }}>
       {/* The seam's edge, and the badge on it. */}
       <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
         <line x1="54" y1="0" x2="46" y2="100" stroke="rgba(255,255,255,0.9)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
@@ -972,9 +1192,16 @@ function TradeContent({ event, data, isMobile }) {
         <span className="wd-sim-flip" style={{ display: "inline-block", background: "#fff", color: "#a50e24", borderRadius: 8, padding: isMobile ? "3px 12px" : "4px 16px", fontSize: isMobile ? 17 : 24, fontWeight: 900, letterSpacing: "0.12em", lineHeight: 1.05, boxShadow: "0 8px 24px rgba(0,0,0,0.45)" }}>TRADE</span>
         {!isMobile && <span style={{ background: "rgba(0,0,0,0.6)", color: "#fff", borderRadius: 999, padding: "5px 12px", fontSize: 12, fontWeight: 900, letterSpacing: "0.14em", whiteSpace: "nowrap" }}>{pickName(event.pick).toUpperCase()}</span>}
       </div>
+      </div>
     </div>
   );
 }
+
+// How the stage moves from one scene to the next: a trade's grown half
+// fades into its team's pick; anything else — the next team on the clock
+// included — updates in place (colors shift, logo and wordmark cross-fade,
+// text flips; a wipe there was too much — user, 2026-12-15).
+const sceneChange = (from, to) => (from.startsWith("trade-") && to.startsWith("team-") ? "fade" : null);
 
 function Stage({ s, data, isMobile, onPickTeam, strip = null }) {
   let look = NEUTRAL_LOOK;
@@ -1003,6 +1230,8 @@ function Stage({ s, data, isMobile, onPickTeam, strip = null }) {
   }, [pendingId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   let tradeOn = false;
+  let sceneTeam = null;
+  let still = null; // what the leaving copy shows, if this scene's the one that goes
   if (s.phase === "intro") {
     if (s.sim.userTeams.length === 1) look = teamLook(brandOf(data, s.sim.userTeams[0]));
     content = <IntroContent s={s} data={data} isMobile={isMobile} onPickTeam={onPickTeam} />;
@@ -1010,11 +1239,14 @@ function Stage({ s, data, isMobile, onPickTeam, strip = null }) {
     look = SIMMING_LOOK;
     content = <SimmingContent s={s} data={data} isMobile={isMobile} />;
   } else if (s.phase === "trade" && pendingTrade) {
-    look = TRADE_LOOK;
+    // Under the halves: the colors of the team that was on the clock, so the
+    // team moving up visibly takes the stage over from them.
+    look = teamLook(brandOf(data, pendingTrade.from));
     key = `trade-${pendingTrade.pick.overall}`;
     beat = key;
     tradeOn = true;
-    content = <TradeContent event={pendingTrade} data={data} isMobile={isMobile} />;
+    content = <TradeContent event={pendingTrade} data={data} isMobile={isMobile} ms={s.timing.trade} paused={s.paused} />;
+    still = <TradeContent event={pendingTrade} data={data} isMobile={isMobile} grown />;
   } else if (pickEvent || (pick && !tradeEvent)) {
     // Clock, pick is in, the user's clock and the pick card all share one
     // mounted PickStage (same key), so each beat updates it in place.
@@ -1023,6 +1255,7 @@ function Stage({ s, data, isMobile, onPickTeam, strip = null }) {
     const team = pickEvent ? pickEvent.team : pendingPick ? pendingPick.team : pick.owner;
     look = teamLook(brandOf(data, team));
     key = "pick-stage";
+    sceneTeam = team;
     beat = `${mode}-${at.overall}`;
     content = <PickStage s={s} data={data} isMobile={isMobile} mode={mode} pick={at} team={team} look={look} event={pickEvent} trade={tradeEvent || pendingTrade} />;
     footer = <ClockBar s={s} pick={at} look={look} running={mode === "pickIn" || mode === "clock"} />;
@@ -1033,12 +1266,35 @@ function Stage({ s, data, isMobile, onPickTeam, strip = null }) {
     content = <TradeContent event={tradeEvent} data={data} isMobile={isMobile} />;
   }
 
+  // ── Scene changes (user, 2026-12-15) ── A trade's grown half dissolves
+  // into "the pick is in". The scene that's going is kept (last committed) and drawn as a
+  // still copy over the new one while it animates away.
+  const frameLook = isMobile ? { ...look, wordmark: null } : look;
+  const scene = sceneTeam ? `team-${sceneTeam}` : key;
+  const frameNow = { scene, look: frameLook, full: tradeOn, content: still || <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center" }}>{content}</div> };
+  const lastFrame = useRef(null);
+  const [leaving, setLeaving] = useState(null);
+  const changing = lastFrame.current && lastFrame.current.scene !== scene ? sceneChange(lastFrame.current.scene, scene) : null;
+  // On a scene change, the last committed frame of the old scene goes
+  // (this runs before the one below records the new frame).
+  useLayoutEffect(() => {
+    const prev = lastFrame.current;
+    const kind = prev && prev.scene !== scene ? sceneChange(prev.scene, scene) : null;
+    if (kind) setLeaving({ ...prev, kind, id: Date.now() });
+  }, [scene]);
+  useLayoutEffect(() => { lastFrame.current = frameNow; });
+  useEffect(() => {
+    if (!leaving) return undefined;
+    const t = setTimeout(() => setLeaving(null), 500);
+    return () => clearTimeout(t);
+  }, [leaving]);
+
   return (
     // Mobile: no wordmark behind the stage — before the draft the team's
     // logo is the background (IntroContent), and during it the stage is
     // too busy for one.
     // A trade takes the Up Next strip's room too (same total height).
-    <StageFrame look={isMobile ? { ...look, wordmark: null } : look} isMobile={isMobile} footer={footer} strip={tradeOn ? null : strip} reserveStrip={tradeOn && !!strip} beat={beat}>
+    <StageFrame look={frameLook} isMobile={isMobile} footer={footer} strip={tradeOn ? null : strip} reserveStrip={tradeOn && !!strip} beat={beat} instant={!!changing || !!leaving} leaving={leaving}>
       <div key={key} className="wd-sim-in" style={{ width: "100%", height: "100%", display: "flex", alignItems: "center" }}>{content}</div>
     </StageFrame>
   );
@@ -2259,7 +2515,7 @@ function Console({ s, data, isMobile, fill = false }) {
     )
     : null;
   const body = {
-    desk: <SimFeed feed={s.feed} branding={data.branding} height={isMobile ? "auto" : consoleHeight(isMobile)} isMobile={isMobile} cardPick={{ teams: s.sim.userTeams, year: data.year }} />,
+    desk: <SimFeed feed={s.feed} branding={data.branding} height={isMobile ? "auto" : consoleHeight(isMobile)} isMobile={isMobile} cardPick={{ teams: s.sim.userTeams, year: data.year }} deskAd={deskAdOf(s)} />,
     draft: <DraftTab s={s} data={data} isMobile={isMobile} onTradePick={s.quick || s.sim.noTrades ? null : tradePick} fit={fill && !isMobile} />,
     board: <DraftBoardTab s={s} data={data} isMobile={isMobile} />,
     warroom: <WarRoomTab s={s} data={data} isMobile={isMobile} onTrade={s.sim.noTrades ? null : () => { setTradeSeed(null); setTab("trades"); }} />,
@@ -2348,7 +2604,7 @@ function BroadcastBody({ s, data, isMobile, onSettings, onPickTeam, fill = false
             </div>
             <Console s={s} data={data} isMobile={false} fill />
           </div>
-          <SimFeed feed={s.feed} branding={data.branding} height="100%" isMobile={false} cardPick={{ teams: s.sim.userTeams, year: data.year }} />
+          <SimFeed feed={s.feed} branding={data.branding} height="100%" isMobile={false} cardPick={{ teams: s.sim.userTeams, year: data.year }} deskAd={deskAdOf(s)} />
         </div>
       </div>
     );
@@ -2363,7 +2619,7 @@ function BroadcastBody({ s, data, isMobile, onSettings, onPickTeam, fill = false
         </div>
         {!isMobile && (
           <div style={{ position: "sticky", top: 12 }}>
-            <SimFeed feed={s.feed} branding={data.branding} height="calc(100vh / var(--pz, 1) - 120px)" isMobile={false} cardPick={{ teams: s.sim.userTeams, year: data.year }} />
+            <SimFeed feed={s.feed} branding={data.branding} height="calc((100vh - var(--wd-anchor, 0px)) / var(--pz, 1) - 120px)" isMobile={false} cardPick={{ teams: s.sim.userTeams, year: data.year }} deskAd={deskAdOf(s)} />
           </div>
         )}
       </div>

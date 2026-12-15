@@ -108,7 +108,7 @@ export function CoachSheet({ sim, role, onClose }) {
   const pick = (pid) => { sim.assign(role, staff[role] === pid ? null : pid); onClose(); };
   return (
     <div role="dialog" aria-modal="true" aria-label={`Assign the ${ROLE_TITLE[role]}`} onClick={onClose}
-      style={{ position: "fixed", inset: 0, zIndex: 20000, background: "rgba(3,7,14,0.75)", display: "flex", alignItems: "flex-end", justifyContent: "center", overscrollBehavior: "contain" }}>
+      style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 20000, background: "rgba(3,7,14,0.75)", display: "flex", alignItems: "flex-end", justifyContent: "center", overscrollBehavior: "contain" }}>
       <div onClick={(e) => e.stopPropagation()} className="wd-sim-pop" style={{ width: "100%", maxWidth: 520, maxHeight: "78vh", display: "flex", flexDirection: "column", background: "#0e1626", borderTop: `3px solid ${ROLE_COLOR[role]}`, borderRadius: "16px 16px 0 0", color: INK, paddingBottom: "env(safe-area-inset-bottom)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderBottom: `1px solid ${LINE}` }}>
           <CoachChip role={role} size="md" />
@@ -299,7 +299,7 @@ export function Briefing({ sim, team, brand, isMobile, onClose }) {
   };
   return (
     <PopLayer>
-      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 19000, background: "rgba(3,7,14,0.8)", display: "flex", alignItems: isMobile ? "stretch" : "center", justifyContent: "center", padding: isMobile ? 0 : 20, overscrollBehavior: "contain" }}>
+      <div onClick={onClose} style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 19000, background: "rgba(3,7,14,0.8)", display: "flex", alignItems: isMobile ? "stretch" : "center", justifyContent: "center", padding: isMobile ? 0 : 20, overscrollBehavior: "contain" }}>
         <div role="dialog" aria-modal="true" aria-label="Head coach's briefing" onClick={(e) => e.stopPropagation()} className="wd-sim-pop" style={{ width: "100%", maxWidth: 940, maxHeight: isMobile ? "100%" : popMaxHeight(40), display: "flex", flexDirection: "column", background: WR_BG, backgroundImage: GRID, backgroundSize: "28px 28px", border: isMobile ? "none" : `1px solid #24324d`, borderRadius: isMobile ? 0 : 18, overflow: "hidden", color: INK, fontFamily: "Arial, sans-serif", boxShadow: "0 30px 80px rgba(0,0,0,0.7)" }}>
           {/* The room's header: status bar, then the head coach. */}
           <div style={{ flexShrink: 0, position: "relative", overflow: "hidden", background: `radial-gradient(700px 220px at 0% 0%, color-mix(in srgb, ${c1} 70%, transparent) 0%, transparent 70%), linear-gradient(180deg, #0d1628, #0a1120)`, borderBottom: "1px solid #24324d" }}>

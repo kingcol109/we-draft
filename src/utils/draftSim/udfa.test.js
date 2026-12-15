@@ -3,10 +3,10 @@ import { initUdfa, tickUdfa, userBid, warRoomTargets, finishUdfa, budgetLeft, bi
 
 const TEAMS = Array.from({ length: 32 }, (_, i) => `T${String(i).padStart(2, "0")}`);
 const POS = ["QB", "WR", "EDGE", "OL", "DB", "RB", "LB", "DL", "TE", "OL", "DB", "WR"];
-const order = [1, 2, 3].flatMap((round) => TEAMS.map((t, i) => ({ Pick: (round - 1) * 32 + i + 1, Round: round, Team: t })));
-// A real class leaves ~340 undrafted after 7 rounds; 3 rounds here, so 450 prospects.
-const prospects = Array.from({ length: 450 }, (_, i) => ({ id: `p${String(i).padStart(3, "0")}`, First: "F", Last: `L${i}`, Position: POS[i % POS.length], School: "S", Slug: `s${i}` }));
-const grades = Object.fromEntries(prospects.map((p, i) => [p.id, [1 + i * 0.03, 5]]));
+const order = [1, 2, 3, 4, 5, 6, 7].flatMap((round) => TEAMS.map((t, i) => ({ Pick: (round - 1) * 32 + i + 1, Round: round, Team: t })));
+// A real class leaves ~340 undrafted after 7 rounds (values run off board rank, so the rounds matter).
+const prospects = Array.from({ length: 600 }, (_, i) => ({ id: `p${String(i).padStart(3, "0")}`, First: "F", Last: `L${i}`, Position: POS[i % POS.length], School: "S", Slug: `s${i}` }));
+const grades = Object.fromEntries(prospects.map((p, i) => [p.id, [1 + i * 0.015, 5]]));
 // Three needs a team, like the real ones (one urgent, two depth-ish).
 const KEYS = ["WR", "CB", "EDGE", "OT", "S", "LB", "IDL", "G", "RB", "TE", "QB", "C"];
 const needs = Object.fromEntries(TEAMS.map((t, i) => [t, {
@@ -17,7 +17,7 @@ const needs = Object.fromEntries(TEAMS.map((t, i) => [t, {
 
 function drafted(userTeams = []) {
   // The CPU drafts for everyone; the user's teams are only the bidders here.
-  let sim = initSim({ order, board: buildBoard(prospects, grades), seed: 7, rounds: 3, needs, cpuTrades: "off" });
+  let sim = initSim({ order, board: buildBoard(prospects, grades), seed: 7, rounds: 7, needs, cpuTrades: "off" });
   while (!sim.done) sim = stepCpu(sim).state;
   return { ...sim, userTeams };
 }
@@ -31,8 +31,8 @@ test("UDFA frenzy: pool, budgets, signings at the clock", () => {
     return Math.max(...d.pool.map((id) => d.players[id].top)) / 1000;
   }));
   let u = initUdfa(sim, { teams: TEAMS, userTeams: [], seed: 3 });
-  // Everyone undrafted: 450 prospects, 96 picks.
-  expect(u.pool).toHaveLength(450 - 96);
+  // Everyone undrafted: 600 prospects, 224 picks.
+  expect(u.pool).toHaveLength(600 - 224);
   // Halfway: the running totals match the offers on the board.
   let mid = u;
   for (let i = 0; i < 90000 / UDFA_TICK_MS; i += 1) mid = tickUdfa(mid);

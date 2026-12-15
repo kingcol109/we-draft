@@ -8,6 +8,22 @@
 
 import { TUNING } from "../config.js";
 import { angDiff, angleTo, clamp } from "../math.js";
+import { tackleReach } from "../body.js";
+
+// The contact's geometry, for renderers (frame.js TIMELINE "tackle" /
+// "missedTackle"): his chest against the line to the carrier (0 = squared
+// up), how fast he's closing, and the carrier's speed across his face.
+function contactOf(d, c) {
+  const dd = Math.hypot(c.x - d.x, c.y - d.y) || 1;
+  const nx = (c.x - d.x) / dd;
+  const ny = (c.y - d.y) / dd;
+  return {
+    approach: Math.abs(angDiff(angleTo(d.x, d.y, c.x, c.y), d.facing)),
+    closing: (d.vx - c.vx) * nx + (d.vy - c.vy) * ny,
+    lateral: Math.abs((c.vx - d.vx) * ny - (c.vy - d.vy) * nx),
+  };
+}
+const emit = (world, type, d, c, dive) => world.emit && world.emit(type, { by: d.id, carrier: c.id, x: c.x, y: c.y, dive, ...contactOf(d, c) });
 
 export function resolveTackles(world) {
   const c = world.carrier();
@@ -18,20 +34,25 @@ export function resolveTackles(world) {
     const dx = c.x - d.x;
     const dy = c.y - d.y;
     const dd = Math.hypot(dx, dy);
-    if (dd > T.diveRange) continue;
+    // Longer arms wrap up (and lay out) from a little farther (body.js).
+    const ext = tackleReach(d);
+    const range = T.range + ext;
+    const diveRange = T.diveRange + ext;
+    if (dd > diveRange) continue;
     const nx = dx / dd;
     const ny = dy / dd;
     // Just out of reach and he can't close — the carrier is running away
     // from him and he isn't gaining — a free defender can lay out for the
     // ankles: a long shot, and he's on the ground if he misses. (One who's
     // closing just keeps coming and makes the real tackle.)
-    if (dd > T.range) {
+    if (dd > range) {
       const closing = (d.vx - c.vx) * nx + (d.vy - c.vy) * ny;
       const away = c.vx * nx + c.vy * ny > 2;
       if (d.blockers.length || !away || closing > 1 || closing < -1.5 || Math.hypot(d.vx, d.vy) < 3) continue;
-      const pd = T.diveBase * d.traits.tackling * (1 - (dd - T.range) / (T.diveRange - T.range));
+      const pd = T.diveBase * d.traits.tackling * (1 - (dd - range) / (diveRange - range));
       const why = `diving at the ankles from ${dd.toFixed(1)} yd — p ${Math.round(pd * 100)}%`;
-      if (world.rng() < pd) return { type: "TACKLE", by: d, carrier: c, detail: why };
+      if (world.rng() < pd) return { type: "TACKLE", by: d, carrier: c, detail: why, dive: true, contact: contactOf(d, c) };
+      emit(world, "missedTackle", d, c, true);
       d.tackleCooldown = world.t + T.cooldown * 2;
       d.stun = T.missStun * 2.5;
       c.vx *= 0.92;
@@ -60,7 +81,8 @@ export function resolveTackles(world) {
       2
     )}${fBlock < 1 ? ", arm tackle (blocked)" : ""}`;
 
-    if (world.rng() < p) return { type: "TACKLE", by: d, carrier: c, detail: why };
+    if (world.rng() < p) return { type: "TACKLE", by: d, carrier: c, detail: why, dive: false, contact: contactOf(d, c) };
+    emit(world, "missedTackle", d, c, false);
     d.tackleCooldown = world.t + T.cooldown;
     d.stun = T.missStun;
     c.vx *= T.carrierSlowOnMiss;

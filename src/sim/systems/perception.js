@@ -15,6 +15,7 @@
 //     landing estimate starts off wrong and sharpens as it's tracked. ──
 
 import { TUNING } from "../config.js";
+import { heightScale } from "../body.js";
 import { angDiff, approach, clamp } from "../math.js";
 import { predictPath } from "./ball.js";
 
@@ -27,14 +28,18 @@ export function eyePoint(p) {
 // doesn't hide a standing QB's head; a standing player does, and a lineman
 // does hide a running back's body behind him.
 // The QB stands tall and reads over his line; a running back runs low.
-const eyeHeight = (p) => (p.role === "QB" ? 1.95 : 1.8);
+// Each is for the average man at his spot, scaled by his own height
+// (body.js heightScale): a 6'6" QB reads over a line a 6'0" one can't,
+// and a 6'7" tackle hides more of the field.
+const eyeHeight = (p) => (p.role === "QB" ? 1.95 : 1.8) * heightScale(p);
 export function targetHeight(q) {
-  return q.role === "QB" ? 1.95 : q.role === "RB" ? 1.4 : 1.6;
+  return (q.role === "QB" ? 1.95 : q.role === "RB" ? 1.4 : 1.6) * heightScale(q);
 }
+// Down in a stance, a block or pass pro — or standing up.
+export const isLow = (q) =>
+  !!(q.role === "OL" || q.role === "DL" || q.engagedWith || q.blockers.length || q.assignment.kind === "rbPro");
 export function occluderHeight(q) {
-  const low =
-    q.role === "OL" || q.role === "DL" || q.engagedWith || q.blockers.length || q.assignment.kind === "rbPro";
-  return low ? 1.6 : 1.95;
+  return (isLow(q) ? 1.6 : 1.95) * heightScale(q);
 }
 
 // 0..1 perception strength of point (tx, ty, tz) for `observer`.

@@ -1,0 +1,114 @@
+// src/ads/AdSlot.jsx
+//
+// One ad spot. Same component for every network (adConfig.js AD_PROVIDER):
+//
+//   <AdSlot name="player-top" size="rect" />
+//
+// • Members, bots, no-ad pages, and "none" provider → renders nothing at
+//   all (no box, no gap) — unless ?ads=preview, which shows a dashed
+//   placeholder the size of the real unit.
+// • The box reserves the unit's height (+ the "Advertisement" label) before
+//   anything loads, so content below never jumps.
+// • AdSense: the unit is only created once the box is within ~one screen of
+//   the viewport, and the box collapses if Google sends no ad.
+// • Raptive: renders the empty target [data-wd-ad="{name}"] that Raptive's
+//   team points their placement at; their script fills it.
+// • Remounts per page (keyed by pathname): this is a single-page app, so a
+//   new page needs a fresh unit, not the last page's.
+//
+// name: stable slot id, e.g. "player-top", "mock-list", "teammock-end",
+//       "sidebar". Repeated spots on one page (every 12 picks) share a
+//       name and pass `index`.
+// size: key of SLOT_SIZES — "rect" (300×250), "banner", "sidebar", "sidebarSm".
+// sticky: desktop sidebar unit that stays in view (vertical only, one per
+//         screen — AdSense and Raptive rules); `top` is its offset.
+import { useEffect, useRef, useState } from "react";
+import { useAdsState, ensureAdScript } from "./adRuntime";
+import { SLOT_SIZES, LABEL_H, ADSENSE_CLIENT, ADSENSE_UNITS } from "./adConfig";
+
+const LABEL_STYLE = {
+  height: LABEL_H, lineHeight: `${LABEL_H}px`, fontSize: 10, fontWeight: 700, letterSpacing: ".08em",
+  textTransform: "uppercase", color: "#9aa3b2", fontFamily: "Arial, sans-serif", textAlign: "center",
+};
+
+function useNearView(ref, margin = "600px 0px") {
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || near) return undefined;
+    if (typeof IntersectionObserver === "undefined") { setNear(true); return undefined; }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: margin });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref, near, margin]);
+  return near;
+}
+
+function AdSenseUnit({ name, w, h, onUnfilled }) {
+  const box = useRef(null);
+  const ins = useRef(null);
+  const near = useNearView(box);
+  const unit = ADSENSE_UNITS[name];
+  const unfilledRef = useRef(onUnfilled);
+  unfilledRef.current = onUnfilled;
+  const pushed = useRef(false);
+
+  useEffect(() => {
+    if (!near || !unit || !ins.current || pushed.current) return undefined;
+    pushed.current = true; // one push per <ins>, ever — a second one throws
+    ensureAdScript();
+    try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch { /* blocked */ }
+    // Google marks the <ins> data-ad-status="unfilled" when it has no ad.
+    const el = ins.current;
+    const mo = new MutationObserver(() => { if (el.getAttribute("data-ad-status") === "unfilled") unfilledRef.current(); });
+    mo.observe(el, { attributes: true, attributeFilter: ["data-ad-status"] });
+    return () => mo.disconnect();
+  }, [near, unit]);
+
+  if (!unit) return null;
+  return (
+    <div ref={box} style={{ width: w, height: h, maxWidth: "100%" }}>
+      {near && (
+        <ins ref={ins} className="adsbygoogle"
+          style={{ display: "inline-block", width: w, height: h, maxWidth: "100%" }}
+          data-ad-client={ADSENSE_CLIENT} data-ad-slot={unit} data-full-width-responsive="false" />
+      )}
+    </div>
+  );
+}
+
+export default function AdSlot({ name, size = "rect", index, sticky = false, top = 86, style, className }) {
+  const { live, preview, provider, pathname } = useAdsState();
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => { setCollapsed(false); }, [pathname]);
+  if ((!live && !preview) || collapsed) return null;
+
+  const { w, h } = SLOT_SIZES[size] || SLOT_SIZES.rect;
+  const outer = {
+    width: "100%", minHeight: h + LABEL_H, display: "flex", flexDirection: "column", alignItems: "center",
+    ...(sticky ? { position: "sticky", top } : null),
+    ...style,
+  };
+
+  let body;
+  if (!live) {
+    body = (
+      <div style={{ width: w, maxWidth: "100%", height: h, border: "2px dashed #b9c3d3", borderRadius: 8, background: "rgba(185,195,211,0.12)",
+        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#7b879b", fontFamily: "Arial, sans-serif" }}>
+        <div style={{ fontSize: 13, fontWeight: 700 }}>{w}×{h}</div>
+        <div style={{ fontSize: 11, marginTop: 2 }}>{name}{index != null ? ` #${index + 1}` : ""}</div>
+      </div>
+    );
+  } else if (provider === "adsense") {
+    body = <AdSenseUnit key={pathname} name={name} w={w} h={h} onUnfilled={() => setCollapsed(true)} />;
+  } else {
+    body = <div key={pathname} data-wd-ad={name} data-wd-ad-index={index} style={{ width: w, maxWidth: "100%", minHeight: h }} />;
+  }
+
+  return (
+    <div className={className} style={outer} aria-label="Advertisement" role="complementary">
+      <div style={LABEL_STYLE}>Advertisement</div>
+      {body}
+    </div>
+  );
+}

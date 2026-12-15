@@ -84,7 +84,7 @@ export const KIT_CSS = `
 @keyframes tshRing{from{stroke-dashoffset:var(--full)}}
 .tsh-strip{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 6px}
 .tsh-strip::-webkit-scrollbar{display:none}
-.tsh-sticky{position:fixed;left:0;right:0;bottom:0;z-index:40;padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+.tsh-sticky{position:fixed;left:0;right:0;bottom:var(--wd-anchor,0px);z-index:40;padding:10px 12px calc(10px + env(safe-area-inset-bottom));
   background:linear-gradient(180deg,rgba(7,13,24,0),rgba(7,13,24,.92) 30%);transition:opacity .25s}
 .tsh-flame{display:inline-block;animation:tshPulse 1.6s ease-in-out infinite}
 /* The hottest trend's chevrons glow. */

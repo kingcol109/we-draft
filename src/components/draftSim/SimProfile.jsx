@@ -72,7 +72,7 @@ function useBadgeShelf(user, admin) {
 
 const streakText = (n) => (n ? `🔥 ${n}-day streak` : "No streak going");
 // Who counts, said once wherever the profile shows.
-const RULE = "Only finished single-team drafts on the default settings go on your profile — speed and desk chatter don't matter. Any finished sim keeps your streak going.";
+const RULE = "Only finished single-team drafts on the default settings go on your profile — speed and desk chatter don't matter. Making a pick in any sim keeps your streak going.";
 
 // Signed out: sign in (or sign up — the same modal) to start tracking.
 function SignInPrompt({ login, compact }) {
@@ -88,8 +88,8 @@ function SignInPrompt({ login, compact }) {
 
 // branding / names: the sim's setup (names: abbr → "New York Jets").
 // The look is the team pages' (simKit.jsx; user, 2026-12-11: "fits this
-// energy"): a header in their favorite team's colors with the streak, a
-// Draft button straight into a sim as that team, Bebas numbers, headshots.
+// energy"): a header in their most-drafted team's colors with the streak, a
+// generic Draft button, Bebas numbers, headshots.
 export default function SimProfile({ branding = {}, names, isMobile }) {
   const navigate = useNavigate();
   const { user, login, profile } = useAuth();
@@ -122,7 +122,9 @@ export default function SimProfile({ branding = {}, names, isMobile }) {
   const favLogo = favB.LogoDark || favB.Logo1 || "";
   const totalPicks = positions.reduce((t, [, n]) => t + n, 0) || 1;
   const yearPath = year === SIM_YEAR ? "" : `/${year}`;
-  const play = () => navigate(fav ? `/draftsim${yearPath}/${fav.toLowerCase()}?play=1` : `/draftsim${yearPath}`);
+  // Generic (user, 2026-12-14): drafting as a team most doesn't make
+  // them its fan — the header's themed in its colors, the button isn't theirs.
+  const play = () => navigate(`/draftsim${yearPath}`);
   const nick = fav ? (favB.Team || names(fav).split(" ").pop()) : "";
   const who = profile?.username || user?.displayName || "";
 
@@ -138,18 +140,18 @@ export default function SimProfile({ branding = {}, names, isMobile }) {
         {favLogo && <img src={favLogo} alt="" aria-hidden style={{ position: "absolute", right: isMobile ? -70 : -40, top: isMobile ? -10 : -60, width: isMobile ? 260 : 480, opacity: 0.12, transform: "rotate(-8deg)", pointerEvents: "none" }} />}
         <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8, background: prof.streak ? rgba(accent, 0.22) : "rgba(0,0,0,.35)", border: `1px solid ${prof.streak ? rgba(accent, 0.6) : "rgba(255,255,255,.14)"}`, borderRadius: 999, padding: "6px 12px", font: `900 11px ${BODY}`, letterSpacing: ".14em", textTransform: "uppercase" }}>
-            {prof.streak ? <><span className="tsh-flame" aria-hidden>🔥</span>{prof.streak}-day streak</> : <>No streak yet · finish a sim today</>}
+            {prof.streak ? <><span className="tsh-flame" aria-hidden>🔥</span>{prof.streak}-day streak</> : <>No streak yet · make a pick today</>}
           </span>
           <span style={{ color: accent, font: `900 ${isMobile ? 11 : 12}px ${BODY}`, letterSpacing: ".2em", textTransform: "uppercase" }}>{year} Sim Profile</span>
         </div>
         <h1 style={{ position: "relative", fontFamily: BEBAS, fontWeight: 400, fontSize: isMobile ? 52 : 88, lineHeight: 0.88, margin: isMobile ? "14px 0 0" : "16px 0 0", textShadow: "0 6px 30px rgba(0,0,0,.35)", overflowWrap: "anywhere" }}>
           {who || "Your war room"}
           <span style={{ display: "block", fontSize: "0.42em", color: "rgba(255,255,255,.78)", letterSpacing: ".06em", marginTop: 6 }}>
-            {fav ? `${names(fav)} fan · ${teams[0][1]} ${teams[0][1] === 1 ? "sim" : "sims"} as them` : "Your draft history, all in one place"}
+            {fav ? `Most drafted as the ${nick} · ${teams[0][1]} ${teams[0][1] === 1 ? "sim" : "sims"}` : "Your draft history, all in one place"}
           </span>
         </h1>
         <div style={{ position: "relative", marginTop: isMobile ? 18 : 24, display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "center", gap: isMobile ? 10 : 18 }}>
-          <DraftButton nick={nick} accent={accent} onClick={play} size={isMobile ? "md" : "lg"} full={isMobile} label={fav ? null : "Start a mock draft"} />
+          <DraftButton accent={accent} onClick={play} size={isMobile ? "md" : "lg"} full={isMobile} label="Start a mock draft" />
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: isMobile ? "center" : "flex-start" }}>
             <span className="tsh-kick" style={{ color: "rgba(255,255,255,.6)" }}>Class</span>
             {SIM_YEARS.map((y) => (
@@ -287,7 +289,7 @@ function FavoriteTeam({ fav, b, sims, names, style, label, big, logoSize = 64 })
   return (
     <div style={{ ...style, display: "flex", flexDirection: "column", ...(fav && b.Color1 ? { background: b.Color1, borderColor: b.Color2 || "#1f2b42" } : {}) }}>
       <div style={{ ...label, color: fav ? "rgba(255,255,255,0.8)" : label.color }}>
-        FAVORITE TEAM{fav ? <span style={{ color: "#fff" }}> · {sims} SIM{sims === 1 ? "" : "S"}</span> : null}
+        MOST DRAFTED AS{fav ? <span style={{ color: "#fff" }}> · {sims} SIM{sims === 1 ? "" : "S"}</span> : null}
       </div>
       {fav ? (
         <Link to={`/nfl/${fav.toLowerCase()}`} title={names(fav)} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: "6px 0 2px", color: "#fff", textDecoration: "none" }}>
@@ -324,8 +326,8 @@ export function SimSnapshot({ branding = {}, names, year = SIM_YEAR, counted = t
       {/* The streak — or why this one didn't count. */}
       <div style={{ padding: "8px 14px", borderBottom: "1px solid #1f2b42", fontSize: 12, fontFamily: BODY, ...(counted && prof.streak ? { background: "rgba(246,162,29,0.1)", color: "#fff", fontWeight: 800 } : { color: "#9fb0c8" }) }}>
         {counted
-          ? <>{streakText(prof.streak)}{prof.streak ? <span style={{ color: "#9fb0c8", fontWeight: 400 }}> · best {prof.bestStreak}</span> : null}<span style={{ color: "#9fb0c8", fontWeight: 400 }}> — finish a sim each day to keep it going.</span></>
-          : <>{streakText(prof.streak)} — this draft doesn&apos;t go on your profile (only single-team drafts on the default settings do), but it keeps your streak going.</>}
+          ? <>{streakText(prof.streak)}{prof.streak ? <span style={{ color: "#9fb0c8", fontWeight: 400 }}> · best {prof.bestStreak}</span> : null}<span style={{ color: "#9fb0c8", fontWeight: 400 }}> — make a pick each day to keep it going.</span></>
+          : <>{streakText(prof.streak)} — this draft doesn&apos;t go on your profile (only single-team drafts on the default settings do), but your picks keep your streak going.</>}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr" }}>
         <div style={{ ...cell, borderRight: "1px solid #1f2b42" }}><div style={label}>SIMS</div><div style={val}>{prof.sims || 0}</div></div>

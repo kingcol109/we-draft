@@ -260,7 +260,7 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
   ].filter(Boolean);
 
   return (
-    <div onClick={onClose} className="wd-pc-scroll" style={{ position: "fixed", inset: 0, zIndex: 20000, background: "rgba(3,7,14,0.72)", display: "flex", alignItems: isMobile ? "stretch" : "flex-start", justifyContent: "center", padding: isMobile ? 0 : "70px 16px 24px", overflowY: "auto", whiteSpace: "normal", textAlign: "left" }}>
+    <div onClick={onClose} className="wd-pc-scroll" style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 20000, background: "rgba(3,7,14,0.72)", display: "flex", alignItems: isMobile ? "stretch" : "flex-start", justifyContent: "center", padding: isMobile ? 0 : "70px 16px 24px", overflowY: "auto", whiteSpace: "normal", textAlign: "left" }}>
       <div role="dialog" aria-modal="true" aria-label={`${p.First} ${p.Last}`} onClick={(e) => e.stopPropagation()} className="wd-sim-pop wd-pc-scroll" style={{
         position: "relative", width: "100%", maxWidth: 760, background: "#0e1626", border: isMobile ? "none" : `1px solid ${LINE}`, borderRadius: isMobile ? 0 : 18, overflow: "hidden", color: INK,
         maxHeight: isMobile ? "100%" : "none", overflowY: isMobile ? "auto" : "hidden", boxShadow: "0 20px 60px rgba(0,0,0,0.6)", fontFamily: "inherit",

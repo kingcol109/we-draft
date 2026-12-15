@@ -34,6 +34,8 @@ import { classIntroNewsItem } from "../utils/classIntro";
 import { NflTeamPicker, useMarginAdFit } from "../components/MarginAds";
 import AdBanner, { MobileAdCard, MOBILE_AD_HEIGHT } from "../components/AdBanner";
 import { useAdFree } from "../utils/adFree";
+import AdSlot from "../ads/AdSlot";
+import { homageRetired } from "../ads/adRuntime";
 import GetMorePlus, { PlusNudge } from "../components/PlusPitch";
 import { claimPlusNudge } from "../utils/plusNudge";
 import { showsPlusPitch } from "../utils/membership";
@@ -1300,7 +1302,7 @@ export function WatchFullscreenFeed({ initialClips, excludeVideoUrls, onClose, c
     : { position: "absolute", inset: 0 };
 
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 10000, background: "#000", display: "flex", alignItems: "stretch", justifyContent: "center" }}>
+    <div style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 10000, background: "#000", display: "flex", alignItems: "stretch", justifyContent: "center" }}>
       {/* Height fallback pairs (a real stylesheet rule, not an inline style
           object — a JS style object can't hold two values for the same
           property the way text CSS can) so a browser without dvh support
@@ -2411,6 +2413,9 @@ export default function PlayerProfile() {
   const [adTeamBranding, setAdTeamBranding] = useState(null);
   // We-Draft+ members: no ads, nothing fetched (utils/adFree.js).
   const adFree = useAdFree();
+  // Homage spots go quiet once a network is picked (ads/adConfig.js); the
+  // AdSlot in the same spot takes over.
+  const newAds = homageRetired();
 
   // ── Draft class sidebar ──
   const [draftClassPlayers, setDraftClassPlayers] = useState([]);
@@ -2437,7 +2442,7 @@ export default function PlayerProfile() {
   // once pageVisible flips true, since the grid has no real size before. ──
   const CONTENT_H_PADDING = 60;
   const adFit = useMarginAdFit({ contentRef: mainGridRef, horizontalPadding: CONTENT_H_PADDING, isMobile, watch: [pageVisible] });
-  const showMarginAds = adFit.show && !preview && !adFree; // no ads on preview links or for members
+  const showMarginAds = adFit.show && !preview && !adFree && !newAds; // no ads on preview links or for members
 
   useEffect(() => {
     const handler = () => {
@@ -2594,7 +2599,7 @@ export default function PlayerProfile() {
     // Not gated on the rails being visible: AdBanner (above My Evaluation)
     // shows this same ad on desktops too narrow for the rails, and
     // MobileAdCard takes that spot on phones.
-    if (!pageVisible || adFree) return;
+    if (!pageVisible || adFree || newAds) return;
     let cancelled = false;
     const t = setTimeout(async () => {
       try {
@@ -2619,7 +2624,7 @@ export default function PlayerProfile() {
       if (!cancelled) setAdsResolved(true);
     }, 1500);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [pageVisible, adFree, draftedBy, branding?.nflAffiliate, branding?.school]);
+  }, [pageVisible, adFree, newAds, draftedBy, branding?.nflAffiliate, branding?.school]);
 
   useEffect(() => {
     if (!adData) return;
@@ -5194,7 +5199,12 @@ useEffect(() => {
         {/* ===== Homage ad — same ad the margin rails are showing. Desktop:
             the wordmark banner. Phones (no rails): MobileAdCard, with the
             product shot and its own team dropdown. ===== */}
-        {preview || adFree ? null : adData ? (
+        {preview ? null : newAds ? (
+          // The network's in-content unit, in the Homage card's spot: first
+          // thing under the tabs on phones (every tab), under the hero on
+          // desktop. Renders nothing at all for members.
+          <AdSlot name="player-top" size="rect" style={{ marginBottom: 32 }} />
+        ) : adFree ? null : adData ? (
           <div className="mb-8">
             {isMobile ? (
               <MobileAdCard

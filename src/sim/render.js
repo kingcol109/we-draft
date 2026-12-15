@@ -4,6 +4,12 @@
 // yards → pixels, y up = downfield), players are the broad-shouldered body
 // with the colored chest square, and everything else is debug overlay.
 //
+// The world — field, players, ball, labels, the vision mask, popups, the
+// result — is drawn from the engine's frame (frame.js), the same plain data
+// any other renderer (a 3D view, a replay) would get. The coaching overlays
+// (camera framing, play art, debug, Learn demos, the throw aim and meter)
+// still read the engine: they're 2D tools about assignments.
+//
 // The vision mask shows only what the controlled player's eyes can see:
 // black outside his cone, dimmed in the periphery, and shadowed behind
 // standing bodies — the same geometry perception.js uses. ──
@@ -11,7 +17,7 @@
 import { TUNING } from "./config.js";
 import { clamp } from "./math.js";
 import { FIELD, CX, LOS, OL_SPLIT, GAPS, goalLineY } from "./field.js";
-import { eyePoint, occluderHeight } from "./systems/perception.js";
+import { eyePoint } from "./systems/perception.js";
 import { predictPath, throwProfile, solveThrow } from "./systems/ball.js";
 import { OFFENSE_PLAYS, ROUTES, FORMATIONS, COVERAGES, FRONTS, TECH } from "./playbook.js";
 import { throwFeedback } from "./throwFeedback.js";
@@ -148,7 +154,7 @@ function screenTransform(ctx, cam) {
 }
 
 // ── Field ──
-function drawField(ctx, cam, engine) {
+function drawField(ctx, cam, f) {
   screenTransform(ctx, cam);
   ctx.fillStyle = C.bg;
   ctx.fillRect(0, 0, cam.W, cam.H);
@@ -162,7 +168,7 @@ function drawField(ctx, cam, engine) {
     ctx.fillRect(0, y, W, 5);
   }
   // (Dynasty / College: the home team's end zones, in its primary color.)
-  const home = engine.config.homeField;
+  const home = f.field.home;
   ctx.fillStyle = (home && home.color) || C.endzone;
   ctx.fillRect(0, 0, W, FIELD.endZone);
   ctx.fillRect(0, goalLineY, W, FIELD.endZone);
@@ -185,7 +191,7 @@ function drawField(ctx, cam, engine) {
     ctx.stroke();
   }
 
-  drawFieldLogos(ctx, cam, y0, y1, engine.config.homeField);
+  drawFieldLogos(ctx, cam, y0, y1, f.field.home);
   fieldTransform(ctx, cam);
   // Hash marks and sideline ticks, every yard.
   ctx.lineWidth = 0.09;
@@ -211,7 +217,7 @@ function drawField(ctx, cam, engine) {
   ctx.moveTo(0, LOS);
   ctx.lineTo(W, LOS);
   ctx.stroke();
-  const ltg = engine.lineToGain ?? LOS + 10;
+  const ltg = f.field.lineToGain ?? LOS + 10;
   if (ltg < goalLineY) {
     ctx.strokeStyle = C.firstDown;
     ctx.beginPath();
@@ -312,7 +318,7 @@ function drawPlayer(ctx, p, { selected, dim } = {}) {
   // Local frame: +x is forward. The broad side (width) is the front edge.
   // Body: offense site blue, defense white (a dynasty team's own primary
   // color when it has one).
-  ctx.fillStyle = (p.info && p.info.team && p.info.team.color) || (p.team === "O" ? C.offense : C.defense);
+  ctx.fillStyle = p.color || (p.team === "O" ? C.offense : C.defense);
   ctx.strokeStyle = selected ? "#e11d48" : C.outline;
   ctx.lineWidth = selected ? 0.12 : 0.06;
   ctx.fillRect(-B.depth / 2, -B.width / 2, B.depth, B.width);
@@ -337,7 +343,7 @@ function drawLabels(ctx, cam, players, opts) {
   for (const p of players) {
     if (opts.hidden && opts.hidden.has(p.id)) continue;
     const s = toScreen(cam, p.x, p.y - 0.75);
-    const tag = p.info ? `${p.info.number}` : p.id; // dynasty: jersey number
+    const tag = p.jersey ?? p.id; // dynasty: jersey number
     ctx.fillStyle = "rgba(0,0,0,0.55)";
     ctx.fillText(tag, s.x + 1, s.y + 1);
     ctx.fillStyle = p.team === "O" ? "#cfe3ff" : "#ffe3b3";
@@ -407,7 +413,7 @@ function drawVisionMask(mctx, cam, viewer, players) {
   // Shadows behind standing bodies.
   mctx.fillStyle = "#000";
   for (const q of players) {
-    if (q === viewer || occluderHeight(q) < 1.9) continue;
+    if (q.id === viewer.id || q.low) continue; // (down in a stance or a block: no shadow)
     const dx = q.x - e.x;
     const dy = q.y - e.y;
     const d = Math.hypot(dx, dy);
@@ -580,7 +586,7 @@ function drawDebugText(ctx, cam, engine, selectedId) {
     const lines = [p.intent.label];
     if (p.pending) lines.push(`→ ${p.pending.label}`);
     const pt = p.intent.debug && p.intent.debug.point;
-    if (pt && pt.tMe != null) lines.push(`me ${pt.tMe.toFixed(2)}s / ball ${pt.tBall.toFixed(2)}s`);
+    if (pt && pt.tMe != null) lines.push(`me ${pt.tMe.toFixed(2)}s / ball ${pt.tBall != null ? `${pt.tBall.toFixed(2)}s` : "—"}`); // (a point with no ball time yet)
     lines.forEach((ln, i) => {
       const y = s.y - (lines.length - 1 - i) * (fs + 2);
       ctx.fillStyle = "rgba(0,0,0,0.6)";
@@ -593,7 +599,7 @@ function drawDebugText(ctx, cam, engine, selectedId) {
 }
 
 // ── HUD ──
-function drawHud(ctx, cam, engine, ui, nowMs) {
+function drawHud(ctx, cam, engine, ui, nowMs, f) {
   screenTransform(ctx, cam);
   // Throw meter at the cursor, while the throw is being held.
   if (engine.throwCharging) {
@@ -653,8 +659,8 @@ function drawHud(ctx, cam, engine, ui, nowMs) {
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
   ctx.font = "bold 13px Arial, sans-serif";
-  const t = engine.snapAt == null ? 0 : engine.t - engine.snapAt;
-  const status = `${engine.state.replace(/_/g, " ")}   ${t.toFixed(2)}s${ui.paused ? "   ⏸ PAUSED" : ""}${
+  const t = f.sinceSnap;
+  const status = `${f.state.replace(/_/g, " ")}   ${t.toFixed(2)}s${ui.paused ? "   ⏸ PAUSED" : ""}${
     ui.speed !== 1 ? `   ${ui.speed}×` : ""
   }`;
   ctx.fillStyle = "rgba(0,0,0,0.55)";
@@ -662,7 +668,7 @@ function drawHud(ctx, cam, engine, ui, nowMs) {
   ctx.fillStyle = "#fff";
   ctx.fillText(status, 16, 12);
   // (The controls live in the ? Help panel, not across the field.)
-  if (engine.result) drawResult(ctx, cam, engine);
+  if (f.result) drawResult(ctx, cam, f);
 }
 
 // ── Throw meter: pops up at the bottom of the field while a throw is held,
@@ -816,10 +822,11 @@ function drawPlacementBody(ctx, x, y, w, h, pl, jersey) {
 // italic type — "GAIN OF 12", "TOUCHDOWN!", "SACKED" — whole yards only,
 // with a gold tag under it for what it means (FIRST DOWN, LOSS OF 4, OUT
 // OF BOUNDS). Pops in as the play ends. ──
-function resultCopy(engine) {
-  const r = engine.result;
+function resultCopy(f) {
+  const r = f.result;
   const y = Math.round(r.yards || 0);
-  const firstDown = engine.lineToGain != null && LOS + (r.yards || 0) >= engine.lineToGain;
+  const ltg = f.field.lineToGain;
+  const firstDown = ltg != null && LOS + (r.yards || 0) >= ltg;
   switch (r.type) {
     case "TOUCHDOWN":
       return { head: "TOUCHDOWN!", tag: `${y} YARDS`, big: true };
@@ -839,10 +846,10 @@ function resultCopy(engine) {
   }
 }
 
-function drawResult(ctx, cam, engine) {
+function drawResult(ctx, cam, f) {
   screenTransform(ctx, cam);
-  const { head, tag, big } = resultCopy(engine);
-  const since = engine.endAt != null ? engine.t - engine.endAt : 1;
+  const { head, tag, big } = resultCopy(f);
+  const since = f.endAt != null ? f.t - f.endAt : 1;
   const k = clamp(since / 0.22, 0, 1);
   const pop = 0.82 + 0.18 * (1 - Math.pow(1 - k, 3)); // ease-out pop
   const size = Math.round(clamp(cam.W / (big ? 13 : 17), 26, big ? 64 : 48));
@@ -1310,12 +1317,12 @@ function drawThrowVisuals(ctx, cam, engine, nowMs) {
   }
 }
 
-function drawPopups(ctx, cam, engine) {
+function drawPopups(ctx, cam, f) {
   screenTransform(ctx, cam);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  for (const p of engine.popups) {
-    const age = engine.t - p.t;
+  for (const p of f.popups) {
+    const age = f.t - p.t;
     if (age > 2.4 || age < 0) continue;
     const s = toScreen(cam, p.x, p.y);
     const a = age < 1.8 ? 1 : 1 - (age - 1.8) / 0.6;
@@ -1379,18 +1386,21 @@ export function drawPlayCard(ctx, engine, W, H, dpr) {
 }
 
 export function renderFrame(ctx, maskCtx, cam, engine, ui, nowMs) {
-  drawField(ctx, cam, engine);
+  // The world, from the frame (frame.js).
+  const f = engine.frame();
+  const byId = Object.fromEntries(f.players.map((p) => [p.id, p]));
+  drawField(ctx, cam, f);
   fieldTransform(ctx, cam);
 
-  const viewer = engine.byId[engine.viewerId()];
-  const ctrl = engine.byId[engine.controlledId()];
+  const viewer = byId[f.viewerId];
+  const ctrl = byId[f.controlledId];
   if (ui.debug) drawDebugField(ctx, engine, ui.selectedId);
-  for (const p of engine.players) drawPlayer(ctx, p, { selected: p.id === ui.selectedId });
-  drawBall(ctx, engine.ball);
-  drawLabels(ctx, cam, engine.players, {});
+  for (const p of f.players) drawPlayer(ctx, p, { selected: p.id === ui.selectedId });
+  drawBall(ctx, f.ball);
+  drawLabels(ctx, cam, f.players, {});
 
   if (ui.mask) {
-    drawVisionMask(maskCtx, cam, viewer, engine.players);
+    drawVisionMask(maskCtx, cam, viewer, f.players);
     screenTransform(ctx, cam);
     ctx.globalAlpha = ui.debug ? 0.55 : 1;
     ctx.drawImage(maskCtx.canvas, 0, 0, cam.W, cam.H);
@@ -1399,7 +1409,7 @@ export function renderFrame(ctx, maskCtx, cam, engine, ui, nowMs) {
     fieldTransform(ctx, cam);
     for (const q of viewer === ctrl ? [viewer] : [viewer, ctrl]) {
       drawPlayer(ctx, q, {});
-      if (engine.ball.carrierId === q.id) drawBall(ctx, engine.ball);
+      if (f.ball.carrierId === q.id) drawBall(ctx, f.ball);
     }
     drawLabels(ctx, cam, viewer === ctrl ? [viewer] : [viewer, ctrl], {});
   }
@@ -1416,7 +1426,7 @@ export function renderFrame(ctx, maskCtx, cam, engine, ui, nowMs) {
   // Your own throw is always visible, mask or not.
   fieldTransform(ctx, cam);
   drawThrowVisuals(ctx, cam, engine, nowMs);
-  drawPopups(ctx, cam, engine);
+  drawPopups(ctx, cam, f);
   if (ui.debug) drawDebugText(ctx, cam, engine, ui.selectedId);
   // Learn mode's animated explainer for the section being read — pre-snap
   // only; the snap clears the board for the real rep.
@@ -1424,7 +1434,7 @@ export function renderFrame(ctx, maskCtx, cam, engine, ui, nowMs) {
   if (ui.demoFrontBar) drawFrontBar(ctx, cam, engine); // (Learn: demos and Try it)
   if (ui.demo && engine.state === "PRE_SNAP") drawLessonDemo(ctx, cam, engine, ui.demo, ui.demoT ?? 0);
   else if (ui.demo && ui.demoWatch) demoBanner(ctx, cam, ui.demoWatch); // the live rep: what to watch
-  drawHud(ctx, cam, engine, ui, nowMs);
+  drawHud(ctx, cam, engine, ui, nowMs, f);
 }
 
 // ── Learn mode demos (src/sim/lessons.js → a section's `demo`). Each one

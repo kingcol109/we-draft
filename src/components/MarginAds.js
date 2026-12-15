@@ -22,6 +22,7 @@ import HomageLogo from "../assets/homagelogo-sm.png"; // small copy: shown <=12p
 import { fetchAds, fetchCfbAds, fetchAdTeamLogos } from "../utils/siteSnapshots";
 import { cssRect, viewportCssWidth, viewportCssHeight } from "../utils/pageZoom";
 import { useAdFree } from "../utils/adFree";
+import { homageRetired } from "../ads/adRuntime";
 
 const SITE_BLUE = "#0055a5";
 const SITE_GOLD = "#f6a21d";
@@ -294,7 +295,7 @@ export function useMarginAdFit({ contentRef, clearRef = null, horizontalPadding,
 // previous team's colors) from the current one. ──
 export function useAdSelection({ enabled: wanted = true, preferTeam = "", preferSchool = "", schoolBranding = null }) {
   // We-Draft+ members: no ads, nothing fetched (utils/adFree.js).
-  const adFree = useAdFree();
+  const adFree = useAdFree() || homageRetired(); // members, or Homage retired (ads/adConfig.js)
   const enabled = wanted && !adFree;
   const [allAds, setAllAds] = useState([]);
   const [adData, setAdData] = useState(null);

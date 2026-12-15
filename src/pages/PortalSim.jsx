@@ -517,7 +517,7 @@ function LiveSim({ data, run, isMobile, onSettings, onRerun, onOptions, tabs: do
     const schoolSize = Math.max(13, Math.min(19, Math.floor(168 / (Math.max(school.length, 1) * 0.68))));
     return (
       <>
-        <div style={{ position: "fixed", inset: 0, zIndex: 50, display: "flex", flexDirection: "column", background: BG, color: INK, fontFamily: "Arial, sans-serif", paddingBottom: "env(safe-area-inset-bottom)" }}>
+        <div style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 50, display: "flex", flexDirection: "column", background: BG, color: INK, fontFamily: "Arial, sans-serif", paddingBottom: "env(safe-area-inset-bottom)" }}>
           {/* Header: logo, window, school, money, the advance button; the track under it. */}
           <div style={{ position: "relative", flexShrink: 0, background: `linear-gradient(115deg, ${c1} 0%, ${c1} 55%, color-mix(in srgb, ${c2} 60%, ${c1}) 100%)`, boxShadow: "0 4px 14px rgba(0,0,0,0.45)" }}>
             <div style={{ position: "absolute", inset: 0, background: "linear-gradient(rgba(0,0,0,0.25), rgba(0,0,0,0.45))" }} />
@@ -1515,7 +1515,7 @@ function NeedsTab({ sim, team: myTeam, brand, isMobile }) {
   const releasingP = releasing ? state.players[releasing] : null;
   const releaseDialog = releasingP && (
     <div role="dialog" aria-modal="true" aria-label={`Release ${releasingP.name}`} onClick={() => setReleasing(null)}
-      style={{ position: "fixed", inset: 0, zIndex: 19000, background: "rgba(3,7,14,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, overscrollBehavior: "contain", touchAction: "none" }}>
+      style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 19000, background: "rgba(3,7,14,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, overscrollBehavior: "contain", touchAction: "none" }}>
       <div onClick={(e) => e.stopPropagation()} className="wd-sim-pop" style={{ ...PANEL, width: "100%", maxWidth: 440, boxShadow: "0 24px 60px rgba(0,0,0,0.6)" }}>
         <div style={{ padding: "12px 16px", background: "#2a1016", borderBottom: "1px solid #5c1f28", fontSize: 12, fontWeight: 900, letterSpacing: "0.14em", color: "#ff8a7a" }}>RELEASE TO THE PORTAL</div>
         <div style={{ padding: "16px 18px", fontSize: 14, fontWeight: 700, lineHeight: 1.55 }}>

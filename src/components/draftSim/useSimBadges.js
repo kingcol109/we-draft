@@ -61,5 +61,7 @@ export default function useSimBadges({ sim, year, valueBoard, uid, admin, off = 
   }, [off, sim, uid, badges, earned, evaluated, year, valueBoard, pop, double]);
 
   const dismiss = useCallback(() => setQueue((q) => q.slice(1)), []);
-  return { queue, dismiss, runEarned, total: badges ? Object.keys(badges).length : 0 };
+  // Anything else that pops up in the same line (the streak — DraftSim.jsx).
+  const push = useCallback((item) => setQueue((q) => [...q, item]), []);
+  return { queue, dismiss, push, runEarned, total: badges ? Object.keys(badges).length : 0 };
 }

@@ -210,7 +210,7 @@ function Game({ data, game, isMobile, onExit }) {
     );
   }
   return (
-    <div ref={shell} className={fs.on ? "rs-scroll" : undefined} style={fs.on ? { position: "fixed", inset: 0, zIndex: 1200, overflowY: "auto", background: BG, padding: isMobile ? "0 8px 40px" : "0 20px 40px" } : undefined}>
+    <div ref={shell} className={fs.on ? "rs-scroll" : undefined} style={fs.on ? { position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 1200, overflowY: "auto", background: BG, padding: isMobile ? "0 8px 40px" : "0 20px 40px" } : undefined}>
       <div style={fs.on ? { maxWidth: 1400, margin: "0 auto" } : undefined}>
       <StickyHead fs={fs.on}>
         <Header sim={sim} b={b} isMobile={isMobile} onExit={onExit} lim={lim} phase={phase} done={done} tabBar={tabBar} fs={fs} />
@@ -222,7 +222,7 @@ function Game({ data, game, isMobile, onExit }) {
       {tab === "national" && <NationalTab {...props} />}
       {open != null && profile}
       {sim.busy && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 900, background: "rgba(3,7,14,0.7)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 900, background: "rgba(3,7,14,0.7)", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ ...PANEL, padding: "22px 28px", textAlign: "center" }}>
             <LoadingSpinner size={40} minHeight="auto" />
             <div style={{ fontWeight: 900, marginTop: 10 }}>Closing {STAGES[state.stage]?.label}…</div>

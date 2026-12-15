@@ -1,0 +1,76 @@
+// src/ads/anchorWatch.js
+//
+// Sticky footer ads ("anchor" / "adhesion" units — Raptive's footer,
+// AdSense's anchor) sit fixed over the bottom of the screen. This watches
+// for one and publishes its height as the CSS variable --wd-anchor on <html>
+// (0px when there's none), plus the class wd-has-anchor. Every piece of our
+// own UI pinned to the bottom of the screen — docks, sticky buttons, bottom
+// sheets, the full-screen sim layers — sits above var(--wd-anchor), and the
+// page gets that much extra room at its end, so the ad never covers
+// anything of ours (user, 2026-12-15).
+//
+// Network-neutral: it doesn't rely on one network's class names. An anchor
+// is any element the network adds outside our app (#root) that's fixed to
+// the bottom edge, wide, and short. Known selectors are checked first.
+
+const KNOWN = [
+  ".adthrive-footer",                              // Raptive (confirm at onboarding)
+  "ins.adsbygoogle[data-anchor-status='displayed']", // AdSense anchor
+  "[data-wd-fake-anchor]",                          // ?anchor=N preview
+];
+
+let started = false;
+let current = -1;
+
+function visibleBottomHeight(el) {
+  const cs = getComputedStyle(el);
+  if (cs.position !== "fixed" || cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return 0;
+  const r = el.getBoundingClientRect();
+  const vh = window.innerHeight, vw = window.innerWidth;
+  if (r.height < 20 || r.height > vh * 0.35 || r.width < vw * 0.5) return 0;
+  if (r.bottom < vh - 4 || r.top >= vh) return 0; // not on the bottom edge (or slid off it)
+  return Math.round(vh - Math.max(0, r.top));
+}
+
+function measure() {
+  const root = document.getElementById("root");
+  let h = 0;
+  for (const sel of KNOWN) for (const el of document.querySelectorAll(sel)) h = Math.max(h, visibleBottomHeight(el));
+  // Anything else injected straight into <body>/<html> by an ad script.
+  const loose = [...document.body.children, ...document.documentElement.children];
+  for (const el of loose) {
+    if (el === root || el === document.body || el.tagName === "SCRIPT" || el.tagName === "STYLE" || el.tagName === "LINK" || el.tagName === "HEAD") continue;
+    if (el.hasAttribute("data-wd-own")) continue;
+    // Our own React portals (sheets, toasts) also land in <body>: only count
+    // what actually holds an ad — an <ins> or an ad iframe.
+    if (el.tagName !== "INS" && !el.querySelector("iframe, ins")) continue;
+    h = Math.max(h, visibleBottomHeight(el));
+  }
+  if (h !== current) {
+    current = h;
+    const html = document.documentElement;
+    html.style.setProperty("--wd-anchor", h + "px");
+    html.classList.toggle("wd-has-anchor", h > 0);
+    window.dispatchEvent(new CustomEvent("wd-anchor", { detail: h }));
+  }
+}
+
+let raf = 0;
+const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; measure(); }); };
+
+// Start once ads are live for this visitor. Cheap: a child-list observer on
+// <body>/<html> (where networks add their anchors), resize, and a slow poll
+// for anchors that animate in, collapse, or get closed by the visitor.
+export function startAnchorWatch() {
+  if (started || typeof document === "undefined") return;
+  started = true;
+  const mo = new MutationObserver(schedule);
+  mo.observe(document.body, { childList: true });
+  mo.observe(document.documentElement, { childList: true });
+  window.addEventListener("resize", schedule, { passive: true });
+  setInterval(() => { if (!document.hidden) measure(); }, 1500);
+  measure();
+}
+
+// Read the current height (for code that can't use the CSS variable).
+export const anchorHeight = () => Math.max(0, current);

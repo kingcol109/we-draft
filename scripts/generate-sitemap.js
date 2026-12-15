@@ -503,6 +503,11 @@ for (const doc of allTeams) {
         ...(graphics.has(abbr) ? { image: `${baseUrl}/api/first-pick?team=${abbr.toLowerCase()}&year=${cls.year}` } : {}),
       }))),
       { path: `/mocks/${cls.year}`, priority: priority + 0.05, lastmod: weeklyDate },
+      // Its later rounds, each its own page (/mocks/{year}/round-{n} —
+      // weeklyMockNews.js weeklyRoundHref; Round 1 is /mocks/{year}).
+      ...Array.from({ length: Math.max(0, (Number(weekly.rounds) || 1) - 1) }, (_, i) => ({
+        path: `/mocks/${cls.year}/round-${i + 2}`, priority: priority - 0.05, lastmod: weeklyDate,
+      })),
     );
     console.log(`✅ ${cls.year} Weekly Mock published ${weeklyDate}${graphics.size ? ` — ${graphics.size} First Pick graphics` : ""}.`);
   }

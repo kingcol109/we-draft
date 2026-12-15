@@ -15,6 +15,7 @@
 
 import { TUNING, DEG } from "../config.js";
 import { angDiff, angleTo, dist } from "../math.js";
+import { reachEdge, engageReach } from "../body.js";
 
 export function updateEngagements(world, dt) {
   const K = TUNING.block;
@@ -46,6 +47,7 @@ export function updateEngagements(world, dt) {
       b.engagedWith = null;
       b.reengage[d.id] = world.t + K.reengageDelay;
       if ((why === "beaten" || why === "slipped") && world.stats) world.stats.beatBlocks.push({ d: d.id, b: b.id, t: world.t });
+      if (world.emit) world.emit("release", { blocker: b.id, defender: d.id, why });
       if (why === "beaten") world.log(d, `Beat ${b.id}'s block`, "got past the blocker's shoulder");
       else if (why === "slipped") world.log(d, `Slipped ${b.id}'s block`, "worked laterally faster than he could mirror");
       else if (why === "lost contact") world.log(b, `Lost contact with ${d.id}`, "");
@@ -60,7 +62,8 @@ export function updateEngagements(world, dt) {
     const d = world.byId[b.blockTarget];
     if (!d || d.hasBall) continue;
     if ((b.reengage[d.id] || 0) > world.t) continue;
-    if (dist(b.x, b.y, d.x, d.y) > K.engageDist) continue;
+    // Long arms get hands on him sooner (body.js).
+    if (dist(b.x, b.y, d.x, d.y) > K.engageDist + engageReach(b)) continue;
     if (Math.abs(angDiff(angleTo(b.x, b.y, d.x, d.y), b.facing)) > K.facingToEngage) continue;
     // No blocks in the back: a defender running away from him (in pursuit)
     // can't be picked up from behind.
@@ -69,6 +72,8 @@ export function updateEngagements(world, dt) {
     b.engagedWith = d.id;
     d.blockers.push(b.id);
     world.log(b, `Engaged ${d.id}`);
+    // squared: 1 = chest on to him, 0 = 90° off.
+    if (world.emit) world.emit("engage", { blocker: b.id, defender: d.id, squared: Math.max(0, Math.cos(angDiff(angleTo(b.x, b.y, d.x, d.y), b.facing))) });
   }
 
   // Shedding toward a ball carrier within reach.
@@ -93,6 +98,7 @@ export function updateEngagements(world, dt) {
         b.reengage[d.id] = world.t + K.reengageDelay;
       }
       world.log(d, "Shed the block", `ball carrier ${c.id} within ${T.shedRange} yd`);
+      if (world.emit) world.emit("shed", { defender: d.id, blockers: [...d.blockers], toward: c.id });
       d.blockers = [];
     }
   }
@@ -126,8 +132,9 @@ function matchup(b, d) {
     shed: (d.traits.rushPower ?? 1) * s + (d.traits.rushSpeed ?? 1) * (1 - s),
   };
 }
-const blockPower = (b, d) => b.traits.strength * b.traits.block * matchup(b, d).block;
-const shedPower = (d, b) => d.traits.strength * d.traits.shed * matchup(b, d).shed;
+// ...and the hand fight: the longer arms land first (body.js reachEdge).
+const blockPower = (b, d) => b.traits.strength * b.traits.block * matchup(b, d).block * reachEdge(b, d);
+const shedPower = (d, b) => d.traits.strength * d.traits.shed * matchup(b, d).shed * reachEdge(d, b);
 function avgBlockPower(world, ids, d) {
   let s = 0;
   for (const id of ids) s += blockPower(world.byId[id], d);
