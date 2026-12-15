@@ -24,8 +24,11 @@ const SITE = "https://we-draft.com";
 // second first-rounder) — its own image; without it, the team's first pick.
 // week: the week's id — its image, cached for good (the shot is locked for
 // the week); without it, the permanent URL (always the current week's).
-export const firstPickImageUrl = (team, year, small = false, overall = 0, week = "") =>
-  `${SITE}/api/first-pick?team=${String(team).toLowerCase()}&year=${year}${overall ? `&pick=${overall}` : ""}${small ? "&w=600" : ""}${week ? `&v=${encodeURIComponent(week)}` : ""}`;
+// player: his id (&p=) — the week's image is cached for good (api/first-pick.js),
+// so a pick changed after publishing (the editor, then "Update team pages")
+// has to be a new URL; the server only caches it for good once it draws him.
+export const firstPickImageUrl = (team, year, small = false, overall = 0, week = "", player = "") =>
+  `${SITE}/api/first-pick?team=${String(team).toLowerCase()}&year=${year}${overall ? `&pick=${overall}` : ""}${small ? "&w=600" : ""}${week ? `&v=${encodeURIComponent(week)}` : ""}${player ? `&p=${encodeURIComponent(player)}` : ""}`;
 
 // Local dev (npm start) has no api/ — the live site's image URL is only
 // there once deployed — so on localhost the graphic is drawn here instead,
@@ -165,8 +168,8 @@ export function useFirstPickGraphic({ pick, team, year, notFirst = false, week =
   const ok = !!id && mine && state.ok && !state.failed && (!LOCAL || !!state.local);
   return {
     checked: !id || (mine && state.checked),
-    src: ok ? (LOCAL ? state.local : firstPickImageUrl(team, year, false, notFirst ? pick?.overall : 0, week)) : "",
-    srcSet: ok && !LOCAL ? `${firstPickImageUrl(team, year, true, notFirst ? pick?.overall : 0, week)} 600w, ${firstPickImageUrl(team, year, false, notFirst ? pick?.overall : 0, week)} 1080w` : "",
+    src: ok ? (LOCAL ? state.local : firstPickImageUrl(team, year, false, notFirst ? pick?.overall : 0, week, id)) : "",
+    srcSet: ok && !LOCAL ? `${firstPickImageUrl(team, year, true, notFirst ? pick?.overall : 0, week, id)} 600w, ${firstPickImageUrl(team, year, false, notFirst ? pick?.overall : 0, week, id)} 1080w` : "",
     onError: () => setState((s) => ({ ...s, failed: true })),
   };
 }

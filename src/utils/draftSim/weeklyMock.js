@@ -151,6 +151,32 @@ export function simPickFor(data, picks, overall, { seed = Date.now(), qbTeams = 
   return chooseCpuPick(s)?.prospect || null;
 }
 
+// Re-sim after a pick in the mock editor (user, 2026-12-15): the weekly
+// mock as it stands through `overall` (each pick's team and player, like
+// simPickFor), then every later pick drafted again by the CPU — each team
+// still holding the picks the editor gives it (no new trades), Less
+// variance, data.locks kept. → { [overall]: board prospect } for the
+// picks after it (one the sim leaves empty is left out).
+export function resimAfter(data, picks, overall, { seed = Date.now(), qbTeams = null, posRules = null } = {}) {
+  const byOverall = Object.fromEntries((picks || []).map((p) => [p.pickNumber, p]));
+  const rounds = Math.max(1, ...(picks || []).map((p) => p.round || 1));
+  let s = initSim({
+    order: data.order, board: data.board, chart: data.chart, staff: data.staff, needs: data.needs, userTeams: [], rounds, seed,
+    variance: WEEKLY_VARIANCE, qbTeams, posRules, noTrades: true, cpuTrades: "off", locks: data.locks || null,
+  });
+  s = { ...s, picks: s.picks.map((p) => ({ ...p, owner: byOverall[p.overall]?.currentTeam || p.owner })) };
+  const at = s.picks.findIndex((p) => p.overall === overall);
+  if (at < 0) return {};
+  s.picks.slice(0, at + 1).forEach((p, i) => {
+    const id = byOverall[p.overall]?.selection?.id;
+    const r = id && s.byId[id] && !s.taken[id] ? makePick({ ...s, idx: i }, id) : null;
+    if (r?.event) s = r.state;
+  });
+  s = { ...s, idx: at + 1, done: at + 1 >= s.picks.length };
+  for (let i = 0; i < s.picks.length + 5 && !s.done; i++) s = stepCpu(s).state;
+  return Object.fromEntries(s.picks.slice(at + 1).filter((p) => p.selection && s.byId[p.selection]).map((p) => [p.overall, s.byId[p.selection]]));
+}
+
 // A drafted player as saved: who he is, plus his college logo (the class
 // snapshot's — a player the editor swapped in may not have one).
 const playerOf = (p) => (p ? {

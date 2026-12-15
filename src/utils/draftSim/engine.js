@@ -785,6 +785,22 @@ const bigQbNeed = (state, team) => !!state.needs?.[team]?.QB?.labels?.includes("
 export const MUST_PICKS = [
   { id: "row_183", name: "Jeremiah Smith", skip: bigQbNeed },
 ];
+// A team that only wants a QB (Upgrade Wanted, none drafted yet) and is on
+// the clock with a must-pick there: some sims (QB_INSTEAD_ODDS, seeded per
+// sim and pick) it takes its top-rated QB instead — when one's worth the
+// pick (a first-rounder by class rank). (User, 2026-12-15: Miami at No. 1
+// "should sometimes draft a quarterback".)
+const QB_INSTEAD_ODDS = 0.35;
+const QB_INSTEAD_RANK = 32;
+function qbInstead(state, pick) {
+  const team = pick.owner;
+  if (!state.needs?.[team]?.QB?.labels?.includes("Upgrade Wanted") || (state.needFilled?.[team]?.QB || 0) >= 1) return null;
+  if (state.qbTeams && !state.qbTeams.includes(team)) return null; // (the weekly mock's QB teams stand)
+  // Its own roll (not state.seed's stream), so the rest of the sim's draws are untouched.
+  if (rngNext((state.seed ^ Math.imul(pick.overall, 0x9e3779b1)) | 0).value >= QB_INSTEAD_ODDS) return null;
+  const qb = cpuAvailable(state).filter((p) => p.Position === "QB").sort((a, b) => teamRank(state, team, a) - teamRank(state, team, b))[0];
+  return qb && qb.rank <= QB_INSTEAD_RANK ? qb : null;
+}
 
 // The CPU's choice for the pick on the clock → prospect or null (board
 // empty). For a user team (Sim Pick and the like) no noise either — its
@@ -796,7 +812,7 @@ export function chooseCpuPick(state) {
   const locked = (state.locks?.[pick.owner] || []).find((id) => state.byId[id] && !state.taken[id]);
   if (locked) return { prospect: state.byId[locked], seed: state.seed, locked: true };
   const must = MUST_PICKS.find((m) => state.byId[m.id] && !state.taken[m.id] && !m.skip(state, pick.owner));
-  if (must) return { prospect: state.byId[must.id], seed: state.seed };
+  if (must) return { prospect: qbInstead(state, pick) || state.byId[must.id], seed: state.seed };
   if (state.chooser) {
     const p = state.chooser(state, pick);
     return p ? { prospect: p, seed: state.seed } : null;

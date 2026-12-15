@@ -1,6 +1,6 @@
 import { buildBoard } from "./engine";
 import { acceptOffer } from "./engine";
-import { WEEKLY_TRADES_BY_YEAR, slotKeys, runWeeklyMock, weeklyFromSim, weeklyNotes, teamWeek, teamChanges, tradesFromSim, nextYearNeeds, qbEligibleTeams, nextYearLabel, mockPicksFrom, weeklyPicksFromMock, nextYearRules, qbTeamsOf, carryTrades, carryOverData, historyWithPicks, tieredOrder, replayNotes, simPickFor, randomOrder, WEEKLY_ROUNDS_BY_YEAR } from "./weeklyMock";
+import { WEEKLY_TRADES_BY_YEAR, slotKeys, runWeeklyMock, weeklyFromSim, weeklyNotes, teamWeek, teamChanges, tradesFromSim, nextYearNeeds, qbEligibleTeams, nextYearLabel, mockPicksFrom, weeklyPicksFromMock, nextYearRules, qbTeamsOf, carryTrades, carryOverData, historyWithPicks, tieredOrder, replayNotes, simPickFor, resimAfter, randomOrder, WEEKLY_ROUNDS_BY_YEAR } from "./weeklyMock";
 import { pickNote } from "./pickNotes";
 import { applyPlayerTakes } from "./analysts";
 
@@ -163,6 +163,25 @@ test("sim pick: the team's pick with the mock as it stands — never a player ta
   const open = editor.map((p, i) => (i >= 4 ? { ...p, selection: null } : p));
   expect(before.has(simPickFor(data, open, 5, { seed: 1 }).id)).toBe(false);
   expect(simPickFor(data, editor, 999)).toBeNull();
+});
+
+test("re-sim after: picks through it stand, every later pick drafted again — each team keeps its picks", () => {
+  const w = weeklyFromSim(runWeeklyMock(data, { seed: 3, rounds: 2, trades: "off" }), "2027");
+  // Pick 6 traded to AAA in the editor, and pick 4 swapped for a player the sim had at 8.
+  const editor = Object.values(mockPicksFrom(w.picks)).sort((a, b) => a.pickNumber - b.pickNumber)
+    .map((p) => (p.pickNumber === 6 ? { ...p, currentTeam: "AAA" } : p));
+  const swapped = editor[7].selection;
+  editor[3] = { ...editor[3], selection: swapped };
+  const kept = new Set(editor.slice(0, 4).map((p) => p.selection.id));
+  for (let seed = 1; seed <= 10; seed++) {
+    const out = resimAfter(data, editor, 4, { seed });
+    expect(Object.keys(out).map(Number).sort((a, b) => a - b)).toEqual([5, 6, 7, 8]);
+    const ids = Object.values(out).map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.some((id) => kept.has(id))).toBe(false);
+  }
+  expect(resimAfter(data, editor, 8)).toEqual({});
+  expect(resimAfter(data, editor, 999)).toEqual({});
 });
 
 test("2028 order: shuffled within 1–10, 11–20 and 21–32, and every round follows round 1", () => {

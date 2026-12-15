@@ -1039,6 +1039,33 @@ test("Jeremiah Smith goes first unless that team has a big QB need", () => {
   expect(stepCpu(mine).state).toBe(mine);
 });
 
+test("a team that only wants a QB sometimes takes one over Jeremiah Smith", () => {
+  const b = buildBoard([
+    { id: "row_183", First: "Jeremiah", Last: "Smith", Position: "WR", cr: 1 }, { id: "qb1", Position: "QB", cr: 2 },
+    ...Array.from({ length: 30 }, (_, i) => ({ id: `x${i}`, Position: POS[i % POS.length] === "QB" ? "WR" : POS[i % POS.length], cr: 3 + i })),
+  ]);
+  const two = [{ Pick: 1, Round: 1, Team: "T1" }, { Pick: 2, Round: 1, Team: "T2" }];
+  const needs = { T1: resolveNeeds({ QB: { labels: ["Upgrade Wanted"] } }) };
+  const firsts = Array.from({ length: 200 }, (_, i) => stepCpu(initSim({ order: two, board: b, rounds: 1, seed: i + 1, needs })).state.picks[0].selection);
+  const qbShare = firsts.filter((id) => id === "qb1").length / firsts.length;
+  expect([...new Set(firsts)].sort()).toEqual(["qb1", "row_183"]);
+  expect(qbShare).toBeGreaterThan(0.2);
+  expect(qbShare).toBeLessThan(0.5);
+  // No QB worth the pick (none on the board in range) → Smith.
+  const noQb = buildBoard([
+    { id: "row_183", First: "Jeremiah", Last: "Smith", Position: "WR", cr: 1 },
+    ...Array.from({ length: 40 }, (_, i) => ({ id: `x${i}`, Position: POS[i % POS.length] === "QB" ? "WR" : POS[i % POS.length], cr: 2 + i })),
+    { id: "qbLate", Position: "QB", cr: 60 },
+  ]);
+  for (let seed = 1; seed <= 50; seed++) {
+    expect(stepCpu(initSim({ order: two, board: noQb, rounds: 1, seed, needs })).state.picks[0].selection).toBe("row_183");
+  }
+  // The weekly mock's QB teams stand: not one of them → Smith.
+  for (let seed = 1; seed <= 50; seed++) {
+    expect(stepCpu(initSim({ order: two, board: b, rounds: 1, seed, needs, qbTeams: ["T2"] })).state.picks[0].selection).toBe("row_183");
+  }
+});
+
 test("Isaac: a later OL protects the team's first-round QB, a WR or TE is a weapon for him", () => {
   const b = buildBoard([
     { id: "qb", First: "Joe", Last: "Burrow", Position: "QB", cr: 1 }, { id: "ol", First: "Penei", Last: "Sewell", Position: "OL", cr: 2 },

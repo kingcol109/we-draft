@@ -371,31 +371,39 @@ export default function CreateMock() {
   // class's mock is held to the same needs and position rules it was
   // drafted with — rebuilt from the main-class week it was drafted on top
   // of. A pick that had a note gets its note rewritten for him.
+  // The sim's data for this mock, and the next class's needs and position
+  // rules (rebuilt from the main-class week it was drafted on top of).
+  const simSetup = async () => {
+    const [{ loadSimData }, wm, { MAIN_WEEKLY_YEAR }] = await Promise.all([
+      import("../utils/draftSim/data"), import("../utils/draftSim/weeklyMock"), import("../utils/weeklyMockNews"),
+    ]);
+    let data = await loadSimData(draftClass);
+    let rules = {};
+    if (draftClass !== MAIN_WEEKLY_YEAR && !wm.RANDOM_ORDER_YEARS.includes(draftClass) && weeklyId) {
+      const week = await getDoc(doc(db, "weeklyMocks", weeklyId));
+      const baseId = week.exists() ? week.data().baseWeekId : null;
+      const base = baseId ? await getDoc(doc(db, "weeklyMocks", baseId)) : null;
+      const basePicks = base?.exists() ? base.data().picks || [] : [];
+      if (basePicks.length) {
+        const main = await loadSimData(MAIN_WEEKLY_YEAR);
+        const posRules = wm.nextYearRules(data.needs, basePicks, main.board);
+        data = { ...data, needs: wm.nextYearNeeds(data.needs, basePicks, main.board).needs };
+        rules = { posRules, qbTeams: wm.qbTeamsOf(posRules) };
+      }
+    }
+    return { wm, data, rules };
+  };
+  // A sim board prospect → the editor's player (the bank's, when he's in it).
+  const editorPlayer = (prospect) => players.find((p) => p.id === prospect.id)
+    || { id: prospect.id, First: prospect.First, Last: prospect.Last, Position: prospect.Position, School: prospect.School || "", Slug: prospect.Slug || "" };
   const simPick = async (pickNumber) => {
     setSimming((r) => ({ ...r, [pickNumber]: "busy" }));
     try {
-      const [{ loadSimData }, wm, { MAIN_WEEKLY_YEAR }] = await Promise.all([
-        import("../utils/draftSim/data"), import("../utils/draftSim/weeklyMock"), import("../utils/weeklyMockNews"),
-      ]);
-      let data = await loadSimData(draftClass);
-      let rules = {};
-      if (draftClass !== MAIN_WEEKLY_YEAR && !wm.RANDOM_ORDER_YEARS.includes(draftClass) && weeklyId) {
-        const week = await getDoc(doc(db, "weeklyMocks", weeklyId));
-        const baseId = week.exists() ? week.data().baseWeekId : null;
-        const base = baseId ? await getDoc(doc(db, "weeklyMocks", baseId)) : null;
-        const basePicks = base?.exists() ? base.data().picks || [] : [];
-        if (basePicks.length) {
-          const main = await loadSimData(MAIN_WEEKLY_YEAR);
-          const posRules = wm.nextYearRules(data.needs, basePicks, main.board);
-          data = { ...data, needs: wm.nextYearNeeds(data.needs, basePicks, main.board).needs };
-          rules = { posRules, qbTeams: wm.qbTeamsOf(posRules) };
-        }
-      }
+      const { wm, data, rules } = await simSetup();
       const editorPicks = visiblePicks.map((p) => ({ ...p, selection: assignedPlayers[p.pickNumber] || null }));
       const prospect = wm.simPickFor(data, editorPicks, pickNumber, { seed: Date.now() | 0, ...rules });
       if (!prospect) throw new Error("No one left on the sim board");
-      const player = players.find((p) => p.id === prospect.id)
-        || { id: prospect.id, First: prospect.First, Last: prospect.Last, Position: prospect.Position, School: prospect.School || "", Slug: prospect.Slug || "" };
+      const player = editorPlayer(prospect);
       assign(pickNumber, player);
       setSimming((r) => ({ ...r, [pickNumber]: null }));
       if (weekly && picks.find((p) => p.pickNumber === pickNumber)?.note) regenerateNote(pickNumber, { [pickNumber]: player });
@@ -403,6 +411,38 @@ export default function CreateMock() {
       console.error("Sim pick error:", err);
       setSimming((r) => ({ ...r, [pickNumber]: "error" }));
     }
+  };
+
+  // Re-sim after (Weekly Mock, user 2026-12-15): keep the mock through this
+  // pick as it stands, and let the sim draft every later pick again (each
+  // team keeps the picks the editor gives it — no new trades). Later picks'
+  // players and notes are replaced: notes are rewritten for the new
+  // players (one replay), so hand edits after this pick are lost — asked
+  // first. Nothing is saved until the mock is.
+  const [resimming, setResimming] = useState(null);
+  const resimAfter = async (pickNumber) => {
+    const later = visiblePicks.filter((p) => p.pickNumber > pickNumber);
+    if (!later.length) return;
+    if (!window.confirm(`Re-sim all ${later.length} picks after No. ${pickNumber}? Their players and notes will be replaced. Nothing is saved until you save the mock.`)) return;
+    setResimming(pickNumber);
+    setSimming((r) => ({ ...r, [pickNumber]: null }));
+    try {
+      const { wm, data, rules } = await simSetup();
+      const editorPicks = visiblePicks.map((p) => ({ ...p, selection: assignedPlayers[p.pickNumber] || null }));
+      const out = wm.resimAfter(data, editorPicks, pickNumber, { seed: Date.now() | 0, ...rules });
+      const swap = Object.fromEntries(later.filter((p) => out[p.pickNumber]).map((p) => [p.pickNumber, editorPlayer(out[p.pickNumber])]));
+      setAssignedPlayers((prev) => {
+        const next = { ...prev };
+        later.forEach((p) => { delete next[p.pickNumber]; });
+        return { ...next, ...swap };
+      });
+      setPicks((prev) => prev.map((p) => (p.pickNumber > pickNumber && p.round <= rounds ? { ...p, note: "" } : p)));
+      if (weekly && Object.keys(swap).length) regenerateNotes(Object.keys(swap).map(Number), swap);
+    } catch (err) {
+      console.error("Re-sim after error:", err);
+      setSimming((r) => ({ ...r, [pickNumber]: "resim-error" }));
+    }
+    setResimming(null);
   };
 
   const handleSaveMock = async () => {
@@ -760,15 +800,21 @@ export default function CreateMock() {
                         {simming[pick.pickNumber] === "busy" ? "Simming…" : player ? "⚡ Re-sim" : "⚡ Sim pick"}
                       </button>
                       {weekly && player && (
+                        <button onClick={() => resimAfter(pick.pickNumber)} disabled={resimming != null} style={simBtn(isMobile)}
+                          title="Keep the mock through this pick and let the sim draft every pick after it again">
+                          {resimming === pick.pickNumber ? "Re-simming…" : "⟳ Re-sim after"}
+                        </button>
+                      )}
+                      {weekly && player && (
                         <button onClick={() => regenerateNote(pick.pickNumber)} disabled={regen[pick.pickNumber] === "busy"} style={simBtn(isMobile)}>
                           {regen[pick.pickNumber] === "busy" ? "Regenerating…" : "↻ Regenerate analysis"}
                         </button>
                       )}
                     </div>
                   )}
-                  {isOwner && (simming[pick.pickNumber] === "error" || regen[pick.pickNumber] === "error") && (
+                  {isOwner && (simming[pick.pickNumber] === "error" || simming[pick.pickNumber] === "resim-error" || regen[pick.pickNumber] === "error") && (
                     <div style={{ padding: isMobile ? "6px 0 0 50px" : "4px 0 0 48px", fontSize: 11, color: "#c8102e", fontWeight: 700, fontFamily: BODY_FONT }}>
-                      {simming[pick.pickNumber] === "error" ? "Couldn't sim this pick — try again." : "Couldn't regenerate — is he on the sim board?"}
+                      {simming[pick.pickNumber] === "error" ? "Couldn't sim this pick — try again." : simming[pick.pickNumber] === "resim-error" ? "Couldn't re-sim the picks after this one — try again." : "Couldn't regenerate — is he on the sim board?"}
                     </div>
                   )}
                 </div>

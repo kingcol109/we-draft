@@ -50,9 +50,17 @@ module.exports = async function handler(req, res) {
     // shot is locked for the week — so it's cached for good; a new week is a
     // new v. Without one (the permanent URL the sitemap lists): half an hour
     // at the edge, ten minutes in a browser, a stale copy while it redraws.
-    res.setHeader("Cache-Control", req.query?.v
-      ? "public, max-age=31536000, s-maxage=31536000, immutable"
-      : "public, max-age=600, s-maxage=1800, stale-while-revalidate=600");
+    // &p={playerId} (the pages send it): the player the page shows. If the
+    // week's saved picks have someone else there (the mock edited, "Update
+    // team pages" not run yet), only a minute — never cached for good under
+    // his URL.
+    const asked = String(req.query?.p || "");
+    const stale = asked && out.pick?.player?.id !== asked;
+    res.setHeader("Cache-Control", stale
+      ? "public, max-age=60, s-maxage=60"
+      : req.query?.v
+        ? "public, max-age=31536000, s-maxage=31536000, immutable"
+        : "public, max-age=600, s-maxage=1800, stale-while-revalidate=600");
     return res.status(200).send(out.png);
   } catch (e) {
     console.error("first-pick:", e);
