@@ -55,7 +55,10 @@ const ZMIN = 0.2; // px a second — a long review in view
 const ZMAX = 200; // frames
 
 /** Opens the window. props: drop (useLiveDrop), who, recording (bool), onRerecord(clip), onClose,
- *  faceOnly (the EDIT studio's script takes — one camera file a take, no film; user, 2026-12-01). */
+ *  faceOnly (the EDIT studio's script takes — one camera file a take, no film; user, 2026-12-01),
+ *  chapters (the EDIT studio's sections + timed graphics, user 2026-12-17 — see Chapters below):
+ *    { offset, first: { label, color }, items: [{ id, label, at (studio time | null = not set),
+ *      color, len (its graphic's coming-in seconds), reveal?, auto? }], move(id, at), unpin(id) }. */
 export default function LiveEditor(props) {
   const [win, setWin] = useState(null);
   useEffect(() => {
@@ -76,7 +79,7 @@ export default function LiveEditor(props) {
   return createPortal(<Editor {...props} win={win.w} />, win.root);
 }
 
-function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
+function Editor({ drop, who, recording, onRerecord, win, faceOnly = false, chapters = null }) {
   const clips = useMemo(() => drop.edit?.clips || [], [drop.edit]);
   const tl = useMemo(() => timed(clips), [clips]);
   const total = editLength(clips);
@@ -112,6 +115,19 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
   const hitNow = clipAt(clips, T);
   const curClip = hitNow?.clip || null;
   const srcNow = curClip ? curClip.in + hitNow.local : 0;
+  // ── Chapters (user, 2026-12-17): the video's sections on this window's clock. A section's start is
+  // where its graphic comes in, and its YouTube chapter. Click a flag = go there; drag it = move it. ──
+  const chOff = chapters?.offset || 0;
+  const chItems = useMemo(() => (chapters?.items || []).map((c) => ({ ...c, t: c.at == null ? null : c.at - chOff })), [chapters, chOff]);
+  const chSecs = chItems.filter((c) => !c.reveal);
+  const [chDrag, setChDrag] = useState(null); // { id, t } while a flag is dragged
+  const chT = (c) => (chDrag?.id === c.id ? chDrag.t : c.t);
+  const curChapter = (() => {
+    let cur = chapters ? { label: chapters.first.label, color: chapters.first.color, t: 0 } : null;
+    chSecs.forEach((c) => { if (c.t != null && T >= c.t - 0.001 && (!cur || c.t >= cur.t)) cur = c; });
+    return cur;
+  })();
+  const moveCh = (id, t) => chapters?.move(id, Math.max(0, t) + chOff);
   // ⏮ / ⏭ (↑ / ↓) stop at every clip start AND every play's start inside a
   // recording (user, 2026-12-01 QoL: one recording = one long clip, so clip
   // starts alone were too far apart).
@@ -178,6 +194,14 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
     if (k === "-" || k === "_") { zoomRef.current(ppsRef.current / 1.5); return; }
     if (k === "\\") { fitRef.current(); return; }
     if (k === "Escape") { setRange(null); return; }
+    if (chapters && (k === "[" || k === "]")) {
+      // last / next chapter start
+      const ts = [0, ...chSecs.map((c) => c.t).filter((x) => x != null)].sort((a, b) => a - b);
+      const now = tRef.current;
+      const to = k === "]" ? ts.find((x) => x > now + 0.05) : [...ts].reverse().find((x) => x < now - 0.5);
+      if (to != null) seekTo(to);
+      return;
+    }
     if ((k === "Delete" || k === "Backspace") && range?.b != null) { cutStretch(); return; }
     if (k === "l" || k === "L") { if (playing) faster(); else toggle(); return; }
     if (k === "j" || k === "J") { seekTo(tRef.current - 5); return; }
@@ -268,6 +292,31 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
       setClips((cs) => cs.map((x) => (x.id === nv.id ? { ...x, in: nv.in, out: nv.out } : x)));
       if (d.part === "in") seekTo((tl.find((x) => x.id === d.id) || c).start, false);
     }
+  };
+  const chDown = (e, c) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    drag.current = null;
+    chRef.current = { id: c.id, x0: e.clientX, t0: c.t ?? tRef.current, moved: false };
+  };
+  const chRef = useRef(null);
+  const chMove = (e) => {
+    const d = chRef.current;
+    if (!d) return;
+    if (!d.moved && Math.abs(e.clientX - d.x0) < 4) return;
+    d.moved = true;
+    let t = Math.max(0, Math.min(total, d.t0 + (e.clientX - d.x0) / pps));
+    // Magnetic: within 10 px of the playhead, it lands on it.
+    if (Math.abs(t - tRef.current) * pps < 10) t = tRef.current;
+    setChDrag({ id: d.id, t: Math.round(t * 10) / 10, snap: t === tRef.current });
+  };
+  const chUp = (e, c) => {
+    const d = chRef.current;
+    chRef.current = null;
+    if (!d) return;
+    if (!d.moved) { if (c.t != null) { pause(); seekTo(c.t, false); } return; }
+    if (chDrag?.id === d.id) moveCh(d.id, chDrag.t);
+    setChDrag(null);
   };
   // Ctrl + wheel: zoom.
   useEffect(() => {
@@ -368,6 +417,7 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
   }, [clips, drop.takes, drop.saving]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const width = Math.max(600, total * pps + 200);
+  const LANE = chapters ? 34 : 0; // the chapters lane, under the ruler
   const ticks = [];
   const step = pps >= 60 ? 1 : pps >= 20 ? 5 : pps >= 8 ? 10 : pps >= 3 ? 30 : pps >= 1 ? 60 : 300;
   for (let s = 0; s <= total + step; s += step) ticks.push(s);
@@ -407,8 +457,33 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
             <button type="button" style={{ ...btn(true, GOLD), color: "#00264d", minWidth: 70 }} onClick={toggle} title="Space">{playing ? "❚❚" : "▶"}</button>
             <button type="button" style={btn()} onClick={() => seekTo(tRef.current + 1)} title="→">+1s</button>
             <button type="button" style={btn()} onClick={() => goClip(1)} title="↓">⏭</button>
-            <span style={{ fontSize: 18, fontWeight: 900, fontVariantNumeric: "tabular-nums", alignSelf: "center", marginLeft: 6 }}>{clock(T)} <span style={{ color: MUTED }}>/ {clock(total)}</span></span>
+            <span style={{ fontSize: 22, fontWeight: 900, fontVariantNumeric: "tabular-nums", alignSelf: "center", marginLeft: 6 }}>{clock(T)} <span style={{ color: MUTED, fontSize: 16 }}>/ {clock(total)}</span></span>
+            {curChapter && <span style={{ alignSelf: "center", fontSize: 12, fontWeight: 900, color: "#fff", background: curChapter.color, borderRadius: 6, padding: "3px 8px" }}>{curChapter.label} · {clock(T - curChapter.t)} in</span>}
           </div>
+          {chapters && (
+            <div style={{ background: CARD, border: `1px solid ${LINE}`, borderRadius: 10, padding: 10, display: "grid", gap: 5, marginTop: 6 }}>
+              <span style={head}>Chapters · where each starts (and its graphic comes in) — [ / ] jump</span>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 800 }}>
+                <span style={{ width: 10, height: 10, borderRadius: 3, background: chapters.first.color }} />
+                <span style={{ flex: 1 }}>{chapters.first.label}</span>
+                <button type="button" style={{ ...btn(), padding: "2px 8px", fontSize: 12, fontVariantNumeric: "tabular-nums" }} onClick={() => { pause(); seekTo(0, false); }}>0:00.0</button>
+              </div>
+              {chItems.map((c) => (
+                <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 13, fontWeight: 800 }}>
+                  <span style={{ width: 10, height: 10, borderRadius: c.reveal ? 0 : 3, transform: c.reveal ? "rotate(45deg) scale(0.8)" : "none", background: c.color }} />
+                  <span style={{ flex: 1, textTransform: "uppercase", color: c.reveal ? GOLD : "#e8edf5" }}>{c.label}{c.auto ? <span style={{ color: MUTED, fontSize: 10 }}> · AUTO</span> : null}</span>
+                  {c.t == null ? <span style={{ color: MUTED, fontSize: 11 }}>not set</span> : (
+                    <>
+                      <button type="button" style={{ ...btn(), padding: "2px 6px", fontSize: 11 }} onClick={() => moveCh(c.id, c.t - 0.5)} title="½ s earlier">−½</button>
+                      <button type="button" style={{ ...btn(), padding: "2px 8px", fontSize: 12, minWidth: 64, fontVariantNumeric: "tabular-nums" }} onClick={() => { pause(); seekTo(c.t, false); }} title="Go there">{clock(c.t)}</button>
+                      <button type="button" style={{ ...btn(), padding: "2px 6px", fontSize: 11 }} onClick={() => moveCh(c.id, c.t + 0.5)} title="½ s later">+½</button>
+                    </>
+                  )}
+                  <button type="button" style={{ ...btn(true, GOLD), color: "#1d2433", padding: "2px 7px", fontSize: 11 }} onClick={() => moveCh(c.id, tRef.current)} title="Start it at the playhead">Here</button>
+                </div>
+              ))}
+            </div>
+          )}
           {/* The clip */}
           <div style={{ background: CARD, border: `1px solid ${LINE}`, borderRadius: 10, padding: 10, display: "grid", gap: 8, marginTop: 6 }}>
             {!target ? <span style={{ color: MUTED, fontWeight: 800, fontSize: 13 }}>Click a clip on the timeline.</span> : (
@@ -485,7 +560,7 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
         <span style={head}>Timeline</span>
         <span style={{ fontSize: 11, color: MUTED, fontWeight: 700 }}
           title="Space play · K stop · L play (again = faster) · J back 5 s · ← → 1 s (Shift = a frame) · ↑ ↓ last / next play · I / Q trim start · O / W trim end · S split · X mark a stretch (Del cuts it, Esc clears) · Del remove · Ctrl+Z undo">
-          click / drag the ruler = playhead · drag a clip = move · drag its ends = trim · wheel = scroll · Ctrl + wheel or − / = zoom · \ fit · <u>keys</u>
+          click / drag the ruler = playhead{chapters ? " · chapter flag: click = go there, drag = move" : ""} · drag a clip = move · drag its ends = trim · wheel = scroll · Ctrl + wheel or − / = zoom · \ fit · <u>keys</u>
         </span>
         <span style={{ flex: 1 }} />
         <button type="button" style={btn(!!range, RED)} onClick={markX} title="X — mark the start of a stretch at the playhead, X again its end">
@@ -505,7 +580,7 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
       </div>
 
       {/* The timeline */}
-      <div ref={trackRef} style={{ overflowX: "auto", overflowY: "hidden", background: "#070c16", border: `1px solid ${LINE}`, borderRadius: 10, minHeight: 170, position: "relative" }}
+      <div ref={trackRef} style={{ overflowX: "auto", overflowY: "hidden", background: "#070c16", border: `1px solid ${LINE}`, borderRadius: 10, minHeight: 170 + LANE, position: "relative" }}
         onPointerDown={(e) => {
           // The playhead moves only from the ruler (user, 2026-12-01); elsewhere a click just lets go of the selection.
           if (!e.target.dataset.ruler) { if (e.target === e.currentTarget || e.target.dataset.lane) setSel(null); return; }
@@ -521,15 +596,51 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
         onPointerUp={() => { scrubbing.current = false; }}
         onPointerCancel={() => { scrubbing.current = false; }}
         onPointerLeave={() => setHoverT(null)}>
-        <div data-lane="1" style={{ position: "relative", width, height: "100%", minHeight: 168 }}>
+        <div data-lane="1" style={{ position: "relative", width, height: "100%", minHeight: 168 + LANE }}>
           {/* ruler */}
           <div data-ruler="1" style={{ position: "absolute", left: 0, right: 0, top: 0, height: 22, borderBottom: `1px solid ${LINE}`, cursor: "col-resize", background: "#0c1424" }}>
             {ticks.map((s) => <span key={s} data-ruler="1" style={{ position: "absolute", left: s * pps, top: 3, fontSize: 10, fontWeight: 800, color: MUTED, borderLeft: `1px solid ${LINE}`, paddingLeft: 3 }}>{clock(s).replace(/\.\d$/, "")}</span>)}
           </div>
+          {/* The chapters lane: each section a band from its flag to the next; the faint bar under a
+              flag = its graphic coming in; ◆ = a timed graphic (accolades, the verdict's reveals). */}
+          {chapters && (() => {
+            const secs = [{ id: "_first", label: chapters.first.label, color: chapters.first.color, t: 0, fixed: true }, ...chSecs.filter((c) => c.t != null)]
+              .map((c) => ({ ...c, t: c.fixed ? 0 : chT(c) })).sort((a, b) => a.t - b.t);
+            return (
+              <>
+                {secs.map((c, i) => {
+                  const end = i < secs.length - 1 ? secs[i + 1].t : total;
+                  const dragging = chDrag?.id === c.id;
+                  return (
+                    <div key={c.id} style={{ position: "absolute", left: c.t * pps, width: Math.max(2, (end - c.t) * pps), top: 23, height: LANE - 3, background: `${c.color}33`, borderLeft: `3px solid ${c.color}`, boxSizing: "border-box", zIndex: dragging ? 4 : 1 }}>
+                      {c.len > 0 && <div style={{ position: "absolute", left: 0, bottom: 0, width: c.len * pps, height: 4, background: "rgba(255,255,255,0.45)", pointerEvents: "none" }} title={`its graphic comes in over ${c.len.toFixed(1)}s`} />}
+                      <div onPointerDown={c.fixed ? undefined : (e) => chDown(e, c)} onPointerMove={chMove} onPointerUp={(e) => chUp(e, c)}
+                        onClick={c.fixed ? () => { pause(); seekTo(0, false); } : undefined}
+                        title={c.fixed ? "The video starts here" : `${c.label} starts at ${clock(c.t)} — click: go there · drag: move it (snaps to the playhead) · its graphic comes in here`}
+                        style={{ position: "absolute", left: -3, top: 0, height: LANE - 7, padding: "0 8px", display: "flex", alignItems: "center", gap: 6, background: c.color, color: "#fff", fontSize: 11, fontWeight: 900, whiteSpace: "nowrap", cursor: c.fixed ? "pointer" : "ew-resize", borderRadius: "0 7px 7px 0", touchAction: "none", outline: dragging ? `2px solid ${chDrag.snap ? "#ff3b30" : "#fff"}` : "none" }}>
+                        {c.label}<span style={{ opacity: 0.85, fontVariantNumeric: "tabular-nums" }}>{clock(c.t)}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+                {chItems.filter((c) => c.reveal && c.t != null).map((c) => {
+                  const t = chT(c);
+                  return (
+                    <div key={c.id} onPointerDown={(e) => chDown(e, c)} onPointerMove={chMove} onPointerUp={(e) => chUp(e, { ...c, t })}
+                      title={`${c.label} at ${clock(t)}${c.auto ? " (auto)" : ""} — click: go there · drag: time it`}
+                      style={{ position: "absolute", left: t * pps - 8, top: 25, height: LANE - 11, display: "flex", alignItems: "center", gap: 4, padding: "0 7px 0 4px", borderRadius: 10, cursor: "ew-resize", whiteSpace: "nowrap", fontSize: 10, fontWeight: 900, zIndex: 3, touchAction: "none",
+                        background: c.auto ? "rgba(246,162,29,0.2)" : GOLD, color: c.auto ? GOLD : "#1d2433", border: `1px ${c.auto ? "dashed" : "solid"} ${GOLD}`, boxSizing: "border-box" }}>
+                      ◆ {String(c.label).toUpperCase()}
+                    </div>
+                  );
+                })}
+              </>
+            );
+          })()}
           {/* where the pointer is (time) */}
           {hoverT != null && !scrubbing.current && (
             <div style={{ position: "absolute", left: hoverT * pps, top: 0, bottom: 0, width: 1, background: "rgba(255,255,255,0.35)", pointerEvents: "none", zIndex: 2 }}>
-              <span style={{ position: "absolute", top: 21, left: 4, fontSize: 10, fontWeight: 900, color: "#e8edf5", background: "rgba(11,18,32,0.85)", borderRadius: 4, padding: "0 4px", whiteSpace: "nowrap" }}>{clock(hoverT)}</span>
+              <span style={{ position: "absolute", top: 3, left: 4, fontSize: 10, fontWeight: 900, color: "#e8edf5", background: "rgba(11,18,32,0.95)", borderRadius: 4, padding: "0 4px", whiteSpace: "nowrap" }}>{clock(hoverT)}</span>
             </div>
           )}
           {/* clips + their sound */}
@@ -542,7 +653,7 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
             return (
               <div key={c.id}
                 onPointerDown={(e) => onBlockDown(e, c, "body")} onPointerMove={onBlockMove} onPointerUp={(e) => onBlockUp(e, c)} onPointerCancel={() => { drag.current = null; stopScroll(); setGhost(null); setTdrag(null); }}
-                style={{ position: "absolute", left: c.start * pps, top: 26, width: Math.max(4, (c.end - c.start) * pps - 2), height: 134, borderRadius: 8, overflow: "hidden", cursor: "grab", opacity: moving ? 0.5 : 1, outline: on ? `2px solid ${GOLD}` : "none", background: "#111a2b", touchAction: "none", userSelect: "none" }}>
+                style={{ position: "absolute", left: c.start * pps, top: 26 + LANE, width: Math.max(4, (c.end - c.start) * pps - 2), height: 134, borderRadius: 8, overflow: "hidden", cursor: "grab", opacity: moving ? 0.5 : 1, outline: on ? `2px solid ${GOLD}` : "none", background: "#111a2b", touchAction: "none", userSelect: "none" }}>
                 <div style={{ height: 30, background: colorOf(c), display: "flex", alignItems: "center", gap: 6, padding: "0 8px", fontSize: 12, fontWeight: 900, whiteSpace: "nowrap", overflow: "hidden" }}>
                   <span>{i + 1}</span><span style={{ opacity: 0.9 }}>{tagOf(c)}</span>
                 </div>
@@ -579,10 +690,10 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
             <div style={{ position: "absolute", left: range.a * pps, top: 20, bottom: 0, width: range.b != null ? Math.max(2, (range.b - range.a) * pps) : 2,
               background: range.b != null ? "rgba(255,59,48,0.22)" : "#ff3b30", borderLeft: "2px solid #ff3b30", borderRight: range.b != null ? "2px solid #ff3b30" : "none", pointerEvents: "none", zIndex: 2 }} />
           )}
-          {ghost && <div style={{ position: "absolute", left: Math.max(0, ghost.at * pps) - 2, top: 22, width: 4, height: 142, background: GOLD, borderRadius: 2, pointerEvents: "none", zIndex: 4 }} />}
+          {ghost && <div style={{ position: "absolute", left: Math.max(0, ghost.at * pps) - 2, top: 22 + LANE, width: 4, height: 142, background: GOLD, borderRadius: 2, pointerEvents: "none", zIndex: 4 }} />}
           {/* the clip being moved, under the pointer */}
           {ghost && (
-            <div style={{ position: "absolute", left: ghost.x * pps, top: 40, width: Math.max(8, ghost.len * pps), height: 106, borderRadius: 8, border: `2px dashed ${GOLD}`, background: "rgba(246,162,29,0.18)", pointerEvents: "none", zIndex: 4 }} />
+            <div style={{ position: "absolute", left: ghost.x * pps, top: 40 + LANE, width: Math.max(8, ghost.len * pps), height: 106, borderRadius: 8, border: `2px dashed ${GOLD}`, background: "rgba(246,162,29,0.18)", pointerEvents: "none", zIndex: 4 }} />
           )}
           {/* The cut, while an end is dragged: a bright line where it lands, and the time. */}
           {tdrag && (
@@ -592,9 +703,9 @@ function Editor({ drop, who, recording, onRerecord, win, faceOnly = false }) {
               </span>
             </div>
           )}
-          {/* playhead */}
-          <div style={{ position: "absolute", left: T * pps, top: 0, bottom: 0, width: 2, background: "#ff3b30", pointerEvents: "none", zIndex: 3 }}>
-            <span style={{ position: "absolute", top: 0, left: -6, width: 0, height: 0, borderLeft: "7px solid transparent", borderRight: "7px solid transparent", borderTop: "10px solid #ff3b30" }} />
+          {/* playhead — with its time on it (user, 2026-12-17: "no way for me to tell what second the playhead is on") */}
+          <div style={{ position: "absolute", left: T * pps, top: 0, bottom: 0, width: 2, background: "#ff3b30", pointerEvents: "none", zIndex: 5 }}>
+            <span style={{ position: "absolute", top: 1, left: 4, fontSize: 11, fontWeight: 900, color: "#fff", background: "#ff3b30", borderRadius: 4, padding: "1px 5px", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{clock(T)}</span>
           </div>
         </div>
       </div>

@@ -21,11 +21,13 @@ import { editLen, srcAt } from "./playFx";
 // reveals inside the verdict. segKeys: segsOf(bd) keys; reveals: how many.
 // revealSeg(r): the section reveal r happens in (the verdict, unless a
 // package times its own — the Draft Lottery's scratches, one a ticket).
+// reveals: how many (steps 1…n), or their step numbers ([1, 2, 3, 9]).
 export function markOrder(segKeys, reveals = 0, revealSeg = () => "verdict") {
   const out = [];
+  const steps = Array.isArray(reveals) ? reveals : Array.from({ length: reveals }, (_, i) => i + 1);
   segKeys.forEach((k, i) => {
     if (i > 0) out.push({ id: k, seg: k, label: k });
-    for (let r = 1; r <= reveals; r += 1) if (revealSeg(r) === k) out.push({ id: `reveal${r}`, seg: k, reveal: r, label: `reveal ${r}` });
+    steps.forEach((r) => { if (revealSeg(r) === k) out.push({ id: `reveal${r}`, seg: k, reveal: r, label: `reveal ${r}` }); });
   });
   return out;
 }

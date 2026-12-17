@@ -100,6 +100,46 @@ describe("play edits", () => {
     expect(srcAt(item, 7.5).src).toBeCloseTo(103); // 1 s into the replay (from 102)
     expect(srcAt(item, 10).src).toBeCloseTo(105.5);
   });
+  test("a cut skips the game time between two angles", () => {
+    // eslint-disable-next-line global-require
+    const { cutsOf, pastCuts } = require("./playFx");
+    const two = { play: "p", in: 90, out: 106, fx: [
+      { id: "k", kind: "cut", at: 94, to: 100 },
+      { id: "p", kind: "pause", at: 97, dur: 1 }, // inside the cut — dropped
+      { id: "q", kind: "pause", at: 102, dur: 1 },
+    ] };
+    // 4 (first angle) + 2 + 1 hold + 4 = 11
+    expect(editOf(two).len).toBeCloseTo(11);
+    expect(srcAt(two, 3.9).src).toBeCloseTo(93.9);
+    expect(srcAt(two, 4.1).src).toBeCloseTo(100.1);
+    expect(srcAt(two, 6.5)).toEqual({ src: 102, mode: "hold" });
+    expect(srcAt(two, 8).src).toBeCloseTo(103);
+    expect(localOf(two, 96)).toBeNull();
+    // overlapping cuts merge; clipped to the play
+    expect(cutsOf({ in: 0, out: 10, fx: [{ kind: "cut", at: 2, to: 4 }, { kind: "cut", at: 3, to: 5 }, { kind: "cut", at: 9, to: 12 }] }).map((k) => [k.at, k.to])).toEqual([[2, 5], [9, 10]]);
+    expect(pastCuts(two, 95)).toBe(100);
+    expect(pastCuts(two, 101)).toBe(101);
+  });
+  test("after a cut the new angle starts full frame (Jeremiah Smith's Illinois play)", () => {
+    // eslint-disable-next-line global-require
+    const { keysAfterCut } = require("./playFx");
+    // eslint-disable-next-line global-require
+    const { washAt } = require("../../components/film/FilmPlayer");
+    const keys = [{ t: 514.36, x: 0.445, y: 0.231, z: 2.52 }, { t: 516.42, x: 0.277, y: 0.276, z: 3.7 }, { t: 517.79, x: 0.272, y: 0.335, z: 5 }, { t: 518.76, x: 0.271, y: 0.349, z: 5 }, { t: 541.21, x: 0.271, y: 0.349, z: 2.7 }];
+    const out = keysAfterCut({ keys, keyed: true, start: 511.7, cuts: [], at: 518.98, to: 524.39, washAt });
+    expect(out.map((k) => k.t)).toEqual([514.36, 516.42, 517.79, 518.76, 518.98, 524.39]);
+    expect(washAt(out, 518.9).z).toBeCloseTo(5); // the first angle holds its zoom to the cut
+    expect(washAt(out, 524.39)).toMatchObject({ x: 0.5, y: 0.5, z: 1 });
+    expect(washAt(out, 550).z).toBe(1); // the old 541 key (from one shot) is gone
+    // one framing (unkeyed): held to the cut, then full
+    const one = keysAfterCut({ keys: [{ t: 515, x: 0.3, y: 0.3, z: 2 }], keyed: false, start: 511.7, cuts: [], at: 518, to: 524, washAt });
+    expect(washAt(one, 512).z).toBe(2);
+    expect(washAt(one, 530).z).toBe(1);
+    // a later angle keeps its keys
+    const later = keysAfterCut({ keys: [{ t: 512, x: 0.3, y: 0.3, z: 2 }, { t: 540, x: 0.6, y: 0.6, z: 3 }], keyed: true, start: 511.7, cuts: [{ at: 530, to: 535 }], at: 518, to: 524, washAt });
+    expect(later.map((k) => k.t)).toEqual([512, 518, 524, 530, 540]);
+    expect(washAt(later, 540).z).toBe(3);
+  });
   test("a circle shows from where the play reaches it — through the pause", () => {
     expect(localOf(item, 102)).toBe(2);
     expect(marksAt(item, 1.9)).toHaveLength(0);

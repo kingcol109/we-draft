@@ -60,6 +60,7 @@ import { classOf, groupOfPos, normName, teamRoom } from "../utils/studio/teamRoo
 import { GRAD_ICON, NFL_ICON } from "./DepartureIcon";
 import { SILHOUETTE, BAND } from "../utils/proDayIcon";
 import BreakdownStudio from "./studio/BreakdownStudio";
+import { loadEdits } from "../utils/studio/studioSave";
 import { defaultFeatured, drawProgressBar, iconImageUrls } from "../utils/video/progressBar";
 import StreamWindow from "./studio/StreamWindow";
 import SavedVideos from "./studio/SavedVideos";
@@ -431,7 +432,7 @@ function shine(ctx, box, p) {
   ctx.restore();
 }
 // Each animation's length (s); a clip then holds its last frame ANIM_HOLD more.
-export const ANIM_SECONDS = { intro: 3.2, background: 2.6, list: 1.6, swap: 2.2, verdict: 1.8, reveal: 1.5, community: 3, teamfit: 3.6, pickgrade: 2.4 };
+export const ANIM_SECONDS = { intro: 3.2, background: 2.6, accolades: 2.4, list: 1.6, swap: 2.2, verdict: 1.8, reveal: 1.5, community: 3, teamfit: 3.6, pickgrade: 2.4 };
 // A portal background runs longer: the new school lands on the career path last.
 // A reaction's background opens on the draft moment first.
 // Everyone else's intro is the cold open (its name tag and hook), and their
@@ -445,7 +446,6 @@ export const animSeconds = (bd, anim) => {
 export const ANIM_HOLD = 0.5;
 
 const fullName = (bd) => `${bd.first || ""} ${bd.last || ""}`.trim().toUpperCase();
-const traitList = (bd, seg) => (bd[seg] || []).filter((x) => String(x.title || "").trim());
 const verdictShown = (bd) => VERDICT_ITEMS.map(([k]) => k).filter((k) => bd.verdict?.[k] !== false);
 const compLine = (c) => (c?.year ? `${c.year} DRAFT · ${c.round ? `RD ${c.round}, PICK ${c.pick}` : "UNDRAFTED"}` : "");
 const playerUrl = (bd) => (bd.slug ? `we-draft.com/player/${bd.slug}` : "we-draft.com");
@@ -530,7 +530,8 @@ export async function drawBreakdown(canvas, bd, view, branding) {
     Promise.all((bd.fits || []).filter(Boolean).slice(0, MAX_FITS).map(nflLogo)),
     nflLogo(bd.comp?.team),
     Promise.all(career.map((r) => loadImage(r.logo))),
-    Promise.all((table?.rows || []).map((r) => loadImage(r.logo))),
+    // On the navy: ESPN's dark-background logo, else the regular one (user, 2026-12-17).
+    Promise.all((table?.rows || []).map(async (r) => (/\/500\//.test(r.logo || "") ? await loadImage(r.logo.replace("/500/", "/500-dark/")) : null) || loadImage(r.logo))),
     Promise.all((bd.community?.fits || []).map(nflLogo)),
     portalOn ? loadImage(PORTAL_LOGO_WHITE) : null,
     portalOn ? loadImage(schoolLogo(bd.fromBrand)) : null, portalOn ? loadImage(schoolLogo(bd.toBrand)) : null,
@@ -548,7 +549,12 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   // The Draft Stage badge's stand-in when his class has no draft logo file.
   const shield = (view.seg === "title" && bd.thumbEl === "card" && !draft) || view.seg === "verdict" || intoCommunity ? await loadImage("/logos/nfl-shield.png") : null;
   const simPicks = !portalOn && placedAds(bd).some(isSimAd) ? await simTopPicks() : [];
-  const img = { simPicks, shield, teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, compCut, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
+  // The Background's Accolades view: each accolade's icon and its school's logo.
+  const bgCard = (view.seg === "background" && view.step === ACC_STEP) || (view.seg === "strengths" && view.anim === "list");
+  const accolades = bgCard && accoladesOn(bd)
+    ? await Promise.all(accoladesOf(bd).map(async (a) => ({ ...a, iconImg: a.icon ? await loadImage(a.icon).catch(() => null) : null, logoImg: a.logo ? await loadImage(a.logo).catch(() => null) : null })))
+    : null;
+  const img = { accolades, simPicks, shield, teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, compCut, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
   // Everything loaded — from here the drawing is synchronous, so the theme
   // can't leak into another frame being drawn at the same time.
   // A reaction's thumbnail is in the NFL team's colors.
@@ -619,7 +625,8 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   // the background card fills in (on its own time, bt).
   const moment = reaction && view.seg === "background" && tin != null;
   const bt = moment ? (tin < 0.46 ? 0 : (tin - 0.46) / 0.54) : tin;
-  if (view.seg === "background") cardBackground(ctx, bd, img, bt);
+  if (view.seg === "background" && view.step === ACC_STEP && img.accolades?.length) cardAccolades(ctx, bd, img, view.anim === "accolades" ? view.t : undefined);
+  else if (view.seg === "background") cardBackground(ctx, bd, { ...img, accolades: null }, bt);
   if (moment && tin < 0.62) cardDraftMoment(ctx, bd, img, Math.min(1, tin / 0.46), phase(tin, 0.5, 0.62));
   if (view.seg === "pickgrade") cardPickGrade(ctx, bd, img, tin);
   if (view.seg === "verdict") { if (portalOn) cardTeamFit(ctx, bd, img, tin); else cardVerdict(ctx, bd, view, img, tin); }
@@ -693,7 +700,7 @@ export async function drawBreakdown(canvas, bd, view, branding) {
       ctx.clip("evenodd");
       // The card, a touch bigger as it's pushed out (and fading at the end).
       ctx.globalAlpha *= 1 - phase(sec, 0.55, 0.95);
-      scaled(ctx, 1 + 0.06 * o, VID.x + VID.w / 2, VID.y + VID.h / 2, () => cardBackground(ctx, bd, img, undefined));
+      scaled(ctx, 1 + 0.06 * o, VID.x + VID.w / 2, VID.y + VID.h / 2, () => (img.accolades?.length ? cardAccolades(ctx, bd, img, undefined) : cardBackground(ctx, bd, { ...img, accolades: null }, undefined)));
       ctx.restore();
       if (o > 0) {
         ctx.save();
@@ -1578,22 +1585,137 @@ function cardTitle(ctx, text, y, p = 1) {
 // new school / a reaction's NFL team still lands on the career path last.
 export const BG_TILE = { x: VID.x + 32, y: VID.y + 32, w: 520, h: VID.h - 64 };
 export const DEFAULT_BG_POS = { x: BG_TILE.x + BG_TILE.w / 2, y: BG_TILE.y + BG_TILE.h, s: 1 };
-function cardBackground(ctx, bd, { tileLogo: logo, cutout, career, careerLogos, table, tableLogos, states }, tin) {
+// His accolades for the Background's Accolades view: every stop's (the player
+// page's Career Path lines), minus the ones the admin hid, biggest first —
+// Heisman, national titles, national awards, All-America, all-conference,
+// then the recruiting line — newest first within each.
+// The Accolades step's number: not 1–3 (the verdict's reveals), so the EDIT studio's ◆ timings never collide.
+export const ACC_STEP = 9;
+const accoladesOn = (bd) => bd.bgView === "accolades" && accoladesOf(bd).length > 0;
+// Background → Accolades: the card stays (his tile holds), and a gold bar sweeps the right side —
+// measurements / stats / career path pushed off ahead of it, the accolades behind it, then filling in.
+function cardAccolades(ctx, bd, img, tin) {
+  const sec = tin == null ? Infinity : tin * ANIM_SECONDS.accolades;
+  // the bar crosses in ~0.9 s (ease in-out, so the old side is seen going); the list builds behind it
+  const w0 = clamp01((sec - 0.1) / 0.9);
+  const wp = w0 * w0 * (3 - 2 * w0);
+  const rowsT = tin == null ? undefined : clamp01((sec - 0.1) / (ANIM_SECONDS.accolades - 0.1));
+  const rx = BG_TILE.x + BG_TILE.w + 20;
+  const rEnd = VID.x + VID.w;
+  const wx = rx + (rEnd - rx) * wp;
+  const side = (x0, x1, fn) => { ctx.save(); ctx.beginPath(); ctx.rect(x0, VID.y, x1 - x0, VID.h); ctx.clip(); fn(); ctx.restore(); };
+  cardShell(ctx, 1);
+  // his tile, as it was
+  side(VID.x, rx, () => cardBackgroundBody(ctx, bd, { ...img, logo: img.tileLogo, accolades: null }, undefined, undefined));
+  // the old right side, pushed ahead of the bar
+  if (wp < 1) side(wx, rEnd, () => { ctx.translate(-70 * wp, 0); ctx.globalAlpha *= 1 - 0.6 * wp; cardBackgroundBody(ctx, bd, { ...img, logo: img.tileLogo, accolades: null }, undefined, undefined); });
+  // the accolades behind it
+  if (wp > 0) side(rx, wx, () => cardBackgroundBody(ctx, bd, { ...img, logo: img.tileLogo }, rowsT, undefined, true));
+  if (wp > 0 && wp < 1) {
+    ctx.save();
+    ctx.shadowColor = alpha(GOLD, 0.8);
+    ctx.shadowBlur = 30;
+    ctx.fillStyle = GOLD;
+    ctx.fillRect(wx - 5, VID.y, 10, VID.h);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function accoladesOf(bd) {
+  const out = [];
+  (bd.career || []).forEach((r) => (r.accAll || []).forEach((a) => {
+    if ((bd.hideAcc || {})[`${r.key}|${a.key}`]) return;
+    const [season, ...rest] = String(a.text).split(" · ");
+    const dated = /^\d{4}$/.test(season);
+    out.push({
+      id: `${r.key}|${a.key}`, rank: a.rank, icon: a.icon, logo: r.logoDark || r.logo, school: r.name,
+      season: dated ? season : "", name: dated ? rest.join(" · ") : season, sub: dated ? "" : rest.join(" · "),
+    });
+  }));
+  return out.sort((a, b) => a.rank - b.rank || (Number(b.season) || 0) - (Number(a.season) || 0));
+}
+// The list: one row each (two columns past 7), the icon on a white disc
+// (the school's logo when it has none), the season in gold, the honor in
+// white, the school's logo at the end. Past what fits: "+ N MORE".
+const ACC_MAX = 14;
+function drawAccolades(ctx, list, rx, ry, rw, room, t) {
+  animIn(ctx, phase(t, 0.22, 0.38), -40, 0, () => heading(ctx, "ACCOLADES", rx, ry, rw));
+  const shown = list.slice(0, ACC_MAX);
+  const more = list.length - shown.length;
+  const cols = shown.length > 7 ? 2 : 1;
+  const perCol = Math.ceil(shown.length / cols);
+  const top = ry + 26;
+  const avail = room - 26 - (more > 0 ? 40 : 0);
+  const gap = 12;
+  // a short list gets bigger rows, so it fills the side instead of hugging the top
+  const rowH = Math.min(cols === 2 ? 84 : shown.length <= 4 ? 128 : 92, (avail - gap * (perCol - 1)) / perCol);
+  const colGap = 18;
+  const cw = (rw - colGap * (cols - 1)) / cols;
+  const d = rowH - 18;
+  shown.forEach((a, i) => {
+    const col = Math.floor(i / perCol);
+    const row = i % perCol;
+    const ax = rx + col * (cw + colGap);
+    const ay = top + row * (rowH + gap);
+    const p = stagger(t, i, shown.length, 0.3, 0.9, 0.3);
+    animIn(ctx, p, 60, 0, () => {
+      rr(ctx, ax, ay, cw, rowH, 12);
+      ctx.fillStyle = a.rank <= 1 ? alpha(GOLD, 0.16) : alpha("#ffffff", i % 2 ? 0.05 : 0.09);
+      ctx.fill();
+      if (a.rank <= 1) { rr(ctx, ax, ay, cw, rowH, 12); ctx.strokeStyle = alpha(GOLD, 0.7); ctx.lineWidth = 2; ctx.stroke(); }
+      // the icon disc
+      const cx = ax + 10 + d / 2;
+      const cy = ay + rowH / 2;
+      scaled(ctx, pop(t, 0.3 + i * 0.03, 0.5 + i * 0.03), cx, cy, () => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, d / 2, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        const im = a.iconImg || a.logoImg;
+        if (im) contain(ctx, im, cx - d * 0.33, cy - d * 0.33, d * 0.66, d * 0.66);
+        else { ctx.fillStyle = GOLD; fit(ctx, "★", cx, cy + d * 0.18, d, Math.round(d * 0.55), 14, "center"); }
+      });
+      // words
+      const lw = a.logoImg && a.iconImg ? Math.min(44, rowH - 30) : 0;
+      const tx = ax + 10 + d + 16;
+      const tw = ax + cw - tx - (lw ? lw + 22 : 14);
+      const small = Math.round(Math.min(rowH > 100 ? 30 : 24, rowH * 0.3));
+      const big = Math.round(Math.min(cols === 1 ? (rowH > 100 ? 54 : 40) : 32, rowH * 0.44));
+      const sub = a.season || a.sub;
+      // the gold line over the honor, the pair centred in the row (cap heights ~0.72 of the size)
+      const gapY = Math.round(rowH * 0.1);
+      const block = (sub ? small * 0.72 + gapY : 0) + big * 0.72;
+      const subY = cy - block / 2 + small * 0.72;
+      ctx.fillStyle = GOLD;
+      if (sub) fit(ctx, String(a.season ? `${a.season} · ${a.school}` : a.sub).toUpperCase(), tx, subY, tw, small, 11, "left", (sz) => body(sz, 800));
+      ctx.fillStyle = "#ffffff";
+      fit(ctx, String(a.name).toUpperCase(), tx, cy + block / 2, tw, big, 14);
+      if (lw) contain(ctx, a.logoImg, ax + cw - lw - 16, cy - lw / 2, lw, lw, 0.9);
+    });
+  });
+  if (more > 0) {
+    const my = top + perCol * (rowH + gap) + 26;
+    animIn(ctx, phase(t, 0.85, 0.95), 0, 0, () => { ctx.fillStyle = alpha("#ffffff", 0.6); fit(ctx, `+ ${more} MORE`, rx, my, rw, 26, 14, "left", (sz) => body(sz, 800)); });
+  }
+}
+
+function cardBackground(ctx, bd, { tileLogo: logo, cutout, career, careerLogos, table, tableLogos, states, accolades }, tin) {
   cardShell(ctx, phase(tin, 0, 0.25));
   // One fade-up for the whole card's contents; inside it, everything is
   // drawn finished (t undefined) — except the new stop's landing (tl).
   const landing = portalMode(bd) || reactionMode(bd);
   const tl = landing ? tin : undefined;
-  animIn(ctx, phase(tin, 0.12, 0.5), 0, 30, () => cardBackgroundBody(ctx, bd, { logo, cutout, career, careerLogos, table, tableLogos, states }, undefined, tl));
+  animIn(ctx, phase(tin, 0.12, 0.5), 0, 30, () => cardBackgroundBody(ctx, bd, { logo, cutout, career, careerLogos, table, tableLogos, states, accolades }, undefined, tl));
   ctx.restore();
 }
-function cardBackgroundBody(ctx, bd, { logo, cutout, career, careerLogos, table, tableLogos, states }, t, tl) {
+function cardBackgroundBody(ctx, bd, { logo, cutout, career, careerLogos, table, tableLogos, states, accolades }, t, tl, rightOnly = false) {
   const { x, y, h } = VID;
   const pad = 32;
   const tile = BG_TILE;
   // A portal breakdown's tile is in the new school's colors (the theme).
   const school = (portalMode(bd) && bd.toSchool) || reactionMode(bd) ? BLUE : bd.c1 && lum(bd.c1) < 0.75 ? bd.c1 : BLUE;
-  animIn(ctx, phase(t, 0.1, 0.4), -90, 0, () => {
+  if (!rightOnly) animIn(ctx, phase(t, 0.1, 0.4), -90, 0, () => {
     ctx.save();
     rr(ctx, tile.x, tile.y, tile.w, tile.h, 20);
     ctx.clip();
@@ -1616,6 +1738,11 @@ function cardBackgroundBody(ctx, bd, { logo, cutout, career, careerLogos, table,
   const rx = tile.x + tile.w + 36;
   const rw = x + VID.w - pad - rx;
   let ry = y + pad + 30;
+  // The Accolades view (user, 2026-12-17): the whole right side is his honors.
+  if (accolades?.length) {
+    drawAccolades(ctx, accolades, rx, ry, rw, y + h - pad - ry, t);
+    return;
+  }
   const measures = (bd.measures || []).filter((m) => m.value).slice(0, 8);
   if (measures.length) {
     const hy = ry;
@@ -4397,6 +4524,12 @@ export function sequenceOf(bd) {
   png("intro", 0, portalMode(bd) ? "Intro The Move" : "Intro");
   mov("background", 0, "background", reactionMode(bd) ? "Background The Pick" : "Background");
   png("background", 0, "Background");
+  // Accolades (user, 2026-12-17): the background card turns into his accolades — a step of the
+  // Background (no tracker icon of its own), timed in EDIT like a reveal (its ◆).
+  if (accoladesOn(bd)) {
+    out.push({ kind: "mov", seg: "background", step: ACC_STEP, anim: "accolades", reveal: true, label: "Background Accolades Animated" });
+    png("background", ACC_STEP, "Background Accolades");
+  }
   mov("strengths", 0, "list", "Strengths");
   png("strengths", 0, "Strengths");
   mov("weaknesses", 0, "swap", "Weaknesses");
@@ -4426,21 +4559,23 @@ const fileName = (bd, e) => `${fileSafe(bd.first)}-${fileSafe(bd.last)}-${e.thum
 
 // ── Run sheet ──
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
-function chaptersOf(bd) {
+// The chapters (user, 2026-12-17: "based off of the actual recording and then my edits to each
+// section. traits dont get a chapter"): each section's start as set in the EDIT studio (pins — from
+// the face cam, then moved there) — the same as its Copy YouTube chapters. A section not set there
+// has no chapter. No studio work yet: estimated from the run sheet's times.
+const ytClock = (s) => { const x = Math.max(0, Math.floor(s)); return `${Math.floor(x / 60)}:${String(x % 60).padStart(2, "0")}`; };
+function chaptersOf(bd, pins = null) {
+  const segs = segsOf(bd);
   const times = { ...DEFAULT_TIMES, ...(bd.times || {}) };
+  const total = segs.reduce((x, s) => x + (Number(times[s.key]) || 0), 0);
+  if (pins && segs.slice(1).some((s) => Number.isFinite(pins[s.key]))) {
+    const list = [{ t: 0, s: segs[0] }, ...segs.slice(1).filter((s) => Number.isFinite(pins[s.key])).map((s) => ({ t: pins[s.key], s }))].sort((a, b) => a.t - b.t);
+    return { text: list.map((c) => `${ytClock(c.t)} ${c.s.chapter}`).join("\n"), total, recorded: true, missing: segs.slice(1).filter((s) => !Number.isFinite(pins[s.key])).map((s) => s.label) };
+  }
   const lines = [];
   let at = 0;
-  segsOf(bd).forEach((s) => {
-    const items = s.key === "strengths" || s.key === "weaknesses" ? traitList(bd, s.key) : [];
-    const per = items.length ? times[s.key] / items.length : 0;
-    // YouTube needs 10 s a chapter: a trait gets its own when it has that.
-    if (bd.traitChapters && items.length && per >= 10) {
-      const word = s.key === "strengths" ? "Strength" : "Weakness";
-      items.forEach((it, i) => lines.push(`${clock(at + i * per)} ${word}: ${it.title}`));
-    } else lines.push(`${clock(at)} ${s.chapter}`);
-    at += Number(times[s.key]) || 0;
-  });
-  return { text: lines.join("\n"), total: at };
+  segs.forEach((s) => { lines.push(`${clock(at)} ${s.chapter}`); at += Number(times[s.key]) || 0; });
+  return { text: lines.join("\n"), total, recorded: false, missing: [] };
 }
 
 // ── Live data ──
@@ -4532,7 +4667,7 @@ const DEFAULTS = {
 };
 // What edits may set outright (the rest: facts, verdict merge; lists by title).
 const EDIT_KEYS = ["mode", "fromSchool", "toSchool", "first", "last", "pos", "school", "cls", "photo", "bgPhoto", "thumbPos", "bgPos", "statsTitle", "stats", "measures", "careerCat", "grade", "comp", "compNote", "compPhoto", "compPhotoPos", "fits",
-  "lowerThirds", "traitChapters", "times", "subTitle", "subLine", "cta", "celebrateTitle", "thumbMode", "thumbHook", "thumbEl", "thumbCorner", "thumbLayout", "thumbGlow", "thumbOutline", "portalThumbPos", "portalThumbPosBy", "portalThumbStyle", "thumbFlip", "nflTeam", "round", "pick", "pickGrade", "pickNote", "fitPos"];
+  "lowerThirds", "traitChapters", "times", "subTitle", "subLine", "cta", "celebrateTitle", "thumbMode", "thumbHook", "thumbEl", "thumbCorner", "thumbLayout", "thumbGlow", "thumbOutline", "portalThumbPos", "portalThumbPosBy", "portalThumbStyle", "thumbFlip", "nflTeam", "round", "pick", "pickGrade", "pickNote", "fitPos", "bgView"];
 
 // The breakdown: live data, then the edits on top. A trait list is its
 // titles (the edited list, else the live one), each with its note and key
@@ -4547,6 +4682,7 @@ function mergeBreakdown(live, e = {}, mode = "draft") {
   out.facts = { ...live.facts, ...(e.facts || {}) };
   out.verdict = { ...DEFAULTS.verdict, ...(e.verdict || {}) };
   out.hideCareer = e.hideCareer || {};
+  out.hideAcc = e.hideAcc || {};
   ["strengths", "weaknesses"].forEach((seg) => {
     const titles = e[seg] || live[seg] || [];
     const keyCount = seg === "strengths" ? 3 : 2;
@@ -4575,11 +4711,15 @@ function CareerFeed({ player, espnId, onRows }) {
       key: String(r.key), name: r.name, span: yearsOnly(r.span || r.label || ""), current: !!r.current,
       // White discs, so a team's main logo (Logo1), not its dark-background one.
       logo: r.brand?.Logo1 || r.brand?.LogoDark || "", fallback: r.fallback || "",
+      // On the navy (the Accolades list): the team's dark-background logo when it has one (user, 2026-12-17).
+      logoDark: r.brand?.LogoDark || "",
       // A high school with no logo: its state (drawn as the silhouette).
       state: r.state || "",
       // His top honor at the stop; a high school's recruiting line split in
       // two ("3-Star Recruit" / "No. 123 Nationally").
       acc: ((t) => (!t ? [] : r.key === "hs" ? t.split(" · ") : [t]))((r.accolades || []).map((a) => a.text).find(Boolean) || ""),
+      // Every accolade at the stop, for the Background's Accolades view (user, 2026-12-17).
+      accAll: (r.accolades || []).filter((a) => a.text).map((a) => ({ key: String(a.key || a.text), text: a.text, icon: a.icon || "", rank: a.rank ?? 3 })),
     }));
   const key = JSON.stringify(mapped);
   useEffect(() => { onRows(mapped); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -4934,7 +5074,15 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
   };
 
   const seq = useMemo(() => (bd ? sequenceOf(bd) : []), [bd]);
-  const chapters = useMemo(() => (bd ? chaptersOf(bd) : { text: "", total: 0 }), [bd]);
+  // The section starts saved by the EDIT studio (reloaded when it closes).
+  const [studioPins, setStudioPins] = useState(null);
+  useEffect(() => {
+    if (!bd?.playerId) { setStudioPins(null); return undefined; }
+    let live = true;
+    loadEdits(bd.mode, bd.playerId).then((e) => { if (live) setStudioPins(e?.pins || null); }).catch(() => {});
+    return () => { live = false; };
+  }, [bd?.playerId, bd?.mode, savedVer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chapters = useMemo(() => (bd ? chaptersOf(bd, studioPins) : { text: "", total: 0 }), [bd, studioPins]);
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q || !players) return [];
@@ -5241,7 +5389,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
       {NFL_TEAM_ABBRS.map((a) => <option key={a} value={a}>{teamNameFromAbbr(a)}</option>)}
     </select>
   );
-  const viewerCopy = bd ? `Think we got ${bd.first} ${bd.last} wrong? Make your own scouting report — grade him, pick his strengths and weaknesses, and see how you stack up with the community: https://${playerUrl(bd)}` : "";
+  const viewerCopy = bd ? `Think we got ${bd.first} ${bd.last} wrong? Make your own scouting report — grade him, pick his strengths and weaknesses, and see how you stack up with the community:\nhttps://${playerUrl(bd)}` : "";
   const times = { ...DEFAULT_TIMES, ...(bd?.times || {}) };
 
   // Dragging the cutout on the preview: the title card's or the background's.
@@ -5558,6 +5706,27 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                   {r.name} <span style={{ color: "#7a8597" }}>{r.span}</span>
                 </label>
               ))}
+              <div style={lbl}>View{isEdited("bgView") && editedDot}</div>
+              <div style={{ display: "flex", gap: 6 }}>
+                {[["", "Standard"], ["accolades", "Accolades"]].map(([v, l]) => (
+                  <button key={l} type="button" style={{ ...btn((bd.bgView || "") === v), padding: "4px 12px" }} onClick={() => edit({ bgView: v || undefined })}>{l}</button>
+                ))}
+              </div>
+              {bd.bgView === "accolades" && (() => {
+                const all = accoladesOf({ ...bd, hideAcc: {} });
+                return (
+                  <>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>After the standard card, the Background turns into this: his tile stays and the right side becomes his accolades (up to {ACC_MAX}, biggest first). No new tracker icon — time it in EDIT with its ◆ (auto: 10 s in). None → no accolades step.</div>
+                    {all.length === 0 && <div style={{ fontSize: 12, fontWeight: 700, color: "#9aa4b2" }}>{(bd.career || []).length ? "No accolades on his career path." : "Loading his accolades…"}</div>}
+                    {all.map((a) => (
+                      <label key={a.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, fontWeight: 700 }}>
+                        <input type="checkbox" checked={!bd.hideAcc[a.id]} onChange={(e) => edit((ed) => ({ hideAcc: { ...(ed.hideAcc || {}), [a.id]: !e.target.checked } }))} />
+                        {a.season ? `${a.season} · ` : ""}{a.name}{a.sub ? ` · ${a.sub}` : ""} <span style={{ color: "#7a8597" }}>{a.school}</span>
+                      </label>
+                    ))}
+                  </>
+                );
+              })()}
             </div>
 
             {traitEditor("strengths", GREEN)}
@@ -5668,9 +5837,11 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                   </div>
                 ))}
               </div>
-              <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, fontWeight: 700 }}>
-                <input type="checkbox" checked={!!bd.traitChapters} onChange={(e) => edit({ traitChapters: e.target.checked })} /> A chapter for each trait
-              </label>
+              <div style={{ fontSize: 12, fontWeight: 800, color: chapters.recorded ? "#1f7a3a" : "#8a5a00" }}>
+                {chapters.recorded
+                  ? `Chapters from your recording and your edits (EDIT → the section starts).${chapters.missing.length ? ` Not set there yet: ${chapters.missing.join(", ")}.` : ""}`
+                  : "Estimated from the times above — once the face cam is in and the sections are set in EDIT, these are the real starts."}
+              </div>
               <textarea readOnly value={chapters.text} rows={Math.min(14, chapters.text.split("\n").length + 1)} style={{ ...field, fontFamily: "monospace", fontWeight: 600, resize: "vertical" }} />
               <button type="button" style={{ ...btn(false), justifySelf: "start", padding: "4px 10px" }} onClick={() => copy(chapters.text, "Chapters")}>Copy chapters</button>
             </div>

@@ -14,6 +14,10 @@ installImageOptimizer(); // resized ESPN/Imgur images on public pages (utils/img
 // shown to visitors, but the dev server's error overlay reports it as a crash.
 window.addEventListener("error", (e) => {
   if (/ResizeObserver loop/.test(e.message || "")) e.stopImmediatePropagation();
+  // Dev only: a third-party script's error (Mediavine's tag in public/index.html throws
+  // "mcmNetworkCode is required" on localhost) reaches the page as a bare cross-origin
+  // "Script error." with no file — not our code, so keep it out of the crash overlay.
+  if (process.env.NODE_ENV === "development" && e.message === "Script error." && !e.filename) e.stopImmediatePropagation();
 }, true); // capture: runs ahead of the overlay's own listener
 
 const root = ReactDOM.createRoot(document.getElementById("root"));

@@ -19,6 +19,10 @@
 //                                              null = the video's player); from when the play
 //                                              reaches `at`, for dur s (x, y, r: 0–1 of
 //                                              the film window — r of its height)
+//   { id, kind: "cut",    at, to }             skip the game time from `at` to `to` — to
+//                                              combine camera angles (user, 2026-12-17: reach
+//                                              back to the other angle, cut out what's between;
+//                                              set in the wash). Pauses / rewinds inside it drop.
 //   { id, kind: "draw",   at, dur, pts, color, arrow } a line drawn on (pts: [[x, y]] 0–1),
 //                                              held dur s; an arrowhead only when arrow
 //                                              (user, 2026-11-28: none by default)
@@ -35,6 +39,7 @@
 
 export const FX_DEFAULTS = { pause: { dur: 1.5 }, rewind: { back: 2, speed: 2 }, circle: { r: 0.12, style: "ring", look: "wd" }, draw: { dur: 2.5, color: "#f6a21d", arrow: false } };
 
+const ORDER = { pause: 0, rewind: 1, cut: 2 };
 export function editOf(item) {
   const a = Number(item.in) || 0;
   const b = Math.max(a, Number(item.out) || 0);
@@ -42,9 +47,16 @@ export function editOf(item) {
   let t = 0;
   const push = (s) => { if (s.len > 0.0005) { segs.push({ ...s, start: t }); t += s.len; } };
   let cur = a;
-  const cuts = (item.fx || []).filter((f) => (f.kind === "pause" || f.kind === "rewind") && f.at > a && f.at < b).sort((x, y) => x.at - y.at || (x.kind === "pause" ? -1 : 1));
+  // Cuts (merged where they overlap), clipped to the play.
+  const skips = cutsOf(item);
+  const inSkip = (x) => skips.some((k) => x >= k.at - 0.0005 && x < k.to);
+  const cuts = [
+    ...(item.fx || []).filter((f) => (f.kind === "pause" || f.kind === "rewind") && f.at > a && f.at < b && !inSkip(f.at)),
+    ...skips.map((k) => ({ kind: "cut", at: k.at, to: k.to })),
+  ].sort((x, y) => x.at - y.at || ORDER[x.kind] - ORDER[y.kind]);
   cuts.forEach((f) => {
     if (f.at > cur) { push({ kind: "fwd", from: cur, to: f.at, len: f.at - cur }); cur = f.at; }
+    if (f.kind === "cut") { cur = Math.max(cur, f.to); return; }
     if (f.kind === "pause") push({ kind: "hold", at: f.at, len: Math.max(0, Number(f.dur) || 0) });
     else {
       const to = Math.max(a, f.at - Math.max(0, Number(f.back) || 0));
@@ -57,6 +69,46 @@ export function editOf(item) {
   return { segs, len: t };
 }
 export const editLen = (item) => editOf(item).len;
+
+// The play's cuts, in order, merged where they overlap and clipped to in / out
+// (one never takes the whole play — at least 0.3 s is left after it).
+export function cutsOf(item) {
+  const a = Number(item.in) || 0;
+  const b = Math.max(a, Number(item.out) || 0);
+  const list = (item.fx || []).filter((f) => f.kind === "cut" && Number.isFinite(f.at) && Number.isFinite(f.to))
+    .map((f) => ({ id: f.id, at: Math.max(a, Math.min(f.at, f.to)), to: Math.min(b, Math.max(f.at, f.to)) }))
+    .filter((k) => k.to - k.at > 0.04 && k.at < b - 0.0005)
+    .sort((x, y) => x.at - y.at);
+  const out = [];
+  list.forEach((k) => {
+    const last = out[out.length - 1];
+    if (last && k.at <= last.to + 0.0005) last.to = Math.max(last.to, k.to);
+    else out.push({ ...k });
+  });
+  return out;
+}
+// The wash keyframes after a new cut from `at` to `to` (user, 2026-12-17: "the area after the cut
+// needs to be default zoom and pan that i can then edit"): the angle before keeps its framing up to
+// the cut (held there); the new angle starts full frame — its keyframes from when it was one shot go;
+// later angles (past the next existing cut) keep theirs. cuts: the play's cuts before this one.
+// washAt(keys, t) → the view (FilmPlayer's). Unkeyed (one framing): it holds up to the cut.
+export function keysAfterCut({ keys = [], keyed = false, start = 0, cuts = [], at, to, washAt }) {
+  const kf = (t, v) => ({ t: Math.round(t * 100) / 100, x: v.x, y: v.y, z: v.z || 1 });
+  const FULLV = { x: 0.5, y: 0.5, z: 1 };
+  if (!keys.length) return [];
+  const base = keyed ? keys : [kf(Math.min(start, at), keys[0])];
+  const nextAt = cuts.map((k) => k.at).filter((x) => x >= to - 0.0005).sort((a, b) => a - b)[0] ?? Infinity;
+  return [
+    ...base.filter((k) => k.t < at - 0.0005),
+    kf(at, washAt(base, at)),
+    kf(to, FULLV),
+    ...(nextAt < Infinity && !base.some((k) => Math.abs(k.t - nextAt) < 0.0005) ? [kf(nextAt, FULLV)] : []),
+    ...base.filter((k) => k.t >= nextAt - 0.0005),
+  ].sort((a, b) => a.t - b.t);
+}
+
+// Where a game time lands after the cuts: itself, or the end of the cut it's in.
+export const pastCuts = (item, at) => { const k = cutsOf(item).find((x) => at >= x.at - 0.0005 && at < x.to); return k ? k.to : at; };
 
 // The play's frame at its own (output) second `local` → { src, mode: fwd | hold | rev }.
 export function srcAt(item, local, ed = editOf(item)) {

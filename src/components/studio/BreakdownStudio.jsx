@@ -55,7 +55,7 @@ import { db } from "../../firebase";
 import { defaultFeatured, drawProgressBar } from "../../utils/video/progressBar";
 import { FeatureStar, IconButton, IconPicker, useIconImages } from "../video/ChapterIcon";
 import { draftLogo } from "../../utils/draftLogos";
-import { CIRCLE_STYLES, drawMarks, editLen, editOf, FX_DEFAULTS, marksAt, srcAt } from "../../utils/studio/playFx";
+import { CIRCLE_STYLES, cutsOf, drawMarks, keysAfterCut, editLen, editOf, FX_DEFAULTS, localOf, marksAt, srcAt } from "../../utils/studio/playFx";
 import { cfbdTeam, filmName } from "../../utils/film/schedule";
 import { cropOf, drawMark, washAt } from "../film/FilmPlayer";
 import { DEFAULT_CARD, drawScoutCard } from "../videoAssets/scoutCard";
@@ -86,6 +86,10 @@ const ft = (fv) => (fv?.currentTime || 0) + (Number(fv?.dataset.off) || 0);
 const fseek = (fv, t) => { fv.currentTime = Math.max(0, t - (Number(fv.dataset.off) || 0)); };
 // A play's place on the timeline (which one a film player holds).
 const itemKey = (x) => `${x.src?.path}|${x.seg}|${x.index}|${x.pass || 0}|${Math.round((x.start || 0) * 1000)}`;
+// A play's camera angles (the stretches between its ✂ cuts) are cut to like separate plays: the spare
+// video waits on the next angle's first frame (user, 2026-12-17: "weird transition between the two cuts").
+const inCut = (cuts, t) => cuts.some((k) => t >= k.at - 0.0005 && t < k.to);
+const angleKey = (hit) => `${itemKey(hit.item)}#${cutsOf(hit.item).filter((k) => hit.srcTime >= k.to - 0.0005).length}`;
 const setSrc = (fv, url, off) => { if (fv.dataset.src !== url) { fv.src = url; fv.dataset.src = url; } fv.dataset.off = String(off || 0); };
 
 // The wash badge: clear at a glance which plays are washed.
@@ -264,10 +268,16 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     entries.filter((e) => e.kind === "mov" && e.step > 0 && (e.seg === "verdict" || e.reveal)).forEach((e) => { out[e.step] = e.seg; });
     return out;
   }, [entries]);
-  const reveals = Object.keys(revealSegs).length;
+  // Their step numbers, in order — not always 1…n (a draft breakdown's Accolades step is 9,
+  // after the verdict's 1–3: user, 2026-12-17). Each one's mark is reveal{step}.
+  const revealSteps = useMemo(() => Object.keys(revealSegs).map(Number).sort((a, b) => a - b), [revealSegs]);
+  const reveals = revealSteps.length;
   const revealSeg = (r) => revealSegs[r] || "verdict";
+  const verdictSteps = revealSteps.filter((r) => revealSeg(r) === "verdict");
   const ownReveals = reveals > 0 && Object.values(revealSegs).some((k) => k !== "verdict");
-  const order = useMemo(() => markOrder(segKeys, reveals, (r) => revealSegs[r] || "verdict"), [segKeys, reveals, revealSegs]);
+  // Only a package's own (the Draft Lottery's scratches) — not a breakdown's Accolades beside its verdict.
+  const scratchReveals = ownReveals && !verdictSteps.length && !revealSteps.some((r) => revealSeg(r) === "background");
+  const order = useMemo(() => markOrder(segKeys, revealSteps, (r) => revealSegs[r] || "verdict"), [segKeys, revealSteps, revealSegs]);
   // The sections carry over from the first version (its play layout doesn't).
   const stored = useMemo(() => load(storeKey(bd)) || { marks: load(oldKey(bd))?.marks || null }, [bd.playerId, bd.mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = `wd_${bd.playerId}`;
@@ -661,32 +671,34 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     const m = fillMarks(segKeys, P, duration);
     const auto = {};
     const vi = segKeys.indexOf("verdict");
-    if (vi > 0 && reveals) {
+    const vn = verdictSteps.length;
+    const vid = (i) => `reveal${verdictSteps[i - 1]}`; // the i-th verdict reveal's mark
+    if (vi > 0 && vn) {
       const v = m.verdict;
       const end = vi < segKeys.length - 1 ? m[segKeys[vi + 1]] ?? duration : duration;
       const from = v + Math.min(verdictIn + 0.5, (end - v) * 0.4);
       // Runs of auto ones spread evenly between the timed ones around them.
       let i = 1;
-      while (end - v >= 0.5 && i <= reveals) {
-        if (P[`reveal${i}`] != null) { i += 1; continue; }
+      while (end - v >= 0.5 && i <= vn) {
+        if (P[vid(i)] != null) { i += 1; continue; }
         let j = i;
-        while (j < reveals && P[`reveal${j + 1}`] == null) j += 1;
+        while (j < vn && P[vid(j + 1)] == null) j += 1;
         const len = j - i + 1;
-        const n0 = j === reveals ? end : P[`reveal${j + 1}`];
+        const n0 = j === vn ? end : P[vid(j + 1)];
         // Before the first timed one: from after the verdict comes in — or, timed earlier than that, from the verdict's start.
         const early = i === 1 && n0 < from + 0.3 * len;
-        const p0 = i === 1 ? (early ? v : from) : P[`reveal${i - 1}`];
+        const p0 = i === 1 ? (early ? v : from) : P[vid(i - 1)];
         const off = i > 1 || early ? 1 : 0;
         for (let k = 0; k < len; k += 1) {
-          m[`reveal${i + k}`] = Math.round((p0 + ((n0 - p0) * (k + off)) / (len + off)) * 10) / 10;
-          auto[`reveal${i + k}`] = true;
+          m[vid(i + k)] = Math.round((p0 + ((n0 - p0) * (k + off)) / (len + off)) * 10) / 10;
+          auto[vid(i + k)] = true;
         }
         i = j + 1;
       }
     }
     // A package's own reveals (not the verdict's): where pinned, else a
     // preamble into their section — up to 10 s, after it comes in.
-    for (let r = 1; r <= reveals; r += 1) {
+    for (const r of revealSteps) {
       const k = revealSegs[r];
       if (!k || k === "verdict" || P[`reveal${r}`] != null || m[k] == null) continue;
       const i = segKeys.indexOf(k);
@@ -696,16 +708,18 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       auto[`reveal${r}`] = true;
     }
     return { marks: m, revealAuto: auto };
-  }, [segKeys, P, duration, reveals, verdictIn, revealSegs]); // eslint-disable-line react-hooks/exhaustive-deps
-  const revealName = (i) => (entries.find((e) => e.kind === "png" && e.seg === revealSeg(i) && e.step === i)?.label || `Reveal ${i}`).replace(/^Verdict /, "");
-  const revealIds = Array.from({ length: reveals }, (_, i) => `reveal${i + 1}`);
+  }, [segKeys, P, duration, revealSteps, verdictIn, revealSegs]); // eslint-disable-line react-hooks/exhaustive-deps
+  // r: the reveal's step number.
+  const revealName = (r) => (entries.find((e) => e.kind === "png" && e.seg === revealSeg(r) && e.step === r)?.label || `Reveal ${r}`).replace(/^(Verdict|Background) /, "");
+  const revealIds = revealSteps.map((r) => `reveal${r}`);
+  const revealLen = (r) => animSec(entries.find((e) => e.kind === "mov" && e.seg === revealSeg(r) && e.step === r)?.anim || "reveal") || 0;
   // A reveal stays inside the verdict, in order with the other timed ones (auto ones make room).
   const setReveal = (id, at) => {
     if (!marks) return;
     const i = revealIds.indexOf(id);
-    const sk = revealSeg(i + 1);
+    const sk = revealSeg(revealSteps[i]);
     const vi = segKeys.indexOf(sk);
-    const same = (x) => revealSeg(revealIds.indexOf(x) + 1) === sk;
+    const same = (x) => revealSeg(revealSteps[revealIds.indexOf(x)]) === sk;
     const prev = revealIds.slice(0, i).reverse().find((x) => same(x) && P[x] != null);
     const next = revealIds.slice(i + 1).find((x) => same(x) && P[x] != null);
     const lo = prev ? Math.max(marks[sk], P[prev] + 0.3 * (i - revealIds.indexOf(prev))) : marks[sk] + (sk === "verdict" ? 0.3 * i : 0);
@@ -1045,18 +1059,40 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   };
   // Dragging a section's pin along the timeline.
   const pinDrag = useRef(null);
+  // (user, 2026-12-17 — the Plays & export pop-out: "click on chapters and adjust when they start"):
+  // a click on a flag goes there; a drag moves it, kept between the sections either side (½ s apart),
+  // snapping to the playhead within 8 px.
+  const pinBounds = (id) => {
+    const secs = order.filter((o) => !o.reveal && o.seg !== segKeys[0]);
+    const i = secs.findIndex((o) => o.id === id);
+    const prev = secs.slice(0, i).reverse().find((o) => pins[o.id] != null);
+    const next = secs.slice(i + 1).find((o) => pins[o.id] != null);
+    const lo = prev ? pins[prev.id] + 0.5 : 0.5;
+    return [lo, Math.max(lo, next ? pins[next.id] - 0.5 : duration - 0.5)];
+  };
+  const moveSection = (id, at) => { const [lo, hi] = pinBounds(id); setMark(id, clamp(at, lo, hi)); };
   const onPinDown = (e, id) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    pinDrag.current = { id, x0: e.clientX, at0: pins[id] ?? 0 };
+    pinDrag.current = { id, x0: e.clientX, at0: pins[id] ?? 0, moved: false };
   };
   const onPinMove = (e) => {
     const d = pinDrag.current;
     if (!d) return;
-    const at = clamp(Math.round((d.at0 + (e.clientX - d.x0) / pps) * 10) / 10, 0, duration);
+    if (!d.moved && Math.abs(e.clientX - d.x0) < 4) return;
+    d.moved = true;
+    let at = d.at0 + (e.clientX - d.x0) / pps;
+    const ph = faceRef.current?.currentTime ?? t;
+    if (Math.abs(at - ph) * pps < 8) at = ph;
+    const [lo, hi] = pinBounds(d.id);
+    at = clamp(Math.round(at * 10) / 10, lo, hi);
     setPins((m) => ({ ...m, [d.id]: at }));
   };
-  const onPinUp = () => { pinDrag.current = null; };
+  const onPinUp = () => {
+    const d = pinDrag.current;
+    pinDrag.current = null;
+    if (d && !d.moved && pins[d.id] != null) { faceRef.current?.pause(); setPlaying(false); seek(pins[d.id]); }
+  };
   // The timeline follows the playhead while it plays.
   useEffect(() => {
     const el = tlRef.current;
@@ -1075,6 +1111,33 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   // ── 2 · Sections ──
   const setMark = (id, v) => setPins((m) => ({ ...m, [id]: Math.max(0, Math.min(duration, Math.round(v * 10) / 10)) }));
   const unpin = (id) => setPins((m) => { const n = { ...m }; delete n[id]; return n; });
+  // The Live Editor's chapters (user, 2026-12-17: "click on chapters and adjust when they start … start
+  // the background graphic earlier"): the sections and the timed graphics (◆), on the Live Editor's own
+  // clock — the takes' time, which here starts where the first recorded take does (offset).
+  const liveOffset = spans.find((x) => x.live)?.start || 0;
+  const liveChapters = marks ? {
+    offset: liveOffset,
+    items: order.filter((o) => o.reveal || o.seg !== segKeys[0]).map((o) => {
+      const si = segKeys.indexOf(o.seg);
+      return o.reveal
+        ? { id: o.id, reveal: true, label: revealName(o.reveal), at: marks[o.id], auto: !!revealAuto[o.id], color: UI_GOLD, len: revealLen(o.reveal) }
+        : { id: o.id, label: segs[si]?.label || o.seg, at: pins[o.id] != null ? marks[o.id] : null, color: SEG_COLORS[si % SEG_COLORS.length],
+          len: animSec(entries.find((e) => e.kind === "mov" && e.seg === o.seg && e.step === 0)?.anim) || 0 };
+    }),
+    first: { label: segs[0]?.label || "INTRO", color: SEG_COLORS[0] },
+    // Move one: a section stays between its neighbours (½ s apart); a ◆ inside its section.
+    move: (id, at) => {
+      if (/^reveal/.test(id)) { setReveal(id, at); return; }
+      const secs = order.filter((o) => !o.reveal && o.seg !== segKeys[0]);
+      const i = secs.findIndex((o) => o.id === id);
+      const prev = secs.slice(0, i).reverse().find((o) => pins[o.id] != null);
+      const next = secs.slice(i + 1).find((o) => pins[o.id] != null);
+      const lo = prev ? pins[prev.id] + 0.5 : 0.5;
+      const hi = next ? pins[next.id] - 0.5 : duration - 0.5;
+      setMark(id, clamp(at, lo, Math.max(lo, hi)));
+    },
+    unpin: (id) => unpin(id),
+  } : null;
   // M: the next section starts now (the first mark after the playhead).
   const markNow = () => {
     if (!duration || est) return;
@@ -1113,6 +1176,23 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       if (tab === "script") return;
       if (tab === "record") return; // the Record page has its own keys
       if (washing && (e.key === "q" || e.key === "Q") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!e.repeat) keyHere(); return; }
+      if (washing && washItem && (e.key === "x" || e.key === "X") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const fv = filmRef.current;
+        if (e.repeat || !fv) return;
+        if (cutFrom == null) { fv.pause(); setWashPlaying(false); setCutFrom(Math.round(ft(fv) * 100) / 100); } else addCut(cutFrom, ft(fv));
+        return;
+      }
+      if (washing && cutFrom != null && e.key === "Escape") { setCutFrom(null); return; }
+      if ((tab === "plays" || tab === "facecam") && !washing && marks && (e.key === "[" || e.key === "]") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // last / next section start
+        e.preventDefault();
+        const ts = [0, ...segKeys.slice(1).filter((k) => P[k] != null).map((k) => marks[k])].sort((a, b) => a - b);
+        const now = faceRef.current?.currentTime ?? t;
+        const to = e.key === "]" ? ts.find((x) => x > now + 0.05) : [...ts].reverse().find((x) => x < now - 0.5);
+        if (to != null) seek(to);
+        return;
+      }
       if (tab === "plays" && !washing && selPlay && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); remove(selPlay.seg, selPlay.index); setSelPlay(null); return; }
       if (tab === "facecam" && !washing && clips.length) {
         const k = e.key.toLowerCase();
@@ -1145,6 +1225,63 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
 
   // ── 4 · Wash, on the graphic ──
   const washPlay = washing ? byId[washing.id] : null;
+  // Opened from a play in this video: the wash runs over that use of it — its reach included —
+  // and can cut (user, 2026-12-17: "reach back so i can … find the other angle but there is no
+  // way to cut out the space in between … should be a wash feature"). Cuts are this video's,
+  // like the reach; the zoom / pan still saves to the play.
+  const washItem = washing?.back ? (assignFx[washing.back.seg] || [])[washing.back.index] || null : null;
+  const washR = washItem ? { in: Number(washItem.in) || 0, out: Number(washItem.out) || 0 } : washPlay ? { in: washPlay.in, out: washPlay.out } : null;
+  const washCuts = washItem ? cutsOf(washItem) : [];
+  // Each angle (the stretch between cuts) is framed on its own (user, 2026-12-17: "the area after the
+  // cut needs to be default zoom and pan that i can then edit"): a new angle starts full frame.
+  const angleOf = (tm) => washCuts.filter((k) => tm >= k.to - 0.0005).length;
+  const kf = (tm, v) => ({ t: Math.round(tm * 100) / 100, x: v.x, y: v.y, z: v.z || 1 });
+  // One framing → keyframes: this angle framed v (held start to end), every other angle full.
+  const framedAngle = (tm, v) => {
+    const starts = [washR.in, ...washCuts.map((k) => k.to)];
+    const ends = [...washCuts.map((k) => k.at), washR.out];
+    const me = angleOf(tm);
+    return starts.flatMap((a, i) => [kf(a, i === me ? v : FULL), kf(ends[i], i === me ? v : FULL)]);
+  };
+  const [cutFrom, setCutFrom] = useState(null);
+  const addCut = (a, b) => {
+    if (!washing?.back) return;
+    const at = Math.round(Math.min(a, b) * 100) / 100;
+    const to = Math.round(Math.max(a, b) * 100) / 100;
+    if (to - at < 0.1) { flashKey("MOVE TO THE OTHER ANGLE FIRST — THE CUT IS EMPTY"); return; }
+    const kept = (washR.out - washR.in) - washCuts.reduce((x, k) => x + (k.to - k.at), 0) - (to - at);
+    if (kept < 0.3) { flashKey("THAT WOULD CUT THE WHOLE PLAY"); return; }
+    editItem(washing.back.seg, washing.back.index, (it) => ({ ...it, fx: [...withFx(it).fx, { id: fxId(), kind: "cut", at, to }] }));
+    flashKey(`✂ CUT · ${(to - at).toFixed(1)} S OUT · NEW ANGLE FULL FRAME`);
+    // The first angle keeps its framing up to the cut; the new one starts full frame (its old
+    // keyframes — from when it was one shot — go); later angles keep theirs.
+    if (washPlay.keys.length) saveWash(washPlay, keysAfterCut({ keys: washPlay.keys, keyed: washPlay.keyed, start: washR.in, cuts: washCuts, at, to, washAt }), true);
+    setCutFrom(null);
+    const fv = filmRef.current;
+    if (fv) fseek(fv, to);
+  };
+  // + 5 s of film either side (user, 2026-12-17) — this video's reach, like the play editor's Start / End.
+  const REACH_MAX = 60;
+  const washMore = (side, secs = 5) => {
+    if (!washing?.back || !washPlay || !washR) return;
+    const r2 = (x) => Math.round(x * 100) / 100;
+    const fv = filmRef.current;
+    if (side === "in") {
+      const v = r2(Math.max(0, washPlay.in - REACH_MAX, washR.in - secs));
+      if (v >= washR.in - 0.01) { flashKey(v <= 0 ? "THAT'S THE START OF THE GAME FILE" : `THAT'S AS FAR AS IT REACHES (${REACH_MAX} S)`); return; }
+      editItem(washing.back.seg, washing.back.index, (it) => ({ ...it, in: v }));
+      flashKey(`+${(washR.in - v).toFixed(1)} S BEFORE`);
+      if (fv) { fv.pause(); setWashPlaying(false); fseek(fv, v); }
+    } else {
+      const fileEnd = fv?.duration && fv.dataset.src === urls[washPlay.path] ? (Number(fv.dataset.off) || 0) + fv.duration - 0.05 : Infinity;
+      const v = r2(Math.min(washPlay.out + REACH_MAX, fileEnd, washR.out + secs));
+      if (v <= washR.out + 0.01) { flashKey(v >= fileEnd - 0.01 ? "THAT'S THE END OF THE GAME FILE" : `THAT'S AS FAR AS IT REACHES (${REACH_MAX} S)`); return; }
+      editItem(washing.back.seg, washing.back.index, (it) => ({ ...it, out: v }));
+      flashKey(`+${(v - washR.out).toFixed(1)} S AFTER`);
+      if (fv) { fv.pause(); setWashPlaying(false); fseek(fv, washR.out); }
+    }
+  };
+  const dropCut = (id) => { if (washing?.back) editItem(washing.back.seg, washing.back.index, (it) => ({ ...it, fx: withFx(it).fx.filter((f) => f.id !== id) })); };
   // back: the play editor it was opened from (Done goes back to it). The play
   // editor closes while washing — its pointer handling took the pan (user, 2026-12-08).
   const startWash = (id, seg, back = null) => {
@@ -1162,9 +1299,12 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     fxDraft.current = null;
     setWashing({ id, seg: seg || addTo, back });
     setWashPlaying(false);
-    setWashT(p.in);
+    setCutFrom(null);
+    const it = back ? (assignFx[back.seg] || [])[back.index] : null;
+    const at0 = it ? Number(it.in) || 0 : p.in;
+    setWashT(at0);
     const fv = filmRef.current;
-    if (fv) { setSrc(fv, urls[p.path], offs[p.path]); fv.pause(); fseek(fv, p.in); }
+    if (fv) { setSrc(fv, urls[p.path], offs[p.path]); fv.pause(); fseek(fv, at0); }
   };
   const previewPlay = preview ? byId[preview.id] : null;
   const startPreview = (id, seg, range = null) => {
@@ -1185,9 +1325,9 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   const toggleWash = () => {
     const fv = filmRef.current;
     if (!fv || !washPlay) return;
-    if (fv.paused) { if (ft(fv) >= washPlay.out - 0.05) fseek(fv, washPlay.in); fv.play().then(() => setWashPlaying(true)).catch(() => {}); } else { fv.pause(); setWashPlaying(false); }
+    if (fv.paused) { if (ft(fv) >= washR.out - 0.05) fseek(fv, washR.in); fv.play().then(() => setWashPlaying(true)).catch(() => {}); } else { fv.pause(); setWashPlaying(false); }
   };
-  const washSeek = (s) => { const fv = filmRef.current; if (fv && washPlay) fseek(fv, clamp(s, washPlay.in, washPlay.out - 0.04)); };
+  const washSeek = (s) => { const fv = filmRef.current; if (fv && washPlay) fseek(fv, clamp(s, washR.in, washR.out - 0.04)); };
   // Saved straight to the play (the Film Manager's wash): the local copy first, so the preview follows at once.
   const saveWash = async (p, keys, keyed = p.keyed) => {
     // Only a zoomed framing is a wash (user, 2026-11-29).
@@ -1214,9 +1354,12 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     if (!v || !fv || !washPlay) return;
     const tm = Math.round(ft(fv) * 100) / 100;
     draftRef.current = null;
+    if (!washPlay.keyed && washCuts.length) { saveWash(washPlay, framedAngle(tm, v), true); flashKey(`THIS ANGLE · ${v.z.toFixed(2)}×`); return; }
     if (!washPlay.keyed) { saveWash(washPlay, [{ t: tm, x: v.x, y: v.y, z: v.z }], false); return; }
-    const had = washPlay.keys.some((k) => Math.abs(k.t - tm) <= 0.1);
-    const keys = [...washPlay.keys.filter((k) => Math.abs(k.t - tm) > 0.1), { t: tm, x: v.x, y: v.y, z: v.z }].sort((a, b) => a.t - b.t);
+    // (A keyframe near the playhead is changed — never one across a cut.)
+    const near = (k) => Math.abs(k.t - tm) <= 0.1 && angleOf(k.t) === angleOf(tm);
+    const had = washPlay.keys.some(near);
+    const keys = [...washPlay.keys.filter((k) => !near(k)), { t: tm, x: v.x, y: v.y, z: v.z }].sort((a, b) => a.t - b.t);
     saveWash(washPlay, keys, true);
     flashKey(`${had ? "KEYFRAME CHANGED" : "KEYFRAME"} · ${clock(Math.max(0, tm - washPlay.in))} · ${v.z.toFixed(2)}×`);
   };
@@ -1229,8 +1372,10 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     const v = draftRef.current || (washPlay.keys.length ? washAt(washPlay.keys, tm) : FULL);
     if ((v.z || 1) <= 1.001 && !washPlay.keyed) { flashKey("SCROLL TO ZOOM IN FIRST — A WASH STARTS WITH A ZOOM"); return; }
     draftRef.current = null;
-    const had = washPlay.keyed && washPlay.keys.some((k) => Math.abs(k.t - tm) <= 0.1);
-    const keys = [...(washPlay.keyed ? washPlay.keys : []).filter((k) => Math.abs(k.t - tm) > 0.1), { t: tm, x: v.x, y: v.y, z: v.z || 1 }].sort((a, b) => a.t - b.t);
+    const near = (k) => Math.abs(k.t - tm) <= 0.1 && angleOf(k.t) === angleOf(tm);
+    const had = washPlay.keyed && washPlay.keys.some(near);
+    const from = washPlay.keyed ? washPlay.keys : washCuts.length ? framedAngle(tm, v) : [];
+    const keys = [...from.filter((k) => !near(k)), { t: tm, x: v.x, y: v.y, z: v.z || 1 }].sort((a, b) => a.t - b.t);
     saveWash(washPlay, keys, true);
     flashKey(`${had ? "KEYFRAME CHANGED" : "KEYFRAME"} · ${clock(Math.max(0, tm - washPlay.in))} · ${(v.z || 1).toFixed(2)}×`);
   };
@@ -1512,7 +1657,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
     if (!sideFn || !barShows(view)) return;
     sideFn(ctx, s, marks || {});
   };
-  live.current = { drawPids, fxItem, fxPlay, fxEdit, tab, segs, spans, face, marks, layout, urls, offs, playing, spotFor, av, duration, viewAt, overlayCanvas, drawAsset, boxes, washing, washPlay, preview, previewPlay, drawFilm, barOn: barOn && !!barLook, drawBar, drawSideLive };
+  live.current = { drawPids, fxItem, fxPlay, fxEdit, tab, segs, spans, face, marks, layout, urls, offs, playing, spotFor, av, duration, viewAt, overlayCanvas, drawAsset, boxes, washing, washPlay, washR, washCuts, preview, previewPlay, drawFilm, barOn: barOn && !!barLook, drawBar, drawSideLive };
   useEffect(() => {
     let raf = 0;
     let stop = false;
@@ -1554,6 +1699,9 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
       }
       return bufOk ? buf : null;
     };
+    // Never a frame from inside a cut (the film runs a beat past it before the jump lands) — the last good one.
+    const grabOut = (fv, cuts) => (fv && cuts?.length && inCut(cuts, ft(fv)) ? (bufOk ? buf : null) : grab(fv));
+    let washLastT = 0;
     let lastTick = 0;
     let once = false; // a tick from the timer: no new frame asked for
     let rafW = window; // the window the frame was asked of
@@ -1567,7 +1715,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
         const h0 = filmAt(L.layout, faceRef.current.currentTime);
         const sp = spareRef.current;
         const cur = filmRef.current;
-        const k0 = h0 ? itemKey(h0.item) : "";
+        const k0 = h0 ? angleKey(h0) : "";
         if (h0 && sp && cur && sp.dataset.for === k0 && cur.dataset.for !== k0 && sp.readyState >= 2 && !sp.seeking) {
           filmRef.current = sp;
           spareRef.current = cur;
@@ -1626,7 +1774,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
               if (run && fv.paused) fv.play().catch(() => {});
               if (!run && !fv.paused) fv.pause();
             }
-            const fr = grab(fv);
+            const fr = grabOut(fv, cutsOf(it));
             if (fr) L.drawFilm(ctx, fr, bx.VID, pl.keys, sNow.src, null);
             else drawFilmFiller(ctx, bx.VID);
           }
@@ -1666,9 +1814,16 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           const p = L.washPlay;
           view = { seg: L.washing.seg, step: 0 };
           const bx = L.boxes(view);
-          if (fv && fv.readyState >= 1 && !fv.seeking && (ft(fv) >= p.out - 0.03 || ft(fv) < p.in - 0.2)) fseek(fv, p.in);
-          const fr = grab(fv);
-          if (fr) L.drawFilm(ctx, fr, bx.VID, p.keys, ft(fv), draftRef.current);
+          const R = L.washR || p;
+          if (fv && fv.readyState >= 1 && !fv.seeking && (ft(fv) >= R.out - 0.03 || ft(fv) < R.in - 0.2)) fseek(fv, R.in);
+          // Playing into a cut: on to the other angle.
+          if (fv && !fv.paused && !fv.seeking) { const k = (L.washCuts || []).find((x) => ft(fv) >= x.at - 0.02 && ft(fv) < x.to); if (k) fseek(fv, k.to); }
+          // (In a cut: the last good frame, framed as it was — not the zoom between the two angles.)
+          // (Paused, a scrub into a cut shows it — to check what's cut.)
+          const cutNow = fv && !fv.paused && (L.washCuts || []).length && inCut(L.washCuts, ft(fv));
+          const fr = grabOut(fv, fv && !fv.paused ? L.washCuts : null);
+          if (fr) L.drawFilm(ctx, fr, bx.VID, p.keys, cutNow ? washLastT : ft(fv), draftRef.current);
+          if (fv && !cutNow) washLastT = ft(fv);
           if (v && v.readyState >= 2) drawCover(ctx, v.video, bx.FACE);
         } else if (L.preview && L.previewPlay && L.urls[L.previewPlay.path]) {
           // ▶ Preview: the play once through, in its section's film window (washed if it is).
@@ -1711,26 +1866,36 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
               if (off > (L.playing && fwd ? 0.35 : 0.04) && !fv.seeking) fseek(fv, hit.srcTime);
               if (L.playing && fwd && fv.paused) fv.play().catch(() => {});
               if (!fwd && !fv.paused) fv.pause();
-              fv.dataset.for = itemKey(hit.item);
+              fv.dataset.for = angleKey(hit);
+              // Running into a cut: straight on to the other angle (the spare usually has it already).
+              if (fwd && !fv.seeking && inCut(cutsOf(hit.item), ft(fv))) fseek(fv, hit.srcTime);
             }
             if (!L.playing && !fv.paused) fv.pause();
-            // The next play, parked in the spare on its first frame (from 4 s before its cut).
+            // The next play — or this play's next angle — parked in the spare on its first frame (from 4 s before).
             const sp = spareRef.current;
-            const after = hit ? hit.item.end - 0.0005 : now;
-            const nx = L.layout.filter((x) => x.start >= after && x.start - now < 4).sort((a2, b2) => a2.start - b2.start)[0];
-            const nurl = nx ? L.urls[nx.src.path] : "";
-            if (sp && nx && nurl) {
-              const nh = filmAt(L.layout, nx.start + 0.0005);
-              setSrc(sp, nurl, L.offs[nx.src.path]);
-              sp.dataset.for = itemKey(nx);
+            let nh = null;
+            if (hit) {
+              const k = cutsOf(hit.item).find((c2) => c2.at >= hit.srcTime - 0.0005);
+              const reach = k ? localOf(hit.item, k.at) : null;
+              if (k && reach != null && hit.item.start + reach - now < 4) nh = filmAt(L.layout, hit.item.start + reach + 0.0005);
+            }
+            if (!nh) {
+              const after = hit ? hit.item.end - 0.0005 : now;
+              const nx = L.layout.filter((x) => x.start >= after && x.start - now < 4).sort((a2, b2) => a2.start - b2.start)[0];
+              if (nx) nh = filmAt(L.layout, nx.start + 0.0005);
+            }
+            const nurl = nh ? L.urls[nh.item.src.path] : "";
+            if (sp && nh && nurl) {
+              setSrc(sp, nurl, L.offs[nh.item.src.path]);
+              sp.dataset.for = angleKey(nh);
               if (!sp.paused) sp.pause();
-              if (nh && sp.readyState >= 1 && !sp.seeking && Math.abs(ft(sp) - nh.srcTime) > 0.04) fseek(sp, nh.srcTime);
+              if (sp.readyState >= 1 && !sp.seeking && Math.abs(ft(sp) - nh.srcTime) > 0.04) fseek(sp, nh.srcTime);
             }
           }
           view = L.viewAt(now);
           const bx = L.boxes(view);
           if (fv && !hit && !fv.paused) fv.pause();
-          const fr = fv && fv.dataset.src && (hit ? L.urls[hit.item.src.path] : bx.hold) ? grab(fv) : null;
+          const fr = fv && fv.dataset.src && (hit ? L.urls[hit.item.src.path] : bx.hold) ? grabOut(fv, hit ? cutsOf(hit.item) : null) : null;
           if (fr) L.drawFilm(ctx, fr, bx.VID, hit?.item.src.keys, hit ? hit.srcTime : ft(fv), null);
           else drawFilmFiller(ctx, bx.VID);
           if (hit) { const msMain = marksAt(hit.item, hit.local); drawMarks(ctx, bx.VID, msMain, { drawFm: drawMark, theme: markTheme, logo: markLogo.current }); pidLayer(ctx, msMain, bx.VID, L, hit.item); }
@@ -1955,11 +2120,11 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   // Reach back / forward past the play's cut, or crop it tighter (user, 2026-11-28) — this video only.
   const reach = (side, v) => editItem(fxEdit.seg, fxEdit.index, (it) => {
     const r2 = (x) => Math.round(x * 100) / 100;
-    if (side === "in") return { ...it, in: r2(clamp(v, Math.max(0, fxPlay.in - 30), it.out - 0.3)) };
+    if (side === "in") return { ...it, in: r2(clamp(v, Math.max(0, fxPlay.in - 60), it.out - 0.3)) };
     // (Never past the end of the game file.)
     const fv = filmRef.current;
     const fileEnd = fv?.duration && fv.dataset.src === urls[fxPlay.path] ? (Number(fv.dataset.off) || 0) + fv.duration - 0.05 : Infinity;
-    return { ...it, out: r2(clamp(v, it.in + 0.3, Math.min(fxPlay.out + 30, fileEnd))) };
+    return { ...it, out: r2(clamp(v, it.in + 0.3, Math.min(fxPlay.out + 60, fileEnd))) };
   });
   const reachHere = (side) => { const now = fxNow(); if (now) reach(side, now.src); };
   const fxRange = () => (fxDom || [Math.max(0, Math.min(fxPlay.in, fxItem.in) - 5), Math.max(fxPlay.out, fxItem.out) + 5]);
@@ -2169,7 +2334,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
   const saveId = `${bd.mode || "draft"}_${bd.playerId}`;
   const liveLog = useMemo(() => (marks && duration && clips.length ? breakdownEditLog({
     kind: bd.mode || "draft", segs, marks, duration, spans, layout, reveals: revealIds,
-    revealName: (i) => revealName(i), extra: { barOn, featured: featuredPick, fps, res },
+    revealName: (i) => revealName(revealSteps[i - 1]), extra: { barOn, featured: featuredPick, fps, res },
   }) : null), [marks, duration, clips.length, segs, spans, layout, revealIds.length, barOn, featuredPick, fps, res]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveEditLog = async (more = {}) => {
     if (!liveLog) return null;
@@ -2376,8 +2541,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <button type="button" style={btn(true)} onClick={mainPlay} disabled={!canPlay}>{playing ? "❚❚ Pause" : "▶ Play"}</button>
                 <button type="button" style={btn(false)} onClick={markNow} disabled={!face} title="Pin the next section here (key: M)">Pin next section (M)</button>
-                <span style={{ fontSize: 13, fontWeight: 900, color: "#1d2433", fontVariantNumeric: "tabular-nums" }}>{clock(t)} / {clock(duration)}</span>
-                {cur && <span style={{ fontSize: 12, fontWeight: 900, color: SEG_COLORS[cur.index % SEG_COLORS.length], textTransform: "uppercase" }}>{segs[cur.index]?.label}</span>}
+                <span style={{ fontSize: 20, fontWeight: 900, color: "#1d2433", fontVariantNumeric: "tabular-nums" }}>{clock(t)} <span style={{ fontSize: 14, color: "#7a8597" }}>/ {clock(duration)}</span></span>
+                {cur && <span style={{ fontSize: 12, fontWeight: 900, color: "#fff", background: SEG_COLORS[cur.index % SEG_COLORS.length], borderRadius: 6, padding: "3px 8px", textTransform: "uppercase", fontVariantNumeric: "tabular-nums" }}>{segs[cur.index]?.label} · {clock(Math.max(0, t - cur.start))} in</span>}
                 <span style={{ flex: 1 }} />
                 <span style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>{!face ? (clips.length ? "Open the takes to play" : est && duration ? "No face cam yet — playing the script's estimated timing" : "Add your face cam takes first")
                   : tab === "side" ? "Space: play/pause · click the side timeline to jump there · drag an ad to move it, its right edge to change its length"
@@ -2522,6 +2687,28 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                       );
                     })()}
                   </div>
+                  {/* Chapters (user, 2026-12-17): each section's start (= where its graphic comes in, and its
+                      YouTube chapter) — click the time to go there, nudge it, or start it at the playhead. [ / ] jump. */}
+                  {!est && (
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 11, fontWeight: 900 }}>
+                      <span style={{ color: "#5b6b84" }}>CHAPTERS</span>
+                      {segKeys.map((k, i) => {
+                        const col = SEG_COLORS[i % SEG_COLORS.length];
+                        const at = i === 0 ? 0 : P[k] != null ? marks[k] : null;
+                        return (
+                          <span key={`ch-${k}`} style={{ display: "inline-flex", alignItems: "center", gap: 3, border: `1px solid ${col}`, borderRadius: 7, padding: "2px 4px 2px 7px", background: cur?.key === k ? `${col}22` : "#fff" }}>
+                            <span style={{ color: col }}>{segs[i].label}</span>
+                            {at == null ? <span style={{ color: "#9aa5b5", padding: "0 3px" }}>not set</span> : (
+                              <button type="button" style={{ ...mini, padding: "0 5px", fontVariantNumeric: "tabular-nums" }} onClick={() => { faceRef.current.pause(); setPlaying(false); seek(at); }} title="Go there">{clock(at)}</button>
+                            )}
+                            {i > 0 && at != null && <button type="button" style={{ ...mini, padding: "0 4px" }} onClick={() => moveSection(k, at - 0.5)} title="½ s earlier">−½</button>}
+                            {i > 0 && at != null && <button type="button" style={{ ...mini, padding: "0 4px" }} onClick={() => moveSection(k, at + 0.5)} title="½ s later">+½</button>}
+                            {i > 0 && <button type="button" style={{ ...mini, padding: "0 5px", background: UI_GOLD, borderColor: UI_GOLD }} onClick={() => moveSection(k, faceRef.current?.currentTime ?? t)} title="Start it at the playhead">Here</button>}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                   <div ref={tlRef} style={{ overflowX: "auto", overflowY: "hidden", borderRadius: 8, background: "#1b2230" }}>
                     {(() => {
                       const tw = Math.max(duration * pps + 60, 200);
@@ -2533,8 +2720,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                           onDragOver={(e) => { if (!dragPayload.current) return; e.preventDefault(); const tt = tlX(e); const seg = segUnder(tt); const items = layout.filter((l) => l.seg === seg && l.pass === 0 && !(!dragPayload.current.aside && dragPayload.current.seg === seg && l.index === dragPayload.current.index)); const j = items.filter((l) => (l.start + l.end) / 2 < tt).length; const x0 = j < items.length ? items[j].start : items.length ? items[items.length - 1].end : (seg === segKeys[0] ? 0 : marks[seg]); dropRef.current = { seg, j, x: x0 }; setDropAt(dropRef.current); }}
                           onDragLeave={() => { setDropAt(null); }}
                           onDrop={(e) => { e.preventDefault(); const d = dropRef.current; dropRef.current = null; setDropAt(null); if (d) dropPayload(d.seg, d.j); }}
-                          onPointerMove={(e) => { onPlayMove(e); onRevMove(e); if (tlScrub.current) seek(tlX(e)); }}
-                          onPointerUp={() => { onPlayUp(); onRevUp(); tlScrub.current = false; }} onPointerCancel={() => { onPlayUp(); onRevUp(); tlScrub.current = false; }}>
+                          onPointerMove={(e) => { onPlayMove(e); onRevMove(e); onPinMove(e); if (tlScrub.current) seek(tlX(e)); }}
+                          onPointerUp={() => { onPlayUp(); onRevUp(); onPinUp(); tlScrub.current = false; }} onPointerCancel={() => { onPlayUp(); onRevUp(); pinDrag.current = null; tlScrub.current = false; }}>
                           <div style={{ position: "absolute", left: 0, top: 0, width: tw, height: 22, background: "#232c3d", cursor: "pointer" }}
                             onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); tlScrub.current = true; faceRef.current.pause(); setPlaying(false); seek(tlX(e)); }}>
                             {ticks.map((x) => (
@@ -2552,8 +2739,10 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                             const fit2 = fitText(k);
                             return (
                               <div key={k} style={{ position: "absolute", left: st * pps, width: Math.max(2, (en - st) * pps), top: 24, height: 24, background: `${col}55`, borderLeft: `3px solid ${col}`, boxSizing: "border-box" }}>
-                                <span style={{ position: "absolute", left: 0, top: 0, height: 24, padding: "0 8px", display: "flex", alignItems: "center", gap: 6, background: col, color: "#fff", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap", borderRadius: "0 6px 6px 0" }}>
-                                  {segs[i].label}{est ? " · est." : ""}
+                                <span onPointerDown={i > 0 && !est ? (e) => onPinDown(e, k) : (e) => { e.stopPropagation(); faceRef.current.pause(); setPlaying(false); seek(st); }}
+                                  title={i > 0 && !est ? `${segs[i].label} starts at ${clock(st)} (its graphic comes in here) — click: go there · drag: move it (snaps to the playhead)` : `${segs[i].label} — click: go there`}
+                                  style={{ position: "absolute", left: 0, top: 0, height: 24, padding: "0 8px", display: "flex", alignItems: "center", gap: 6, background: col, color: "#fff", fontSize: 10, fontWeight: 900, whiteSpace: "nowrap", borderRadius: "0 6px 6px 0", cursor: i > 0 && !est ? "ew-resize" : "pointer", touchAction: "none", zIndex: 1 }}>
+                                  {segs[i].label}<span style={{ opacity: 0.85, fontVariantNumeric: "tabular-nums" }}>{clock(st)}</span>{est ? " · est." : ""}
                                   {fit2 && <span style={{ color: fit2[1], background: "rgba(0,0,0,0.45)", borderRadius: 3, padding: "0 4px" }}>{fit2[0]}</span>}
                                 </span>
                               </div>
@@ -2567,21 +2756,24 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                             const len = animSec(entries.find((e) => e.kind === "mov" && e.seg === k && e.step === 0)?.anim) || 0;
                             if (!len) return null;
                             const st = marks[k] ?? 0;
-                            return <div key={`g-${k}`} title={`${segLabel(k)} comes in · ${len.toFixed(1)}s`} style={{ position: "absolute", left: st * pps, width: Math.max(2, len * pps), top: 56, height: 12, borderRadius: 3, background: "rgba(255,255,255,0.14)", borderLeft: `2px solid ${SEG_COLORS[i % SEG_COLORS.length]}`, pointerEvents: "none" }} />;
+                            const canDrag = i > 0 && !est;
+                            return <div key={`g-${k}`} onPointerDown={canDrag ? (e) => onPinDown(e, k) : undefined}
+                              title={`${segLabel(k)} graphic comes in at ${clock(st)} · ${len.toFixed(1)}s${canDrag ? " — drag to start it earlier / later (moves the section with it) · click: go there" : ""}`}
+                              style={{ position: "absolute", left: st * pps, width: Math.max(6, len * pps), top: 56, height: 12, borderRadius: 3, background: "rgba(255,255,255,0.22)", borderLeft: `2px solid ${SEG_COLORS[i % SEG_COLORS.length]}`, cursor: canDrag ? "ew-resize" : "default", pointerEvents: canDrag ? "auto" : "none", touchAction: "none" }} />;
                           })}
                           {revealIds.map((id, i) => {
                             const at = marks[id];
                             if (at == null) return null;
                             const auto = !!revealAuto[id];
-                            const len = animSec("reveal") || 0;
+                            const len = revealLen(revealSteps[i]);
                             return (
                               <div key={id}>
                                 {len > 0 && <div style={{ position: "absolute", left: at * pps, width: Math.max(2, len * pps), top: 56, height: 12, borderRadius: 3, background: "rgba(246,162,29,0.28)", pointerEvents: "none" }} />}
                                 <div onPointerDown={(e) => onRevDown(e, id)} onDoubleClick={() => unpin(id)}
-                                  title={`${revealName(i + 1)} reveal at ${clock(at)}${auto ? " (auto)" : ""} — drag to time it · click to jump there · double-click: back to auto`}
+                                  title={`${revealName(revealSteps[i])} at ${clock(at)}${auto ? " (auto)" : ""} — drag to time it · click to jump there · double-click: back to auto`}
                                   style={{ position: "absolute", left: at * pps - 7, top: 52, height: 20, display: "flex", alignItems: "center", gap: 4, padding: "0 7px 0 4px", borderRadius: 10, cursor: "ew-resize", whiteSpace: "nowrap", fontSize: 10, fontWeight: 900,
                                     background: auto ? "rgba(246,162,29,0.18)" : UI_GOLD, color: auto ? UI_GOLD : "#1d2433", border: `1px ${auto ? "dashed" : "solid"} ${UI_GOLD}`, boxSizing: "border-box", zIndex: 2 }}>
-                                  <span>◆</span>{revealName(i + 1).toUpperCase()}{auto ? " · AUTO" : ""}
+                                  <span>◆</span>{revealName(revealSteps[i]).toUpperCase()}{auto ? " · AUTO" : ""}
                                 </div>
                               </div>
                             );
@@ -2632,8 +2824,8 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                           ))}
                           {/* Where a dragged play lands. */}
                           {dropAt && <div style={{ position: "absolute", left: dropAt.x * pps - 2, top: 76, height: 80, width: 4, borderRadius: 2, background: UI_GOLD, pointerEvents: "none" }} />}
-                          <div style={{ position: "absolute", left: t * pps - 1, top: 0, height: 178, width: 2, background: "#ff5a4f", pointerEvents: "none" }}>
-                            <div style={{ position: "absolute", top: 0, left: -6, width: 14, height: 10, background: "#ff5a4f", clipPath: "polygon(0 0, 100% 0, 50% 100%)" }} />
+                          <div style={{ position: "absolute", left: t * pps - 1, top: 0, height: 178, width: 2, background: "#ff5a4f", pointerEvents: "none", zIndex: 3 }}>
+                            <span style={{ position: "absolute", top: 2, left: 4, fontSize: 11, fontWeight: 900, color: "#fff", background: "#ff5a4f", borderRadius: 4, padding: "1px 5px", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{clock(t)}</span>
                           </div>
                         </div>
                       );
@@ -2682,8 +2874,9 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                     <div style={{ position: "relative", height: 36, borderRadius: 6, background: "#241c38", userSelect: "none" }}>
                       <div title="The play's own cut" style={{ position: "absolute", bottom: 3, height: 4, left: pc(fxPlay.in), width: `calc(${pc(fxPlay.out)} - ${pc(fxPlay.in)})`, background: "rgba(255,255,255,0.4)", borderRadius: 2 }} />
                       <div style={{ position: "absolute", top: 4, bottom: 10, left: pc(fxItem.in), width: `calc(${pc(fxItem.out)} - ${pc(fxItem.in)})`, background: "#6d28d9", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 10, fontWeight: 900, overflow: "hidden", whiteSpace: "nowrap" }}>
-                        {(fxItem.out - fxItem.in).toFixed(1)}s
+                        {(fxItem.out - fxItem.in - cutsOf(fxItem).reduce((x, k) => x + k.to - k.at, 0)).toFixed(1)}s
                       </div>
+                      {cutsOf(fxItem).map((k) => <div key={`cut-${k.id}`} title={`✂ cut out (${(k.to - k.at).toFixed(1)}s)`} style={{ position: "absolute", top: 4, bottom: 10, left: pc(k.at), width: `calc(${pc(k.to)} - ${pc(k.at)})`, background: "repeating-linear-gradient(135deg, #241c38 0 4px, #a52a1e 4px 8px)", pointerEvents: "none" }} />)}
                       {nowSrc != null && !fxTrim.current && <div style={{ position: "absolute", top: 0, bottom: 0, left: pc(nowSrc), width: 2, background: UI_GOLD, pointerEvents: "none" }} />}
                       {handle("in")}
                       {handle("out")}
@@ -2701,7 +2894,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                     <span style={{ minWidth: 92, color: Math.abs(d) > 0.01 ? "#6d28d9" : "#9aa5b5" }}>{Math.abs(d) < 0.01 ? "as cut" : `${d < 0 ? "−" : "+"}${Math.abs(d).toFixed(2)}s ${side === "in" ? (d < 0 ? "earlier" : "later") : (d > 0 ? "longer" : "shorter")}`}</span>
                   </span>
                 ))}
-                <span style={{ fontSize: 10, fontWeight: 700, color: "#9aa5b5" }}>Reach up to 30 s past the cut or crop it tighter — for this video only.</span>
+                <span style={{ fontSize: 10, fontWeight: 700, color: "#9aa5b5" }}>Reach up to 60 s past the cut or crop it tighter — for this video only.</span>
               </div>
               {fmMarks.length > 0 && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>
@@ -2721,8 +2914,13 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                   );
                   return (
                     <div key={f.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "4px 8px", borderRadius: 6, background: "#fff", border: "1px solid #e6dcfb" }}>
-                      <span style={{ fontSize: 12, fontWeight: 900, minWidth: 120 }}>{{ pause: "⏸ Pause", rewind: "⏪ Rewind & replay", circle: "◯ Circle", draw: "✎ Drawing" }[f.kind]}{f.fm && <span title="Set in the Film Manager — managed here for this video" style={{ marginLeft: 6, fontSize: 9, fontWeight: 900, color: "#fff", background: "#1d2433", borderRadius: 3, padding: "1px 5px" }}>FILM MANAGER</span>}</span>
-                      {f.kind === "circle" && f.until != null ? (
+                      <span style={{ fontSize: 12, fontWeight: 900, minWidth: 120 }}>{{ pause: "⏸ Pause", rewind: "⏪ Rewind & replay", circle: "◯ Circle", draw: "✎ Drawing", cut: "✂ Cut (angles)" }[f.kind]}{f.fm && <span title="Set in the Film Manager — managed here for this video" style={{ marginLeft: 6, fontSize: 9, fontWeight: 900, color: "#fff", background: "#1d2433", borderRadius: 3, padding: "1px 5px" }}>FILM MANAGER</span>}</span>
+                      {f.kind === "cut" ? (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11, fontWeight: 800, color: "#5b6b84", fontVariantNumeric: "tabular-nums" }}>
+                          <button type="button" style={mini} onClick={() => fxJump({ at: f.at })} title="Go to it">{clock(Math.max(0, f.at - fxItem.in))} → {clock(Math.max(0, f.to - fxItem.in))}</button>
+                          {Math.abs(f.to - f.at).toFixed(1)}s cut out · set in the wash
+                        </span>
+                      ) : f.kind === "circle" && f.until != null ? (
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11, fontWeight: 800, color: "#5b6b84" }}>
                           from <button type="button" style={mini} onClick={() => fxJump({ at: f.at })}>{f.at <= fxItem.in + 0.005 ? "start" : clock(f.at - fxItem.in)}</button>
                           <button type="button" style={mini} title="Start showing at this frame" onClick={() => { const n = fxNow(); if (n) editFx(f.id, { at: Math.round(Math.min(n.src, f.until - 0.1) * 100) / 100 }); }}>Here</button>
@@ -2782,16 +2980,22 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
               <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>{playLine(washPlay)}{washPlay.label ? ` · ${washPlay.label}` : ""}</div>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <button type="button" style={btn(true)} onClick={toggleWash}>{washPlaying ? "❚❚ Pause" : "▶ Play"}</button>
-                <button type="button" style={btn(false)} onClick={() => washSeek(washPlay.in)}>↺ Start</button>
+                <button type="button" style={btn(false)} onClick={() => washSeek(washR.in)}>↺ Start</button>
+                {washItem && <button type="button" style={mini} onClick={() => washMore("in")} title="Add the 5 seconds of film before it (this video only)">◀ +5 s</button>}
                 <div style={{ position: "relative", flex: 1, display: "flex", alignItems: "center" }}>
-                  <input type="range" min={washPlay.in} max={washPlay.out} step={0.01} value={clamp(washT, washPlay.in, washPlay.out)} onChange={(e) => washSeek(Number(e.target.value))} style={{ flex: 1 }} />
+                  <input type="range" min={washR.in} max={washR.out} step={0.01} value={clamp(washT, washR.in, washR.out)} onChange={(e) => washSeek(Number(e.target.value))} style={{ flex: 1 }} />
+                  {/* The cuts (and one being marked), shaded on the play's timeline. */}
+                  {[...washCuts, ...(cutFrom != null ? [{ id: "draft", at: Math.min(cutFrom, washT), to: Math.max(cutFrom, washT) }] : [])].map((k) => (
+                    <div key={`cut-${k.id}`} style={{ position: "absolute", left: `${clamp((k.at - washR.in) / Math.max(0.01, washR.out - washR.in), 0, 1) * 100}%`, width: `${clamp((k.to - k.at) / Math.max(0.01, washR.out - washR.in), 0, 1) * 100}%`, top: 2, bottom: 2, background: k.id === "draft" ? "rgba(165,42,30,0.25)" : "repeating-linear-gradient(135deg, rgba(165,42,30,0.55) 0 4px, rgba(165,42,30,0.2) 4px 8px)", borderRadius: 3, pointerEvents: "none" }} />
+                  ))}
                   {/* The keyframes on the play's timeline (click one to go to it). */}
                   {washPlay.keyed && washPlay.keys.map((k, i) => (
-                    <button key={i} type="button" title={`Keyframe · ${clock(Math.max(0, k.t - washPlay.in))} · ${k.z.toFixed(2)}×`} onClick={() => washSeek(k.t)}
-                      style={{ position: "absolute", left: `calc(${(clamp((k.t - washPlay.in) / Math.max(0.01, washPlay.out - washPlay.in), 0, 1)) * 100}% - 6px)`, top: -12, width: 12, height: 12, padding: 0, border: "none", background: Math.abs(k.t - washT) <= 0.1 ? UI_GOLD : "#8a5a00", transform: "rotate(45deg)", cursor: "pointer" }} />
+                    <button key={i} type="button" title={`Keyframe · ${clock(Math.max(0, k.t - washR.in))} · ${k.z.toFixed(2)}×`} onClick={() => washSeek(k.t)}
+                      style={{ position: "absolute", left: `calc(${(clamp((k.t - washR.in) / Math.max(0.01, washR.out - washR.in), 0, 1)) * 100}% - 6px)`, top: -12, width: 12, height: 12, padding: 0, border: "none", background: Math.abs(k.t - washT) <= 0.1 ? UI_GOLD : "#8a5a00", transform: "rotate(45deg)", cursor: "pointer" }} />
                   ))}
                 </div>
-                <span style={{ fontSize: 12, fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>{clock(Math.max(0, washT - washPlay.in))} / {clock(washPlay.out - washPlay.in)}</span>
+                {washItem && <button type="button" style={mini} onClick={() => washMore("out")} title="Add the 5 seconds of film after it (this video only)">+5 s ▶</button>}
+                <span style={{ fontSize: 12, fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>{clock(Math.max(0, washT - washR.in))} / {clock(washR.out - washR.in)}</span>
                 <button type="button" style={btn(false)} onClick={keyHere} title="A keyframe at the playhead from what's on screen (key: Q)">◆ Keyframe (Q)</button>
               </div>
               <div style={{ fontSize: 12, fontWeight: 700, color: "#5b6b84" }}>
@@ -2799,6 +3003,30 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
                   ? "Keyframing on: move the playhead, then zoom / pan — a keyframe lands there by itself (on a keyframe, it changes that one), or press Q to key what's on screen. The view moves smoothly between keyframes."
                   : "Scroll to zoom, drag to pan — that framing holds the whole play. Want it to move? Press Q to start keyframing here, then move the playhead and reframe (like Premiere)."}
                 {" "}Saved to the play itself: the Film Manager, the Viewer and every later video use it.
+              </div>
+              {/* ✂ Cut — combine camera angles (this video only). */}
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", padding: "6px 8px", borderRadius: 6, background: "#fff", border: "1px solid #e3d3b0" }}>
+                <span style={{ fontSize: 12, fontWeight: 900, color: "#a52a1e" }}>✂ Cut</span>
+                {!washItem ? (
+                  <span style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Cuts are for one video: open the play from the timeline (its editor → Wash) to cut between angles.</span>
+                ) : cutFrom == null ? (
+                  <>
+                    <button type="button" style={{ ...mini, color: "#a52a1e", borderColor: "#e8b4ad" }} onClick={() => { const fv = filmRef.current; if (fv) { fv.pause(); setWashPlaying(false); setCutFrom(Math.round(ft(fv) * 100) / 100); } }} title="Where the first angle ends (key: X)">Cut from here (X)</button>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Combine angles: stop where the first angle should end, Cut from here, move to where the other angle starts, …to here. Need more film? ◀ +5 s / +5 s ▶ add the next 5 seconds either side.</span>
+                  </>
+                ) : (
+                  <>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: "#5b6b84", fontVariantNumeric: "tabular-nums" }}>from {clock(Math.max(0, cutFrom - washR.in))} — now move to where the other angle starts</span>
+                    <button type="button" style={{ ...mini, background: "#a52a1e", borderColor: "#a52a1e", color: "#fff" }} onClick={() => { const fv = filmRef.current; if (fv) addCut(cutFrom, ft(fv)); }} title="Cut out everything between (key: X)">…to here ✂ (X)</button>
+                    <button type="button" style={mini} onClick={() => setCutFrom(null)}>Cancel</button>
+                  </>
+                )}
+                {washCuts.map((k) => (
+                  <span key={k.id} style={{ display: "inline-flex", gap: 4, alignItems: "center", border: "1px solid #e8b4ad", borderRadius: 999, padding: "1px 8px", fontSize: 11, fontWeight: 800, background: "#fff6f5", fontVariantNumeric: "tabular-nums" }}>
+                    <button type="button" style={{ border: "none", background: "none", cursor: "pointer", fontWeight: 800, padding: 0 }} onClick={() => washSeek(Math.max(washR.in, k.at - 1))} title="Watch it from just before the cut">✂ {clock(Math.max(0, k.at - washR.in))} → {clock(Math.max(0, k.to - washR.in))} · {(k.to - k.at).toFixed(1)}s out</button>
+                    <button type="button" style={{ border: "none", background: "none", cursor: "pointer", color: "#a52a1e", padding: 0 }} onClick={() => dropCut(k.id)} title="Take the cut out">✕</button>
+                  </span>
+                ))}
               </div>
               <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
                 {washPlay.keys.map((k, i) => (
@@ -2846,7 +3074,7 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
         </div>
       )}
       {liveOpen && (
-        <LiveEditor faceOnly drop={scriptDrop} who={who} recording={recOn} onRerecord={rerecord}
+        <LiveEditor faceOnly drop={scriptDrop} who={who} recording={recOn} onRerecord={rerecord} chapters={liveChapters}
           onClose={(why) => { setLiveOpen(false); if (why === "blocked") setMsg("The pop-up was blocked — allow pop-ups for this site, then ✂ Live Editor again."); }} />
       )}
 
@@ -3045,21 +3273,21 @@ export default function BreakdownStudio({ bd, branding = null, barLook = null, s
           {tab === "plays" && (<>
           {reveals > 0 && marks && (
             <div style={box}>
-              <div style={head}>{ownReveals ? "Graphics · when each one is scratched" : "Graphics · the verdict's reveals"}</div>
+              <div style={head}>{scratchReveals ? "Graphics · when each one is scratched" : verdictSteps.length < reveals ? "Graphics · accolades + the verdict's reveals" : "Graphics · the verdict's reveals"}</div>
               {revealIds.map((id, i) => (
                 <div key={id} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 800 }}>
                   <span style={{ color: UI_GOLD }}>◆</span>
-                  <span style={{ flex: 1, textTransform: "uppercase" }}>{revealName(i + 1)}</span>
+                  <span style={{ flex: 1, textTransform: "uppercase" }}>{revealName(revealSteps[i])}</span>
                   {revealAuto[id] && <span style={{ fontSize: 10, fontWeight: 900, color: "#9aa5b5" }}>AUTO</span>}
                   <button type="button" style={mini} onClick={() => setReveal(id, marks[id] - 0.5)}>−½</button>
                   <button type="button" style={{ ...mini, minWidth: 56, fontVariantNumeric: "tabular-nums" }} onClick={() => seek(marks[id])} title="Jump here">{clock(marks[id])}</button>
                   <button type="button" style={mini} onClick={() => setReveal(id, marks[id] + 0.5)}>+½</button>
                   <button type="button" style={mini} onClick={() => setReveal(id, faceRef.current?.currentTime ?? t)} title="Reveal it at the playhead">Here</button>
-                  {!revealAuto[id] && <button type="button" style={mini} onClick={() => unpin(id)} title={ownReveals ? "Back to auto (10 s into its section)" : "Back to auto (spread through the verdict)"}>Auto</button>}
+                  {!revealAuto[id] && <button type="button" style={mini} onClick={() => unpin(id)} title={revealSeg(revealSteps[i]) !== "verdict" ? "Back to auto (10 s into its section)" : "Back to auto (spread through the verdict)"}>Auto</button>}
                 </div>
               ))}
-              {ownReveals ? <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Until its ◆ the card sits covered (talk over it — the preamble); at the ◆ it's scratched off. Not timed = AUTO: 10 s into its section. Drag a ◆ on the timeline, or play to the moment and press Here.</div>
-              : <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Not timed = AUTO: spread through the verdict after it comes in. Drag a ◆ on the timeline (or Here at the playhead) to set it; each stays inside the verdict, in order. Faint bars = how long each graphic takes to come in.</div>}
+              {scratchReveals ? <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Until its ◆ the card sits covered (talk over it — the preamble); at the ◆ it's scratched off. Not timed = AUTO: 10 s into its section. Drag a ◆ on the timeline, or play to the moment and press Here.</div>
+              : <div style={{ fontSize: 11, fontWeight: 700, color: "#7a8597" }}>Not timed = AUTO: spread through the verdict after it comes in. Drag a ◆ on the timeline (or Here at the playhead) to set it; each stays inside the verdict, in order. Faint bars = how long each graphic takes to come in.{verdictSteps.length < reveals ? " Accolades: the background card turns into his accolades at its ◆ — not timed = AUTO, 10 s into the background." : ""}</div>}
             </div>
           )}
 
