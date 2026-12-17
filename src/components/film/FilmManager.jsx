@@ -36,7 +36,7 @@ import ScrubRow, { useFastMotion } from "./Scrub";
 import { answerAsk, forget, learnPhrase, loadAliases, nameScore, norm, parseVoice, teach } from "../../utils/film/voice";
 import useSpeech from "./useSpeech";
 import { clipFile, gameFile, filmIdFor, resolveIds, pathUnder, pickFilmFile, saveFileHandle, parseGameName, pickRoot, rootAccess, savedRoot, scanGames, seasonOf, lostRoot, storagePersisted, isTvFolder, tvFolderFor } from "../../utils/film/library";
-import { addGames, cleanWash, cutPlay, deletePlay, editTag, updatePlay, filmAliases, filmPeople, importPlay, LABEL_COLORS, LABELS, listGames, person, traitsFor, playsForGame, playsForGames, playsForPlayer, roster, forSide, saveGame, tagPlayer, untagPlayer } from "../../utils/film/data";
+import { addGames, cleanWash, cutPlay, deletePlay, editTag, updatePlay, filmAliases, filmPeople, importPlay, LABEL_COLORS, LABELS, listGames, person, traitsFor, playsForGame, playsForGames, playsForPlayer, roster, forSide, sidesInGame, saveGame, tagPlayer, untagPlayer } from "../../utils/film/data";
 import { legacyCuts, sameCut } from "../../utils/film/legacy";
 import { parsePrproj, prprojText } from "../../utils/studio/prproj";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
@@ -1801,14 +1801,12 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, filmMoved
 
   const gameName = (id) => { const g = games.find((x) => x.id === id); return g ? gameTitle(g) : id; };
   // His play's row (user, 2026-11-25): just the opponent and season — "vs West Virginia 2026" / "at Texas 2025".
-  const oppName = (id) => {
-    const g = games.find((x) => x.id === id);
-    if (!g) return id;
-    const me = teamKey(who?.team);
-    const home = g.home || g.offense;
-    const away = g.away || g.defense;
-    const atHome = teamKey(home) === me;
-    const opp = atHome ? away : teamKey(away) === me ? home : teamKey(g.offense) === me ? g.defense : g.offense;
+  // A transfer's old games name the team he played that day (sidesInGame).
+  const oppName = (p) => {
+    const g = games.find((x) => x.id === p.gameId);
+    if (!g) return p.gameId;
+    const { mine, opp } = sidesInGame(g, who, tagOf(p));
+    const atHome = !!mine && teamKey(g.home) === teamKey(mine);
     return `${atHome || g.neutral || !g.home ? "vs" : "at"} ${cfbdTeam(opp) || "?"} ${g.season || ""}`.trim();
   };
   const counts = useMemo(() => { const c = { untagged: 0 }; (plays || []).forEach((p) => { const l = tagOf(p).label; if (l) c[l] = (c[l] || 0) + 1; else c.untagged += 1; }); return c; }, [plays, who?.key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1871,7 +1869,7 @@ function PlayersTab({ games, fileFor, gate, ready, wdPeople, filmPool, filmMoved
                 return (
                   <div key={p.id} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "stretch", gap: 2 }}>
                   <button type="button" onClick={() => open(p)} title={gameName(p.gameId)} style={{ display: "grid", gap: 2, minWidth: 0, textAlign: "left", color: "#e8edf5", border: "none", borderLeft: `4px solid ${tg.label ? LABEL_COLORS[tg.label] : "#334058"}`, borderRadius: 6, padding: "6px 10px", cursor: "pointer", background: cur?.id === p.id ? "#1c3355" : "#172133", outline: cur?.id === p.id ? `1px solid ${UI_BLUE}` : "none" }}>
-                    <div style={ellipsis({ fontSize: 12, fontWeight: 900 })}>{oppName(p.gameId)}</div>
+                    <div style={ellipsis({ fontSize: 12, fontWeight: 900 })}>{oppName(p)}</div>
                     <div style={ellipsis({ fontSize: 11, fontWeight: 700, color: "#8494ad" })}>{clock(rangeOf(p, tg).in)} · {(rangeOf(p, tg).out - rangeOf(p, tg).in).toFixed(1)}s{tg.trim ? " (his cut)" : ""} · {tg.label || "no label"}{tg.spot ? " · ◯" : ""}{tg.traits?.length ? ` · ${tg.traits.length} trait${tg.traits.length === 1 ? "" : "s"}` : ""}{tg.wash?.keys?.length ? " · washed" : ""}{tg.legacy?.animated || tg.legacy?.offFrame ? " · check mark" : ""}</div>
                   </button>
                   <button type="button" onClick={() => dropPlay(p)} title={(p.playerIds || []).length > 1 ? "Take this play off his list (click twice) — it stays for the others on it" : "Delete this play (click twice)"}

@@ -343,6 +343,46 @@ export function SimSnapshot({ branding = {}, names, year = SIM_YEAR, counted = t
   );
 }
 
+// The Sim Profile as a tile (user, 2026-12-16): one of three side by side
+// on the finished-draft screen (SimResults ActionTiles) — a graphic, not a
+// table: the average grade huge, sims + streak under it, the favorite team's
+// logo behind. null while it loads / signed out (the sign-up panel covers that).
+export function SimProfileTile({ branding = {}, year = SIM_YEAR, counted = true, style, children }) {
+  const { user } = useAuth();
+  const prof = useSimProfile(user, year);
+  if (!user || (!prof && !children)) return null;
+  const fav = prof ? top(prof.teams, 1)[0] : null;
+  const favB = fav ? branding[fav[0]] || {} : {};
+  const logo = favB.LogoDark || favB.Logo1;
+  const avg = prof ? averageGrade(prof.grades) : null;
+  const c1 = favB.Color1 || "#0e1626";
+  return (
+    <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, border: `1px solid ${favB.Color2 || "#1f2b42"}`, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 10,
+      background: `linear-gradient(135deg, ${c1}, #0a1426 85%)`, ...style }}>
+      {logo && <img src={logo} alt="" aria-hidden style={{ position: "absolute", right: -24, bottom: -30, width: 150, opacity: 0.14, pointerEvents: "none" }} />}
+      <div style={{ position: "relative", color: GOLD, fontSize: 11, fontWeight: 900, letterSpacing: "0.16em" }}>YOUR {year} SIM PROFILE</div>
+      {prof && <div style={{ position: "relative", display: "flex", alignItems: "flex-end", gap: 16 }}>
+        <div>
+          <div style={{ fontSize: 64, fontWeight: 900, lineHeight: 0.85, color: avg ? gradeColor(avg) : "#fff" }}>{avg || "—"}</div>
+          <div style={{ color: "#9fb0c8", fontSize: 10, fontWeight: 900, letterSpacing: "0.14em", marginTop: 6 }}>AVG GRADE</div>
+        </div>
+        <div>
+          <div style={{ fontSize: 34, fontWeight: 900, lineHeight: 0.9, color: "#fff" }}>{prof.sims || 0}</div>
+          <div style={{ color: "#9fb0c8", fontSize: 10, fontWeight: 900, letterSpacing: "0.14em", marginTop: 6 }}>SIMS</div>
+        </div>
+      </div>}
+      {prof && <div style={{ position: "relative", color: "#fff", fontSize: 13, fontWeight: 800, fontFamily: BODY }}>
+        {counted ? streakText(prof.streak) : "Not counted — streak kept"}
+      </div>}
+      {/* This draft's badges (SimResults passes TileBadges), when any. */}
+      {children && <div style={{ position: "relative" }}>{children}</div>}
+      <Link to={PROFILE_PATH} style={{ position: "relative", marginTop: "auto", alignSelf: "flex-start", border: "none", borderRadius: 999, padding: "11px 18px", fontWeight: 900, fontSize: 13, letterSpacing: "0.06em", background: "#fff", color: "#0a1426", textDecoration: "none" }}>
+        VIEW PROFILE →
+      </Link>
+    </div>
+  );
+}
+
 // Their highest-graded team: the grade huge, on the team's colors.
 function BestDraft({ d, b, names }) {
   const date = d.day ? new Date(`${d.day}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";

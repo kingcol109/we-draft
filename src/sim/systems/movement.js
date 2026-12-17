@@ -60,7 +60,10 @@ export function integrate(p, dt) {
   if (speed > 0.3) {
     const along = dvx * hx + dvy * hy;
     if (along < 0) {
-      const b = Math.max(along, -ph.brake * dt, -speed);
+      // a backpedal planted toward his chest (a DB breaking downhill): the plant foot is already under him and he's
+      // facing the way he'll go — film: from ~4 yd/s back to driving forward in ~0.38 s (all 15 DB coverage clips)
+      const pedalPlant = speed > 1 && Math.abs(angDiff(Math.atan2(p.vy, p.vx), p.facing)) > 2.1 && des.dir != null && Math.abs(angDiff(des.dir, p.facing)) < 1.05;
+      const b = Math.max(along, -ph.brake * (pedalPlant ? m.pedalPlant : 1) * dt, -speed);
       bx = hx * b;
       by = hy * b;
       dvx -= bx;

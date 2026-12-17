@@ -63,6 +63,7 @@ import useSimBadges from "../components/draftSim/useSimBadges";
 import { BadgeToasts } from "../components/draftSim/SimBadges";
 import { RECENT_PATH, COMMUNITY_PATH } from "../utils/draftSim/publicSims";
 import { anchorHeight } from "../ads/anchorWatch";
+import { homageRetired } from "../ads/adRuntime";
 import MarginAds from "../components/MarginAds";
 import { useFullscreenHandoff, useSiteFullscreen } from "../components/SiteFullscreenButton";
 import { cssRect, viewportCssHeight } from "../utils/pageZoom";
@@ -834,7 +835,9 @@ function SetupTabs({ tab, onTab, isMobile, thisDraft = false }) {
   });
   const tabs = [["new", thisDraft ? "This Draft" : "New Draft", thisDraft ? "This Draft" : "New"], ["profile", "Sim Profile", "Profile"], ["community", "Community", "Community"], ["drafts", "User Drafts", "Drafts"]];
   return (
-    <div role="tablist" style={{ display: "flex", borderBottom: "1px solid #1f2b42", marginBottom: 14, overflowX: "auto" }}>
+    // Centered on desktop once network ads run (user, 2026-12-16): the strip
+    // is wider than the page, so left-aligned tabs sat under the margin ad.
+    <div role="tablist" style={{ display: "flex", justifyContent: !isMobile && homageRetired() ? "center" : "flex-start", borderBottom: "1px solid #1f2b42", marginBottom: 14, overflowX: "auto" }}>
       {tabs.map(([key, label, short]) => (
         <button key={key} role="tab" aria-selected={tab === key} onClick={() => onTab(key)} style={tabStyle(tab === key)}>{isMobile ? short : label}</button>
       ))}

@@ -301,6 +301,21 @@ export function sideOf(pos) {
   const x = String(pos || "").toUpperCase().trim();
   return OFF_POS.test(x) ? "offense" : DEF_POS.test(x) ? "defense" : null;
 }
+// ── His team and the opponent in one game (user, 2026-12-16) ──
+// A transfer's old film (Jordan Seaton 2025 at Colorado) must name the team he
+// played that day, not who he plays for now. His team in the game: his current
+// team if it played, else the team on his tag, else his side of the ball (each
+// film is one team's offense). → { mine, opp } (names as filed, "" unknown).
+const tk = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
+export function sidesInGame(g, who, tag) {
+  const sides = [g?.home, g?.away, g?.offense, g?.defense].filter(Boolean);
+  const other = (t) => { const k = tk(t); return [g?.home && g?.away ? (tk(g.home) === k ? g.away : tk(g.away) === k ? g.home : "") : "", tk(g?.offense) === k ? g?.defense : tk(g?.defense) === k ? g?.offense : ""].find(Boolean) || ""; };
+  for (const t of [who?.team, tag?.team]) if (t && sides.some((x) => tk(x) === tk(t))) return { mine: sides.find((x) => tk(x) === tk(t)), opp: other(t) };
+  const side = sideOf(tag?.pos || who?.pos);
+  const mine = side === "offense" ? g?.offense : side === "defense" ? g?.defense : "";
+  return mine ? { mine, opp: other(mine) } : { mine: "", opp: "" };
+}
+
 /** A roster cut to one side of the ball (unknown / ATH kept). */
 export const forSide = (list, side) => (list || []).filter((p) => { const s0 = sideOf(p.pos); return !s0 || s0 === side; });
 

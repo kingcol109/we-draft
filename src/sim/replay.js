@@ -31,8 +31,8 @@ const COMMANDS = {
   hardCut: (e, [side]) => e.hardCut(side),
   burst: (e) => e.burst(),
   beginThrow: (e) => e.beginThrow(0),
-  release: (e, [hold]) => e.releaseHold(hold),
-  throwBall: (e, [hold, x, y]) => e.throwBall(hold, x, y),
+  release: (e, [hold, spot]) => e.releaseHold(hold, !!spot),
+  throwBall: (e, [hold, x, y, spot]) => e.throwBall(hold, x, y, !!spot),
   previewZoneCall: (e) => e.previewZoneCall(),
 };
 

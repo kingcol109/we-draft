@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { BoardsFeedCard, BoardsFollowCard } from "../components/BoardsMarginSidebars";
 import { SideRailAd } from "../components/MarginAds";
+import { homageRetired } from "../ads/adRuntime";
 import { BOARD_MODERN_STYLE, RANK_CHIP, rankSlotWidth, POS_COL_W, LOGO_COL_W, RankChips, DropdownChecklist, ArchiveDropdown } from "../components/boardKit";
 import { averageGradesFor, gradeLabel } from "../utils/communityGrades";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
@@ -767,7 +768,7 @@ export default function UserBoards() {
           <div style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}><BoardsFeedCard /></div>
         </div>
       ) : (
-        <div ref={contentRef} className="wdb" style={{ maxWidth: "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
+        <div ref={contentRef} className="wdb" style={{ maxWidth: "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: `${homageRetired() ? 300 : 280}px minmax(0, 1300px) 280px`, gap: "20px", alignItems: "start" }}>
           <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>
           <div>{MainContent}</div>
           <div style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>

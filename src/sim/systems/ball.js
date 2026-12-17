@@ -59,12 +59,14 @@ export function acrossBody(qb, dx) {
   return clamp((qb.vx - 1.2) / 4.5, 0, 1) * toLeft;
 }
 
-export function solveThrow(qb, targetX, targetY, hold) {
+// arriveZ: the height it should be at when it gets to the target (default chest height — thrown to a man; a throw
+// to a spot on the grass arrives at the grass, see arrivalHeight)
+export function solveThrow(qb, targetX, targetY, hold, arriveZ = TUNING.ball.catchHeight) {
   const B = TUNING.ball;
   const { type, u } = throwProfile(hold);
   const rx = qb.x + Math.cos(qb.facing) * 0.3; // the ball leaves from in front of him
   const ry = qb.y + Math.sin(qb.facing) * 0.3;
-  const dh = B.releaseHeight - B.catchHeight;
+  const dh = B.releaseHeight - arriveZ;
   let ax = targetX;
   let ay = targetY;
   let v = 0;
@@ -106,8 +108,23 @@ export function solveThrow(qb, targetX, targetY, hold) {
     vy: Math.sin(dir) * vh + qb.vy * B.inherit,
     vz: v * Math.sin(angle),
     speed: v, angle, type, u, short, bodyFactor, across,
-    target: { x: targetX, y: targetY },
+    target: { x: targetX, y: targetY }, arriveZ,
   };
+}
+
+// ── Thrown to a spot (the 3D aim: "where I point is where the ball goes"): if a receiver will be there when it
+// arrives (within SPOT_NEAR yd of the spot, on his current run), it's thrown to him — chest height; otherwise it's
+// thrown to the grass on that spot and comes down there. ──
+const SPOT_NEAR = 3;
+export function arrivalHeight(qb, tx, ty, hold, players) {
+  const B = TUNING.ball;
+  const s = solveThrow(qb, tx, ty, hold);
+  const T = Math.hypot(tx - qb.x, ty - qb.y) / Math.max(1, s.speed * Math.cos(s.angle));
+  for (const p of players || []) {
+    if (p.team !== "O" || (p.role !== "WR" && p.role !== "RB")) continue;
+    if (Math.hypot(p.x + p.vx * T - tx, p.y + p.vy * T - ty) < SPOT_NEAR) return B.catchHeight;
+  }
+  return B.spotHeight ?? 0.1;
 }
 
 // ── Where a thrown ball is catchable depends on how it was thrown. A

@@ -13,14 +13,15 @@
 //    first scroll/tap, whichever comes first — or straight away if a slot
 //    is about to scroll into view. Its units only fill near the viewport
 //    (AdSlot.jsx).
-//  • Raptive's script loads once auth resolves (their script lazy-loads its
-//    own units); it never loads for members at all.
+//  • Raptive's / Mediavine's script loads once auth resolves (their script
+//    lazy-loads its own units); it never loads for members at all.
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useAdFree } from "../utils/adFree";
-import { AD_PROVIDER, ADSENSE_CLIENT, RAPTIVE_SITE_ID, IS_BOT, routeAllowsAds } from "./adConfig";
+import { AD_PROVIDER, ADSENSE_CLIENT, RAPTIVE_SITE_ID, MEDIAVINE_TAG_ID, IS_BOT, routeAllowsAds } from "./adConfig";
 import { startAnchorWatch } from "./anchorWatch";
+import { SampleAnchor } from "./SampleAd";
 
 // ── Preview flags (sessionStorage, so they survive in-site navigation) ──
 function readFlag(param, key) {
@@ -33,8 +34,16 @@ function readFlag(param, key) {
     return sessionStorage.getItem(key);
   } catch { return null; }
 }
-const previewOn = () => readFlag("ads", "wdAdsPreview") === "preview";
-const fakeAnchorPx = () => Math.min(200, Math.max(0, Number(readFlag("anchor", "wdAnchorPreview")) || 0));
+// ?ads=preview → dashed boxes; ?ads=sample → made-up ad creatives in every
+// slot plus a sticky footer (user, 2026-12-16: "see how the site would look
+// with ads") — local review only, the creatives are fake brands.
+const previewOn = () => { const v = readFlag("ads", "wdAdsPreview"); return v === "preview" || v === "sample"; };
+export const sampleOn = () => typeof window !== "undefined" && readFlag("ads", "wdAdsPreview") === "sample";
+const fakeAnchorPx = () => {
+  const set = readFlag("anchor", "wdAnchorPreview");
+  if (set == null && sampleOn()) return window.innerWidth < 768 ? 50 : 90;
+  return Math.min(200, Math.max(0, Number(set) || 0));
+};
 
 // Homage is retired the moment a network is picked (or while previewing):
 // its rails, cards and banners render nothing and fetch nothing, and the
@@ -84,6 +93,12 @@ export function ensureAdScript() {
     window.adthrive.cmd = window.adthrive.cmd || [];
     window.adthrive.host = "ads.adthrive.com";
     scriptPromise = injectScript(`https://ads.adthrive.com/sites/${encodeURIComponent(RAPTIVE_SITE_ID)}/ads.min.js`, { "data-no-optimize": "1" }).catch(() => null);
+  } else if (AD_PROVIDER === "mediavine" && MEDIAVINE_TAG_ID) {
+    // The tag Mediavine sent at onboarding (2026-12-16), with its attributes.
+    // It's also in public/index.html's <head> (Mediavine's recommended spot
+    // and what their Verify Script checks) — never load it twice.
+    if (document.querySelector('script[src*="scripts.mediavine.com/tags/"]')) return (scriptPromise = Promise.resolve());
+    scriptPromise = injectScript(`https://scripts.mediavine.com/tags/${encodeURIComponent(MEDIAVINE_TAG_ID)}.js`, { "data-noptimize": "1", "data-cfasync": "false" }).catch(() => null);
   }
   return scriptPromise;
 }
@@ -111,7 +126,9 @@ export function AdRuntime() {
   useEffect(() => {
     if (!live) return;
     startAnchorWatch();
-    if (AD_PROVIDER === "raptive") ensureAdScript();
+    // Managed networks (Raptive, Mediavine) lazy-load their own units: their
+    // script loads once auth resolves. AdSense waits for idle.
+    if (AD_PROVIDER === "raptive" || AD_PROVIDER === "mediavine") ensureAdScript();
     else loadWhenIdle();
   }, [live]);
 
@@ -125,6 +142,7 @@ export function AdRuntime() {
 
   useEffect(() => { if (preview || anchorPx) startAnchorWatch(); }, [preview, anchorPx]);
 
+  if (anchorPx > 0 && sampleOn()) return <SampleAnchor h={anchorPx} />;
   return anchorPx > 0 ? (
     <div data-wd-fake-anchor="" style={{
       position: "fixed", left: 0, right: 0, bottom: 0, height: anchorPx, zIndex: 2147483000,

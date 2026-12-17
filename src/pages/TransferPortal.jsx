@@ -54,6 +54,7 @@ import { Helmet } from "react-helmet-async";
 import { db } from "../firebase";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { SideRailAd } from "../components/MarginAds";
+import { homageRetired } from "../ads/adRuntime";
 import { useSchools } from "../components/DraftArchiveList";
 import {
   BOARD_MODERN_STYLE, POS_COL_W, LOGO_COL_W, DropdownChecklist, formatHeight, parseHeight,
@@ -1919,7 +1920,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
           {isTeam ? ConfCard : Sidebars && <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>{Sidebars}</div>}
         </div>
       ) : (
-        <div className="wdb" style={{ maxWidth: "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
+        <div className="wdb" style={{ maxWidth: "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: `${homageRetired() ? 300 : 280}px minmax(0, 1300px) 280px`, gap: "20px", alignItems: "start" }}>
           <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>
           {Main}
           <div style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>{isTeam ? ConfCard : Sidebars}</div>

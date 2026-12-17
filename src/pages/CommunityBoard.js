@@ -11,6 +11,7 @@ import { canonicalEvalData } from "../utils/evaluationCopies";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { classSnapshotRanks, compareRanks } from "../utils/classRanks";
 import { SideRailAd } from "../components/MarginAds";
+import { homageRetired } from "../ads/adRuntime";
 import SimAdCard from "../components/draftSim/SimAdCard";
 import { BOARD_MODERN_STYLE, RANK_CHIP, rankSlotWidth, POS_COL_W, LOGO_COL_W, RankChips, DropdownChecklist, ArchiveDropdown as KitArchiveDropdown, gradeScale, GradeBadge, PlusBadge, displayCommGrade, formatHeight, parseHeight } from "../components/boardKit";
 import { SUB_TABS, inSubTab } from "../utils/subPositions";
@@ -1788,7 +1789,7 @@ function CommunityBoardPage() {
           {sidebarVideos.length > 0 && <div style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}>{VideosSidebar}</div>}
         </div>
       ) : (
-        <div className={modern ? "wdb" : undefined} style={{ maxWidth: "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
+        <div className={modern ? "wdb" : undefined} style={{ maxWidth: "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: `${homageRetired() ? 300 : 280}px minmax(0, 1300px) 280px`, gap: "20px", alignItems: "start" }}>
           {/* Left column is the ad rail; News only shows in the mobile stack. */}
           <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>
           <div>{MainContent}</div>

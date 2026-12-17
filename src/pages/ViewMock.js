@@ -53,8 +53,11 @@ const PHONE_AD_AFTER = 5;
 // The network's in-list unit (ads/AdSlot.jsx): after every 12th pick of the
 // round, never as the round's last item (user, 2026-12-15).
 const AD_EVERY = 12;
+// The Weekly Mock (user, 2026-12-16): the "don't like these picks?" banner
+// after pick 3, then an ad after picks 6, 12, 18… — phones and desktop alike.
+const WEEKLY_AD_EVERY = 6;
 // The Weekly Mock's "Don't like the picks?" goes after this pick of the round.
-const BANNER_AFTER = 5;
+const BANNER_AFTER = 3;
 
 // The Weekly Mock's header, in the site's colors with its wordmark faded behind.
 const WEEKLY_HERO = { c1: "#00305c", c2: BLUE, ink: "#fff", accent: GOLD, wordmark: WdOutline };
@@ -425,7 +428,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
                 : <PickRow pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} teamMock={teamPages ? year : ""} vertical={weekly && isMobile} headshot={weekly ? headshots[pick.selection?.id] || "" : ""} espnId={weekly ? espnIds[pick.selection?.id] || "" : ""} />}
               {weekly && i === Math.min(BANNER_AFTER, roundPicks.length) - 1 && <MakeYourOwnBanner c1={BLUE} c2={GOLD} ink="#fff" isMobile={isMobile} margin="4px 0" />}
               {i === Math.min(PHONE_AD_AFTER, roundPicks.length) - 1 && <PhoneAd isMobile={isMobile} preferTeam={roundPicks[0]?.currentTeam || ""} />}
-              {homageRetired() && (i + 1) % AD_EVERY === 0 && i < roundPicks.length - 1 && <AdSlot name="mock-list" index={(i + 1) / AD_EVERY - 1} style={{ margin: "8px 0" }} />}
+              {homageRetired() && (i + 1) % (weekly ? WEEKLY_AD_EVERY : AD_EVERY) === 0 && i < roundPicks.length - 1 && <AdSlot name="mock-list" index={(i + 1) / (weekly ? WEEKLY_AD_EVERY : AD_EVERY) - 1} style={{ margin: "8px 0" }} />}
             </Fragment>
           ))}
         </div>

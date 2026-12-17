@@ -4,7 +4,7 @@
 // Raptive or AdSense — undecided). Everything ad-related reads from here, so
 // picking one is a config change, not a rebuild of every page.
 //
-//   REACT_APP_AD_PROVIDER = "none" (default) | "adsense" | "raptive"
+//   REACT_APP_AD_PROVIDER = "none" (default) | "adsense" | "raptive" | "mediavine"
 //
 // "none" changes nothing on the live site: no script, no ad boxes, and the
 // old Homage spots keep rendering until the cutover removes them.
@@ -30,6 +30,12 @@ export const ADSENSE_UNITS = {
 // boxes by their [data-wd-ad="…"] attribute.
 export const RAPTIVE_SITE_ID = process.env.REACT_APP_RAPTIVE_SITE_ID || "";
 
+// Mediavine (approved 2026-12-16): the site tag id from the script tag
+// Mediavine sent (scripts.mediavine.com/tags/{id}.js). Mediavine places its
+// own units; our slot boxes ([data-wd-ad="…"]) are there for them to target
+// where they support it — confirm placements with them at onboarding.
+export const MEDIAVINE_TAG_ID = process.env.REACT_APP_MEDIAVINE_TAG_ID || "458c273c-614f-4422-b229-6cebdd41b977";
+
 // Slot sizes. `h` is the space reserved before the ad arrives (label
 // included), so nothing below jumps when it fills.
 export const SLOT_SIZES = {
@@ -37,6 +43,7 @@ export const SLOT_SIZES = {
   banner: { w: 728, h: 90 },     // in-content, wide desktop columns
   sidebar: { w: 300, h: 600 },   // desktop sidebar (sticky)
   sidebarSm: { w: 300, h: 250 }, // desktop sidebar, short columns
+  skyscraper: { w: 160, h: 600 }, // desktop margin, narrow gutters (MarginSlots)
 };
 export const LABEL_H = 18;
 

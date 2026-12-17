@@ -4,7 +4,7 @@
 // from route to ball once *they* have acquired it; after a catch, the
 // other receivers turn into blockers for the new ball carrier. ──
 
-import { CX, LOS, OL_SPLIT } from "../field.js";
+import { CX, LOS, OL_SPLIT, FIELD } from "../field.js";
 import { physOf } from "../player.js";
 import { angDiff, angleTo, clamp, fmt, lerp } from "../math.js";
 import { DEG, TUNING } from "../config.js";
@@ -110,8 +110,58 @@ function receiverIntent(p, world) {
       });
   } else {
     opts.push(routeOption(p, world));
+    opts.push(scrambleOption(p, world));
   }
   return decide(p, world, opts);
+}
+
+// ── The scramble drill (user 2026-12-16: "receivers to run the scramble drill if the ball isnt out"). The QB has it
+// outside the pocket (off his snap spot, moving across, or still holding it late): everybody works toward the side
+// he's scrambling to and back into his sight — short routes climb, deep routes come back, the ones in between hold
+// their depth — spread from each other and away from the nearest defender, eyes on the QB. Past the line, block. ──
+const SCRAMBLE = { off: 3, across: 3, late: 3.4, drift: 6, edge: 4, short: 11, deepBack: 14, deepFrom: 15, shallow: 7, space: 4, score: 2.2 };
+function scrambling(world) {
+  const qb = world.byId.QB;
+  if (!qb || !world.passing || world.ball.state === "air") return 0;
+  const c = world.carrier();
+  if (!c || c.id !== "QB") return 0;
+  const home = qb.home || { x: CX };
+  const off = qb.x - home.x;
+  const moving = Math.hypot(qb.vx, qb.vy) > 2.5;
+  // once he's off and running it stays a scramble (the side follows him if he reverses field)
+  if (qb.scrambleDir || Math.abs(off) > SCRAMBLE.off || (Math.abs(qb.vx) > SCRAMBLE.across && world.sinceSnap > 1) || (moving && world.sinceSnap > SCRAMBLE.late) || world.qbScramble)
+    qb.scrambleDir = Math.abs(qb.vx) > 2 ? Math.sign(qb.vx) : qb.scrambleDir || Math.sign(off) || (qb.x < CX ? -1 : 1);
+  return qb.scrambleDir || 0;
+}
+function scrambleOption(p, world) {
+  const sx = scrambling(world);
+  if (!sx) return null;
+  const qb = world.byId.QB;
+  const ph = physOf(p);
+  if (world.qbScramble) {
+    // he's over the line: find somebody to block for him
+    let best = null, bd = Infinity;
+    for (const q of world.players) { if (q.team === p.team) continue; const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd && d < 8) { bd = d; best = q; } }
+    if (best) return { ...blockBetween(p, best, qb, `Scramble — block ${best.id} for the QB`, "QB over the line"), key: "scramble", score: SCRAMBLE.score };
+    return null;
+  }
+  const depth = p.y - LOS;
+  const ty = LOS + (depth >= SCRAMBLE.deepFrom ? SCRAMBLE.deepBack : depth < SCRAMBLE.shallow ? SCRAMBLE.short : depth);
+  let tx = clamp(p.x + sx * SCRAMBLE.drift, SCRAMBLE.edge, FIELD.width - SCRAMBLE.edge);
+  // space: off his teammates' spots and away from the nearest defender
+  for (const q of world.players) {
+    if (q === p || q.team !== p.team || !q.assignment || q.assignment.kind !== "route") continue;
+    if (Math.abs(q.x - tx) < SCRAMBLE.space && Math.abs(q.y - ty) < SCRAMBLE.space) tx += (tx >= q.x ? 1 : -1) * (SCRAMBLE.space - Math.abs(q.x - tx));
+  }
+  let near = null, nd = Infinity;
+  for (const q of world.players) { if (q.team === p.team) continue; const d = Math.hypot(q.x - tx, q.y - ty); if (d < nd) { nd = d; near = q; } }
+  if (near && nd < 3) tx += (tx >= near.x ? 1 : -1) * (3 - nd);
+  tx = clamp(tx, SCRAMBLE.edge, FIELD.width - SCRAMBLE.edge);
+  return {
+    key: "scramble", label: `Scramble drill — work ${sx > 0 ? "right" : "left"} with the QB`,
+    reason: depth >= SCRAMBLE.deepFrom ? "deep: come back to him" : depth < SCRAMBLE.shallow ? "short: climb" : "hold depth, find grass",
+    score: SCRAMBLE.score, moveTo: { x: tx, y: ty }, speed: ph.top * 0.85, arrive: true, face: { x: qb.x, y: qb.y },
+  };
 }
 
 function thinkStalk(p, world) {
@@ -616,17 +666,25 @@ export function meshTrack(p, world, aim) {
   const ps = (world.zone && world.zone.ps) || 1;
   const mesh = world.meshPoint();
   p.debug.intentPoint = { x: aim.x, y: aim.y };
+  // Eyes on his first gap the whole way (the read is the QB's job, not his).
+  const gap = world.firstGap ? world.firstGap() : null;
+  const eyes = () => { if (gap) p.gaze = lookToward(p, gap); };
   if (!world.fakeSide && world.play.read && world.sinceSnap >= M.arrive) {
-    // The ride: slow, square downhill, drifting across the QB's face.
-    const end = { x: mesh.x + 0.9 * ps, y: mesh.y + 0.35 };
+    // The ride: across the QB's face, shoulders still on his track (a little
+    // downhill) so the QB's ball stays in his belly from the side — not
+    // squared up with the QB behind him.
+    // A steady, patient pace (he never stalls in the mesh): about a yard of
+    // ride across the QB's front by the give.
     const left = Math.max(0.1, world.giveAt() - world.sinceSnap);
-    const d = Math.hypot(end.x - p.x, end.y - p.y);
-    return decide(p, world, [
+    const track = { x: mesh.x + 3 * ps, y: mesh.y + 1 };
+    const o = decide(p, world, [
       {
         key: "meshTrack", label: "Mesh — riding the ball", reason: `give in ${left.toFixed(2)}s unless the QB pulls it`, score: 1,
-        moveTo: end, speed: clamp(d / left, 0.8, 3), face: Math.PI / 2,
+        moveTo: track, speed: M.rideSpeed ?? 1.9, arrive: false, face: Math.atan2(1, 3 * ps),
       },
     ]);
+    eyes();
+    return o;
   }
   // Counter: a jab step away from the play first — sell the backside run.
   if (world.play.counter && world.sinceSnap < 0.28)
@@ -642,12 +700,20 @@ export function meshTrack(p, world, aim) {
   const d = Math.hypot(target.x - p.x, target.y - p.y) + (behind ? Math.hypot(mesh.x - target.x, mesh.y - target.y) : 0);
   const left = Math.max(0.15, M.arrive - world.sinceSnap);
   const speed = clamp(d / left, 2, physOf(p).top);
-  return decide(p, world, [
+  const o = decide(p, world, [
     {
       key: "meshTrack", label: "Mesh track", reason: `to the mesh in ${left.toFixed(2)}s`, score: 1,
       moveTo: target, speed, arrive: false, face: null,
     },
   ]);
+  eyes();
+  return o;
+}
+
+// Head toward a spot, no further round than the neck goes from the chest.
+const NECK = 100 * DEG;
+function lookToward(p, pt) {
+  return p.facing + clamp(angDiff(angleTo(p.x, p.y, pt.x, pt.y), p.facing), -NECK, NECK);
 }
 
 // ── Speed option pitch man: keep the relationship — 4½ yards outside the
@@ -720,21 +786,39 @@ function thinkQbMesh(p, world) {
     else if (z && z.scheme === "power") reason = `power — give; guard kicks ${z.pullKickId || "—"}, H leads on ${z.leadLB || "—"}`;
     else if (z && z.kickId) reason = `split zone — give; H kicks out ${z.kickId}`;
     else if (z && z.endId) reason = `outside zone — give; ${z.endId} left unblocked`;
-    return decide(p, world, [
+    // His body works the mesh — a short step at it, chest to the back's belly
+    // so the ball goes in from the side and rides with him — while his eyes
+    // (gaze: what he perceives) stay on the read man.
+    const ps = (z && z.ps) || 1;
+    const h = p.home || { x: CX, y: LOS - 5 };
+    const near = Math.hypot(rb.x - p.x, rb.y - p.y) < 2.2 && rb.y > p.y - 0.4;
+    const mesh = world.meshPoint();
+    const chest = near ? { x: rb.x + 0.15 * ps, y: rb.y + 0.05 } : { x: mesh.x + 0.2 * ps, y: mesh.y };
+    const o = decide(p, world, [
       {
         key: "mesh", label: readId ? `Mesh — reading ${readId}` : "Mesh", reason, score: 1,
-        moveTo: { x: CX, y: LOS - 5 }, speed: 2, face: m ? { x: m.x, y: m.y } : { x: rb.x, y: rb.y },
+        moveTo: world.sinceSnap > 0.45 ? { x: h.x + 0.3 * ps, y: h.y + 0.25 } : { x: h.x, y: h.y }, speed: 1, face: chest,
       },
     ]);
+    // (before he's seen him: where the read man lined up — he knows who it is)
+    const rm = readId && world.byId[readId];
+    const lookAt = m || (rm && rm.home);
+    if (lookAt) p.gaze = lookToward(p, lookAt);
+    return o;
   }
   if (!p.hasBall && !world.handedOff && !world.qbKeep)
     return decide(p, world, [
       { key: "snap", label: "Take the snap", reason: "shotgun", score: 1, moveTo: { x: CX, y: LOS - 5 }, speed: 2, face: Math.PI / 2 },
     ]);
+  // The carry-out: run the keep he'd have had — flat to the backside edge like he's got it (user 2026-12-16:
+  // "once he decides to hand off he carries out fake like he has ball"), easing off once he's sold it.
+  const ps = (world.zone && world.zone.ps) || 1;
+  if (p.fakeFrom == null) p.fakeFrom = world.sinceSnap;
+  const sold = world.sinceSnap - p.fakeFrom > 1.6;
   return decide(p, world, [
     {
-      key: "fake", label: "Carry out the fake", reason: "ball handed off", score: 1,
-      moveTo: { x: CX - 4 * ((world.zone && world.zone.ps) || 1), y: LOS - 7 }, speed: 5,
+      key: "fake", label: "Carry out the fake", reason: sold ? "sold it — easing off" : "ball handed off — selling the keep", score: 1,
+      moveTo: { x: CX - 9 * ps, y: LOS - 3 }, speed: sold ? 2.5 : physOf(p).top * 0.8,
     },
   ]);
 }

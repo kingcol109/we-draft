@@ -10,6 +10,7 @@
 //   General rules  the shared techniques (zone step, deep half, …) with the admin's notes on each.
 //   My notes       every note in one list, open / done, copyable as text.
 //   Motion Lab     the film → motion viewer (components/motion/MotionLab.jsx).
+//   3D             the 3D proof of concept: the sim's rep with tagged clips on every player (Sim3D.jsx, src/sim/anim).
 //
 // The admin's notes are saved to sim-notes/notes.json on this PC through scripts/sim-notes/api.cjs, which only
 // runs under `npm start` (src/setupProxy.js). On the live site the notes are read-only / unavailable.
@@ -21,6 +22,7 @@ import {
 } from "../../sim/aiMap";
 
 const MotionLab = lazy(() => import("../motion/MotionLab"));
+const Sim3D = lazy(() => import("./Sim3D"));
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -549,7 +551,7 @@ function AllNotes({ doc, save }) {
 }
 
 // ---------------------------------------------------------------- shell
-const TABS = [["playbook", "Playbook"], ["rules", "General rules"], ["notes", "My notes"], ["motion", "Motion Lab"]];
+const TABS = [["playbook", "Playbook"], ["rules", "General rules"], ["notes", "My notes"], ["motion", "Motion Lab"], ["3d", "3D"]];
 
 export default function FootballSimAdmin() {
   const [tab, setTab] = useState("playbook");
@@ -565,7 +567,7 @@ export default function FootballSimAdmin() {
         <Link to="/sim" style={{ ...btn(false), textDecoration: "none", marginLeft: "auto" }}>Open the Sim →</Link>
         <span style={{ fontSize: 12, color: status.startsWith("NOT") ? "#ff8a8a" : "#9fb0c8", minWidth: 110 }}>{status}</span>
       </div>
-      {!local && tab !== "motion" && (
+      {!local && tab !== "motion" && tab !== "3d" && (
         <div style={{ ...panel, borderColor: "#6b5418", color: GOLD, fontSize: 13 }}>
           Your notes are kept on your PC (sim-notes/notes.json) and only load when the site runs locally (npm start). The AI notes below still show here.
         </div>
@@ -574,6 +576,7 @@ export default function FootballSimAdmin() {
         : tab === "playbook" ? <Playbook doc={doc} save={save} local={local} />
         : tab === "rules" ? <Rules doc={doc} save={save} local={local} />
         : tab === "notes" ? <AllNotes doc={doc} save={save} />
+        : tab === "3d" ? <Suspense fallback={<div style={{ color: "#9fb0c8" }}>Loading the 3D view…</div>}><Sim3D /></Suspense>
         : <Suspense fallback={<div style={{ color: "#9fb0c8" }}>Loading Motion Lab…</div>}><MotionLab /></Suspense>}
     </div>
   );

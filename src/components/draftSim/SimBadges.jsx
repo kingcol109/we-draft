@@ -141,6 +141,26 @@ export function EndBadges({ badges, max = 4 }) {
   );
 }
 
+// This draft's badges inside the Sim Profile tile (user, 2026-12-16): the
+// icons in a row, rarest first, names on hover; nothing when none were earned.
+export function TileBadges({ badges, max = 5 }) {
+  const list = rarestFirst(badges || []);
+  if (!list.length) return null;
+  const more = list.length - max;
+  return (
+    <div style={{ display: "grid", gap: 6 }}>
+      <div style={{ color: GOLD, fontSize: 10, fontWeight: 900, letterSpacing: "0.14em" }}>+{list.length} BADGE{list.length === 1 ? "" : "S"} THIS DRAFT</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        {list.slice(0, max).map((b) => (
+          <span key={b.id} title={`${b.title} — ${rarityOf(b.rarity).label}: ${b.description || ""}`} style={{ display: "inline-flex" }}><BadgeIcon rarity={b.rarity} size={34} /></span>
+        ))}
+        {more > 0 && <span style={{ color: "#fff", fontSize: 12, fontWeight: 900 }}>+{more}</span>}
+      </div>
+      {list.length === 1 && <div style={{ color: "#fff", fontSize: 12, fontWeight: 800 }}>{list[0].title}</div>}
+    </div>
+  );
+}
+
 // The end screen, signed out, in the profile snapshot's place: what a free
 // account keeps — this draft's badges first, when it earned any (as many
 // as fit, rarest first) — and the button. Signing in from here counts

@@ -36,6 +36,7 @@ import AdBanner, { MobileAdCard, MOBILE_AD_HEIGHT } from "../components/AdBanner
 import { useAdFree } from "../utils/adFree";
 import AdSlot from "../ads/AdSlot";
 import { homageRetired } from "../ads/adRuntime";
+import MarginSlots from "../ads/MarginSlots";
 import GetMorePlus, { PlusNudge } from "../components/PlusPitch";
 import { claimPlusNudge } from "../utils/plusNudge";
 import { showsPlusPitch } from "../utils/membership";
@@ -6453,6 +6454,7 @@ useEffect(() => {
       </div>
       )}
 
+      {newAds && !preview && <MarginSlots contentRef={mainGridRef} horizontalPadding={CONTENT_H_PADDING} isMobile={isMobile} watch={[pageVisible]} />}
       {showMarginAds && !isMobile && adData && (
         <>
           <MarginAd side="left" />

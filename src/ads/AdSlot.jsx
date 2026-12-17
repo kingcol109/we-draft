@@ -23,7 +23,8 @@
 // sticky: desktop sidebar unit that stays in view (vertical only, one per
 //         screen — AdSense and Raptive rules); `top` is its offset.
 import { useEffect, useRef, useState } from "react";
-import { useAdsState, ensureAdScript } from "./adRuntime";
+import { useAdsState, ensureAdScript, sampleOn } from "./adRuntime";
+import SampleAd from "./SampleAd";
 import { SLOT_SIZES, LABEL_H, ADSENSE_CLIENT, ADSENSE_UNITS } from "./adConfig";
 
 const LABEL_STYLE = {
@@ -91,7 +92,9 @@ export default function AdSlot({ name, size = "rect", index, sticky = false, top
   };
 
   let body;
-  if (!live) {
+  if (!live && sampleOn()) {
+    body = <SampleAd w={w} h={h} seed={`${name}${index ?? ""}`} />;
+  } else if (!live) {
     body = (
       <div style={{ width: w, maxWidth: "100%", height: h, border: "2px dashed #b9c3d3", borderRadius: 8, background: "rgba(185,195,211,0.12)",
         display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#7b879b", fontFamily: "Arial, sans-serif" }}>

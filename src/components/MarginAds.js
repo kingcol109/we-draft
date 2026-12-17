@@ -23,6 +23,8 @@ import { fetchAds, fetchCfbAds, fetchAdTeamLogos } from "../utils/siteSnapshots"
 import { cssRect, viewportCssWidth, viewportCssHeight } from "../utils/pageZoom";
 import { useAdFree } from "../utils/adFree";
 import { homageRetired } from "../ads/adRuntime";
+import MarginSlots from "../ads/MarginSlots";
+import AdSlot from "../ads/AdSlot";
 
 const SITE_BLUE = "#0055a5";
 const SITE_GOLD = "#f6a21d";
@@ -476,6 +478,9 @@ const AD_HOVER_CSS = `
 export function SideRailAd({ isMobile, preferTeam = "", preferSchool = "", schoolBranding = null }) {
   const { allAds, adData, setAdData, adTeamLogos, adVisible, adFree } =
     useAdSelection({ enabled: !isMobile, preferTeam, preferSchool, schoolBranding });
+  // A network took over (or ?ads=preview/sample): a 300×600 in the left
+  // column instead (Community Board, Transfer Portal, Boards — user, 2026-12-16).
+  if (homageRetired()) return isMobile ? null : <AdSlot name="rail-left" size="sidebar" />;
   if (isMobile || adFree || !adData) return null;
   return (
     <>
@@ -621,6 +626,8 @@ export default function MarginAds({ contentRef, clearRef = null, isMobile, horiz
     );
   };
 
+  // A network took over (or ?ads=preview/sample): its units in the same margins.
+  if (homageRetired()) return <MarginSlots contentRef={contentRef} horizontalPadding={horizontalPadding} isMobile={isMobile} watch={watch} />;
   if (!showMarginAds || isMobile || !adData) return null;
 
   return (

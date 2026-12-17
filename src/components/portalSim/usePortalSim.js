@@ -13,8 +13,8 @@
 // stage = the engine's phase: ready | nfl | retain | window | done.
 // feed: the analyst desk's posts (utils/portalSim/desk.js), newest first —
 // built from what each step adds to the engine's log.
-import { useCallback, useMemo, useRef, useState } from "react";
-import { deskPosts } from "../../utils/portalSim/desk";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { wirePosts } from "../../utils/portalSim/wire";
 import { countPortalSim } from "../../utils/portalSim/usage";
 import {
   initPortalSim, openNflWindow, endNflWindow, endRetainWindow, endWindow,
@@ -22,9 +22,9 @@ import {
   toggleEval, boardCount, boardLimit, isEvalWindow, userRelease, openLivePortal, assignCoach, repeatStaff, moveOnBoard, boardInOrder, endMarket, staffSuggestions,
 } from "../../utils/portalSim/engine";
 
-// The desk stays on screen but quiet for now (user, 2026-11-14: "keep it
-// there but don't roll any messages") — true turns its posts back on.
-const DESK_LIVE = false;
+// The feed is the Wire now (user, 2026-12-16: top activity around the
+// country, utils/portalSim/wire.js) — the analyst desk (desk.js) stays off.
+const DESK_LIVE = true;
 
 export default function usePortalSim({ data, team, seed, live = false, frequency = "default", windows = 7 }) {
   const [state, setState] = useState(() => initPortalSim(data.pool, { config: data.config, tiers: data.tiers, factors: data.factors, targets: data.targets, userTeams: [team], seed, live, frequency, windows }));
@@ -32,12 +32,40 @@ export default function usePortalSim({ data, team, seed, live = false, frequency
   const [recap, setRecap] = useState(null);
   const [error, setError] = useState("");
   const [feed, setFeed] = useState([]);
+  const [cycle, setCycle] = useState(0); // the Wire's cycles so far (one ad each)
   const desk = useRef({ team, records: data.records, last: { id: null }, seq: 0 });
+  // The Wire drips in (user, 2026-12-16: "make the wire feel like it is
+  // scrolling"): a cycle's posts queue up and land one at a time on top,
+  // oldest first, so the list scrolls down under them like a live feed. The
+  // queue speeds up when it's long so it never falls far behind. A cycle
+  // counts (its ad moves under its posts) once its first post lands.
+  // It runs on its own: the next window never waits for it.
+  const queue = useRef([]);
+  const timer = useRef(null);
+  const land = (list) => {
+    if (!list.length) return;
+    setFeed((f) => [...[...list].reverse(), ...f]);
+    setCycle((c) => Math.max(c, ...list.map((p) => p.overall || 0)));
+  };
+  const drip = useCallback(() => {
+    const next = queue.current.shift();
+    if (!next) { timer.current = null; return; }
+    land([next]);
+    const wait = queue.current.length > 10 ? 220 : queue.current.length > 4 ? 380 : 550;
+    timer.current = setTimeout(drip, wait);
+  }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const post = useCallback((s, events) => {
     if (!DESK_LIVE) return;
-    const posts = deskPosts(s, events, desk.current);
-    if (posts.length) setFeed((f) => [...posts, ...f]);
-  }, []);
+    const posts = wirePosts(s, events, desk.current);
+    if (!posts.length) return;
+    queue.current.push(...[...posts].reverse()); // display order is newest first
+    // The cycle's ad lands last, on top, like one more post on the Wire
+    // (user, 2026-12-16: part of the wire, not plastered on).
+    const c = posts[0].overall;
+    queue.current.push({ id: `wire-ad-${c}`, ad: c, overall: c });
+    if (!timer.current) timer.current = setTimeout(drip, 300);
+  }, [drip]);
 
   // Start: opening window 1 opens and the user can negotiate right away.
   // The real portal (user, 2026-11-18) skips both opening windows — the
@@ -116,6 +144,9 @@ export default function usePortalSim({ data, team, seed, live = false, frequency
       if (run === endWindow) {
         events.push({ kind: "wrap", w: state.window, n: r.summary.commits.length, u: r.summary.unsigned.length, last: r.state.phase === "done" });
       }
+      // The next window opens right away (user, 2026-12-16: "start next
+      // session asap even if wire hasnt updated yet") — the Wire keeps
+      // scrolling in behind it.
       post(r.state, events);
       setState(r.state);
       setRecap(r.summary);
@@ -130,5 +161,5 @@ export default function usePortalSim({ data, team, seed, live = false, frequency
 
   const view = useMemo(() => teamView(state, team), [state, team]);
   const portal = useMemo(() => portalPlayers(state), [state]);
-  return { state, stage: state.phase, phase, recap, error, view, portal, feed, start, offer, retract, retain, unretain, release, assign, staff, lastStaff, repeat, recs, suggestions, passed, pass, boardList, move, rankWas, end, dismissRecap, starred, toggleStar, board, card, openCard, closeCard, clearError: () => setError("") };
+  return { state, stage: state.phase, phase, recap, error, view, portal, feed, cycle, start, offer, retract, retain, unretain, release, assign, staff, lastStaff, repeat, recs, suggestions, passed, pass, boardList, move, rankWas, end, dismissRecap, starred, toggleStar, board, card, openCard, closeCard, clearError: () => setError("") };
 }

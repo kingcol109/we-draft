@@ -24,6 +24,7 @@ export const TUNING = {
     accel: 6.8, // propulsive yd/s² from a standstill, running forward
     accelFalloff: 0.8, // accel shrinks as speed approaches top speed
     brake: 11.5, // yd/s² a player can shed by planting
+    pedalPlant: 1.35, // × brake out of a backpedal toward the way his chest faces (DB film: pedal → drive ~0.38 s)
     lateralAccel: 10.5, // yd/s² of sideways (centripetal) force — turning radius at speed
 
     // Change of direction: the speed a player can carry through a turn of
@@ -141,7 +142,7 @@ export const TUNING = {
   // Zone-read mesh (read plays only): the back gets to the mesh point `arrive` s after the
   // snap, then the QB rides the ball in his belly for `ride` s — the window
   // to read the end and pull — before it's a give.
-  mesh: { arrive: 0.72, ride: 0.45 },
+  mesh: { arrive: 0.72, ride: 0.45, rideSpeed: 1.9 }, // rideSpeed: yd/s through the ride (steady, never stalls)
 };
 
 // ── Role priorities. These are what make an OL keep blocking while a pass

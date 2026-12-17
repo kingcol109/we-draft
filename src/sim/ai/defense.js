@@ -22,7 +22,7 @@ import { angDiff, angleTo, clamp, fmt, lerp, pct } from "../math.js";
 import { interceptMover } from "../systems/kinematics.js";
 import { decide, hold } from "./intent.js";
 import { ballOption, believedRunner, pursuitOption } from "./common.js";
-import { zoneOptions, manOptions } from "./coverage.js";
+import { zoneOptions, manOptions, zoneEmpty } from "./coverage.js";
 import { headToward } from "./routes.js";
 
 export function thinkDefender(p, world) {
@@ -83,7 +83,17 @@ export function thinkDefender(p, world) {
     const pt = { x: fill.moveTo.x, y: LOS + 0.6 };
     opts.push({ ...fill, moveTo: pt, debug: { kind: "fit", point: pt }, score: 2.4, speed: physOf(p).top, label: "Run! Fill the force — set the edge" });
   }
-  else if (cover.type === "zone") opts.push(...zoneOptions(p, world));
+  else if (cover.type === "zone") {
+    opts.push(...zoneOptions(p, world));
+    // (user 2026-12-16: "linebackers in zone with no one should go after the quarterback") — pass shown, the QB
+    // still has it, he's had time to see his zone (ZONE_DOG.after s) and nobody's in it or coming: add to the rush
+    const qbHas = world.carrier() && world.carrier().id === "QB" && world.ball.state !== "air";
+    if (p.role === "LB" && cover.def && cover.def.kind === "under" && qbHas && world.sinceSnap > ZONE_DOG.after && passShown(p, world) && (p.zoneDog || zoneEmpty(p, ZONE_DOG.slack, ZONE_DOG.ahead))) {
+      p.zoneDog = true;
+      const r = rushOption(p, world);
+      opts.push({ ...r, key: "zoneDog", label: "Zone's empty — go get the QB", reason: r.reason, score: ZONE_DOG.score });
+    }
+  }
   else if (cover.type === "man") opts.push(...manOrDog(p, world));
 
   const chosen = decide(p, world, opts);
@@ -430,7 +440,10 @@ function manOrDog(p, world) {
 // blockers fire out at him, pass protectors set back. Retreating linemen
 // (his belief swings to pass), the QB winding up, or a ball in the air —
 // that's pass. Anything else he plays as run. ──
-const FORCE_SAFETY_COMMIT = 0.52; // run belief a force safety needs to come up (deep DBs need ~0.72)
+const FORCE_SAFETY_COMMIT = 0.52;
+// a zone linebacker with nobody to cover: after this long, nobody within slack yd of his zone now or ahead s from now
+// → he rushes (and stays on it); score over an empty zone's sit, under a threat in it
+const ZONE_DOG = { after: 1.6, slack: 4, ahead: 0.8, score: 1.9 }; // run belief a force safety needs to come up (deep DBs need ~0.72)
 
 function passShown(p, world) {
   if (world.ball.state === "air" || world.throwCharging) return true;

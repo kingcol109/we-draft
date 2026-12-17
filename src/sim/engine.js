@@ -24,7 +24,7 @@ import { freshBallKnowledge } from "./player.js";
 import { updatePerception, visibility } from "./systems/perception.js";
 import { updateBelief } from "./systems/belief.js";
 import { integrate, steer } from "./systems/movement.js";
-import { createBall, solveThrow, stepBall, predictPath, catchWindow, acrossBody } from "./systems/ball.js";
+import { createBall, solveThrow, stepBall, predictPath, catchWindow, acrossBody, arrivalHeight } from "./systems/ball.js";
 import { throwFeedback, pressureOn } from "./throwFeedback.js";
 import { updateEngagements, constrainEngaged, resolveCollisions } from "./systems/blocking.js";
 import { resolveCatch } from "./systems/catching.js";
@@ -95,6 +95,7 @@ export class SimEngine {
     this.rng = mulberry32(this.seed);
     // Where the ball is (a drive moves it; the lab plays from midfield).
     setLOS(this.config.ballOn ?? 60);
+    this.los = LOS; // (LOS is one module-wide value: another engine — a play card, a demo rep — can move it; step() puts ours back)
     this.lineToGain = this.config.lineToGain ?? LOS + 10;
     this.finished = false;
     this.offense = buildOffense(this.config.formation, this.config.play);
@@ -418,10 +419,23 @@ export class SimEngine {
 
   // Where the inside zone back takes the ball: across the QB's face, on the
   // line-of-scrimmage side of him.
+  // (Fixed off his alignment, so his own mesh step doesn't move it.) Half a
+  // yard in front of him and a touch backside: the ball goes into the back's
+  // belly from the side as he crosses — the QB's arms never reach through
+  // him — and the ride carries him across the QB's front (ai/offense.js).
   meshPoint() {
     const qb = this.byId.QB;
+    const h = qb.home || qb;
     const ps = this.zone ? this.zone.ps : this.fakeSide || 1;
-    return { x: qb.x + 0.3 * ps, y: qb.y + 0.9 };
+    return { x: h.x - 0.1 * ps, y: h.y + 0.5 };
+  }
+
+  // The back's first gap — where his eyes are through the mesh: inside zone,
+  // the play-side A gap; outside zone, the tight end's outside leg.
+  firstGap() {
+    const ps = this.zone ? this.zone.ps : this.fakeSide || 1;
+    const wide = this.zone && this.zone.scheme === "outside";
+    return { x: CX + (wide ? TECH[7] : GAPS["A-R"]) * ps, y: LOS };
   }
 
   // When the ball is given on a zone run: after the back reaches the mesh,
@@ -528,19 +542,20 @@ export class SimEngine {
     return this.throwCharging ? (nowMs - this.chargeStart) / 1000 : 0;
   }
 
-  releaseThrow(nowMs) {
+  // spot: thrown to the spot itself (the 3D aim) — it lands there unless a receiver will be there to catch it
+  releaseThrow(nowMs, spot = false) {
     if (!this.throwCharging) return;
-    this.releaseHold(this.chargeSeconds(nowMs));
+    this.releaseHold(this.chargeSeconds(nowMs), spot);
   }
 
   // The release, by how long it was held (what a replay plays back — the
   // wall clock isn't part of the sim).
-  releaseHold(hold) {
-    return this.external("release", [hold], () => {
+  releaseHold(hold, spot = false) {
+    return this.external("release", spot ? [hold, true] : [hold], () => {
       if (!this.throwCharging) return;
       this.throwCharging = false;
       if (!this.canThrow()) return;
-      this.throwBall(hold, this.input.mouse.x, this.input.mouse.y);
+      this.throwBall(hold, this.input.mouse.x, this.input.mouse.y, spot);
     });
   }
 
@@ -564,11 +579,14 @@ export class SimEngine {
     return finishRecording(this.rec);
   }
 
-  throwBall(hold, tx, ty) {
-    return this.external("throwBall", [hold, tx, ty], () => this._throwBall(hold, tx, ty));
+  throwBall(hold, tx, ty, spot = false) {
+    return this.external("throwBall", spot ? [hold, tx, ty, true] : [hold, tx, ty], () => this._throwBall(hold, tx, ty, spot));
   }
-  _throwBall(hold, tx, ty) {
+  _throwBall(hold, tx, ty, spot = false) {
     const qb = this.byId.QB;
+    // to a spot: chest height if a receiver will be there, else down on the grass there (decided on the aim, before
+    // any spray)
+    const arriveZ = spot ? arrivalHeight(qb, tx, ty, hold, this.players) : TUNING.ball.catchHeight;
     // A rated QB doesn't put it exactly where you aimed: placement error by
     // distance (short / intermediate / deep accuracy), worse on the move
     // unless he throws well on the run.
@@ -592,7 +610,7 @@ export class SimEngine {
       tx += g() * sd;
       ty += g() * sd;
     }
-    const s = solveThrow(qb, tx, ty, hold);
+    const s = solveThrow(qb, tx, ty, hold, arriveZ);
     const b = this.ball;
     b.x = qb.x + Math.cos(qb.facing) * 0.3;
     b.y = qb.y + Math.sin(qb.facing) * 0.3;
@@ -697,6 +715,7 @@ export class SimEngine {
   // Each player's acceleration over the whole step (legs, contact,
   // collisions, a jump cut) — p.ax / p.ay, for renderers (lean, plant).
   step(dt = TUNING.dt) {
+    if (this.los != null && LOS !== this.los) setLOS(this.los);
     if (this.rec) noteStep(this, this.rec, dt);
     const v0 = this.players.map((p) => [p.vx, p.vy]);
     const was = this.inside;
@@ -768,7 +787,7 @@ export class SimEngine {
     // Heads face with the chest unless a decision turns them this step.
     this.autopilotStep();
     const ctrl = this.controlledId();
-    for (const p of this.players) p.gaze = null;
+    for (const p of this.players) { p.gaze = null; p.hipAim = null; }
     for (const p of this.players) {
       if (p.id === ctrl) {
         if (p.id === "QB" && this.faking()) thinkOffense(p, this); // the fake, then he's yours

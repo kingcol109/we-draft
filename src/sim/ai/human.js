@@ -108,6 +108,16 @@ export function startBurst(p, world) {
 
 const RAC_TAKEOVER_PX = 40; // mouse travel (screen px) after a catch that hands you the runner
 
+// His eyes with the ball (user 2026-12-16: "he should look to his gap or where the user is pointing"): on the
+// spot you're pointing at; still behind the line with the mouse on him or behind him, on his gap.
+function carrierEyes(p, world, input) {
+  const m = input.mouse;
+  const ahead = m && m.y - p.y > 0.5 && Math.hypot(m.x - p.x, m.y - p.y) > 0.6;
+  const gap = !ahead && p.y < LOS && world.firstGap ? world.firstGap() : null;
+  const at = ahead ? m : gap;
+  p.gaze = at ? Math.atan2(at.y - p.y, at.x - p.x) : null;
+}
+
 export function carrierControl(p, world, input) {
   const ph = physOf(p);
   p.bursting = false;
@@ -117,6 +127,7 @@ export function carrierControl(p, world, input) {
   if (p.burst && world.t >= p.burst.from && world.t < p.burst.until && !landing && !(p.cut && world.t < p.cut.until)) {
     const lane = bestLane(p, world, Math.PI / 2, 20);
     p.desired = { dir: lane.dir, speed: ph.top, face: null };
+    p.gaze = lane.dir; // eyes on the crease he's hitting
     p.bursting = true;
     p.intent = { key: "human", label: "Burst downhill", reason: lane.bend ? `hitting the crease ${lane.bend}° off straight` : "straight downhill", since: 0 };
     return;
@@ -179,6 +190,7 @@ export function carrierControl(p, world, input) {
     since: 0,
   };
   p.debug.intentPoint = { x: input.mouse.x, y: input.mouse.y };
+  if (!landing) carrierEyes(p, world, input);
 }
 
 function qbRunAuto(p, world, input) {

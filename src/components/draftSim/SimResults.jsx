@@ -29,9 +29,10 @@ import ShareSheet, { ShareIcon, ShareImagePreview, ShareToggle, shareActions } f
 import { Avatar, Verified } from "./SimFeed";
 import { saveSim, postSim, setPostVisibility, RECENT_PATH } from "../../utils/draftSim/publicSims";
 import { VisibilityPicker } from "./SavedSims";
-import { SimSnapshot } from "./SimProfile";
-import { EndBadges, SignUpPanel } from "./SimBadges";
-import PortalSimAd from "../portalSim/PortalSimAd";
+import { SimProfileTile } from "./SimProfile";
+import AdSlot from "../../ads/AdSlot";
+import { useAdsState } from "../../ads/adRuntime";
+import { SignUpPanel, TileBadges } from "./SimBadges";
 import MockExport from "./MockExport";
 import { PlayerName } from "./FitName";
 import { ProspectCardProvider, PlayerLink } from "./ProspectCard";
@@ -73,6 +74,7 @@ export default function SimResults(props) {
 
 function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = false, counted = false, onUndo, badges = [], badgeTotal = 0, onCarry, carryYear, carrying = false, head = true, udfa = null, onUdfa }) {
   const { user, login, signup } = useAuth();
+  const ads = useAdsState();
   const brand = (t) => data.branding[t] || {};
   const userHauls = useMemo(() => sim.userTeams.map((t) => teamHaul(sim, t)), [sim]);
   // Isaac's line per team, picked once (it draws on the desk's rng).
@@ -85,11 +87,15 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
   const quiet = redraft || dynasty;
   const title = dynasty ? `${data.year} DYNASTY DRAFT` : redraft ? `${data.year} RE-DRAFT` : `${data.year} NFL ${mock ? "MOCK DRAFT" : "DRAFT SIM"}`;
 
-  const carry = (onUdfa || (onCarry && carryYear)) ? (
-    <>
-      {onUdfa && <UdfaPanel onUdfa={onUdfa} isMobile={isMobile} />}
-      {onCarry && carryYear && <CarryPanel year={carryYear} onCarry={onCarry} busy={carrying} isMobile={isMobile} />}
-    </>
+  // What's next, as tiles side by side (user, 2026-12-16): the UDFA Frenzy,
+  // the carry-over, and (signed in, Draft Sim) their Sim Profile.
+  const tiles = [
+    onUdfa && <UdfaPanel key="udfa" onUdfa={onUdfa} isMobile={isMobile} />,
+    onCarry && carryYear && <CarryPanel key="carry" year={carryYear} onCarry={onCarry} busy={carrying} isMobile={isMobile} />,
+    !mock && !dynasty && user && <SimProfileTile key="profile" branding={data.branding} year={data.year} counted={counted}><TileBadges badges={badges} max={isMobile ? 4 : 5} /></SimProfileTile>,
+  ].filter(Boolean);
+  const carry = tiles.length ? (
+    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : `repeat(${tiles.length}, minmax(0, 1fr))`, gap: 12, marginBottom: 12 }}>{tiles}</div>
   ) : null;
   // Posted to User Drafts: one team of theirs, a regular run (not a re-draft
   // or dynasty draft), its own results (not a tab of DoubleResults).
@@ -146,7 +152,8 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
       </div>}
       {carry}
 
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) 400px", gap: 12, alignItems: "start", marginBottom: 12 }}>
+      {/* Signed in, the right column is only the ad now — no ads, no column. */}
+      <div style={{ display: "grid", gridTemplateColumns: isMobile || (user && !dynasty && !(ads.live || ads.preview)) ? "1fr" : "minmax(0, 1fr) 400px", gap: 12, alignItems: "start", marginBottom: 12 }}>
         <div style={{ display: "grid", gap: 12, minWidth: 0 }}>
           {userHauls.map((h, i) => <ReportCard key={h.team} h={h} b={brand(h.team)} take={takes[h.team]} isMobile={isMobile}
             action={i === 0 && !dynasty && <SimShare sim={sim} data={data} hauls={userHauls} isMobile={isMobile} />} />)}
@@ -157,17 +164,14 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
         {/* The user's Sim Profile beside their report card; every team's grade at the bottom. */}
         {dynasty ? (
           <FullDraft sim={sim} data={data} isMobile={isMobile} cols={1} />
-        ) : user ? (
+        ) : user ? ((ads.live || ads.preview) &&
           <div style={{ display: "grid", gap: 12, minWidth: 0 }}>
-            <SimSnapshot branding={data.branding} names={teamNamer(data.branding).teamName} year={data.year} counted={counted} />
-            <EndBadges badges={badges} max={isMobile ? 3 : 4} />
-            {/* The Transfer Portal Sim, under the badges. */}
-            <PortalSimAd />
+            {/* An ad where the Sim Profile was — it's a tile up top now (user, 2026-12-16). */}
+            <AdSlot name="sim-results" size={isMobile ? "rect" : "sidebar"} />
           </div>
         ) : (
           <div style={{ display: "grid", gap: 12, minWidth: 0, alignContent: "start" }}>
             <SignUpPanel badges={badges} total={badgeTotal} login={login} signup={signup} />
-            <PortalSimAd />
           </div>
         )}
       </div>
@@ -620,40 +624,39 @@ function SimShare({ sim, data, hauls, isMobile, size = "card" }) {
 
 const roundsOf = (sim) => Math.max(1, ...sim.picks.map((p) => p.round));
 
-// A 7-round Draft Sim finished without the UDFA Frenzy: run it now.
-const UDFA_HUE = "#3fb950";
-function UdfaPanel({ onUdfa, isMobile }) {
+// The finished-draft tiles (user, 2026-12-16): graphics, not paragraphs —
+// a big figure, a short title, one line, the button.
+function ActionTile({ hue, kicker, figure, figureNote, title, line, button, onClick, disabled = false }) {
   return (
-    <div style={{ ...PANEL, border: `1px solid ${UDFA_HUE}`, display: "flex", alignItems: "center", gap: 14, flexWrap: isMobile ? "wrap" : "nowrap", padding: isMobile ? 12 : "14px 18px", marginBottom: 12 }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ color: UDFA_HUE, fontSize: 11, fontWeight: 900, letterSpacing: "0.16em" }}>THE DRAFT&apos;S OVER — THE SIGNING ISN&apos;T</div>
-        <div style={{ color: "#fff", fontSize: isMobile ? 18 : 22, fontWeight: 900, lineHeight: 1.1 }}>ADD THE UDFA FRENZY</div>
-        <div style={{ color: "#9fb0c8", fontSize: 12, fontFamily: BODY, lineHeight: 1.5, marginTop: 4 }}>
-          3:00 of live bidding on everyone this draft left on the board, $1M a team. Your draft stays as it is — the signings are added to it.
-        </div>
+    <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, border: `1px solid ${hue}`, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 10,
+      background: `radial-gradient(360px 200px at 100% 0%, ${hue}33, transparent 70%), #0e1626` }}>
+      <div style={{ color: hue, fontSize: 11, fontWeight: 900, letterSpacing: "0.16em" }}>{kicker}</div>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 10 }}>
+        <div style={{ fontSize: 64, fontWeight: 900, lineHeight: 0.85, color: hue }}>{figure}</div>
+        {figureNote && <div style={{ color: "#9fb0c8", fontSize: 10, fontWeight: 900, letterSpacing: "0.14em", paddingBottom: 4 }}>{figureNote}</div>}
       </div>
-      <button onClick={onUdfa} style={{ ...btn, padding: "12px 18px", fontSize: 13, background: UDFA_HUE, color: "#fff", flexBasis: isMobile ? "100%" : "auto" }}>
-        START THE FRENZY →
-      </button>
+      <div style={{ color: "#fff", fontSize: 22, fontWeight: 900, lineHeight: 1.05 }}>{title}</div>
+      <div style={{ color: "#9fb0c8", fontSize: 13, fontFamily: BODY, lineHeight: 1.4 }}>{line}</div>
+      <button onClick={onClick} disabled={disabled} style={{ ...btn, marginTop: "auto", alignSelf: "flex-start", padding: "11px 18px", fontSize: 13, background: hue, color: "#fff", opacity: disabled ? 0.7 : 1 }}>{button}</button>
     </div>
   );
 }
 
-// Under a finished class's results: draft the next class on top of it.
-function CarryPanel({ year, onCarry, busy, isMobile }) {
+// A 7-round Draft Sim finished without the UDFA Frenzy: run it now.
+const UDFA_HUE = "#3fb950";
+function UdfaPanel({ onUdfa }) {
   return (
-    <div style={{ ...PANEL, border: `1px solid ${GOLD}`, display: "flex", alignItems: "center", gap: 14, flexWrap: isMobile ? "wrap" : "nowrap", padding: isMobile ? 12 : "14px 18px", marginBottom: 12 }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ color: GOLD, fontSize: 11, fontWeight: 900, letterSpacing: "0.16em" }}>KEEP IT GOING</div>
-        <div style={{ color: "#fff", fontSize: isMobile ? 18 : 22, fontWeight: 900, lineHeight: 1.1 }}>CARRY THIS DRAFT OVER TO {year}</div>
-        <div style={{ color: "#9fb0c8", fontSize: 12, fontFamily: BODY, lineHeight: 1.5, marginTop: 4 }}>
-          Every team keeps the players it just drafted and the {year} picks it traded for, with its needs updated a year on. Same teams and settings; the {year} order is shuffled within tiers (picks 1–10, 11–20, 21–32). Then see both drafts&apos; results.
-        </div>
-      </div>
-      <button onClick={onCarry} disabled={busy} style={{ ...btn, padding: "12px 18px", fontSize: 13, background: GOLD, color: "#fff", flexBasis: isMobile ? "100%" : "auto", opacity: busy ? 0.7 : 1 }}>
-        {busy ? `LOADING ${year}…` : `DRAFT ${year} →`}
-      </button>
-    </div>
+    <ActionTile hue={UDFA_HUE} kicker="THE SIGNING ISN'T OVER" figure="$1M" figureNote="PER TEAM"
+      title="UDFA FRENZY" line="3:00 of live bidding on everyone left on the board." button="START THE FRENZY →" onClick={onUdfa} />
+  );
+}
+
+// Under a finished class's results: draft the next class on top of it.
+function CarryPanel({ year, onCarry, busy }) {
+  return (
+    <ActionTile hue={GOLD} kicker="KEEP IT GOING" figure={year} title="CARRY IT OVER"
+      line="Same teams and settings. Every team keeps its picks; needs move a year on."
+      button={busy ? `LOADING ${year}…` : `DRAFT ${year} →`} onClick={onCarry} disabled={busy} />
   );
 }
 

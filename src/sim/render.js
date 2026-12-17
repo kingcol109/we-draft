@@ -907,7 +907,7 @@ function drawResult(ctx, cam, f) {
 
 // ── Play art (hold Z pre-snap): the offense's assignments, drawn from the
 // same route landmarks and blocking call the players will execute. ──
-const ART = { route: "#fde047", block: "#f8fafc", climb: "#93c5fd", track: "#86efac", read: "#f472b6" };
+export const ART = { route: "#fde047", block: "#f8fafc", climb: "#93c5fd", track: "#86efac", read: "#f472b6" };
 
 function artLine(ctx, pts, color, { dash = null, arrow = true, bar = false } = {}) {
   ctx.strokeStyle = color;
@@ -982,7 +982,7 @@ function routePath(p, name, qb, fakeSide = 1) {
   return pts;
 }
 
-function drawPlayArt(ctx, engine) {
+export function drawPlayArt(ctx, engine) {
   const qb = engine.byId.QB;
   const by = engine.byId;
   // Every route on the play — receivers, a screen back, an RPO's bubble.
@@ -1168,7 +1168,7 @@ function drawArtLegend(ctx, cam, engine) {
 
 // ── Defensive play art (hold X pre-snap): every defender's responsibility
 // from his call — rush lanes, zone drops (and the zone), man assignments. ──
-const DEF_ART = { rush: "#f87171", under: "#38bdf8", over: "#c084fc", man: "#fbbf24" };
+export const DEF_ART = { rush: "#f87171", under: "#38bdf8", over: "#c084fc", man: "#fbbf24" };
 
 function defJob(d) {
   const c = d.assignment.cover;
@@ -1177,7 +1177,7 @@ function defJob(d) {
   return c.def ? c.def.name : "zone";
 }
 
-function drawDefenseArt(ctx, engine) {
+export function drawDefenseArt(ctx, engine) {
   // Zone areas first, underneath everything.
   for (const d of engine.defense) {
     const c = d.assignment.cover;

@@ -286,6 +286,8 @@ export function pursuitOption(p, world, runner, { key = "run", label, shadeX = 0
   const ip = interceptMover(p, tgt, 0);
   const lost = m.vis < 0.15;
   p.shedToward = runner.id;
+  // (for the 3D body: which of the carrier's hips he's attacking — his leverage side, + = sim +x)
+  p.hipAim = shadeX ? Math.sign(shadeX) : 0;
   return {
     key,
     urgent: true,

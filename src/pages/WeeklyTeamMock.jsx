@@ -333,6 +333,7 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR }) {
     );
   })();
   const shownRounds = [...new Set([...rounds, ...placed.map((t) => t.round)])].sort((a, b) => a - b);
+  const midAdAt = (() => { const i = shownRounds.filter((r) => r <= 3).length - 1; return i >= 0 && i < shownRounds.length - 1 ? i : -1; })();
   const roundItems = (r) => [
     ...picks.filter((p) => p.round === r).map((p) => ({ n: p.overall, pick: p })),
     ...placed.filter((t) => t.round === r).map((t) => ({ n: t.at - 0.5, card: t.card })),
@@ -436,6 +437,10 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR }) {
                 {/* Phones: the NFL Homage ad (this team's first) after round 3 —
                     after the last round when the team has fewer listed. */}
                 {ri === Math.min(PHONE_AD_ROUND, shownRounds.length) - 1 && <div style={{ marginTop: 16 }}><PhoneAd isMobile={isMobile} preferTeam={team} /></div>}
+                {/* The network's mid-page unit (user, 2026-12-16): after round 3 —
+                    the team's last listed round up to 3 — when more rounds follow
+                    (else the end unit is right there). Phones and desktop. */}
+                {homageRetired() && ri === midAdAt && <AdSlot name="teammock-mid" style={{ marginTop: 18 }} />}
               </Fragment>
             ))}
             {/* The network's unit, once, after the last pick (user, 2026-12-15). */}

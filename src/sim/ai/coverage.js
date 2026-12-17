@@ -112,6 +112,20 @@ function passedOff(p, world, r) {
   return false;
 }
 
+// Is anybody in (or about to be in) this zone? (eligibles he remembers, projected `ahead` s, within `slack` yd of the
+// zone's box) — a linebacker with an empty zone goes after the QB (defense.js)
+export function zoneEmpty(p, slack = 4, ahead = 0.8) {
+  const z = p.assignment.cover.def;
+  if (!z || !z.box) return false;
+  const mem = p.perception.memory;
+  for (const id of ELIGIBLES) {
+    const m = mem[id];
+    if (!m || m.conf < 0.15 || m.engaged) continue;
+    for (const h of [0, ahead]) if (boxDist(m.x + m.vx * h, depthOf(m.y + m.vy * h), z.box) < slack) return false;
+  }
+  return true;
+}
+
 export function zoneOptions(p, world) {
   const z = p.assignment.cover.def;
   const mem = p.perception.memory;

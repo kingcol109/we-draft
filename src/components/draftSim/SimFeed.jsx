@@ -202,15 +202,19 @@ function UserPickShot({ card, brand, year }) {
 // Sim passes its own; "mine" = posts flagged userInvolved).
 // The Desk's ad: its own neutral card (no team colors, logos or names on
 // or around it — user, 2026-12-15, unlicensed team marks), labeled.
-function DeskAd({ overall }) {
-  return <AdSlot name="sim-desk" index={overall - 1} style={{ padding: "12px 14px", borderBottom: "1px solid #18233a", boxSizing: "border-box" }} />;
+function DeskAd({ overall, name = "sim-desk" }) {
+  return <AdSlot name={name} index={overall - 1} style={{ padding: "12px 14px", borderBottom: "1px solid #18233a", boxSizing: "border-box" }} />;
 }
 
 // deskAd: { onClock: overall | null, done: [overall…] } — the ad team's
 // picks (SimBroadcast deskAdOf); none on other feeds (Portal Sim).
-export default function SimFeed({ feed, height, isMobile, branding = {}, filters = FILTERS, cardPick = null, deskAd = null }) {
+// title / lineup / adName: the Portal Sim's Wire (user, 2026-12-16) — its
+// own name, no analyst lineup, its own ad slot name.
+export default function SimFeed({ feed, height, isMobile, branding = {}, filters = FILTERS, cardPick = null, deskAd = null, title = "THE DESK", lineup = true, adName = "sim-desk", className }) {
   const [filter, setFilter] = useState("all");
-  const shown = feed.filter((p) => filter === "all" || (filter === "mine" ? p.userInvolved : p.kind === "trade"));
+  // An item with `ad` (the Portal Wire's, user 2026-12-16) is an ad that
+  // arrived in the feed like a post — shown under every filter, never moved.
+  const shown = feed.filter((p) => p.ad != null || filter === "all" || (filter === "mine" ? p.userInvolved : p.kind === "trade"));
 
   // One ad per pick of the user's ad team (deskAd, from SimBroadcast): while
   // that team is on the clock it's the top of the feed; once the pick's
@@ -282,18 +286,18 @@ export default function SimFeed({ feed, height, isMobile, branding = {}, filters
   // Mobile: it sits under the console's own "The Desk" tab, so just the
   // posts — no title, lineup or filters, and no frame of its own.
   return (
-    <div style={{ display: "flex", flexDirection: "column", height, minHeight: 0, background: "#0e1626", ...(isMobile ? {} : { borderRadius: 16, border: "1px solid #1f2b42" }), overflow: "hidden" }}>
+    <div className={className} style={{ display: "flex", flexDirection: "column", height, minHeight: 0, background: "#0e1626", ...(isMobile ? {} : { borderRadius: 16, border: "1px solid #1f2b42" }), overflow: "hidden" }}>
       {!isMobile && <div style={{ padding: "12px 14px 10px", borderBottom: "1px solid #1f2b42" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
           <span className="wd-sim-live-dot" />
-          <span style={{ color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: "0.12em" }}>THE DESK</span>
-          <span style={{ marginLeft: "auto", display: "flex" }}>
+          <span style={{ color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: "0.12em" }}>{title}</span>
+          {lineup && <span style={{ marginLeft: "auto", display: "flex" }}>
             {ANALYSTS.map((a, i) => (
               <span key={a.id} title={a.enabled ? `${a.name} — ${a.role}` : `${a.name} — coming soon`} style={{ marginLeft: i ? -8 : 0, opacity: a.enabled ? 1 : 0.35, filter: a.enabled ? "none" : "grayscale(1)" }}>
                 <Avatar analyst={a} size={24} />
               </span>
             ))}
-          </span>
+          </span>}
         </div>
         <div style={{ display: "flex", gap: 6 }}>
           {filters.map(([k, label]) => (
@@ -309,7 +313,9 @@ export default function SimFeed({ feed, height, isMobile, branding = {}, filters
         {shown.length === 0 && (
           <div style={{ padding: 24, textAlign: "center", color: "#6f7f99", fontSize: 13, fontFamily: "Arial, sans-serif" }}>Nothing here yet.</div>
         )}
-        {flat.map((it) => (it.ad != null ? <DeskAd key={`ad-${it.ad}`} overall={it.ad} /> : renderPost(it.p)))}
+        {flat.map((it) => (it.ad != null ? <DeskAd key={`ad-${it.ad}`} overall={it.ad} name={adName} />
+          : it.p.ad != null ? <div key={it.p.id} className="wd-sim-post"><DeskAd overall={it.p.ad} name={adName} /></div>
+            : renderPost(it.p)))}
       </div>
     </div>
   );

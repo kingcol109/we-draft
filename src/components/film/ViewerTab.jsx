@@ -36,7 +36,7 @@ import FilmPlayer from "./FilmPlayer";
 import ScrubRow, { useFastMotion } from "./Scrub";
 import { loadBox, usePlayerData } from "./FilmPlayerCard";
 import { useSchools } from "../DraftArchiveList";
-import { cutPlay, deletePlay, LABEL_COLORS, LABELS, person, playsForGame, playsForPlayer, tagPlayer, untagPlayer } from "../../utils/film/data";
+import { cutPlay, deletePlay, LABEL_COLORS, LABELS, person, playsForGame, playsForPlayer, sidesInGame, tagPlayer, untagPlayer } from "../../utils/film/data";
 import { filmName } from "../../utils/film/schedule";
 import { seasonOf } from "../../utils/film/library";
 import { hostDraw, putPlay, putState, watchCmds } from "../../utils/film/remote";
@@ -138,7 +138,6 @@ const markOf = (tg) => (tg?.spot ? { ...tg.spot, kind: tg.spot.kind || (tg.legac
 const sidesOf = (g) => (g?.home && g?.away ? [g.away, g.home] : [g?.offense, g?.defense].filter(Boolean));
 // The other team in a player's game (the remote's play list shows its logo).
 const teamKey = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
-const oppOf = (g, team) => { const s = sidesOf(g); const t = teamKey(team); return t && s.some((x) => teamKey(x) === t) ? s.find((x) => teamKey(x) !== t) || "" : ""; };
 
 // The Google fonts the frames use, once.
 function useFrameFonts() {
@@ -1294,7 +1293,7 @@ export default function ViewerTab({ games, fileFor, gate, ready, filmPool }) {
       focus: (game.focus || []).map((p) => ({ key: p.key, name: p.name || "", pos: p.pos || "", team: p.team || "", wd: p.wd || null, cfbd: p.cfbd || null, jersey: p.jersey ?? null })) } : null,
     cut: game ? { inPt: cutIn, hot: hot ? { id: hot.id, in: hot.in, out: hot.out, ids: hot.playerIds } : null } : null,
     loading: !!(who || game) && plays === null,
-    list: list.slice(0, 400).map((p) => ({ id: p.id, g: gameById[p.gameId] ? filmName(gameById[p.gameId]) : p.gameId, o: oppOf(gameById[p.gameId], who?.team), y: seasonFor(gameById[p.gameId]), l: labelOf(p), w: !!tagOf(p).wash?.keys?.length, t: Math.round(p.in) })),
+    list: list.slice(0, 400).map((p) => ({ id: p.id, g: gameById[p.gameId] ? filmName(gameById[p.gameId]) : p.gameId, o: sidesInGame(gameById[p.gameId], who, tagOf(p)).opp, y: seasonFor(gameById[p.gameId]), l: labelOf(p), w: !!tagOf(p).wash?.keys?.length, t: Math.round(p.in) })),
     curId: cur?.id || null, idx, count: list.length,
     washed, marks, layout, labelF, side, center, cam,
     display, dGame: dGame || null, dWeek: pastWeek || null,

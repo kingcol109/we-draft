@@ -39,6 +39,7 @@ import { currentDraftClass, classTag, firstClassFor } from "../utils/eligibility
 import { enterPortal, withdrawPortal, resolvePortal, applyMove } from "../utils/portalMoves";
 import AdminGo, { useAdminMobile } from "../components/AdminGo";
 import AdminTalkReports from "../components/AdminTalkReports";
+import AdminUniverseTeams from "../components/AdminUniverseTeams";
 import AdminSubPositions from "../components/AdminSubPositions";
 import AdminProspectRoles from "../components/AdminProspectRoles";
 import AdminStreamManager from "../components/AdminStreamManager";
@@ -13067,9 +13068,13 @@ const BRANDING_TABS = [
 // writes the same `highSchools` collection RecruitsSection/PlayerDataSection/
 // HistoricalSection already lazily seed with {Name, State} — this is just
 // the place to fill in the rest (City, Mascot, logos) or add one by hand.
+// WFL / WCAA: the Football Sim's fictional universe — one team for every NFL team / FBS school, starting from the
+// real team's colors (AdminUniverseTeams.jsx, config/universeWfl + config/universeWcaa).
 const BRANDING_LEAGUE_TABS = [
   ...Object.entries(LEAGUE_CONFIG).map(([key, cfg]) => ({ key, label: cfg.label })),
   { key: "highschool", label: "High School" },
+  { key: "wfl", label: "WFL" },
+  { key: "wcaa", label: "WCAA" },
 ];
 
 function BrandingSection() {
@@ -13116,7 +13121,9 @@ function BrandingSection() {
           </div>
           {/* key={league} forces a clean remount on toggle rather than trying to
               reuse fetch/selection state across different collections. */}
-          {league === "highschool" ? (
+          {league === "wfl" || league === "wcaa" ? (
+            <AdminUniverseTeams key={league} league={league} />
+          ) : league === "highschool" ? (
             <HighSchoolBrandingPane key="highschool" />
           ) : (
             <TeamBrandingPane key={league} league={league} />
