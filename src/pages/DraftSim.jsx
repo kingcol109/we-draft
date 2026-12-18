@@ -38,7 +38,7 @@ import LoadingSpinner from "../components/LoadingSpinner";
 import { useMobileStuckPageWatchdog } from "../hooks/useMobileStuckPageWatchdog";
 import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../utils/coachHistory";
 import { loadSimSetup, loadSimData, loadExpandedBoard, loadMyGrades, SIM_YEAR, SIM_YEARS, REDRAFT_YEARS, WEDRAFT_BOARD_YEARS, isRedraft, classRounds, teamNamer, udfaYear } from "../utils/draftSim/data";
-import { applyBoardOrder, applyMyGrades, teamHaul, shuffleOrder, relabelOrder, orderTeams, randomTeamMap, swapTeams, CPU_TRADES, VARIANCE, DEFAULT_VARIANCE } from "../utils/draftSim/engine";
+import { applyBoardOrder, applyMyGrades, teamHaul, shuffleOrder, relabelOrder, orderTeams, randomTeamMap, swapTeams, CPU_TRADES, VARIANCE, DEFAULT_VARIANCE, FAN_PULL, DEFAULT_FAN_PULL } from "../utils/draftSim/engine";
 import { useAuth } from "../context/AuthContext";
 import { countSim, countTeams, countUserPick, flushPicks } from "../utils/draftSim/stats";
 import { recordSimProfile, extendStreak, extendGuestStreak, onDefaults, PROFILE_PATH } from "../utils/draftSim/simProfile";
@@ -63,7 +63,6 @@ import useSimBadges from "../components/draftSim/useSimBadges";
 import { BadgeToasts } from "../components/draftSim/SimBadges";
 import { RECENT_PATH, COMMUNITY_PATH } from "../utils/draftSim/publicSims";
 import { anchorHeight } from "../ads/anchorWatch";
-import { homageRetired } from "../ads/adRuntime";
 import MarginAds from "../components/MarginAds";
 import { useFullscreenHandoff, useSiteFullscreen } from "../components/SiteFullscreenButton";
 import { cssRect, viewportCssHeight } from "../utils/pageZoom";
@@ -459,7 +458,7 @@ export function SimFrame({ isMobile, children }) {
 export { Column };
 
 // A run's setup choices, to run it again or take back to Settings.
-const optsOf = (c) => ({ mode: c.mode, orderMode: c.orderMode, orderMap: c.orderMap, cpuTrades: c.cpuTrades, variance: c.variance, expanded: !!c.expanded, double: !!c.double, udfa: !!c.udfa });
+const optsOf = (c) => ({ mode: c.mode, orderMode: c.orderMode, orderMap: c.orderMap, cpuTrades: c.cpuTrades, variance: c.variance, fanPull: c.fanPull, expanded: !!c.expanded, double: !!c.double, udfa: !!c.udfa });
 const rerunOf = (c) => ({ mode: c.mode, teams: c.teams, baseRounds: c.baseRounds, rounds: c.rounds, speed: c.speed, chatter: c.chatter, board: c.board, ...optsOf(c) });
 
 // The ad's team: the one the user's drafting as (the first of several);
@@ -578,7 +577,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
       else popStreak(extendGuestStreak());
     }
   }, [uid, data.year, quiet]);
-  const s = useDraftSim(data, { userTeams: config.teams, rounds, speed: config.speed, chatter: config.chatter, seed: config.seed, cpuTrades: config.cpuTrades, variance: config.variance, quick: mock, onUserPick });
+  const s = useDraftSim(data, { userTeams: config.teams, rounds, speed: config.speed, chatter: config.chatter, seed: config.seed, cpuTrades: config.cpuTrades, variance: config.variance, fanPull: config.fanPull || DEFAULT_FAN_PULL, quick: mock, onUserPick });
   const started = s.phase !== "intro";
   useEffect(() => { if (started && !quiet) { countSim(uid, "sims"); if (config.carry) countSim(uid, "combos"); countTeams(uid, data.year, config.teams); } }, [started]); // eslint-disable-line react-hooks/exhaustive-deps
   const finished = s.phase === "done";
@@ -613,7 +612,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   useEffect(() => {
     if (!finished || !uid || profiled.current) return;
     profiled.current = true;
-    if (counted) recordSimProfile(uid, { year: data.year, hauls: config.teams.map((t) => teamHaul(s.sim, t)) });
+    if (counted) recordSimProfile(uid, { year: data.year, hauls: config.teams.map((t) => teamHaul(s.sim, t)), state: s.sim });
   }, [finished, uid]); // eslint-disable-line react-hooks/exhaustive-deps
   // Badges (components/draftSim/useSimBadges.js): popped up as they're
   // earned, saved at the end. My Board's ranks don't count for the value ones.
@@ -635,7 +634,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // Embedded: the sim's every change to the screen around it.
   useEffect(() => { embed?.onSim?.(s, data); }, [s.sim, s.phase, s.paused]); // eslint-disable-line react-hooks/exhaustive-deps
   const [vlog] = useState(() => createVideoLog({
-    config: { year: data.year, teams: config.teams, rounds, seed: config.seed, speed: config.speed, cpuTrades: config.cpuTrades, variance: config.variance, board: config.board, mode: config.mode || "sim" },
+    config: { year: data.year, teams: config.teams, rounds, seed: config.seed, speed: config.speed, cpuTrades: config.cpuTrades, variance: config.variance, fanPull: config.fanPull || DEFAULT_FAN_PULL, board: config.board, mode: config.mode || "sim" },
     frame: VIDEO_FRAME,
   }));
   // Mobile, mid-draft: one anchored screen pinned to the viewport — the
@@ -835,13 +834,13 @@ function useNavHeight(on) {
 function SetupTabs({ tab, onTab, isMobile, thisDraft = false }) {
   const tabStyle = (on) => ({
     border: "none", borderBottom: `3px solid ${on ? GOLD : "transparent"}`, background: "none", color: on ? "#fff" : "#8b9bb4",
-    padding: "8px 4px", marginRight: isMobile ? 12 : 18, cursor: "pointer", fontFamily: FONT, fontWeight: 900, fontSize: isMobile ? 11 : 13, letterSpacing: isMobile ? "0.05em" : "0.1em", textTransform: "uppercase", whiteSpace: "nowrap", flexShrink: 0,
+    padding: "8px 4px", cursor: "pointer", fontFamily: FONT, fontWeight: 900, fontSize: isMobile ? 11 : 13, letterSpacing: isMobile ? "0.05em" : "0.1em", textTransform: "uppercase", whiteSpace: "nowrap", flexShrink: 0,
   });
   const tabs = [["new", thisDraft ? "This Draft" : "New Draft", thisDraft ? "This Draft" : "New"], ["profile", "Sim Profile", "Profile"], ["community", "Community", "Community"], ["drafts", "User Drafts", "Drafts"]];
   return (
-    // Centered on desktop once network ads run (user, 2026-12-16): the strip
-    // is wider than the page, so left-aligned tabs sat under the margin ad.
-    <div role="tablist" style={{ display: "flex", justifyContent: !isMobile && homageRetired() ? "center" : "flex-start", borderBottom: "1px solid #1f2b42", marginBottom: 14, overflowX: "auto" }}>
+    // Centered on desktop (user, 2026-12-18 — was tied to the ad switch).
+    // Phones keep a left-aligned strip that scrolls sideways.
+    <div role="tablist" style={{ display: "flex", gap: isMobile ? 12 : 18, justifyContent: isMobile ? "flex-start" : "center", borderBottom: "1px solid #1f2b42", marginBottom: 14, overflowX: "auto" }}>
       {tabs.map(([key, label, short]) => (
         <button key={key} role="tab" aria-selected={tab === key} onClick={() => onTab(key)} style={tabStyle(tab === key)}>{isMobile ? short : label}</button>
       ))}
@@ -915,6 +914,8 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
   });
   const [cpuTrades, setCpuTrades] = useState(() => (CPU_TRADES[initialOpts?.cpuTrades] ? initialOpts.cpuTrades : "normal"));
   const [variance, setVariance] = useState(() => (VARIANCE[initialOpts?.variance] ? initialOpts.variance : DEFAULT_VARIANCE));
+  // Fan Influence (user, 2026-12-18): CPU teams lean toward what their fans draft.
+  const [fanPull, setFanPull] = useState(() => (FAN_PULL[initialOpts?.fanPull] ? initialOpts.fanPull : DEFAULT_FAN_PULL));
   // The UDFA Frenzy (components/draftSim/UdfaFrenzy.jsx): live bidding on
   // the undrafted after a full 2027 Draft Sim (not Mock Draft, a re-draft or
   // 2027 + 2028), drafting as at least one team. A Rounds choice, "7 + UDFA",
@@ -941,6 +942,7 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
     orderMode !== "real" && (orderMode === "custom" ? "Custom order" : "Random order"),
     mode === "sim" && cpuTrades !== "normal" && `CPU trades ${CPU_TRADES[cpuTrades].label.toLowerCase()}`,
     variance !== DEFAULT_VARIANCE && `Variance: ${VARIANCE[variance].label}`,
+    !redraft && fanPull !== DEFAULT_FAN_PULL && `Fan Influence: ${FAN_PULL[fanPull].label}`,
     expanded !== EXPANDED_YEARS.includes(year) && (expanded ? "Expanded Board" : "Site Board"),
     board === "mine" && "My Board",
     chatter !== DEFAULT_CHATTER && `Chatter: ${CHATTER.find((c) => c.key === chatter)?.label}`,
@@ -1119,6 +1121,14 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
               </Field>
             </div>
 
+            {!redraft && (
+              <div style={{ marginTop: 18 }}>
+                <Field label="Fan Influence" note={FAN_PULL[fanPull].note}>
+                  {Object.entries(FAN_PULL).map(([k, v]) => <button key={k} onClick={() => setFanPull(k)} aria-pressed={fanPull === k} style={chipStyle(fanPull === k)}>{v.label}</button>)}
+                </Field>
+              </div>
+            )}
+
             <div style={{ marginTop: 18 }}>
               <Field label="Desk Chatter" note={CHATTER.find((c) => c.key === chatter)?.note}>
                 {CHATTER.map((c) => <button key={c.key} onClick={() => setChatter(c.key)} aria-pressed={chatter === c.key} style={chipStyle(chatter === c.key)}>{c.label}</button>)}
@@ -1127,7 +1137,7 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
           </div>
         )}
 
-        <button onClick={() => onStart({ mode, teams, baseRounds: rounds, speed, chatter, board, expanded, orderMode, orderMap: orderMode === "custom" ? orderMap : null, cpuTrades: mode === "mock" || redraft ? "off" : cpuTrades, variance, double: double && !!doubleYear, udfa: udfaOk && udfa })} disabled={starting} style={{
+        <button onClick={() => onStart({ mode, teams, baseRounds: rounds, speed, chatter, board, expanded, orderMode, orderMap: orderMode === "custom" ? orderMap : null, cpuTrades: mode === "mock" || redraft ? "off" : cpuTrades, variance, fanPull: redraft ? "off" : fanPull, double: double && !!doubleYear, udfa: udfaOk && udfa })} disabled={starting} style={{
           marginTop: 20, width: "100%", border: "none", borderRadius: 14, padding: isMobile ? "15px 18px" : "18px 22px", cursor: starting ? "wait" : "pointer",
           background: `linear-gradient(90deg, ${GOLD}, #ffcc66)`, color: "#fff", fontFamily: FONT, fontWeight: 900, fontSize: isMobile ? 16 : 20, letterSpacing: "0.08em",
           textTransform: "uppercase", boxShadow: "0 10px 30px rgba(246,162,29,0.25)",

@@ -1570,6 +1570,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAdmin();
     }
+    // AI write-up drafts, rules and usage (server/ai/weeklyWriteups.js) —
+    // admins only; the API writes them with the Admin SDK.
+    match /aiWriteups/{docId} {
+      allow read, write: if isAdmin();
+    }
     match /mockDrafts/{draftId} {
       allow read: if resource.data.visibility == 'public'
                   || (request.auth != null && request.auth.uid == resource.data.ownerId);

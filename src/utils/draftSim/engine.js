@@ -565,13 +565,37 @@ export const GRADE_SPREAD_MIN = 5;
 const TYPICAL_GRADE_SD = 0.8;
 export const gradeSpreadFactor = (p) => (p.gradeSd != null && (p.count || 0) >= GRADE_SPREAD_MIN
   ? Math.min(2, Math.max(0.5, p.gradeSd / TYPICAL_GRADE_SD)) : 1);
+// Fan Influence (user, 2026-12-18): CPU teams' boards lean toward what
+// their own fans take in the Draft Sim (compSnapshots/simFanPull_{year},
+// insights.js buildFanPull — human picks only). fan: { teams: { [team]:
+// { [id]: f } }, surge: { [id]: g } } — f, how far over the slot's usual
+// share that team's fans take him over the whole season (ln of the ratio,
+// shrunk on small samples); g (0 … 1), a player truly surging this week,
+// league-wide, a big enough pull to make him a pick. Spots up a team's
+// board: scale × (f × (1.5 + 0.12 × rank) + g × (3 + 0.3 × rank)).
+export const FAN_PULL = {
+  off: { label: "Off", scale: 0, note: "CPU teams ignore what fans draft — the board, needs and staff only." },
+  light: { label: "Light", scale: 1, note: "CPU teams lean a little toward the players their fans take in the sim — and a player surging with fans this week can go earlier." },
+  heavy: { label: "Heavy", scale: 2, note: "CPU teams draft a lot like their fans do in the sim." },
+};
+export const DEFAULT_FAN_PULL = "light";
+export const fanScale = (key) => FAN_PULL[key]?.scale ?? FAN_PULL[DEFAULT_FAN_PULL].scale;
+export function fanSpots(fan, team, id, rank, scale) {
+  if (!fan || !scale) return 0;
+  const f = fan.teams?.[team]?.[id] || 0;
+  const g = fan.surge?.[id] || 0;
+  return scale * (f * (1.5 + 0.12 * rank) + g * (3 + 0.3 * rank));
+}
 const teamSeed = (seed, team) => [...team].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), seed ^ 0x811c9dc5) | 0;
-export function buildTeamBoards(board, teams, seed, chaos = 1) {
-  if (!chaos) return {};
+// fan / fanK: Fan Influence's data and scale (FAN_PULL) — applied with no
+// variance too (it isn't randomness).
+export function buildTeamBoards(board, teams, seed, chaos = 1, fan = null, fanK = 0) {
+  const pull = !!(fan && fanK);
+  if (!chaos && !pull) return {};
   const players = board.filter((p) => !isSpecialist(p));
   return Object.fromEntries(teams.map((team) => {
     const work = { seed: teamSeed(seed, team) };
-    const scored = players.map((p) => ({ id: p.id, s: p.rank + gaussian(work) * boardSpread(p.rank) * gradeSpreadFactor(p) * chaos }));
+    const scored = players.map((p) => ({ id: p.id, s: p.rank - (pull ? fanSpots(fan, team, p.id, p.rank, fanK) : 0) + gaussian(work) * boardSpread(p.rank) * gradeSpreadFactor(p) * chaos }));
     scored.sort((a, b) => a.s - b.s);
     return [team, Object.fromEntries(scored.map((x, i) => [x.id, i + 1]))];
   }));
@@ -634,7 +658,7 @@ export function swapTeams(to, a, b) {
 // (state, pick) → prospect — a sim's own CPU pick rule in place of the
 // NFL one (the Dynasty Draft Sim's — utils/dynastySim/engine.js); locks
 // and MUST_PICKS still come first.
-export function initSim({ order, board, chart = {}, userTeams = [], rounds = 1, seed = Date.now(), chaos = 1, staff = {}, needs = {}, futureOrder = [], futureYear = null, cpuTrades = "normal", variance = DEFAULT_VARIANCE, qbTeams = null, posRules = null, noTrades = false, locks = null, chooser = null, gradeByValue = false }) {
+export function initSim({ order, board, chart = {}, userTeams = [], rounds = 1, seed = Date.now(), chaos = 1, staff = {}, needs = {}, futureOrder = [], futureYear = null, cpuTrades = "normal", variance = DEFAULT_VARIANCE, qbTeams = null, posRules = null, noTrades = false, locks = null, chooser = null, gradeByValue = false, fan = null, fanPull = "off" }) {
   if (noTrades) cpuTrades = "off";
   // Picks in rounds the sim doesn't draft still change hands in trades —
   // a one-round sim's teams can trade up with their 2nd-rounders — and so
@@ -667,7 +691,8 @@ export function initSim({ order, board, chart = {}, userTeams = [], rounds = 1, 
     picks, capital, board, chart, staff, chaos, needs, cpuTrades, variance, qbTeams: qbTeams ? [...qbTeams] : null, posRules, noTrades: !!noTrades, locks: locks || null, chooser, gradeByValue: !!gradeByValue,
     // Only CPU teams get a board of their own: the user's teams (their
     // staff's Sim Pick, suggestions, value) go off the community's.
-    teamBoards: buildTeamBoards(board, teams.filter((t) => !userTeams.includes(t)), seed | 0, chaos * varianceScale(variance)),
+    teamBoards: buildTeamBoards(board, teams.filter((t) => !userTeams.includes(t)), seed | 0, chaos * varianceScale(variance), fan, fan ? fanScale(fanPull) : 0),
+    fanPull: fan ? fanPull : "off",
     byId: Object.fromEntries(board.map((p) => [p.id, p])),
     taken: {},
     teamPos: {},

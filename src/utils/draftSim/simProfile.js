@@ -12,6 +12,9 @@
 //       teams: { [abbr]: sims }, positions: { [pos]: picks },
 //       firsts: { [pos]: each team's first pick }, schools: { [school]: picks },
 //       players: { [id]: picks }, playerInfo: { [id]: { name, slug, pos, school } },
+//       passes: { [id]: times he sat on the board, ranked better than the
+//         player they took (up to PASS_TOP a pick; user, 2026-12-18 —
+//         "players you're missing", profileStats.js) },
 //       grades: { [letter]: team grades },
 //       best / worst: the biggest value pick and the biggest reach
 //         ({ value, name, slug, pos, school, team, overall, round, year }),
@@ -23,8 +26,9 @@
 // Fire-and-forget, like stats.js: a failed write never touches the sim.
 import { doc, getDoc, setDoc, increment, serverTimestamp } from "firebase/firestore";
 import { db } from "../../firebase";
-import { SPECIALISTS, DEFAULT_VARIANCE } from "./engine";
+import { SPECIALISTS, DEFAULT_VARIANCE, DEFAULT_FAN_PULL } from "./engine";
 import { statsDay } from "./stats";
+import { GRADE_POINTS } from "./profileStats";
 
 // The Sim Profile page.
 export const PROFILE_PATH = "/draftsim/profile";
@@ -41,6 +45,7 @@ export function onDefaults(cfg, { maxRounds, defaultRounds, defaultExpanded }) {
     && (!cfg.orderMode || cfg.orderMode === "real")
     && (!cfg.cpuTrades || cfg.cpuTrades === "normal")
     && (!cfg.variance || cfg.variance === DEFAULT_VARIANCE)
+    && (!cfg.fanPull || cfg.fanPull === DEFAULT_FAN_PULL)
     && !!cfg.expanded === defaultExpanded
     && Math.min(cfg.baseRounds ?? cfg.rounds, maxRounds) >= Math.min(defaultRounds, maxRounds);
 }
@@ -123,7 +128,29 @@ export function extendGuestStreak() {
   return { current: 1, best: 1, fresh, guest: true };
 }
 
-async function writeProfile(uid, { year, hauls }) {
+// The better-ranked players a pick left on the board (passes): up to
+// PASS_TOP a pick, best first. Kickers and punters aside, and anyone the
+// user took elsewhere in the same draft. state: the finished sim.
+export const PASS_TOP = 3;
+export function passesOf(state, rows) {
+  if (!state?.picks || !state.byId) return [];
+  const all = Object.values(state.byId).filter((p) => !SPECIALISTS.includes(p.Position) && p.rank != null).sort((a, b) => a.rank - b.rank);
+  const mine = new Set(rows.map((r) => r.prospect.id));
+  return rows.flatMap(({ pick, prospect }) => {
+    if (SPECIALISTS.includes(prospect.Position) || prospect.rank == null) return [];
+    const at = state.picks.findIndex((p) => p.overall === pick.overall);
+    if (at < 0) return [];
+    const gone = new Set(state.picks.slice(0, at).map((p) => p.selection).filter(Boolean));
+    const out = [];
+    for (const p of all) {
+      if (p.rank >= prospect.rank || out.length >= PASS_TOP) break;
+      if (!gone.has(p.id) && !mine.has(p.id)) out.push(p.id);
+    }
+    return out;
+  });
+}
+
+async function writeProfile(uid, { year, hauls, state }) {
   const ref = simProfileRef(uid, year);
   const mine = hauls.filter((h) => h.rows.length);
   const rows = mine.flatMap((h) => h.rows.map((r) => ({ ...r, team: h.team })));
@@ -149,6 +176,7 @@ async function writeProfile(uid, { year, hauls }) {
     firsts: bump(mine.map((h) => h.rows[0].prospect.Position)),
     schools: bump(rows.map((r) => r.prospect.School)),
     players: bump(rows.map((r) => r.prospect.id)),
+    passes: bump(passesOf(state, rows)),
     playerInfo: Object.fromEntries(rows.map(({ prospect: p }) => [p.id, { name: `${p.First} ${p.Last}`, slug: p.Slug || "", pos: p.Position, school: p.School || "" }])),
     grades: bump(mine.map((h) => h.letter)),
   };
@@ -161,8 +189,8 @@ async function writeProfile(uid, { year, hauls }) {
   return quietly(setDoc(ref, update, { merge: true }));
 }
 
-// A letter grade as points (A+ 4.3 … F- 0), and back.
-const POINTS = { "A+": 4.3, A: 4, "A-": 3.7, "B+": 3.3, B: 3, "B-": 2.7, "C+": 2.3, C: 2, "C-": 1.7, "D+": 1.3, D: 1, "D-": 0.7, F: 0.3, "F-": 0 };
+// A letter grade as points (profileStats.js GRADE_POINTS), and back.
+const POINTS = GRADE_POINTS;
 export function averageGrade(grades = {}) {
   let n = 0;
   let total = 0;

@@ -60,8 +60,8 @@ function withRoom(state, event) {
 }
 
 // onUserPick(event): each pick the user makes (Statistics — utils/draftSim/stats.js).
-export default function useDraftSim(data, { userTeams, rounds, speed: initialSpeed = DEFAULT_SPEED, chatter = DEFAULT_CHATTER, seed, cpuTrades, variance, quick = false, onUserPick }) {
-  const [sim, setSim] = useState(() => initSim({ order: data.order, futureOrder: data.futureOrder, futureYear: data.futureYear, board: data.board, chart: data.chart, staff: data.staff, needs: data.needs, userTeams, rounds, seed, cpuTrades, variance, qbTeams: data.qbTeams || null, posRules: data.posRules || null, noTrades: !!data.noTrades, locks: data.locks || null, chooser: data.chooser || null, gradeByValue: !!data.gradeByValue }));
+export default function useDraftSim(data, { userTeams, rounds, speed: initialSpeed = DEFAULT_SPEED, chatter = DEFAULT_CHATTER, seed, cpuTrades, variance, fanPull = "off", quick = false, onUserPick }) {
+  const [sim, setSim] = useState(() => initSim({ order: data.order, futureOrder: data.futureOrder, futureYear: data.futureYear, board: data.board, chart: data.chart, staff: data.staff, needs: data.needs, userTeams, rounds, seed, cpuTrades, variance, qbTeams: data.qbTeams || null, posRules: data.posRules || null, noTrades: !!data.noTrades, locks: data.locks || null, chooser: data.chooser || null, gradeByValue: !!data.gradeByValue, fan: data.fanPull || null, fanPull }));
   const [phase, setPhase] = useState("intro");
   const [reveal, setReveal] = useState(null);
   const [feed, setFeed] = useState([]);

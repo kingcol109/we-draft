@@ -23,6 +23,7 @@ import { applyDeskLines, applyDeskAvatars, applyDeskLegends, applyPlayerTakes } 
 import { bestGame } from "./bestGame.js";
 import { decodeSimFits, simFitTeams } from "./simFit.js";
 import { cfbStatsBySlug } from "./cfbStatsIndex.js";
+import { simFanPullDoc, unpackFanPull } from "./insights.js";
 
 // SIM_YEAR / SIM_YEARS (years.js): the class drafted by default, and every
 // class it can draft. A thin class's board only fills a few rounds —
@@ -246,6 +247,8 @@ export function loadCfbStats() {
 
 export function loadSimData(year = SIM_YEAR) {
   return once(`data:${year}`, async () => {
+    // Fan Influence (engine FAN_PULL): one small doc, none for a re-draft.
+    const fanP = isRedraft(year) ? Promise.resolve(null) : getSiteSnapshot(simFanPullDoc(year)).then(unpackFanPull).catch(() => null);
     const [setup, chart, gradesSnap, prospectList, fitData, cfb, needs, history, stars] = await Promise.all([
       loadSimSetup(year),
       getDoc(doc(db, "config", "draftTradeChart")).then((s) => (s.exists() ? s.data().values || {} : {})).catch(() => ({})),
@@ -299,6 +302,8 @@ export function loadSimData(year = SIM_YEAR) {
       noTrades: !!redraft,
       // Picks that always stand ({ [team]: [player id] }).
       locks: redraft?.locks || null,
+      // What each team's fans draft ({ teams, surge }) — null with none yet.
+      fanPull: await fanP,
       season: cfb.season, board: buildBoard(prospects, grades, fits, cfb.bySlug, { gradeSpread }),
       // What loadExpandedBoard rebuilds the board from.
       inputs: { prospects, hidden: prospectList.hidden || [], grades, fits, stats: cfb.bySlug, gradeSpread },

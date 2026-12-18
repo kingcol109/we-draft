@@ -5,7 +5,7 @@
 // (components/TeamTargetsWX.jsx). One living list per team:
 //   Featured  5 players — a write-up each, and his draft card (the action
 //             shot is picked in the card preview)
-//   List      up to 30 more, in order
+//   List      up to 15 more, in order
 // The coach-fit system stays: "Coach fit suggestions" lists the class's
 // prospects who fit this team's staff (the weekly teamTargets snapshot —
 // staff blend, GM / HC / coordinator fits, draft-history matches), each
@@ -26,6 +26,14 @@
 //              api/recache-page.js to re-render /nfl/{team} for bots now.
 //   No shot    a featured player with no action shot placed shows in the
 //              list on the page until he has one — flagged on his row.
+//   Fan picks  the Draft Sim's targets (user, 2026-12-18 — the list is set
+//              from user data, here): pick by pick, who's realistically
+//              there at each of the team's picks and who its fans take
+//              most, staff fit as a tiebreak (utils/draftSim/targets.js;
+//              compSnapshots/simTeam_{year}_{TEAM} + simIndex_{year}).
+//              "Fill from sim" adds them — each pick's top target to
+//              Featured, the rest to the list, round target set — into the
+//              open slots; nothing's saved until Save.
 import { useEffect, useMemo, useState } from "react";
 import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
@@ -39,6 +47,9 @@ import { loadBlurbs, saveBlurb } from "../utils/prospectBlurbs";
 import { NEED_LABELS, resolveNeeds, needName } from "../utils/draftSim/engine";
 import { LABEL_COLOR } from "./AdminTeamNeeds";
 import { averageGradesFor, gradeLabel, gradeLook } from "../utils/communityGrades";
+import { getSiteSnapshot } from "../utils/siteSnapshots";
+import { simTeamDoc, simIndexDoc } from "../utils/draftSim/insights";
+import { parseIndex, parseTable, pickTargets, fillTargets, dayOfRound } from "../utils/draftSim/targets";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -251,7 +262,8 @@ export default function AdminNflTargets() {
   const [preview, setPreview] = useState(null);
   const [allFits, setAllFits] = useState(false);
   const [fitPos, setFitPos] = useState("ALL"); // the staff fit suggestions' position button
-  const [side, setSide] = useState("fits"); // the right column: "fits" (staff fit suggestions) | "board"
+  const [side, setSide] = useState("fits"); // the right column: "fits" (staff fit suggestions) | "sim" (fan picks) | "board"
+  const [sim, setSim] = useState(null); // { team: simTeam doc, index: parsed simIndex } — the Fan picks
   const [grades, setGrades] = useState(null); // { [playerId]: community avg | null } — the Board
   const [blurbs, setBlurbs] = useState({}); // { [playerId]: text } — generic write-ups
   const [allLists, setAllLists] = useState({}); // { [TEAM]: [entries] } — everyone on any list
@@ -294,6 +306,9 @@ export default function AdminNflTargets() {
     fetchTeamTargets(team, []).then((d) => live && setTargets(d)).catch(() => live && setTargets({ rows: [], matches: [], members: [] }));
     setNeeds(null);
     getDoc(doc(db, "nflTeamNeeds", team)).then((s) => live && setNeeds(resolveNeeds(s.exists() ? s.data().needs : {}))).catch(() => live && setNeeds({}));
+    setSim(null);
+    Promise.all([getSiteSnapshot(simTeamDoc(TARGETS_YEAR, team)), getSiteSnapshot(simIndexDoc(TARGETS_YEAR))])
+      .then(([t, i]) => live && setSim({ team: t, index: i ? parseIndex(i) : [] }));
     return () => { live = false; };
   }, [team]);
 
@@ -390,6 +405,33 @@ export default function AdminNflTargets() {
   }
 
   const suggestions = useMemo(() => fitSuggestions(targets), [targets]);
+  // The Draft Sim's pick-by-pick targets (staff fit as a tiebreak).
+  const simGroups = useMemo(() => {
+    if (!sim?.team || !sim.index?.length) return [];
+    const fits = Object.fromEntries((targets?.rows || []).filter((r) => String(r.E) === TARGETS_YEAR).map((r) => [r.i, r.s]));
+    return pickTargets({ held: sim.team.held || [], table: parseTable(sim.team.table), players: sim.index, fits });
+  }, [sim, targets]);
+  const simEntry = (p, day) => {
+    const [first, ...rest] = String(p.name || "").split(" ");
+    return { ...entryOf({ id: p.id, slug: p.slug, first, last: rest.join(" "), pos: p.pos, school: p.school }), day };
+  };
+  const addSim = (key, p, round) => {
+    if (picked.has(p.id)) return;
+    if (key === "featured" && featured.length >= FEATURED_MAX) { setMsg(`Featured is full (${FEATURED_MAX}) — add to the list.`); return; }
+    if (key === "list" && list.length >= LIST_MAX) { setMsg(`The list is full (${LIST_MAX}).`); return; }
+    setSection(key, [...(key === "featured" ? featured : list), simEntry(p, dayOfRound(round))]);
+  };
+  // Fill the open slots from the sim: each pick's top target to Featured, the rest to the list.
+  const fillFromSim = () => {
+    const out = fillTargets(simGroups, { have: picked, featuredRoom: FEATURED_MAX - featured.length, listRoom: LIST_MAX - list.length });
+    if (!out.featured.length && !out.list.length) { setMsg("Nothing to add from the sim."); return; }
+    change((st) => ({
+      ...st,
+      featured: renumber([...byOrder(st.featured), ...out.featured.map((p) => simEntry(p, p.day))]),
+      list: renumber([...byOrder(st.list), ...out.list.map((p) => simEntry(p, p.day))]),
+    }));
+    setMsg(`Added ${out.featured.length} featured + ${out.list.length} to the list from the sim — Save to keep.`);
+  };
   const t = norm(q);
   const matches = useMemo(() => (t.length < 2 || !players ? [] : players.filter((p) => norm(`${p.First} ${p.Last} ${p.School} ${p.Position}`).includes(t)).slice(0, 10)), [t, players]);
   const memberName = (slot) => (targets?.members || []).find((m) => m.slot === slot)?.person?.Name || slot;
@@ -556,6 +598,7 @@ export default function AdminNflTargets() {
         <span style={{ fontSize: 12, fontWeight: 700, color: "#7a8597" }}>{featured.length}/{FEATURED_MAX} featured · {list.length}/{LIST_MAX} list</span>
         <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
           {msg && <span style={{ fontSize: 12, fontWeight: 800, color: msg.startsWith("Couldn't") ? RED : msg.includes("full") || msg.startsWith("Add") ? GOLD : GREEN }}>{msg}</span>}
+          <button type="button" onClick={fillFromSim} disabled={busy || !simGroups.length} title="Add the Draft Sim's targets to the open Featured and list slots" style={{ ...btn(GOLD), opacity: busy || !simGroups.length ? 0.4 : 1 }}>Fill from sim</button>
           <button type="button" onClick={togglePublish} disabled={busy} style={btn(state.published ? RED : GREEN)}>{state.published ? "Unpublish" : "Publish…"}</button>
           <button type="button" onClick={save} disabled={busy || !dirty} style={{ ...btn(GOLD, true), opacity: busy || !dirty ? 0.5 : 1 }}>{busy ? "Working…" : dirty ? "Save" : "Saved"}</button>
         </span>
@@ -612,12 +655,14 @@ export default function AdminNflTargets() {
           </div>
 
           <div style={{ display: "flex", gap: 6 }}>
-            {[["fits", "Staff fits", GREEN], ["board", "Board", BLUE]].map(([k, label, c]) => (
+            {[["fits", "Staff fits", GREEN], ["sim", "Fan picks", GOLD], ["board", "Board", BLUE]].map(([k, label, c]) => (
               <button key={k} type="button" onClick={() => setSide(k)} aria-pressed={side === k} style={{ ...btn(c, side === k), flex: 1, padding: "8px 10px", fontSize: 12 }}>{label}</button>
             ))}
           </div>
 
-          {side === "board" ? (
+          {side === "sim" ? (
+            <SimPicks sim={sim} groups={simGroups} picked={picked} onAdd={addSim} />
+          ) : side === "board" ? (
             <LiteBoard players={players} grades={grades} picked={picked} fitOf={(id) => fitFor(targets, id)} onAdd={addTo} />
           ) : (
           <div style={card}>
@@ -703,6 +748,52 @@ export default function AdminNflTargets() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// The Draft Sim's targets, pick by pick: who's there at each of the team's
+// picks and how often its fans take him — one click to Featured or the list
+// (his round target set from the pick).
+function SimPicks({ sim, groups, picked, onAdd }) {
+  const sims = sim?.team?.all?.sims || 0;
+  return (
+    <div style={card}>
+      <div style={{ padding: "9px 12px", background: GOLD, color: "#fff" }}>
+        <b style={{ fontSize: 13, textTransform: "uppercase", letterSpacing: "0.06em" }}>Fan picks</b>
+        <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.9 }}>{TARGETS_YEAR} Draft Sim — who&apos;s there at each pick and who fans take{sims ? ` · ${sims.toLocaleString()} sims as this team` : ""}</div>
+      </div>
+      {sim === null ? <div style={{ padding: 12, color: "#9aa4b2", fontWeight: 700 }}>Loading the sim…</div>
+        : !groups.length ? <div style={{ padding: 12, fontSize: 12, color: "#9aa4b2", fontWeight: 700 }}>No sim data for this team yet (it builds every few hours).</div>
+          : groups.map((g) => (
+            <div key={g.pick} style={{ borderTop: "1px solid #eef1f5" }}>
+              <div style={{ padding: "6px 12px", background: "#fdf6e9", fontSize: 11, fontWeight: 900, color: INK, letterSpacing: "0.04em" }}>No. {g.pick} · Round {g.round}</div>
+              {g.list.map((p) => {
+                const taken = picked.has(p.id);
+                return (
+                  <div key={p.id} style={{ padding: "7px 12px", borderTop: "1px solid #f3f5f8", opacity: taken ? 0.55 : 1 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <b style={{ color: INK, fontSize: 13 }}>{p.name}</b>
+                      <span style={{ fontSize: 11, color: "#7a8597", fontWeight: 700 }}>{p.pos} · {p.school}</span>
+                      <span style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
+                        {taken ? <span style={{ fontSize: 10, fontWeight: 900, color: GREEN }}>✓ Picked</span> : <>
+                          <button type="button" onClick={() => onAdd("featured", p, g.round)} style={btn(BLUE)}>+ Featured</button>
+                          <button type="button" onClick={() => onAdd("list", p, g.round)} style={btn("#7a8597")}>+ List</button>
+                        </>}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: "#3b4756", marginTop: 3 }}>
+                      {[
+                        p.fan ? `Fans took him ${p.fan}×${p.fanAvg ? ` (avg. No. ${p.fanAvg})` : ""}` : "Fans haven't taken him yet",
+                        p.n >= 5 && p.lo != null ? `usually goes ${p.lo === p.hi ? `No. ${p.lo}` : `Nos. ${p.lo}–${p.hi}`}` : `board No. ${p.rank}`,
+                        p.fit != null && p.fit >= 60 ? `staff fit ${Math.round(p.fit)}` : "",
+                      ].filter(Boolean).join(" · ")}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
     </div>
   );
 }

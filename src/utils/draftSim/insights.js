@@ -331,7 +331,11 @@ export const withNames = (insights, docs) => ({
 //       steals: [{ id, n, median }] — taken furthest after it (median spots late)
 //     },
 //     players: { [id]: { F, L, pos, s, sl, lg, h } } — everyone named above
-//       (lg: dark-background school logo, h: headshot) }
+//       (lg: dark-background school logo, h: headshot),
+//     held: [overall] — the team's picks in the current order,
+//     table: "id:n:avg,…" — every player its fans have drafted, all time
+//       (n picks, avg: average pick) — the Targets tab and its search
+//       (utils/draftSim/targets.js; user, 2026-12-18) }
 export const simTeamDoc = (year, team) => `simTeam_${year}_${team}`;
 const FIRST_WINDOW = 4;
 const TEAM_TOP = 10;
@@ -405,7 +409,41 @@ export function buildSimTeams({ teams: teamDocs = [], picks: pickDocs = [], year
   return Object.fromEntries(teamList.map((t) => [t, {
     all: teamProfile(t, ty, py, ranks, positions, order),
     week: teamProfile(t, tw, pw, ranks, positions, order),
+    held: order.filter((p) => (p.Traded || p.Team) === t).map((p) => Number(p.Pick)).filter((n) => n >= 1).sort((a, b) => a - b),
+    table: teamTable(t, py),
   }]));
+}
+// A team's fans' every pick, packed: "id:n:avg" (most first).
+function teamTable(team, pickDocs) {
+  const acc = {};
+  pickDocs.filter((d) => d.team === team).forEach((d) => Object.entries(d.p || {}).forEach(([key, n]) => {
+    const cut = key.indexOf("_");
+    const overall = Number(key.slice(0, cut));
+    const id = key.slice(cut + 1);
+    if (!id || !(overall >= 1)) return;
+    const a = (acc[id] = acc[id] || { n: 0, sum: 0 });
+    a.n += n;
+    a.sum += overall * n;
+  }));
+  return Object.entries(acc).sort((a, b) => b[1].n - a[1].n || keyOrder(a[0], b[0]))
+    .map(([id, a]) => `${id}:${a.n}:${Math.round(a.sum / a.n)}`).join(",");
+}
+
+// ── The class index (the Targets tab's search and pick-by-pick targets) ──
+// compSnapshots/simIndex_{year}: every board player with his league-wide
+// sim numbers, one line each — "id|First Last|pos|school|slug|rank|n|med|
+// lo|hi" (n: user picks of him, any team; med / lo / hi: median, 25th and
+// 75th percentile pick — blank with none), board order.
+export const simIndexDoc = (year) => `simIndex_${year}`;
+export function buildSimIndex(rowsByPos, ranks, simPlayers) {
+  const lines = [];
+  BOARD_POSITIONS.forEach((pos) => (rowsByPos[pos] || []).forEach((r) => {
+    if (!r.i || ranks[r.i] == null) return;
+    const sp = simPlayers?.players?.[r.i];
+    const clean = (v) => String(v || "").replace(/[|\n]/g, " ");
+    lines.push([ranks[r.i], [r.i, clean(`${r.F || ""} ${r.L || ""}`.trim()), pos, clean(r.s), clean(r.sl), ranks[r.i], sp?.n || 0, sp?.med ?? "", sp?.lo ?? "", sp?.hi ?? ""].join("|")]);
+  }));
+  return { rows: lines.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join("\n") };
 }
 export const teamPlayerIds = (profile) => [...new Set(["all", "week"].flatMap((k) => {
   const p = profile[k];
@@ -531,3 +569,129 @@ export function buildSimSlots(picks, year, order = []) {
   return { year: String(year), slots };
 }
 export const slotPlayerIds = (doc) => [...new Set(Object.values(doc.slots).flatMap((x) => [...x.t, ...x.a].map((p) => p.id)))];
+
+// ── Fan Influence (the CPU's fan pull; engine.js FAN_PULL) ──
+// compSnapshots/simFanPull_{year} (user, 2026-12-18): what each team's
+// fans draft, for CPU teams to lean toward. Human picks only (these
+// counters never hold the CPU's), so the CPU can't learn from itself.
+//   { version, year, builtAt, picks: user picks in the class, week,
+//     teams: { [team]: "id:f,id:f" }, surge: "id:g,id:g" }
+// f: the body of the season — a team's fans' picks of him against what
+// every fan takes around the same picks (so drafting at No. 5 doesn't
+// read as loving the No. 5 player), ln((seen + FAN_PRIOR) / (expected +
+// FAN_PRIOR)), FAN_MIN_SEEN picks or more, held to FAN_MAX. g (0 … 1): this
+// week far over his share before it — enough picks and a clear jump
+// (SURGE_*) — the one recent signal, so only a real surge moves him. With
+// ranks (the class board, { id: rank }), a surge also needs picks from
+// before this week (SURGE_MIN_BEFORE — not just new on the board) and fans
+// taking him well ahead of his board rank now, past the usual lead every
+// player gets (users can only take a player before the CPU does): a board
+// move alone isn't a surge — the CPU already reads the board.
+export const simFanPullDoc = (year) => `simFanPull_${year}`;
+const FAN_PRIOR = 4;
+const FAN_MIN_SEEN = 3;
+const FAN_MIN = 0.15;
+const FAN_MAX = Math.log(4);
+const FAN_LIST = 150;
+const FAN_NEAR = 3;
+const FAN_NEAR_LATER = 6;
+export const SURGE_MIN_WEEK = 12;
+export const SURGE_RATIO = 1.6;
+export const SURGE_Z = 3;
+export const SURGE_MIN_BEFORE = 15;
+const SURGE_LEAD = (rank) => Math.max(6, 0.12 * rank);
+const median = (list) => { const v = [...list].sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : 0; };
+const r2 = (v) => Math.round(v * 100) / 100;
+// debug: an array to collect every share-jump candidate in (dry runs).
+export function buildFanPull(picks, year, now = Date.now(), ranks = null, debug = null) {
+  const week = sinceDay(WEEK_DAYS, now);
+  const rows = [];
+  picks.filter((d) => String(d.year) === String(year)).forEach((d) => Object.entries(d.p || {}).forEach(([key, n]) => {
+    const cut = key.indexOf("_");
+    const overall = Number(key.slice(0, cut));
+    const id = key.slice(cut + 1);
+    if (id && overall >= 1 && n > 0) rows.push({ o: overall, team: d.team || "", id, n, recent: d.day >= week });
+  }));
+  // Every fan's picks at each pick number.
+  const at = {};
+  rows.forEach((r) => { const a = (at[r.o] = at[r.o] || {}); a[r.id] = (a[r.id] || 0) + r.n; });
+  const nearCache = {};
+  const nearDist = (o) => {
+    if (nearCache[o]) return nearCache[o];
+    const w = o <= FIRST_ROUND ? FAN_NEAR : FAN_NEAR_LATER;
+    const acc = {};
+    let tot = 0;
+    for (let k = o - w; k <= o + w; k += 1) {
+      for (const [id, n] of Object.entries(at[k] || {})) { acc[id] = (acc[id] || 0) + n; tot += n; }
+    }
+    nearCache[o] = { acc, tot };
+    return nearCache[o];
+  };
+  // Teams: seen vs expected at the picks they made.
+  const byTeam = {};
+  rows.filter((r) => /^[A-Z]{2,3}$/.test(r.team)).forEach((r) => {
+    const t = (byTeam[r.team] = byTeam[r.team] || { seen: {}, slots: {} });
+    t.seen[r.id] = (t.seen[r.id] || 0) + r.n;
+    t.slots[r.o] = (t.slots[r.o] || 0) + r.n;
+  });
+  const teams = {};
+  Object.entries(byTeam).sort((a, b) => keyOrder(a[0], b[0])).forEach(([team, t]) => {
+    const expected = {};
+    Object.entries(t.slots).forEach(([o, n]) => {
+      const { acc, tot } = nearDist(Number(o));
+      if (tot) Object.entries(acc).forEach(([id, c]) => { expected[id] = (expected[id] || 0) + (n * c) / tot; });
+    });
+    const list = Object.entries(t.seen)
+      .filter(([, n]) => n >= FAN_MIN_SEEN)
+      .map(([id, n]) => [id, Math.min(FAN_MAX, Math.log((n + FAN_PRIOR) / ((expected[id] || 0) + FAN_PRIOR)))])
+      .filter(([, f]) => f >= FAN_MIN)
+      .sort((a, b) => b[1] - a[1] || keyOrder(a[0], b[0]))
+      .slice(0, FAN_LIST);
+    if (list.length) teams[team] = list.map(([id, f]) => `${id}:${r2(f)}`).join(",");
+  });
+  // Surge: this week's share against the share before it.
+  let total = 0;
+  let weekTotal = 0;
+  const all = {};
+  const recent = {};
+  const weekAt = {};
+  rows.forEach((r) => {
+    total += r.n;
+    all[r.id] = (all[r.id] || 0) + r.n;
+    if (r.recent) {
+      weekTotal += r.n;
+      recent[r.id] = (recent[r.id] || 0) + r.n;
+      const list = (weekAt[r.id] = weekAt[r.id] || []);
+      for (let i = 0; i < r.n; i += 1) list.push(r.o);
+    }
+  });
+  // Each player's lead this week: board rank − his median pick; the usual
+  // lead, over everyone with enough picks.
+  const leadOf = (id) => (ranks?.[id] ? ranks[id] - median(weekAt[id] || []) : null);
+  const usual = ranks ? median(Object.keys(recent).filter((id) => recent[id] >= SURGE_MIN_WEEK && ranks[id]).map(leadOf)) : 0;
+  const beforeTotal = total - weekTotal;
+  const surge = [];
+  if (weekTotal && beforeTotal) {
+    Object.entries(recent).forEach(([id, w]) => {
+      if (w < SURGE_MIN_WEEK) return;
+      const base = Math.max((all[id] - w) / beforeTotal, 0.5 / beforeTotal);
+      const ratio = w / weekTotal / base;
+      const z = (w - weekTotal * base) / Math.sqrt(weekTotal * base);
+      if (ratio < SURGE_RATIO || z < SURGE_Z) return;
+      if (ranks && debug) debug.push({ id, w, before: all[id] - w, ratio: r2(ratio), z: r2(z), rank: ranks[id], lead: ranks[id] ? r2(leadOf(id) - usual) : null });
+      if (ranks) {
+        if (!ranks[id] || all[id] - w < SURGE_MIN_BEFORE) return;
+        if (leadOf(id) - usual < SURGE_LEAD(ranks[id])) return;
+      }
+      surge.push([id, r2(Math.min(1, 0.25 + (ratio - SURGE_RATIO) / 2.4))]);
+    });
+  }
+  surge.sort((a, b) => b[1] - a[1] || keyOrder(a[0], b[0]));
+  return { year: String(year), picks: total, week: weekTotal, teams, surge: surge.map(([id, g]) => `${id}:${g}`).join(",") };
+}
+// The doc as the engine reads it: { teams: { [team]: { [id]: f } }, surge: { [id]: g } }.
+const unpack = (s) => Object.fromEntries(String(s || "").split(",").filter(Boolean).map((x) => { const i = x.lastIndexOf(":"); return [x.slice(0, i), Number(x.slice(i + 1)) || 0]; }));
+export function unpackFanPull(doc) {
+  if (!doc?.teams) return null;
+  return { teams: Object.fromEntries(Object.entries(doc.teams).map(([t, s]) => [t, unpack(s)])), surge: unpack(doc.surge) };
+}

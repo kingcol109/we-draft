@@ -1,0 +1,33 @@
+name: Build Sim Profile Stats
+
+# Once a week (Monday 09:15 UTC). Rebuilds compSnapshots/simProfileStats_
+# {year} — the Sim Profile's percentiles, "your guys" cutoffs and the
+# co-picks behind "players you're missing" — from every user's Sim Profile
+# (scripts/buildSimProfileStats.mjs). About 3 reads a signed-in sim player
+# a week. Also runnable on demand via workflow_dispatch.
+#
+# Needs repo secret GOOGLE_SERVICE_ACCOUNT_KEY.
+on:
+  schedule:
+    - cron: "15 9 * * 1"
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Sim Profile stats
+        run: node scripts/buildSimProfileStats.mjs
+        env:
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}

@@ -929,7 +929,7 @@ export default function NFLTeamPage() {
         {tab === "targets" && (
           <div style={{ marginBottom: 32 }}>
             <SectionTitle color1={c1} color2={c2} isMobile={isMobile}>Draft Targets</SectionTitle>
-            <TeamTargetsWX teamKey={teamKey} teamName={teamName} staff={staff} staffLoading={staffLoading} curated={curated} targets={teamTargets}
+            <TeamTargetsWX teamKey={teamKey} teamName={teamName} nick={team.Team} staff={staff} staffLoading={staffLoading} curated={curated} targets={teamTargets}
               isAdmin={isAdmin} color1={c1} color2={c2} isMobile={isMobile} />
           </div>
         )}

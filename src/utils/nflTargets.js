@@ -2,7 +2,7 @@
 //
 // NFL team draft targets as WX content (user, 2026-11-21): the admin
 // curates each team's 2027 list — 5 featured players with a write-up and his
-// draft card (utils/instagram/draftCard.js), then up to 30 more in a list —
+// draft card (utils/instagram/draftCard.js), then up to 15 more in a list —
 // and it replaces the team page's Targets tab (/nfl/{team}) once published.
 // One living list per team (no editions — user's call).
 //
@@ -15,7 +15,7 @@
 //
 //   nflTargets/{TEAM} {
 //     year: "2027", published: false, intro, updatedAt, publishedAt,
-//     featured: [Entry] (≤ 5, with note), list: [Entry] (≤ 30)
+//     featured: [Entry] (≤ 5, with note), list: [Entry] (≤ 15)
 //   }
 //   Entry = { id (players doc), slug, first, last, pos, school, note, shot
 //             (a placed action shot's url), order, day (his round target —
@@ -27,7 +27,7 @@ import { FIT_TIERS, fitTier } from "./draftProfiles.js";
 export const TARGETS_YEAR = "2027";
 export const NFL_TARGETS_DOC = "nflTargets";
 export const FEATURED_MAX = 5;
-export const LIST_MAX = 30;
+export const LIST_MAX = 15; // was 30 (user, 2026-12-18)
 // The classes after the curated one that keep the legacy view.
 export const LEGACY_YEARS = ["2028", "2029"];
 

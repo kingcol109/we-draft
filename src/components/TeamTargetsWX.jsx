@@ -13,6 +13,9 @@
 //               keeps the legacy coach-fit view.
 //   2028, 2029  the legacy coach-fit view (ProjectedPicks.jsx), offered only
 //               when the class has a fit for this team.
+// Every Draft Sim class (2027, 2028) also gets a player lookup under the
+// list (TeamFanTargets.jsx; user, 2026-12-18). The curated list itself is
+// filled from the sim's fan picks in Admin → WX → NFL Targets.
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import ProjectedPicks, { comparisonSentence, FitBadge } from "./ProjectedPicks";
@@ -27,6 +30,11 @@ import { loadBlurbs, writeUpFor } from "../utils/prospectBlurbs";
 import { fitTier } from "../utils/draftProfiles";
 import { TARGETS_YEAR, byOrder, fitFor, legacyYearsWithFits, draftCardImageUrl } from "../utils/nflTargets";
 import { LOCAL } from "./RiserGraphic";
+import TeamFanTargets from "./TeamFanTargets";
+import { SIM_YEARS } from "../utils/draftSim/years";
+import { getSiteSnapshot } from "../utils/siteSnapshots";
+import { simTeamDoc, simIndexDoc } from "../utils/draftSim/insights";
+import { parseIndex, parseTable, lookup, simBlurb } from "../utils/draftSim/targets";
 
 const BODY = "Arial, sans-serif";
 const GOLD = "#f6a21d";
@@ -41,7 +49,7 @@ const paragraphs = (t) => String(t || "").split(/\n{2,}/).map((s) => s.trim()).f
 const nameOf = (p) => `${p.first} ${p.last}`;
 const SLOT_NAMES = { GM: "General Manager", HC: "Head Coach", OC: "Offensive Coordinator", DC: "Defensive Coordinator" };
 
-export default function TeamTargetsWX({ teamKey, teamName, staff, staffLoading, curated, targets, isAdmin, color1, color2, isMobile }) {
+export default function TeamTargetsWX({ teamKey, teamName, nick, staff, staffLoading, curated, targets, isAdmin, color1, color2, isMobile }) {
   const visible = useVisibleProspectYears();
   const legacy = useMemo(() => legacyYearsWithFits(targets), [targets]);
   const years = [TARGETS_YEAR, ...legacy].filter((y) => visible.includes(y));
@@ -67,8 +75,13 @@ export default function TeamTargetsWX({ teamKey, teamName, staff, staffLoading, 
         </div>
       )}
       {showWx
-        ? <CuratedList teamKey={teamKey} teamName={teamName} curated={curated} featured={featured} list={list} targets={targets} color1={color1} color2={color2} isMobile={isMobile} />
+        ? <CuratedList teamKey={teamKey} teamName={teamName} nick={nick} curated={curated} featured={featured} list={list} targets={targets} color1={color1} color2={color2} isMobile={isMobile} />
         : <ProjectedPicks staff={staff} staffLoading={staffLoading} teamKey={teamKey} color1={color1} color2={color2} isMobile={isMobile} fixedYears={fixed} />}
+      {SIM_YEARS.includes(String(year)) && (
+        <div style={{ marginTop: 22 }}>
+          <TeamFanTargets teamKey={teamKey} teamName={teamName} nick={nick} year={String(year)} fitRows={targets?.rows} color1={color1} isMobile={isMobile} />
+        </div>
+      )}
     </div>
   );
 }
@@ -90,7 +103,7 @@ export function fitReason(fit, members) {
   return best ? { ...best, tier: fitTier(best.score) } : null;
 }
 
-function CuratedList({ teamKey, teamName, curated, featured, list, targets, color1, color2, isMobile }) {
+function CuratedList({ teamKey, teamName, nick, curated, featured, list, targets, color1, color2, isMobile }) {
   const all = useMemo(() => [...featured, ...list], [featured, list]);
   const schools = useSchools(all.map((p) => p.school));
   const updated = curated.updatedAt?.toDate ? curated.updatedAt.toDate() : null;
@@ -120,6 +133,20 @@ function CuratedList({ teamKey, teamName, curated, featured, list, targets, colo
     loadWeeklyMockSummary(TARGETS_YEAR).then((m) => live && setMock(m)).catch(() => {});
     return () => { live = false; };
   }, [idKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A featured player with no write-up (his team note or generic one)? His
+  // Draft Sim numbers with this team instead (user, 2026-12-18 — featured
+  // only; list rows stay blank) — the sim snapshots are read only when one
+  // needs them (two reads).
+  const [sim, setSim] = useState(null);
+  const needsSim = featured.some((p) => !writeUpFor(p, blurbs));
+  useEffect(() => {
+    if (!needsSim || sim) return undefined;
+    let live = true;
+    Promise.all([getSiteSnapshot(simTeamDoc(TARGETS_YEAR, teamKey)), getSiteSnapshot(simIndexDoc(TARGETS_YEAR))])
+      .then(([t, i]) => live && t && i && setSim({ held: t.held || [], table: parseTable(t.table), byId: Object.fromEntries(parseIndex(i).map((x) => [x.id, x])) }));
+    return () => { live = false; };
+  }, [needsSim, teamKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const simText = (p) => (sim?.byId[p.id] ? simBlurb(lookup(sim.byId[p.id], { held: sim.held, table: sim.table }), nick || teamName) : "");
   const shownFeatured = featured.filter((p) => hasShot[p.id] === true);
   const rows = [...featured.filter((p) => hasShot[p.id] === false), ...list];
 
@@ -146,7 +173,7 @@ function CuratedList({ teamKey, teamName, curated, featured, list, targets, colo
       <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 14 }}>
         {shownFeatured.map((p) => (
           <li key={p.id}>
-            <Featured p={p} teamKey={teamKey} version={curated.updatedAt?.toMillis?.() || ""} writeUp={writeUpFor(p, blurbs)} school={schools[p.school]} fit={fitFor(targets, p.id)} members={members} photo={photos[p.id]?.headshot || ""}
+            <Featured p={p} teamKey={teamKey} version={curated.updatedAt?.toMillis?.() || ""} writeUp={writeUpFor(p, blurbs) || simText(p)} school={schools[p.school]} fit={fitFor(targets, p.id)} members={members} photo={photos[p.id]?.headshot || ""}
               back={backs[p.id]} mockPick={mock?.players?.[p.id] ? { ...mock.players[p.id], teamName: mock.teams?.[mock.players[p.id].team]?.name || mock.players[p.id].team } : null}
               color1={color1} color2={color2} isMobile={isMobile} />
           </li>

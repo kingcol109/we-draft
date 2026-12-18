@@ -15,7 +15,14 @@
 //      config/weeklyMock, the summary that puts it in drafted players' news
 //      and on NFL team pages (weeklyMockNews.js). "Update team pages" copies
 //      them again after a later edit.
-// Every weekly mock, draft or published, is listed underneath.
+// Every weekly mock, draft or published, is listed underneath — each with
+// "AI write-ups" (user, 2026-12-18): written analysis made once a week on
+// the saved mock, never on a run (it may be run again) — api/ai-writeups.js,
+// server/ai/weeklyWriteups.js (about 4 lines a pick from everything we know
+// about him; rules in server/ai/defaultRules.js, overridable in
+// aiWriteups/_rules). The drafts land in aiWriteups/{week id}, private;
+// "Use AI notes" copies them onto the mock's picks (replacing their notes)
+// to edit in the mock editor — and onto the team pages if it's published.
 // The 2028 switch makes the next class's (three rounds), on top of the
 // latest published 2027 week: each team's needs a year on from the picks it
 // made (weeklyMock.js nextYearNeeds — listed under the run). The 2028 order
@@ -370,6 +377,7 @@ export default function AdminWeeklyMock() {
             <span style={{ flex: 1, minWidth: "200px", fontWeight: 800, color: "#0f1b2d" }}>{w.name}</span>
             <span style={{ color: "#5b6b84", fontSize: "12px" }}>{(w.trades || []).length} trade{(w.trades || []).length === 1 ? "" : "s"}</span>
             <button onClick={() => navigate(`/mocks/${w.mockId}`)} style={btn(false)}>Edit</button>
+            <AiWriteups w={w} user={user} onApplied={() => (w.publishedAt ? syncPicks(w, false) : null)} />
             <a href={`/mocks/${w.mockId}/view`} target="_blank" rel="noopener noreferrer" style={{ ...btn(false), textDecoration: "none" }}>View</a>
             {w.publishedAt
               ? <button onClick={() => syncPicks(w, false)} disabled={!!busy} title="Copy the mock's picks (after an edit) to the team pages" style={btn(false, !busy)}>{busy === `sync:${w.id}` ? "Updating…" : "Update team pages"}</button>
@@ -383,5 +391,63 @@ export default function AdminWeeklyMock() {
         ))}
       </div>
     </div>
+  );
+}
+
+// A week's AI write-ups: one call to the admin API — never automatic — and,
+// once made, "Use AI notes" to put them on the mock's picks.
+function AiWriteups({ w, user, onApplied }) {
+  const weekId = w.id;
+  const [state, setState] = useState(null);
+  const [saved, setSaved] = useState(null); // aiWriteups/{weekId} once made
+  const loadSaved = () => getDoc(doc(db, "aiWriteups", weekId)).then((s) => setSaved(s.exists() ? s.data() : null)).catch(() => setSaved(null));
+  useEffect(() => { loadSaved(); }, [weekId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const count = saved?.status === "done" ? Object.keys(saved.notes || {}).length : 0;
+  const call = async (force = false) => {
+    setState({ busy: true });
+    try {
+      const token = await user.getIdToken();
+      const r = await fetch("/api/ai-writeups", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: "run", weekId, force }),
+      });
+      const body = await r.json().catch(() => ({}));
+      if (r.status === 409) setState({ again: true, text: body.error });
+      else if (!r.ok) setState({ text: body.error || `Failed (${r.status})` });
+      else if (body.missing?.length) setState({ text: `Not set up yet: ${body.missing.join(", ")}` });
+      else { setState({ text: `${body.count}/${body.of} write-ups · ${body.model}` }); loadSaved(); }
+    } catch (e) {
+      setState({ text: e.message });
+    }
+  };
+  // The notes onto the mock's picks, by slot (pick number when it has none).
+  const apply = async () => {
+    if (!window.confirm(`Replace this mock's pick notes with the ${count} AI write-ups? You can still edit them in the mock editor.`)) return;
+    setState({ busy: true });
+    try {
+      const ref = doc(db, "mockDrafts", w.mockId);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) throw new Error("Its mock draft was deleted.");
+      const picks = { ...(snap.data().picks || {}) };
+      let n = 0;
+      Object.entries(picks).forEach(([k, p]) => {
+        const text = saved.notes[p.slot || String(p.pickNumber)];
+        if (text) { picks[k] = { ...p, note: text }; n += 1; }
+      });
+      await updateDoc(ref, { picks, updatedAt: Timestamp.now() });
+      setState({ text: `${n} notes on the mock${w.publishedAt ? " — updating team pages…" : " — edit them in the mock editor"}` });
+      await onApplied?.();
+    } catch (e) {
+      setState({ text: e.message });
+    }
+  };
+  return (
+    <>
+      <button onClick={() => (state?.again ? call(true) : call(false))} disabled={!user || state?.busy} title="Written analysis for this week's picks — made once a week, on this button only" style={btn(false, !!user && !state?.busy)}>
+        {state?.busy ? "Working…" : state?.again ? "AI write-ups again" : count ? "AI write-ups ✓" : "AI write-ups"}
+      </button>
+      {count > 0 && <button onClick={apply} disabled={!user || state?.busy} title="Copy the AI write-ups onto this mock's picks" style={btn(true, !!user && !state?.busy)}>Use AI notes ({count})</button>}
+      {state?.text && <span style={{ fontSize: "11px", color: "#5b6b84", fontWeight: 700, maxWidth: "260px" }}>{state.text}</span>}
+    </>
   );
 }

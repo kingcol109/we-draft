@@ -217,7 +217,7 @@ export default function TeamSimHub({ team, year, setup, names, isMobile, onReady
             </div>
             <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
               <DraftButton nick={nick} accent={accent} onClick={play} full={isMobile} />
-              <Link to={`/nfl/${team.toLowerCase()}`} style={{ color: SOFT, fontWeight: 900, fontSize: 13, textDecoration: "none" }}>{full} team page →</Link>
+              <Link to={`/nfl/${team.toLowerCase()}`} style={{ color: SOFT, fontWeight: 900, fontSize: 13, textDecoration: "none" }}>{nick} draft targets →</Link>
               <Link to="/draftsim/community" style={{ color: SOFT, fontWeight: 900, fontSize: 13, textDecoration: "none" }}>Every team&apos;s sims →</Link>
             </div>
           </section>

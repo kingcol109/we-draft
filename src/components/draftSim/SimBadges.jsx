@@ -229,21 +229,28 @@ function BadgeRow({ b, note, compact = false, sectioned = false }) {
 }
 
 // The Sim Profile: the badges the user's earned (badges: loadBadges';
-// earned: loadEarned's), by rarity, commonest first — every rarity, a 0
-// for one with none yet; panel / head: the profile's panel styles.
+// earned: loadEarned's), by rarity, commonest first — every rarity with
+// got / total ("ELITE 1/3", user 2026-12-18). The ones still to earn stay
+// hidden — only counted — so each is a surprise (user, 2026-12-18); panel
+// / head: the profile's panel styles. Totals count active badges only —
+// an admin's list carries the inactive ones too.
 export function BadgeShelf({ badges, earned, panel, head }) {
-  const got = Object.values(badges).filter((b) => earned[b.id]);
+  const all = Object.values(badges).filter((b) => b.active !== false || earned[b.id]);
+  const got = all.filter((b) => earned[b.id]);
   const day = (e) => (e?.at?.toDate ? e.at.toDate().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
-  const groups = RARITIES.map((r) => ({ ...r, list: got.filter((b) => rarityOf(b.rarity).key === r.key) }));
+  const groups = RARITIES.map((r) => {
+    const mine = all.filter((b) => rarityOf(b.rarity).key === r.key);
+    return { ...r, list: mine.filter((b) => earned[b.id]), total: mine.length };
+  }).filter((g) => g.total);
   return (
     <div style={panel}>
       <div style={{ ...head, display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ flex: 1 }}>BADGES EARNED</span>
-        <span style={{ color: GOLD }}>{got.length}</span>
+        <span style={{ color: GOLD }}>{got.length}<span style={{ color: "#6f7f99" }}>/{all.length}</span></span>
       </div>
       {groups.map((c, i) => (
         <div key={c.key} style={{ padding: "8px 10px 10px", borderTop: i ? "1px solid #18233a" : "none" }}>
-          <div style={{ color: c.color, fontSize: 10, fontWeight: 900, letterSpacing: "0.14em", margin: "0 4px 6px" }}>{c.label.toUpperCase()} · {c.list.length}</div>
+          <div style={{ color: c.color, fontSize: 10, fontWeight: 900, letterSpacing: "0.14em", margin: "0 4px 6px" }}>{c.label.toUpperCase()} · {c.list.length}/{c.total}</div>
           {c.list.length ? (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 6 }}>
               {c.list.map((b) => <BadgeRow key={b.id} b={b} sectioned note={[day(earned[b.id]), earned[b.id].year && `${earned[b.id].year} class`].filter(Boolean).join(" · ")} />)}

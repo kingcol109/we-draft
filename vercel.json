@@ -30,6 +30,7 @@
     "api/recache-page.js": { "maxDuration": 20 },
     "api/shop.js": { "maxDuration": 30 },
     "api/shop-admin.js": { "maxDuration": 60 },
+    "api/ai-writeups.js": { "maxDuration": 300, "includeFiles": "server/ai/**" },
     "api/creators.js": { "maxDuration": 15 },
     "api/stripe-webhook.js": { "maxDuration": 60 },
     "api/printify-webhook.js": { "maxDuration": 30 },

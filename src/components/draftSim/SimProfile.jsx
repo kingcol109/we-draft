@@ -22,6 +22,8 @@ import { PANEL, action } from "./SavedSims";
 import { BadgeShelf } from "./SimBadges";
 import { loadBadges, loadEarned, badgesWritten } from "../../utils/draftSim/badges";
 import LoadingSpinner from "../LoadingSpinner";
+import { getSiteSnapshot } from "../../utils/siteSnapshots";
+import { profileStatsDoc, PERCENTILE_MIN_PROFILES, topPercent, gradePoints, yourGuys, playersMissing, GRADE_MIN_SIMS } from "../../utils/draftSim/profileStats";
 import { useHeadshot } from "./simHeadshots";
 import { useSchoolLogos } from "./SimCommunity";
 import { INK, LINE, MUTED, SOFT, BEBAS, rgba, brightOf, pct, fmt, KIT_CSS, DraftButton, Headshot, PlayerName, Meta } from "./simKit";
@@ -31,6 +33,11 @@ const BODY = "Arial, sans-serif";
 const WD_BLUE = "#0055a5";
 const gradeColor = (l = "") => (l.startsWith("A") ? "#3fb950" : l.startsWith("B") ? "#58a6ff" : l.startsWith("C") ? GOLD : "#f85149");
 const HEAD = { padding: "10px 14px", color: "#fff", fontWeight: 900, fontSize: 12, letterSpacing: "0.14em", borderBottom: "1px solid #1f2b42" };
+// Past seasons (user, 2026-12-18): a tab on every profile, empty for now —
+// Sim Profiles started with the 2027 class; it says each season is kept
+// after its draft. No read.
+export const ARCHIVE_YEARS = ["2026"];
+const isArchive = (y) => ARCHIVE_YEARS.includes(String(y));
 const top = (m = {}, n = Infinity) => Object.entries(m).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]).slice(0, n);
 
 // The signed-in user's profile for a class, with their streak (as it
@@ -44,6 +51,12 @@ function useSimProfile(user, year) {
     let live = true;
     setProf(undefined);
     const data = (s) => (s.exists() ? s.data() : {});
+    // A past season: nothing on file yet — the streak still shows.
+    if (isArchive(year)) {
+      getDoc(streakRef(user.uid)).then((s) => live && setProf({ streak: liveStreak(data(s)), bestStreak: data(s).best || 0 }))
+        .catch(() => { if (live) setProf({}); });
+      return () => { live = false; };
+    }
     // A tick first: the run's write starts in DraftSim's effect, which runs
     // after this one (a child's) in the same commit.
     new Promise((r) => setTimeout(r, 0)).then(profileWritten)
@@ -53,6 +66,35 @@ function useSimProfile(user, year) {
     return () => { live = false; };
   }, [user, year]);
   return prof;
+}
+
+// What the profile's measured against (profileStats.js; built weekly):
+// null while loading or before the first build.
+function useProfileStats(year) {
+  const [stats, setStats] = useState(null);
+  useEffect(() => {
+    if (isArchive(year)) { setStats(null); return undefined; }
+    let live = true;
+    getSiteSnapshot(profileStatsDoc(year)).then((d) => live && setStats(d || null));
+    return () => { live = false; };
+  }, [year]);
+  return stats;
+}
+
+// A headline number's line against everyone (user, 2026-12-18: flattering
+// only): "Top 8% of drafters" in the top half; under it, how many more to
+// get there (counts only); nothing before PERCENTILE_MIN_PROFILES profiles.
+function standing(stats, key, value) {
+  if (!stats || (stats.n || 0) < PERCENTILE_MIN_PROFILES || value == null) return null;
+  const cuts = stats.dist?.[key];
+  const t = topPercent(cuts, value);
+  if (t == null) return null;
+  if (t <= 50) return { top: true, text: `Top ${t}% of drafters` };
+  if ((key === "sims" || key === "picks") && cuts?.[49] != null) {
+    const more = Math.max(1, Math.floor(cuts[49]) + 1 - value);
+    return { top: false, text: `${fmt(more)} more to reach the top half` };
+  }
+  return null;
 }
 
 // The badges there are and the ones the user's earned ({ badges, earned }),
@@ -95,8 +137,17 @@ export default function SimProfile({ branding = {}, names, isMobile }) {
   const { user, login, profile } = useAuth();
   const [year, setYear] = useState(SIM_YEAR);
   const prof = useSimProfile(user, year);
+  const stats = useProfileStats(year);
   const shelf = useBadgeShelf(user, profile?.role === "admin");
-  const schoolNames = useMemo(() => Object.fromEntries(Object.keys(prof?.schools || {}).map((s) => [s, { s }])), [prof]);
+  // Your guys (user, 2026-12-18): who they're higher on than other
+  // drafters — most drafted only before the weekly stats exist — and the
+  // players drafters like them take that they don't.
+  const { guys, missing } = useMemo(() => {
+    const g = yourGuys(prof, stats, 5);
+    return { guys: g, missing: g.mode === "count" ? [] : playersMissing(prof, stats, yourGuys(prof, stats, 8).list, 3) };
+  }, [prof, stats]);
+  // Every school on the page: theirs, and the missing players'.
+  const schoolNames = useMemo(() => Object.fromEntries([...Object.keys(prof?.schools || {}), ...missing.map((p) => p.school)].filter(Boolean).map((s) => [s, { s }])), [prof, missing]);
   const schoolLogos = useSchoolLogos(schoolNames);
   const head = (
     <Helmet>
@@ -111,7 +162,8 @@ export default function SimProfile({ branding = {}, names, isMobile }) {
   const firsts = top(prof.firsts, 3);
   const schools = top(prof.schools, 5);
   const info = prof.playerInfo || {};
-  const players = top(prof.players, 5).map(([id, n]) => ({ id, n, ...(info[id] || {}) }));
+  const players = guys.list;
+  const gradePts = (prof.sims || 0) >= GRADE_MIN_SIMS ? gradePoints(prof.grades) : null;
   // best / worst before they carried an id: found by slug.
   const idOf = (p) => p?.id || Object.keys(info).find((id) => p?.slug && info[id].slug === p.slug) || null;
   const avg = averageGrade(prof.grades);
@@ -121,7 +173,7 @@ export default function SimProfile({ branding = {}, names, isMobile }) {
   const accent = fav ? brightOf(favB.Color2, favB.Color1, favB.Color3) : GOLD;
   const favLogo = favB.LogoDark || favB.Logo1 || "";
   const totalPicks = positions.reduce((t, [, n]) => t + n, 0) || 1;
-  const yearPath = year === SIM_YEAR ? "" : `/${year}`;
+  const yearPath = year === SIM_YEAR || isArchive(year) ? "" : `/${year}`;
   // Generic (user, 2026-12-14): drafting as a team most doesn't make
   // them its fan — the header's themed in its colors, the button isn't theirs.
   const play = () => navigate(`/draftsim${yearPath}`);
@@ -154,7 +206,7 @@ export default function SimProfile({ branding = {}, names, isMobile }) {
           <DraftButton accent={accent} onClick={play} size={isMobile ? "md" : "lg"} full={isMobile} label="Start a mock draft" />
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: isMobile ? "center" : "flex-start" }}>
             <span className="tsh-kick" style={{ color: "rgba(255,255,255,.6)" }}>Class</span>
-            {SIM_YEARS.map((y) => (
+            {[...ARCHIVE_YEARS, ...SIM_YEARS].map((y) => (
               <button key={y} type="button" onClick={() => setYear(y)} aria-pressed={year === y} style={{ cursor: "pointer", font: `900 12px ${BODY}`, letterSpacing: ".06em", padding: "6px 13px", borderRadius: 999,
                 background: y === year ? "#fff" : "rgba(255,255,255,.08)", color: y === year ? "#0b1220" : "#fff", border: "1px solid rgba(255,255,255,.18)" }}>{y}</button>
             ))}
@@ -163,19 +215,21 @@ export default function SimProfile({ branding = {}, names, isMobile }) {
       </header>
 
       {!user && <SignInPrompt login={login} />}
+      {isArchive(year) ? <ArchiveSeason year={year} /> : <>
       {user && !prof.sims && <div style={{ color: SOFT, fontSize: 13, fontWeight: 700 }}>Your {year} profile fills in as you draft: finish a {year} sim, saved or not, and it starts counting.</div>}
 
       {/* ── The headline numbers ── */}
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: isMobile ? 10 : 14 }}>
         {[
-          [fmt(prof.sims || 0), "sims finished", accent],
-          [avg || "–", "average grade", avg ? gradeColor(avg) : "#fff"],
-          [prof.streak ? `${prof.streak}` : "0", `day streak · best ${prof.bestStreak || 0}`, prof.streak ? accent : "#fff"],
-          [fmt(prof.picks || 0), "picks made", "#fff"],
-        ].map(([v, l, col], i) => (
+          [fmt(prof.sims || 0), "sims finished", accent, prof.sims ? standing(stats, "sims", prof.sims) : null],
+          [avg || "–", "average grade", avg ? gradeColor(avg) : "#fff", gradePts != null ? standing(stats, "grade", gradePts) : null],
+          [prof.streak ? `${prof.streak}` : "0", `day streak · best ${prof.bestStreak || 0}`, prof.streak ? accent : "#fff", prof.bestStreak ? standing(stats, "streak", prof.bestStreak) : null],
+          [fmt(prof.picks || 0), "picks made", "#fff", prof.picks ? standing(stats, "picks", prof.picks) : null],
+        ].map(([v, l, col, st], i) => (
           <div key={l} className="tsh-card" style={{ padding: isMobile ? 14 : "18px 20px", ...(i === 0 ? { borderColor: rgba(accent, 0.6), background: `linear-gradient(160deg, ${rgba(accent, 0.16)}, ${INK} 70%)` } : {}) }}>
             <div style={{ fontFamily: BEBAS, fontSize: isMobile ? 38 : 50, lineHeight: 1, color: col }}>{i === 2 && prof.streak ? <span className="tsh-flame" style={{ fontSize: ".7em", marginRight: 4 }} aria-hidden>🔥</span> : null}{v}</div>
             <div className="tsh-kick" style={{ marginTop: 4, fontSize: 10.5 }}>{l}</div>
+            {st && <div style={{ marginTop: 6, fontSize: 11.5, fontWeight: 900, color: st.top ? "#4ade80" : SOFT }}>{st.top ? "▲ " : ""}{st.text}{i === 2 && st.top ? " (best)" : ""}</div>}
           </div>
         ))}
       </div>
@@ -191,7 +245,7 @@ export default function SimProfile({ branding = {}, names, isMobile }) {
 
       {/* ── Your guys ── */}
       <section className="tsh-card">
-        <div className="tsh-kick">Drafted most</div>
+        <div className="tsh-kick">{guys.mode === "count" ? "Drafted most" : "Higher on them than everyone"}</div>
         <h2 className="tsh-h2" style={{ marginTop: 4, marginBottom: 10 }}>Your guys</h2>
         {!players.length && <Empty text="No players yet. Finish a sim and they show up here." />}
         {players.map((p, i) => (
@@ -202,13 +256,30 @@ export default function SimProfile({ branding = {}, names, isMobile }) {
               <PlayerName pl={{ F: p.name || "", L: "", sl: p.slug }} size={isMobile ? 14 : 15} />
               <Meta pl={{ pos: p.pos, s: p.school, lg: schoolLogos[p.school] }} />
             </div>
-            <div style={{ textAlign: "right", flexShrink: 0 }}>
-              <div style={{ fontFamily: BEBAS, fontSize: 28, lineHeight: 1, color: accent }}>{p.n}×</div>
-              <div style={{ color: MUTED, fontSize: 10.5, fontWeight: 700 }}>drafted</div>
-            </div>
+            <GuyStat p={p} mode={guys.mode} accent={accent} />
           </div>
         ))}
       </section>
+
+      {/* ── Players you're missing ── */}
+      {missing.length > 0 && (
+        <section className="tsh-card">
+          <div className="tsh-kick">Drafters like you take them</div>
+          <h2 className="tsh-h2" style={{ marginTop: 4, marginBottom: 10 }}>Players you&apos;re missing</h2>
+          {missing.map((p) => (
+            <div key={p.id} className="tsh-row" style={{ borderTop: `1px solid ${LINE}`, borderRadius: 0 }}>
+              <ProfileHead id={p.id} size={isMobile ? 46 : 52} logo={schoolLogos[p.school]} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <PlayerName pl={{ F: p.name || "", L: "", sl: p.slug }} size={isMobile ? 14 : 15} />
+                <Meta pl={{ pos: p.pos, s: p.school, lg: schoolLogos[p.school] }} />
+                <div style={{ color: SOFT, fontSize: 12, fontWeight: 700, marginTop: 3 }}>
+                  Drafters who love {p.viaName || "your guys"} take him too{p.passes >= 2 ? ` — you've passed on him ${p.passes} times` : ""}.
+                </div>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: isMobile ? 14 : 18, alignItems: "start" }}>
         {/* ── Positions ── */}
@@ -266,8 +337,36 @@ export default function SimProfile({ branding = {}, names, isMobile }) {
         ))}
       </section>
 
+      </>}
       {user && shelf && <BadgeShelf badges={shelf.badges} earned={shelf.earned} panel={PANEL} head={HEAD} />}
       <div style={{ color: MUTED, fontSize: 11.5, fontFamily: BODY, textAlign: "center", fontWeight: 700 }}>{RULE}</div>
+    </div>
+  );
+}
+
+// A past season's tab: nothing on file yet — what it'll hold.
+function ArchiveSeason({ year }) {
+  return (
+    <section className="tsh-card" style={{ textAlign: "center", padding: "34px 20px" }}>
+      <div className="tsh-kick">Past seasons</div>
+      <h2 className="tsh-h2" style={{ marginTop: 6, marginBottom: 10 }}>Your {year} season</h2>
+      <div style={{ color: SOFT, fontSize: 14, fontWeight: 700, lineHeight: 1.55, maxWidth: 560, margin: "0 auto" }}>
+        Sim Profiles started with the {Number(year) + 1} class, so there&apos;s nothing from {year} on file.
+        Every season you sim stays on your profile after its draft — come draft night, your {Number(year) + 1} season is kept for good.
+      </div>
+    </section>
+  );
+}
+
+// A guy's number: how far above everyone they are on him.
+function GuyStat({ p, mode, accent }) {
+  const [big, small] = mode === "beats" && p.beats != null ? [`${Math.min(99, Math.floor(100 * p.beats))}%`, `of drafters lower on him · ${p.n}× drafted`]
+    : mode === "lift" && p.lift != null ? [`${p.lift >= 10 ? Math.round(p.lift) : p.lift.toFixed(1)}×`, `the community's rate · ${p.n}× drafted`]
+      : [`${p.n}×`, "drafted"];
+  return (
+    <div style={{ textAlign: "right", flexShrink: 0, maxWidth: 150 }}>
+      <div style={{ fontFamily: BEBAS, fontSize: 28, lineHeight: 1, color: accent }}>{big}</div>
+      <div style={{ color: MUTED, fontSize: 10.5, fontWeight: 700 }}>{small}</div>
     </div>
   );
 }
