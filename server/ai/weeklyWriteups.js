@@ -75,7 +75,7 @@ async function handle(db, action, { weekId, force = false } = {}, by = null) {
   const lines = pickLines(mock);
   if (!lines.length) throw userError(400, "That mock has no picks.");
   // Everything we know about each pick; the prompt doesn't need our ids.
-  const picks = (await withContext(db, String(week.year), lines)).map(({ id, slug, ...rest }) => rest);
+  const picks = (await withContext(db, String(week.year), lines, mock.trades || week.trades || [])).map(({ id, slug, ...rest }) => rest);
   const rules = ready.rules || {};
   const perCall = Math.max(4, Math.min(64, Number(rules.perCall) || 32));
   const calls = chunks(picks, perCall).map((group) => ({

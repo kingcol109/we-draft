@@ -1,6 +1,6 @@
 // server/ai/defaultRules.js
 //
-// The Weekly Mock write-ups' generation rules (user, 2026-12-18: about 4
+// The Weekly Mock write-ups' generation rules (user, 2026-12-18: about 4–5
 // lines a pick, using everything we have — We-Draft.com rank, community
 // strengths / weaknesses, Draft Sim numbers, player stats). aiWriteups/_rules
 // overrides any field here (edit there without a deploy). {year} and {picks}
@@ -21,18 +21,28 @@ Hard rules:
 
 const PICK_PROMPT = `Write the analysis for each pick in this {year} We-Draft.com Weekly Mock Draft.
 
-Each note: about 4 lines — 3 to 4 sentences, 60 to 90 words. Cover, in a natural order that changes from pick to pick:
-1. The pick itself and why it fits this team — tie it to a teamNeeds entry when one matches his position, or to the team's target note.
-2. What he does well and what he needs to clean up, from strengths / weaknesses (and the scoutingBlurb if there is one).
-3. One or two numbers: his season stats or a national rank, and/or his We-Draft.com board rank and community grade.
-4. One line on the fans: where the Draft Sim usually has him going, and whether this team's fans take him — call it a reach or value when the pick number is well off his usual range or board rank.
-If the pick was traded for ("via"), mention it briefly.
+Each note runs 4 to 5 lines — about 4 to 5 sentences, 70 to 110 words.
 
-Don't start notes with the player's name every time, and don't open two notes in a row the same way.
+These are guidelines, not a checklist. Every pick comes with more facts than one note can hold: pick the ones that tell THIS pick's story best and leave the rest out. A top-10 pick might lean on production and traits; a mid-round pick might be about value or need; a trade is usually the headline when there is one.
+
+Things worth reaching for:
+- Fit: why he makes sense for this team — a teamNeeds entry at his position, the team's target note, or how he pairs with the team's earlier picks (draftSoFar.teamEarlierPicks).
+- The draft so far (draftSoFar): when it matters, mention the team's earlier picks in this mock or a run at his position ("the third corner in five picks"). Phrases like "first X off the board" or "first X taken" — at most twice in a whole set of notes.
+- Trades: if draftSoFar.tradedUp, bake in the move — who they moved up with, what it cost, and why he was worth it. If draftSoFar.fromTradeBack, frame the pick as the payoff of moving back: where they started, who went at their old spot, what else they collected. "pickAcquiredBeforeDraftFrom" means the pick came from that team in a trade before the draft — never call it a trade-up; a short mention at most.
+- The player: what he does well and what he needs to clean up (strengths, weaknesses, scoutingBlurb).
+- Numbers: a stat or national rank from his season, his We-Draft.com board rank, his community grade — one or two, not all.
+- Reach or value: "valueRead" already says whether the pick is a reach, value, in range or a QB premium — use it as given, never work it out yourself, and never call an in-range pick "value" or "a reach". In range is rarely worth a sentence; a reach or value usually is. Explain a reach only with the facts given — don't link it to the team's other picks.
+- The fans: valueRead also says where the Draft Sim usually has him going — use that wording for the number, and teamFans for how often this team's fans take him.
+
+Only mention earlier picks that are listed in draftSoFar.teamEarlierPicks — if there are none, this is the team's first pick in the mock.
+
+Don't pad: if a pick has thin data, write a shorter note from what's there — never say something is missing, unknown or "not reported". Every sentence should say something specific to this player or this team; cut generic lines like "a valuable asset" or "a logical fit".
+
+Vary the openings and the order from pick to pick — don't start every note with the player's name, and don't open two notes in a row the same way. Write it the way it reads best, not field by field.
 
 The picks, one JSON object per line:
 {picks}
 
 Answer with JSON only: {"notes": {"<slot>": "<note>", ...}} — one entry for every slot above, keyed by its "slot".`;
 
-module.exports = { DEFAULT_RULES: { enabled: true, system: SYSTEM, pickPrompt: PICK_PROMPT, perCall: 12, maxTokens: 4000, temperature: 0.7 } };
+module.exports = { DEFAULT_RULES: { enabled: true, system: SYSTEM, pickPrompt: PICK_PROMPT, perCall: 12, maxTokens: 5000, temperature: 0.5 } };
