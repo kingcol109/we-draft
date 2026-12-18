@@ -376,7 +376,7 @@ function SchoolLine({ r, school, color, size = 13 }) {
     <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: size, fontWeight: 800, fontFamily: BODY, color, minWidth: 0 }}>
       <span style={{ fontWeight: 900 }}>{r.pos}</span>
       <span style={{ opacity: 0.5 }}>·</span>
-      {logo && <img src={logo} alt="" style={{ width: size + 7, height: size + 7, objectFit: "contain" }} />}
+      {logo && <img loading="lazy" src={logo} alt="" style={{ width: size + 7, height: size + 7, objectFit: "contain" }} />}
       {r.school ? <Link to={schoolHref(r.school)} style={{ color: "inherit", textDecoration: "none", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.school}</Link> : null}
     </div>
   );
@@ -433,14 +433,14 @@ function Media({ r, rank, year, school, profile, scout, isMobile, g }) {
       front={(
         <>
           <div aria-hidden="true" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", opacity: loaded ? 0 : 1, transition: "opacity 0.3s" }}>
-            {logo ? <img src={logo} alt="" style={{ width: "62%", height: "62%", objectFit: "contain" }} />
+            {logo ? <img loading="lazy" src={logo} alt="" style={{ width: "62%", height: "62%", objectFit: "contain" }} />
               : school === null ? <RiserIcon type={r.type} size={90} fill="rgba(255,255,255,0.85)" accent={t.deep} /> : null}
           </div>
           {g.src && (
             <picture>
               {g.webpSrcSet && <source type="image/webp" srcSet={g.webpSrcSet} sizes={isMobile ? "100vw" : "320px"} />}
               {/* The first rows are above the fold: load them now (the first as the page's main image); the rest as they near. */}
-              <img src={g.src} srcSet={g.srcSet || undefined} sizes={isMobile ? "100vw" : "320px"} width={1080} height={1350} onError={g.onError} onLoad={() => setLoaded(true)} decoding="async"
+              <img loading="lazy" src={g.src} srcSet={g.srcSet || undefined} sizes={isMobile ? "100vw" : "320px"} width={1080} height={1350} onError={g.onError} onLoad={() => setLoaded(true)} decoding="async"
                 loading={rank <= 2 ? "eager" : "lazy"} fetchpriority={rank === 1 ? "high" : undefined}
                 alt={graphicAlt(r, year)}
                 style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", objectFit: "cover", opacity: loaded ? 1 : 0, transition: "opacity 0.3s" }} />
@@ -474,7 +474,7 @@ function LastGame({ g, t, isMobile, big, tight }) {
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", color: t.ink }}>
         <span>{three ? `Last ${g.games} games` : "Last game"}</span>
         <span style={{ color: "#5a6475", display: "inline-flex", alignItems: "center", gap: 5 }}>
-          {!three && <>· {g.at} {g.oppLogo && <img src={g.oppLogo} alt="" style={{ width: 16, height: 16, objectFit: "contain" }} />}{g.opp}</>}
+          {!three && <>· {g.at} {g.oppLogo && <img loading="lazy" src={g.oppLogo} alt="" style={{ width: 16, height: 16, objectFit: "contain" }} />}{g.opp}</>}
           {result && <> · <span style={{ color: three ? "#5a6475" : g.result === "W" ? "#15803d" : g.result === "L" ? "#b91c1c" : "#5a6475" }}>{result}</span></>}
           {date && <> · {date}</>}
         </span>

@@ -289,15 +289,15 @@ function Featured({ p, teamKey, version, writeUp, school, fit, members, photo, b
       front={(
         <>
           <div ref={g.ref} aria-hidden="true" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", opacity: loaded ? 0 : 1, transition: "opacity 0.3s" }}>
-            {(school?.LogoDark || school?.Logo1) && <img src={school.LogoDark || school.Logo1} alt="" style={{ width: "50%", height: "50%", objectFit: "contain" }} />}
+            {(school?.LogoDark || school?.Logo1) && <img loading="lazy" src={school.LogoDark || school.Logo1} alt="" style={{ width: "50%", height: "50%", objectFit: "contain" }} />}
           </div>
           {useServer ? (
             <picture>
               <source type="image/webp" srcSet={`${url(true, "webp")} 600w, ${url(false, "webp")} 1080w`} sizes={sizes} />
-              <img src={url(false, "png")} srcSet={`${url(true, "png")} 600w, ${url(false, "png")} 1080w`} sizes={sizes} alt={alt} width={1080} height={1350}
+              <img loading="lazy" src={url(false, "png")} srcSet={`${url(true, "png")} 600w, ${url(false, "png")} 1080w`} sizes={sizes} alt={alt} width={1080} height={1350}
                 loading="lazy" decoding="async" onLoad={() => setLoaded(true)} onError={() => setServerFailed(true)} style={imgStyle} />
             </picture>
-          ) : g.src && <img src={g.src} alt={alt} width={1080} height={1350} onLoad={() => setLoaded(true)} style={imgStyle} />}
+          ) : g.src && <img loading="lazy" src={g.src} alt={alt} width={1080} height={1350} onLoad={() => setLoaded(true)} style={imgStyle} />}
         </>
       )}
       back={(
@@ -313,7 +313,7 @@ function Featured({ p, teamKey, version, writeUp, school, fit, members, photo, b
       </h3>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontFamily: BODY, fontSize: isMobile ? 14 : 16, fontWeight: 800, color: "#5a6475" }}>
         <span style={{ background: color1, color: "#fff", borderRadius: 6, padding: "2px 9px", fontWeight: 900, fontSize: isMobile ? 13 : 14, letterSpacing: "0.04em" }}>{p.pos}</span>
-        {school?.Logo1 && <img src={school.Logo1} alt="" style={{ width: 24, height: 24, objectFit: "contain" }} />}
+        {school?.Logo1 && <img loading="lazy" src={school.Logo1} alt="" style={{ width: 24, height: 24, objectFit: "contain" }} />}
         {p.school && <Link to={schoolHref(p.school)} style={{ color: "inherit", textDecoration: "none" }}>{p.school}</Link>}
         <DayTag day={p.day} color={color1} big={!isMobile} />
         {mockPick && (

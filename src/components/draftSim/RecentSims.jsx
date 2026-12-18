@@ -219,9 +219,9 @@ function DraftRow({ s, year = "", branding, names, logos, isMobile }) {
   return (
     <article className="tsh-fade" style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "230px minmax(0, 1fr)", borderRadius: 16, overflow: "hidden", border: `1px solid ${LINE}`, background: INK }}>
       <div style={{ position: "relative", overflow: "hidden", padding: isMobile ? "12px 14px" : "16px 18px", background: `linear-gradient(140deg, ${c1} 0%, ${c1} 55%, ${c2} 160%)`, color: ink, display: "flex", flexDirection: isMobile ? "row" : "column", alignItems: isMobile ? "center" : "flex-start", gap: isMobile ? 12 : 10 }}>
-        {(b.LogoDark || b.Logo1) && <img src={b.LogoDark || b.Logo1} alt="" aria-hidden="true" style={{ position: "absolute", right: -26, bottom: -26, width: 130, height: 130, objectFit: "contain", opacity: 0.16, pointerEvents: "none" }} />}
+        {(b.LogoDark || b.Logo1) && <img loading="lazy" src={b.LogoDark || b.Logo1} alt="" aria-hidden="true" style={{ position: "absolute", right: -26, bottom: -26, width: 130, height: 130, objectFit: "contain", opacity: 0.16, pointerEvents: "none" }} />}
         <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: isMobile ? 1 : "none" }}>
-          {(b.LogoDark || b.Logo1) && <img src={b.LogoDark || b.Logo1} alt="" style={{ width: isMobile ? 34 : 40, height: isMobile ? 34 : 40, objectFit: "contain", flexShrink: 0 }} />}
+          {(b.LogoDark || b.Logo1) && <img loading="lazy" src={b.LogoDark || b.Logo1} alt="" style={{ width: isMobile ? 34 : 40, height: isMobile ? 34 : 40, objectFit: "contain", flexShrink: 0 }} />}
           <div style={{ minWidth: 0 }}>
             <Link to={`/draftsim/${s.team.toLowerCase()}`} style={{ display: "block", color: "inherit", textDecoration: "none", fontFamily: BEBAS, fontSize: isMobile ? 22 : names(s.team).length > 17 ? 21 : 26, lineHeight: 0.95, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{names(s.team)}</Link>
             <div style={{ fontSize: 11, fontWeight: 800, opacity: 0.85, marginTop: 3 }}>{meta}</div>
@@ -272,7 +272,7 @@ function PickLine({ p, logo }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 4px", borderBottom: `1px solid ${rgba("#ffffff", 0.05)}`, minWidth: 0 }}>
       <span style={{ width: 42, flexShrink: 0, color: MUTED, fontSize: 10.5, fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>R{p.round}·{p.overall}</span>
-      {logo ? <img src={logo} alt={clip(p.school)} title={clip(p.school)} style={{ width: 20, height: 20, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 20, flexShrink: 0 }} />}
+      {logo ? <img loading="lazy" src={logo} alt={clip(p.school)} title={clip(p.school)} style={{ width: 20, height: 20, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 20, flexShrink: 0 }} />}
       <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
         {slug
           ? <Link to={`/player/${slug}`} style={{ color: "#fff", fontWeight: 900, fontSize: 12.5, textDecoration: "none" }}>{name}</Link>

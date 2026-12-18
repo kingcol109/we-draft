@@ -699,10 +699,10 @@ export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick =
       front={(
         <>
           <div aria-hidden="true" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", opacity: loaded ? 0 : 1, transition: "opacity .3s" }}>
-            {darkLogo && <img src={darkLogo} alt="" style={{ width: "58%", height: "58%", objectFit: "contain" }} />}
+            {darkLogo && <img loading="lazy" src={darkLogo} alt="" style={{ width: "58%", height: "58%", objectFit: "contain" }} />}
           </div>
           {g.src && player && (
-            <img src={g.src} srcSet={g.srcSet || undefined} sizes={isMobile ? "100vw" : "300px"} width={1080} height={1350} onError={g.onError} onLoad={() => setLoaded(true)} decoding="async"
+            <img loading="lazy" src={g.src} srcSet={g.srcSet || undefined} sizes={isMobile ? "100vw" : "300px"} width={1080} height={1350} onError={g.onError} onLoad={() => setLoaded(true)} decoding="async"
               loading={eager ? "eager" : "lazy"} fetchpriority={eager && pick.pickNumber === 1 ? "high" : undefined}
               alt={`${player.First} ${player.Last}, ${player.Position}, ${player.School}: the ${nick}' ${notFirst ? "" : "first "}pick, No. ${pick.pickNumber}, in We-Draft.com's ${year} mock draft`}
               style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", objectFit: "cover", opacity: loaded ? 1 : 0, transition: "opacity .3s" }} />
@@ -733,10 +733,10 @@ export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick =
           <span style={{ fontSize: isMobile ? 22 : 30, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{pick.pickNumber}</span>
         </span>
         {teamPage ? (
-          collegeLogo && <img src={collegeLogo} alt={player?.School || ""} style={{ flexShrink: 0, width: isMobile ? 40 : 52, height: isMobile ? 40 : 52, objectFit: "contain", filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.18))" }} />
+          collegeLogo && <img loading="lazy" src={collegeLogo} alt={player?.School || ""} style={{ flexShrink: 0, width: isMobile ? 40 : 52, height: isMobile ? 40 : 52, objectFit: "contain", filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.18))" }} />
         ) : (
           <Link to={teamHref} title={teamName} style={{ flexShrink: 0, lineHeight: 0 }}>
-            {brand.Logo1 && <img src={brand.Logo1} alt={teamName} style={{ width: isMobile ? 40 : 52, height: isMobile ? 40 : 52, objectFit: "contain", filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.18))" }} />}
+            {brand.Logo1 && <img loading="lazy" src={brand.Logo1} alt={teamName} style={{ width: isMobile ? 40 : 52, height: isMobile ? 40 : 52, objectFit: "contain", filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.18))" }} />}
           </Link>
         )}
         <div style={{ minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>

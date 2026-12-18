@@ -301,7 +301,7 @@ export function TeamMocksRail({ current = "", year, teams, full = null, columns 
               display: "flex", flexDirection: "column", alignItems: "center", gap: 2, padding: "6px 2px", borderRadius: 8, textDecoration: "none",
               background: on ? "#eef3fa" : "transparent", outline: on ? `2px solid ${BLUE}` : "none",
             }}>
-              {b.Logo1 ? <img src={b.Logo1} alt="" style={{ width: 28, height: 28, objectFit: "contain" }} /> : <span style={{ height: 28 }} />}
+              {b.Logo1 ? <img loading="lazy" src={b.Logo1} alt="" style={{ width: 28, height: 28, objectFit: "contain" }} /> : <span style={{ height: 28 }} />}
               <span style={{ fontSize: 9, fontWeight: 900, color: on ? BLUE : "#5f6b7a" }}>{t}</span>
             </Link>
           );
@@ -513,8 +513,8 @@ export function SimStatsRail({ year = SIM_YEAR }) {
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
             <div style={{ position: "relative", width: 54, height: 54, flexShrink: 0, borderRadius: "50%", background: "rgba(255,255,255,0.08)", border: `2px solid ${GOLD}`, overflow: "hidden" }}>
               {lp.h && !badImg
-                ? <img src={lp.h} alt="" onError={() => setBadImg(true)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
-                : lp.lg ? <img src={lp.lg} alt="" style={{ width: "70%", height: "70%", margin: "15%", objectFit: "contain" }} /> : null}
+                ? <img loading="lazy" src={lp.h} alt="" onError={() => setBadImg(true)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
+                : lp.lg ? <img loading="lazy" src={lp.lg} alt="" style={{ width: "70%", height: "70%", margin: "15%", objectFit: "contain" }} /> : null}
             </div>
             <div style={{ minWidth: 0, flex: 1 }}>
               {name(lp, <>
@@ -522,7 +522,7 @@ export function SimStatsRail({ year = SIM_YEAR }) {
                 <div style={{ fontSize: 17, fontWeight: 900, lineHeight: 1.05, textTransform: "uppercase", overflowWrap: "anywhere" }}>{lp.L}</div>
               </>, { display: "block" })}
               <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3, fontSize: 10, fontWeight: 800, color: "rgba(255,255,255,0.6)", fontFamily: BODY_FONT }}>
-                {lp.lg && <img src={lp.lg} alt="" style={{ width: 14, height: 14, objectFit: "contain" }} />}
+                {lp.lg && <img loading="lazy" src={lp.lg} alt="" style={{ width: 14, height: 14, objectFit: "contain" }} />}
                 {lp.pos && <span>{lp.pos}</span>}
               </div>
             </div>
@@ -534,7 +534,7 @@ export function SimStatsRail({ year = SIM_YEAR }) {
                 const p = players[r.id];
                 return (
                   <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-                    {p.lg ? <img src={p.lg} alt="" style={{ width: 18, height: 18, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 18 }} />}
+                    {p.lg ? <img loading="lazy" src={p.lg} alt="" style={{ width: 18, height: 18, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 18 }} />}
                     {name(p, `${p.F} ${p.L}`, { flex: 1, minWidth: 0, fontSize: 11.5, fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" })}
                     <span style={{ fontSize: 9, fontWeight: 900, color: "rgba(255,255,255,0.5)" }}>{p.pos}</span>
                     <HeatMeter level={r.level} size={12} />

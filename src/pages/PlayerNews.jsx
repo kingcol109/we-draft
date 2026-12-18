@@ -784,7 +784,7 @@ function Ticker({ stats, prevBoard, prevMock, pos, isMobile, branding, sim, boar
         }}>
           <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.14em", textTransform: "uppercase", color: GOLD }}>{t.label}</div>
           <div style={{ marginTop: 3, display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-            {t.logo && <img src={t.logo} alt="" width={26} height={26} style={{ width: 26, height: 26, objectFit: "contain", flexShrink: 0 }} />}
+            {t.logo && <img loading="lazy" src={t.logo} alt="" width={26} height={26} style={{ width: 26, height: 26, objectFit: "contain", flexShrink: 0 }} />}
             <span style={{ ...NUM, fontFamily: HEAD, fontSize: isMobile ? 24 : 30, lineHeight: 1, whiteSpace: "nowrap" }}>{t.value}</span>
             {t.delta}
             {!isMobile && t.spark && <span style={{ marginLeft: "auto" }}>{t.spark}</span>}
@@ -1033,7 +1033,7 @@ function LineChart({ series, tone, isMobile, branding, compact }) {
         }}>
           <div style={{ color: MUTED, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em" }}>{hp.label === "Now" ? "Today" : hp.label}</div>
           <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3 }}>
-            {hp.team && logoOf(hp.team) && <img src={logoOf(hp.team)} alt="" width={18} height={18} style={{ objectFit: "contain" }} />}
+            {hp.team && logoOf(hp.team) && <img loading="lazy" src={logoOf(hp.team)} alt="" width={18} height={18} style={{ objectFit: "contain" }} />}
             <span style={{ ...NUM, fontSize: 16, fontFamily: HEAD, color: NAVY }}>{series.fmt(hp.v)}</span>
             {hp.team && <span style={{ color: MUTED }}>{nick(hp.team)}</span>}
           </div>
@@ -1075,7 +1075,7 @@ function MockHistory({ mock, branding, isMobile, year }) {
             {m.overall != null ? (
               <>
                 <span style={{ ...NUM, width: isMobile ? 74 : 92, flexShrink: 0, whiteSpace: "nowrap", fontFamily: HEAD, fontSize: isMobile ? 17 : 20, color: NAVY }}>No. {m.overall}</span>
-                {logo ? <img src={logo} alt="" width={28} height={28} style={{ width: 28, height: 28, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 28 }} />}
+                {logo ? <img loading="lazy" src={logo} alt="" width={28} height={28} style={{ width: 28, height: 28, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 28 }} />}
                 <span style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: isMobile ? 14 : 15, color: INK, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                   {isMobile ? nick(m.team) : teamName(m.team)}<span style={{ color: MUTED, fontWeight: 700 }}> · Rd {m.round}</span>
                 </span>
@@ -1135,7 +1135,7 @@ function SimPanel({ sim, last, branding, isMobile, year }) {
           <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
             {sim.t.slice(0, 5).map(({ t, n }) => (
               <li key={t} style={{ display: "grid", gridTemplateColumns: "26px 1fr 42px", alignItems: "center", gap: 10 }}>
-                {branding[t]?.Logo1 ? <img src={branding[t].Logo1} alt="" width={26} height={26} style={{ width: 26, height: 26, objectFit: "contain" }} /> : <span />}
+                {branding[t]?.Logo1 ? <img loading="lazy" src={branding[t].Logo1} alt="" width={26} height={26} style={{ width: 26, height: 26, objectFit: "contain" }} /> : <span />}
                 <span style={{ minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 13.5, fontWeight: 800, color: INK, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{teamName(t)}</span>
                   <span style={{ display: "block", marginTop: 3, height: 6, borderRadius: 999, background: "#eef2f7" }}>
@@ -1241,7 +1241,7 @@ function EventMarker({ e, badgeFor, size = 44 }) {
   const badge = e.proDay ? badgeFor?.(e.proDay) || (badgeFor?.saved ? GENERIC_PRO_DAY : null) : null;
   return (
     <span style={{ width: size, height: size, flexShrink: 0, borderRadius: "50%", background: "#fff", boxShadow: `0 0 0 3px ${e.status === "set" || e.status === "done" ? GOLD : LINE}, 0 2px 6px rgba(0,0,0,0.08)`, display: "grid", placeItems: "center", overflow: "hidden" }}>
-      {badge ? <ProDayBadge badge={badge} id={e.key} size={Math.round(size * 0.86)} /> : e.logo ? <img src={e.logo} alt="" width={size} height={size} style={{ width: "72%", height: "72%", objectFit: "contain" }} />
+      {badge ? <ProDayBadge badge={badge} id={e.key} size={Math.round(size * 0.86)} /> : e.logo ? <img loading="lazy" src={e.logo} alt="" width={size} height={size} style={{ width: "72%", height: "72%", objectFit: "contain" }} />
         : <span style={{ width: 12, height: 12, borderRadius: 999, background: e.own ? BLUE : "#c3cad6" }} />}
     </span>
   );

@@ -65,7 +65,8 @@ export function BadgeToast({ b, isMobile = false }) {
 export function StreakToast({ t, isMobile = false }) {
   const n = t.current || 1;
   const head = n === 1 ? "STREAK STARTED" : "STREAK EXTENDED";
-  const sub = n === 1 ? "Make a pick tomorrow to keep it going." : t.best > n ? `Best ${t.best} · pick again tomorrow to keep it alive.` : n > 1 && t.best === n ? "Your best yet · pick again tomorrow to keep it alive." : "Pick again tomorrow to keep it alive.";
+  // Signed out (DraftSim.jsx): always 1 until they make an account.
+  const sub = t.guest ? "Make an account to keep your streak going." : n === 1 ? "Make a pick tomorrow to keep it going." : t.best > n ? `Best ${t.best} · pick again tomorrow to keep it alive.` : n > 1 && t.best === n ? "Your best yet · pick again tomorrow to keep it alive." : "Pick again tomorrow to keep it alive.";
   return (
     <div style={{
       display: "flex", alignItems: "center", gap: "12px", background: "linear-gradient(90deg, #2a1606, #14213a)", border: `1px solid ${GOLD}`,

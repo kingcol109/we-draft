@@ -511,7 +511,7 @@ function Section({ status, count, sub, isMobile, children }) {
 // ── One player ──
 function Logo({ school, size }) {
   const src = school?.Logo1 || school?.LogoDark;
-  return src ? <img src={src} alt="" style={{ width: size, height: size, objectFit: "contain", flexShrink: 0 }} /> : null;
+  return src ? <img loading="lazy" src={src} alt="" style={{ width: size, height: size, objectFit: "contain", flexShrink: 0 }} /> : null;
 }
 // Where he's coming from → going to (a question mark while he's in the portal).
 function Route({ e, schools, isMobile, big }) {
@@ -585,7 +585,7 @@ function Destinations({ e, schools, isMobile }) {
                 </span>
               )}
               <span style={{ width: isMobile ? 34 : 34, height: isMobile ? 34 : 34, display: "grid", placeItems: "center" }}>
-                {sc?.Logo1 || sc?.LogoDark ? <img src={sc.Logo1 || sc.LogoDark} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                {sc?.Logo1 || sc?.LogoDark ? <img loading="lazy" src={sc.Logo1 || sc.LogoDark} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                   : <span style={{ fontFamily: HEAD, fontWeight: 900, color: c1, fontSize: 14 }}>{name.slice(0, 3).toUpperCase()}</span>}
               </span>
               <span style={{ fontFamily: HEAD, fontSize: isMobile ? 11 : 13, fontWeight: 900, textTransform: "uppercase", lineHeight: 1.1, color: pick ? NAVY : "#3a4352" }}>{name}</span>
@@ -759,7 +759,7 @@ function HeadshotRow({ entry: e, photos, player, schools, isMobile }) {
   const shot = (
     <div style={{ width: size, height: size, flexShrink: 0, borderRadius: "50%", overflow: "hidden", background: `radial-gradient(circle at 50% 38%, ${t.c1} 0%, ${t.deep} 100%)`, border: `3px solid ${t.c1}`, display: "grid", placeItems: "center" }}>
       {head ? <img src={head} alt={`${nameOf(e)} headshot`} loading="lazy" decoding="async" onError={() => setEspnOk(false)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
-        : logo ? <img src={logo} alt="" style={{ width: "62%", height: "62%", objectFit: "contain" }} /> : null}
+        : logo ? <img loading="lazy" src={logo} alt="" style={{ width: "62%", height: "62%", objectFit: "contain" }} /> : null}
     </div>
   );
   return (
@@ -809,13 +809,13 @@ function Card({ e, i, g, t, home, player, photos, isMobile }) {
       front={(
         <>
           <div aria-hidden="true" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", opacity: loaded ? 0 : 1, transition: "opacity 0.3s" }}>
-            {logo && <img src={logo} alt="" style={{ width: "58%", height: "58%", objectFit: "contain", opacity: g.failed ? 1 : 0.85 }} />}
+            {logo && <img loading="lazy" src={logo} alt="" style={{ width: "58%", height: "58%", objectFit: "contain", opacity: g.failed ? 1 : 0.85 }} />}
             {!g.failed && <span style={{ position: "absolute", bottom: "8%", fontFamily: BODY, fontSize: 11, fontWeight: 900, letterSpacing: "0.14em", color: "rgba(255,255,255,0.7)" }}>LOADING GRAPHIC…</span>}
           </div>
           {g.src && (
             <picture>
             {g.webpSrcSet && <source type="image/webp" srcSet={g.webpSrcSet} sizes={isMobile ? "100vw" : "330px"} />}
-            <img src={g.src} srcSet={g.srcSet || undefined} sizes={isMobile ? "100vw" : "330px"} onError={g.onError}
+            <img loading="lazy" src={g.src} srcSet={g.srcSet || undefined} sizes={isMobile ? "100vw" : "330px"} onError={g.onError}
               width={1080} height={1350} alt={graphicAlt(e)} onLoad={() => setLoaded(true)} decoding="async" loading={i < 2 ? "eager" : "lazy"} fetchpriority={i === 0 ? "high" : undefined}
               style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", objectFit: "cover", opacity: loaded ? 1 : 0, transition: "opacity 0.3s" }} />
             </picture>

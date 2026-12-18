@@ -165,7 +165,7 @@ export default function DraftTracker() {
                   </div>
                   <div style={{ flexShrink: 0, width: 32, height: 32, background: "#f8f8f8", borderRadius: "4px", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     {logo ? (
-                      <img src={sanitizeUrl(logo)} alt={slot.Team} style={{ width: "26px", height: "26px", objectFit: "contain" }}
+                      <img loading="lazy" src={sanitizeUrl(logo)} alt={slot.Team} style={{ width: "26px", height: "26px", objectFit: "contain" }}
                         onError={(e) => { e.currentTarget.style.display = "none"; }} />
                     ) : (
                       <span style={{ fontSize: "9px", fontWeight: 900, color: c1 }}>{slot.Team}</span>
@@ -214,7 +214,7 @@ export default function DraftTracker() {
                   </div>
                   <div style={{ flexShrink: 0, width: 36, height: 36, background: "#f8f8f8", borderRadius: "4px", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     {logo ? (
-                      <img src={sanitizeUrl(logo)} alt={teamName} style={{ width: "30px", height: "30px", objectFit: "contain" }}
+                      <img loading="lazy" src={sanitizeUrl(logo)} alt={teamName} style={{ width: "30px", height: "30px", objectFit: "contain" }}
                         onError={(e) => { e.currentTarget.style.display = "none"; }} />
                     ) : (
                       <span style={{ fontSize: "10px", fontWeight: 900, color: c1 }}>{pick.Team}</span>

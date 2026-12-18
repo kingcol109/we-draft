@@ -381,7 +381,7 @@ export default function StaffPage() {
                     <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: i ? "1px solid #f0f2f5" : "none" }}>
                       {teams[t.team]?.Logo1 && (
                         <Link to={`/nfl/${t.team.toLowerCase()}`} title={NFL_TEAMS[t.team]} style={{ display: "flex", flexShrink: 0 }}>
-                          <img src={teams[t.team].Logo1} alt={NFL_TEAMS[t.team]} style={{ width: 26, height: 26, objectFit: "contain" }} />
+                          <img loading="lazy" src={teams[t.team].Logo1} alt={NFL_TEAMS[t.team]} style={{ width: 26, height: 26, objectFit: "contain" }} />
                         </Link>
                       )}
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -489,7 +489,7 @@ function StaffRail({ staff, teams, currentId, defaultRole, tab, color1 }) {
               }}
             >
               {teams[team]?.Logo1
-                ? <img src={teams[team].Logo1} alt="" style={{ width: 24, height: 24, objectFit: "contain", flexShrink: 0 }} />
+                ? <img loading="lazy" src={teams[team].Logo1} alt="" style={{ width: 24, height: 24, objectFit: "contain", flexShrink: 0 }} />
                 : <span style={{ width: 24, flexShrink: 0, fontSize: 9, fontWeight: 900, color: "#9aa5b4" }}>{team}</span>}
               <span style={{ minWidth: 0 }}>
                 <span style={{ display: "block", fontSize: 12, fontWeight: 900, color: active ? color1 : "#1a1f2b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{person.Name}</span>
@@ -1065,7 +1065,7 @@ function CareerPath({ person, teams, color1, color2, isMobile }) {
                   display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden",
                 }}>
                   {logo
-                    ? <img src={logo} alt="" style={{ width: "72%", height: "72%", objectFit: "contain" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                    ? <img loading="lazy" src={logo} alt="" style={{ width: "72%", height: "72%", objectFit: "contain" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
                     : <span style={{ fontSize: isMobile ? 11 : 13, fontWeight: 900, color: filled ? "#fff" : "#9aa5b4" }}>{(team || g.org || "?").replace(/[^A-Za-z ]/g, "").split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 3).toUpperCase()}</span>}
                 </div>
                 );

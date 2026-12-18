@@ -23,11 +23,13 @@
 import { SIM_POSITIONS } from "./engine";
 import { pickValueOf } from "./simProfile";
 
-const CONFERENCES = {
-  AFC: ["BUF", "MIA", "NE", "NYJ", "BAL", "CIN", "CLE", "PIT", "HOU", "IND", "JAX", "TEN", "DEN", "KC", "LV", "LAC"],
-  NFC: ["DAL", "NYG", "PHI", "WAS", "CHI", "DET", "GB", "MIN", "ATL", "CAR", "NO", "TB", "ARI", "LAR", "SF", "SEA"],
+const DIVISIONS = {
+  "AFC East": ["BUF", "MIA", "NE", "NYJ"], "AFC North": ["BAL", "CIN", "CLE", "PIT"],
+  "AFC South": ["HOU", "IND", "JAX", "TEN"], "AFC West": ["DEN", "KC", "LV", "LAC"],
+  "NFC East": ["DAL", "NYG", "PHI", "WAS"], "NFC North": ["CHI", "DET", "GB", "MIN"],
+  "NFC South": ["ATL", "CAR", "NO", "TB"], "NFC West": ["ARI", "LAR", "SF", "SEA"],
 };
-const conferenceOf = (t) => Object.keys(CONFERENCES).find((c) => CONFERENCES[c].includes(t)) || null;
+const divisionOf = (t) => Object.keys(DIVISIONS).find((d) => DIVISIONS[d].includes(t)) || null;
 const NFL_TEAM_COUNT = 32;
 
 // The value and "for value" badges need this many measured picks (no
@@ -118,8 +120,8 @@ export const BADGE_RULES = {
   JkNs00BfdC2SeJLO7GYw: { scope: "pick", test: (c) => c.trades.some((t) => t.gave.some((p) => first2028(c, p))) },
   // Building for the Future — Traded for a 2028 first round pick
   KoSCJ32nlBZkUr3weeLa: { scope: "pick", test: (c) => c.trades.some((t) => t.got.some((p) => first2028(c, p))) },
-  // Lets Bury It — Traded with a conference rival
-  QvwMpgPCYqKbaXp6MYa8: { scope: "pick", test: (c) => c.trades.some((t) => conferenceOf(t.partner) && conferenceOf(t.partner) === conferenceOf(c.team)) },
+  // Lets Bury It — Traded with a division rival
+  QvwMpgPCYqKbaXp6MYa8: { scope: "pick", test: (c) => c.trades.some((t) => divisionOf(t.partner) && divisionOf(t.partner) === divisionOf(c.team)) },
 
   // Advance Scouting — Completed a 2028 mock draft
   "9CaWtrPkWLxnhjCyGqS8": { scope: "run", test: (r) => r.year === "2028" },

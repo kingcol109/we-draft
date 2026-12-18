@@ -37,7 +37,7 @@ function NextGame({ team, size = 16 }) {
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
       Next: {kickoff(g.date)} {g.at}
-      {g.oppLogo && <img src={g.oppLogo} alt="" style={{ width: size, height: size, maxWidth: "none", objectFit: "contain" }} />}
+      {g.oppLogo && <img loading="lazy" src={g.oppLogo} alt="" style={{ width: size, height: size, maxWidth: "none", objectFit: "contain" }} />}
       {g.oppRank ? `No. ${g.oppRank} ` : ""}{g.opp}
     </span>
   );
@@ -52,9 +52,9 @@ function PlayerCard({ p }) {
   return (
     <Link to={f.playerSlug ? `/player/${f.playerSlug}` : "#"} style={{ ...CARD, display: "block", textDecoration: "none", color: "inherit" }}>
       <div style={{ position: "relative", height: 128, background: `linear-gradient(160deg, ${c1} 0%, ${c1} 55%, ${c2} 140%)` }}>
-        {t?.logo && <img src={t.logo} alt="" style={{ position: "absolute", left: 10, top: 10, width: 30, height: 30, maxWidth: "none", background: "#fff", borderRadius: "50%", padding: 3, boxSizing: "border-box", objectFit: "contain" }} />}
+        {t?.logo && <img loading="lazy" src={t.logo} alt="" style={{ position: "absolute", left: 10, top: 10, width: 30, height: 30, maxWidth: "none", background: "#fff", borderRadius: "50%", padding: 3, boxSizing: "border-box", objectFit: "contain" }} />}
         {t?.live && <span style={{ position: "absolute", right: 10, top: 10, background: "#d62828", color: "#fff", font: "900 10px Arial", letterSpacing: ".12em", borderRadius: 999, padding: "3px 8px" }}>● LIVE</span>}
-        {p.photo.headshot && <img src={p.photo.headshot} alt="" style={{ position: "absolute", left: "50%", bottom: 0, transform: "translateX(-50%)", height: 120, maxWidth: "none" }} />}
+        {p.photo.headshot && <img loading="lazy" src={p.photo.headshot} alt="" style={{ position: "absolute", left: "50%", bottom: 0, transform: "translateX(-50%)", height: 120, maxWidth: "none" }} />}
       </div>
       <div style={{ padding: "10px 12px 12px" }}>
         <div style={{ font: "900 16px/1.1 Arial, sans-serif", color: BLUE, textTransform: "uppercase" }}>{f.playerName}</div>
@@ -79,7 +79,7 @@ function TeamCard({ t, nfl }) {
   const to = nfl ? `/nfl/${t.abbr.toLowerCase()}` : t.slug ? `/team/${t.slug}` : "/cfb";
   return (
     <div style={{ ...CARD, display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderLeft: `5px solid ${t.color}` }}>
-      <Link to={to} style={{ lineHeight: 0, flexShrink: 0 }}>{t.logo && <img src={t.logo} alt={t.name} style={{ width: 44, height: 44, maxWidth: "none", objectFit: "contain" }} />}</Link>
+      <Link to={to} style={{ lineHeight: 0, flexShrink: 0 }}>{t.logo && <img loading="lazy" src={t.logo} alt={t.name} style={{ width: 44, height: 44, maxWidth: "none", objectFit: "contain" }} />}</Link>
       <div style={{ minWidth: 0 }}>
         <div style={{ font: "900 15px Arial, sans-serif", color: "#0f1b2d" }}>
           <Link to={to} style={{ color: "inherit", textDecoration: "none" }}>{nfl ? t.nick : t.name}</Link>

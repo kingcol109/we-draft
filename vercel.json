@@ -42,6 +42,9 @@
     "api/portal-graphic.js": { "maxDuration": 30, "includeFiles": "{server/portalNewsImage.mjs,server/firstPickImage.mjs,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/utils/instagram/*.js,src/utils/*.js}" },
     "api/portal-news/[file].js": { "maxDuration": 30, "includeFiles": "{api/portal-graphic.js,server/portalNewsImage.mjs,server/firstPickImage.mjs,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/utils/instagram/*.js,src/utils/*.js}" }
   },
+  "headers": [
+    { "source": "/static/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
+  ],
   "redirects": [
     { "source": "/portal/updates", "destination": "/portal/news/updates", "permanent": true }
   ]

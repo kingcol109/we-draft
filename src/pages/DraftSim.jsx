@@ -41,7 +41,7 @@ import { loadSimSetup, loadSimData, loadExpandedBoard, loadMyGrades, SIM_YEAR, S
 import { applyBoardOrder, applyMyGrades, teamHaul, shuffleOrder, relabelOrder, orderTeams, randomTeamMap, swapTeams, CPU_TRADES, VARIANCE, DEFAULT_VARIANCE } from "../utils/draftSim/engine";
 import { useAuth } from "../context/AuthContext";
 import { countSim, countTeams, countUserPick, flushPicks } from "../utils/draftSim/stats";
-import { recordSimProfile, extendStreak, onDefaults, PROFILE_PATH } from "../utils/draftSim/simProfile";
+import { recordSimProfile, extendStreak, extendGuestStreak, onDefaults, PROFILE_PATH } from "../utils/draftSim/simProfile";
 import { CHATTER, DEFAULT_CHATTER } from "../utils/draftSim/analysts";
 import { setHeadshotOverrides } from "../components/draftSim/simHeadshots";
 import { DYNASTY_YEARS } from "../utils/dynastySim/engine";
@@ -81,10 +81,11 @@ const MOCK_ROUNDS = 1;
 // App.js pads every page 25px below the navbar; the sim's dark stage runs
 // up under the navbar instead of leaving a white strip.
 const APP_TOP_PADDING = 25;
-// On mobile it runs right up to the navbar's bottom edge (a 42px logo plus
-// 12px padding top and bottom) — the body's 80px navbar padding
-// (index.css pt-20) leaves a strip otherwise — and fills the screen below.
-const BODY_TOP_PADDING = 80;
+// On mobile it runs right up to the navbar's bottom edge and fills the screen below. Phones
+// pad the body to the 66px navbar already and .wd-main 8px (index.css, 2026-11-20 navbar
+// rework) — so it pulls up just those 8px (it pulled up 39 for the old 80 + 25, which hid
+// the tabs under the navbar — user, 2026-12-17).
+const MOBILE_MAIN_PADDING = 8;
 const MOBILE_NAV_HEIGHT = 66;
 
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);
@@ -363,7 +364,7 @@ export default function DraftSim({ page = null }) {
 
       <div style={{
         background: STAGE_BG,
-        marginTop: isMobile ? -(APP_TOP_PADDING + BODY_TOP_PADDING - MOBILE_NAV_HEIGHT) : -APP_TOP_PADDING,
+        marginTop: isMobile ? -MOBILE_MAIN_PADDING : -APP_TOP_PADDING,
         minHeight: isMobile ? `calc(100svh - ${MOBILE_NAV_HEIGHT}px)` : "calc(100vh / var(--pz, 1) - 35px)",
       }}>
         {error ? (
@@ -449,7 +450,7 @@ export function SimFrame({ isMobile, children }) {
       <style>{SIM_CSS}</style>
       <div style={{
         background: STAGE_BG,
-        marginTop: isMobile ? -(APP_TOP_PADDING + BODY_TOP_PADDING - MOBILE_NAV_HEIGHT) : -APP_TOP_PADDING,
+        marginTop: isMobile ? -MOBILE_MAIN_PADDING : -APP_TOP_PADDING,
         minHeight: isMobile ? `calc(100svh - ${MOBILE_NAV_HEIGHT}px)` : "calc(100vh / var(--pz, 1) - 35px)",
       }}>{children}</div>
     </>
@@ -569,9 +570,12 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   const onUserPick = useCallback((event) => {
     if (quiet) return;
     countUserPick(uid, data.year, event);
-    if (uid && !streakTried.current) {
+    // Signed out: the browser's own streak (extendGuestStreak), same pop-up.
+    if (!streakTried.current) {
       streakTried.current = true;
-      extendStreak(uid).then((r) => { if (r?.fresh) pushToast.current?.({ kind: "streak", id: `streak-${r.current}`, current: r.current, best: r.best }); });
+      const popStreak = (r) => { if (r?.fresh) pushToast.current?.({ kind: "streak", id: `streak-${r.current}`, current: r.current, best: r.best, guest: !!r.guest }); };
+      if (uid) extendStreak(uid).then(popStreak);
+      else popStreak(extendGuestStreak());
     }
   }, [uid, data.year, quiet]);
   const s = useDraftSim(data, { userTeams: config.teams, rounds, speed: config.speed, chatter: config.chatter, seed: config.seed, cpuTrades: config.cpuTrades, variance: config.variance, quick: mock, onUserPick });

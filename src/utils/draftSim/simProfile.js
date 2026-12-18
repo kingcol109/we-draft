@@ -93,14 +93,34 @@ export function extendStreak(uid) {
   return p.catch(() => null);
 }
 
-async function writeStreak(uid) {
-  const today = statsDay();
-  const cur = (await getDoc(streakRef(uid))).data() || {};
-  if (cur.lastDay === today) return { current: cur.current || 0, best: cur.best || 0, fresh: false };
+// The next streak from the saved one ({ current, best, lastDay }), today.
+function nextStreak(cur = {}, today = statsDay()) {
+  if (cur.lastDay === today) return { current: cur.current || 0, best: cur.best || 0, lastDay: today, fresh: false };
   const current = cur.lastDay === shiftDay(today, -1) ? (cur.current || 0) + 1 : 1;
-  const best = Math.max(current, cur.best || 0);
-  await setDoc(streakRef(uid), { current, best, lastDay: today });
-  return { current, best, fresh: true };
+  return { current, best: Math.max(current, cur.best || 0), lastDay: today, fresh: true };
+}
+
+async function writeStreak(uid) {
+  const cur = (await getDoc(streakRef(uid))).data() || {};
+  const next = nextStreak(cur);
+  if (next.fresh) await setDoc(streakRef(uid), { current: next.current, best: next.best, lastDay: next.lastDay });
+  return { current: next.current, best: next.best, fresh: next.fresh };
+}
+
+// Signed out (user, 2026-12-18): the pop-up still shows on the day's first
+// pick, but the streak stays at 1 every day until they make an account —
+// the browser only remembers which day it last popped. Same
+// { current, best, fresh } as extendStreak, plus guest: true.
+const GUEST_STREAK_KEY = "wd_simStreakDay";
+export function extendGuestStreak() {
+  const today = statsDay();
+  let last = null;
+  try { last = localStorage.getItem(GUEST_STREAK_KEY); } catch { /* storage off */ }
+  const fresh = last !== today;
+  if (fresh) {
+    try { localStorage.setItem(GUEST_STREAK_KEY, today); } catch { /* storage off: still pops */ }
+  }
+  return { current: 1, best: 1, fresh, guest: true };
 }
 
 async function writeProfile(uid, { year, hauls }) {

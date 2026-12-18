@@ -1718,7 +1718,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
       const src = markOf(brandOf(name));
       return (
         <span title={name} style={{ width: size, height: size, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", filter: muted ? "grayscale(1)" : "none", opacity: muted ? 0.65 : 1 }}>
-          {src ? <img src={src} alt={name} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} /> : <span style={{ fontSize: 11, fontWeight: 900 }}>{String(name || "").slice(0, 3).toUpperCase()}</span>}
+          {src ? <img loading="lazy" src={src} alt={name} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} /> : <span style={{ fontSize: 11, fontWeight: 900 }}>{String(name || "").slice(0, 3).toUpperCase()}</span>}
         </span>
       );
     };

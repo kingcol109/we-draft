@@ -1066,7 +1066,7 @@ function MoreEvents({ current, year, isMobile }) {
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(5, minmax(0, 1fr))", gap: 10 }}>
         {Object.values(EVENT_PAGES).filter((e) => e.slug !== current).map((e) => (
           <Link key={e.slug} to={eventPath(e.slug, year)} style={{ textDecoration: "none", background: "#fff", border: "1px solid #e2e7ef", borderTop: `4px solid ${e.color}`, borderRadius: 12, padding: "12px 8px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-            {e.logo ? <img src={e.logo} alt="" style={{ height: 44, maxWidth: "80%", objectFit: "contain" }} /> : <ProDayBadge badge={GENERIC_PRO_DAY} id={`more-${e.slug}`} size={48} year={year} />}
+            {e.logo ? <img loading="lazy" src={e.logo} alt="" style={{ height: 44, maxWidth: "80%", objectFit: "contain" }} /> : <ProDayBadge badge={GENERIC_PRO_DAY} id={`more-${e.slug}`} size={48} year={year} />}
             <span style={{ fontSize: 12, fontWeight: 900, color: "#1c2330" }}>{e.name}</span>
           </Link>
         ))}

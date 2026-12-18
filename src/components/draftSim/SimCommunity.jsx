@@ -183,7 +183,7 @@ function Insights({ branding, names, nickname, order, orderYear, isMobile }) {
                     <div key={p.overall} className="tsh-row" style={{ borderTop: `1px solid ${LINE}`, borderRadius: 0, gap: isMobile ? 8 : 14 }}>
                       <span style={{ width: isMobile ? 26 : 34, flexShrink: 0, fontFamily: BEBAS, fontSize: isMobile ? 24 : 30, lineHeight: 1, color: p.overall <= 10 ? GOLD : "#fff" }}>{p.overall}</span>
                       {team && (logo(team)
-                        ? <Link to={hubPath(team)} title={names(team)} style={{ flexShrink: 0 }}><img src={logo(team)} alt={names(team)} style={{ width: isMobile ? 26 : 32, height: isMobile ? 26 : 32, objectFit: "contain", display: "block" }} /></Link>
+                        ? <Link to={hubPath(team)} title={names(team)} style={{ flexShrink: 0 }}><img loading="lazy" src={logo(team)} alt={names(team)} style={{ width: isMobile ? 26 : 32, height: isMobile ? 26 : 32, objectFit: "contain", display: "block" }} /></Link>
                         : <span style={{ width: 32, flexShrink: 0 }} />)}
                       <Headshot pl={pl} size={isMobile ? 44 : 52} />
                       <div style={{ flex: 1, minWidth: 0 }}><PlayerName pl={pl} size={isMobile ? 14 : 15.5} /><Meta pl={pl} school={!isMobile} /></div>
@@ -278,7 +278,7 @@ function TeamBars({ teams, names, logo, hubPath, isMobile }) {
         {top.map((t, i) => (
           <Link key={t.t} to={hubPath(t.t)} className="tsh-row" title={`${names(t.t)}: ${fmt(t.n)} sims — see what their fans draft`} style={{ padding: "6px 8px", gap: 12 }}>
             <span style={{ width: 20, flexShrink: 0, fontFamily: BEBAS, fontSize: 22, color: i < 3 ? GOLD : MUTED, textAlign: "center" }}>{i + 1}</span>
-            {logo(t.t) ? <img src={logo(t.t)} alt="" style={{ width: 30, height: 30, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 30, flexShrink: 0 }} />}
+            {logo(t.t) ? <img loading="lazy" src={logo(t.t)} alt="" style={{ width: 30, height: 30, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 30, flexShrink: 0 }} />}
             <span style={{ width: isMobile ? 92 : 170, flexShrink: 0, fontWeight: 900, fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{names(t.t)}</span>
             <div className="tsh-bar" style={{ flex: 1, height: 12 }}><i style={{ width: `${(100 * t.n) / max}%`, background: GOLD }} /></div>
             <span style={{ width: 46, textAlign: "right", fontWeight: 900, fontSize: 13 }}>{fmt(t.n)}</span>

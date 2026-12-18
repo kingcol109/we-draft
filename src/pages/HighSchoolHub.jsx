@@ -355,7 +355,7 @@ function TopSide({ doc, metric, scopeName }) {
               <span style={{ width: "22px", flexShrink: 0, fontFamily: DISPLAY, fontSize: "15px", lineHeight: 1, color: x[2] === 1 ? GOLD : BLUE }}>{x[2] ? `R${x[2]}` : "—"}</span>
             )}
             <span title={team || ""} style={{ width: "24px", height: "24px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-              {src ? <img src={src} alt={team || ""} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} /> : null}
+              {src ? <img loading="lazy" src={src} alt={team || ""} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} /> : null}
             </span>
             <span style={{ flex: 1, minWidth: 0 }}>
               {linked
@@ -539,7 +539,7 @@ function ShowChips({ items }) {
           background: it.first ? "rgba(246,162,29,0.12)" : "#f3f6fa", border: `1px solid ${it.first ? "rgba(246,162,29,0.45)" : EDGE}`,
           fontSize: "10px", fontWeight: 900, color: TEXT, whiteSpace: "nowrap",
         }}>
-          {it.logo?.[1] ? <img src={it.logo[1]} alt="" style={{ width: "14px", height: "14px", objectFit: "contain" }} /> : null}
+          {it.logo?.[1] ? <img loading="lazy" src={it.logo[1]} alt="" style={{ width: "14px", height: "14px", objectFit: "contain" }} /> : null}
           {it.tag && <span style={{ color: it.first ? "#b06d00" : BLUE }}>{it.tag}</span>}
           {it.year && <span style={{ color: FAINT }}>{"\u2019"}{String(it.year).slice(2)}</span>}
           <span>{shortName(it.name)}</span>
@@ -668,7 +668,7 @@ function TopCard({ it, isMobile }) {
                       background: dark ? "rgba(255,255,255,0.14)" : "#f3f6fa", border: `1px solid ${dark ? "rgba(255,255,255,0.18)" : EDGE}`,
                     }}>
                       <span style={{ width: "22px", height: "22px", borderRadius: "50%", background: "#fff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                        {logo ? <img src={logo} alt={school} style={{ width: "16px", height: "16px", objectFit: "contain" }} /> : <span style={{ fontSize: "8px", fontWeight: 900, color: FAINT }}>{school.slice(0, 3).toUpperCase()}</span>}
+                        {logo ? <img loading="lazy" src={logo} alt={school} style={{ width: "16px", height: "16px", objectFit: "contain" }} /> : <span style={{ fontSize: "8px", fontWeight: 900, color: FAINT }}>{school.slice(0, 3).toUpperCase()}</span>}
                       </span>
                       <span style={{ fontFamily: DISPLAY, fontSize: "14px", lineHeight: 1, color: ink }}>{n}</span>
                     </span>
@@ -749,14 +749,14 @@ function TopCard({ it, isMobile }) {
             {x.tag ? <span style={{ flexShrink: 0, width: "34px", fontFamily: DISPLAY, fontSize: "22px", lineHeight: 1, color: x.first ? GOLD : "#fff" }}>{x.tag}</span> : (
               // College view: the player's college logo leads the row.
               <span style={{ flexShrink: 0, width: isMobile ? "38px" : "42px", height: isMobile ? "38px" : "42px", borderRadius: "50%", background: "#fff", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 2px 8px rgba(0,0,0,0.25)" }}>
-                {x.logo?.[1] || x.logo?.[0] ? <img src={x.logo[1] || x.logo[0]} alt="" style={{ width: "70%", height: "70%", objectFit: "contain" }} /> : null}
+                {x.logo?.[1] || x.logo?.[0] ? <img loading="lazy" src={x.logo[1] || x.logo[0]} alt="" style={{ width: "70%", height: "70%", objectFit: "contain" }} /> : null}
               </span>
             )}
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: "block", fontFamily: x.tag ? HEAD : DISPLAY, fontSize: x.tag ? "13px" : (isMobile ? "16px" : "21px"), fontWeight: x.tag ? 900 : 400, lineHeight: 1.1, textTransform: x.tag ? "none" : "uppercase", letterSpacing: x.tag ? 0 : "0.01em", ...(isMobile ? { overflowWrap: "anywhere" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{x.name}</span>
               <span style={{ display: "block", fontSize: x.tag ? "10px" : "11px", fontWeight: 800, color: "rgba(255,255,255,0.62)", marginTop: x.tag ? 0 : "2px", ...(isMobile ? { lineHeight: 1.25 } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{x.cardMeta || x.meta}</span>
             </span>
-            {x.tag && x.logo?.[0] ? <img src={x.logo[0]} alt="" style={{ flexShrink: 0, width: "26px", height: "26px", objectFit: "contain", filter: "drop-shadow(0 1px 3px rgba(0,0,0,0.4))" }} /> : null}
+            {x.tag && x.logo?.[0] ? <img loading="lazy" src={x.logo[0]} alt="" style={{ flexShrink: 0, width: "26px", height: "26px", objectFit: "contain", filter: "drop-shadow(0 1px 3px rgba(0,0,0,0.4))" }} /> : null}
           </div>
         ))}
       </div>

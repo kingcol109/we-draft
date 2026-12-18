@@ -383,7 +383,7 @@ function WeeklyBoard({ isMobile, teams, classes, year, onYear, summary, mock }) 
                 <Link key={t} to={weeklyMockHref(t, year)} title={`${NFL_TEAMS[t] || t} ${year} mock draft`} className="wd-hub-team" style={{
                   display: "flex", flexDirection: "column", alignItems: "center", gap: 2, padding: "5px 0", borderRadius: 8, textDecoration: "none",
                 }}>
-                  {b.Logo1 ? <img src={b.Logo1} alt="" style={{ width: isMobile ? 26 : 30, height: isMobile ? 26 : 30, objectFit: "contain" }} /> : <span style={{ height: isMobile ? 26 : 30 }} />}
+                  {b.Logo1 ? <img loading="lazy" src={b.Logo1} alt="" style={{ width: isMobile ? 26 : 30, height: isMobile ? 26 : 30, objectFit: "contain" }} /> : <span style={{ height: isMobile ? 26 : 30 }} />}
                   <span style={{ fontSize: 9, fontWeight: 900, color: MUTED }}>{t}</span>
                 </Link>
               );
@@ -592,7 +592,7 @@ function MockCard({ mock, author, teams, isMobile }) {
               return (
                 <span key={p.pickNumber} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 900, color: "#3a4352", textTransform: "uppercase", whiteSpace: "nowrap" }}>
                   <span style={{ color: "#9aa5b4", fontVariantNumeric: "tabular-nums" }}>{p.pickNumber}</span>
-                  {b.Logo1 && <img src={b.Logo1} alt="" style={{ width: 16, height: 16, objectFit: "contain" }} />}
+                  {b.Logo1 && <img loading="lazy" src={b.Logo1} alt="" style={{ width: 16, height: 16, objectFit: "contain" }} />}
                   {p.Last}
                 </span>
               );
