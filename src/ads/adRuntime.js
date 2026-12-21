@@ -156,6 +156,12 @@ export function AdRuntime() {
   }, [live]);
 
   useEffect(() => { if (preview || anchorPx) startAnchorWatch(); }, [preview, anchorPx]);
+  // A network tag hard-coded in index.html (Mediavine's, in <head>) can serve
+  // a sticky footer before our provider switch is flipped — keep our UI above
+  // it regardless (members included: the watch only measures, it adds nothing).
+  useEffect(() => {
+    if (document.querySelector('script[src*="scripts.mediavine.com"], script[src*="ads.adthrive.com"]')) startAnchorWatch();
+  }, []);
 
   if (anchorPx > 0 && sampleOn()) return <SampleAnchor h={anchorPx} />;
   return anchorPx > 0 ? (

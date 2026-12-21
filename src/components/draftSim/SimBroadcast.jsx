@@ -14,8 +14,7 @@
 // abbreviations along the stage's bottom. Phones: the controls sit right
 // above the console. Desktop: the bar on top, the desk down the right side.
 // State comes from useDraftSim.js.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { gradeLabel, gradeLook } from "../../utils/communityGrades";
 import { SLOT_TITLE, POS_WORD, needPhrase, starLine, agreeLine, frontOfficeLine } from "../../utils/draftSim/warRoomLines";
 import { openNeeds, currentPick, available, pickName, pickByKey, pickStance, pickInterest, counterOffer, subsOf, SIM_POSITIONS, SPECIALISTS, tradeablePicks, evaluateProposal, warRoomFor, sideOf, rngNext, needName, needGroup, needWord, NEED_LABELS } from "../../utils/draftSim/engine";
@@ -29,6 +28,7 @@ import SimFeed, { Avatar } from "./SimFeed";
 import { SPEEDS } from "./useDraftSim";
 import { PlayerName } from "./FitName";
 import { ProspectCardProvider, PlayerLink } from "./ProspectCard";
+import { useAuth } from "../../context/AuthContext";
 import { fetchEspnRoster, fetchDepthOrder, groupRoster } from "../../utils/nflRoster";
 import TeamStatsPanel from "./TeamStatsPanel";
 import { loadHeadshot, useHeadshot } from "./simHeadshots";
@@ -1585,12 +1585,14 @@ function DraftBoardTab({ s, data, isMobile }) {
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", padding: "10px 12px", borderBottom: "1px solid #1f2b42" }}>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" aria-label="Search prospects"
           style={{ flex: "1 1 140px", minWidth: 0, background: "#121c2f", border: "1px solid #24324d", borderRadius: 999, color: "#fff", padding: "6px 12px", fontSize: 13, fontFamily: BODY, outline: "none" }} />
-        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+        {/* Phones: every position on one line, sharing the width (user, 2026-12-21). */}
+        <div style={isMobile ? { display: "flex", gap: 3, flex: "1 1 100%", minWidth: 0 } : { display: "flex", gap: 4, flexWrap: "wrap" }}>
           {["ALL", ...SIM_POSITIONS, ...SPECIALISTS].map((k) => (
             <button key={k} onClick={() => { setPos(k); setSub(""); }} aria-pressed={pos === k} style={{
-              border: "none", borderRadius: 999, padding: "5px 9px", cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 900,
+              border: "none", borderRadius: 999, padding: isMobile ? "6px 3px" : "5px 9px", cursor: "pointer", fontFamily: "inherit", fontSize: isMobile ? 10 : 11, fontWeight: 900,
+              ...(isMobile ? { flex: "1 1 auto", minWidth: 0, whiteSpace: "nowrap", letterSpacing: "-0.02em" } : null),
               background: pos === k ? GOLD : "#1a2438", color: pos === k ? "#fff" : "#9fb0c8",
-            }}>{k}</button>
+            }}>{isMobile && k === "EDGE" ? "ED" : k}</button>
           ))}
         </div>
       </div>
@@ -1608,17 +1610,17 @@ function DraftBoardTab({ s, data, isMobile }) {
             <span style={{ width: 30, textAlign: "right", color: "#6f7f99", fontWeight: 900, fontSize: 13, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{p.rank}</span>
             {logoOf(p) ? <img src={logoOf(p)} alt="" style={{ width: 26, height: 26, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 26, flexShrink: 0 }} />}
             <div style={{ flex: 1, minWidth: 0 }}>
-              <PlayerLink className="wd-sim-plink" p={p} style={{ color: "#fff", fontWeight: 900, fontSize: 14, textDecoration: "none", textTransform: "uppercase" }}>{p.First} {p.Last}</PlayerLink>
-              <div style={{ color: "#8b9bb4", fontSize: 12, fontFamily: BODY }}>{p.Position} · {p.School}{label ? ` · ${label}${p.mine ? " (yours)" : ""}` : ""}</div>
+              {/* Phones: one line a player, name and position; the logo says the
+                  school, the name links to his page (user, 2026-12-21). */}
+              <div style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0, whiteSpace: "nowrap" }}>
+                <PlayerLink className="wd-sim-plink" p={p} style={{ color: "#fff", fontWeight: 900, fontSize: 14, textDecoration: "none", textTransform: "uppercase", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{p.First} {p.Last}</PlayerLink>
+                {isMobile && <span style={{ color: "#8b9bb4", fontSize: 12, fontWeight: 900, flexShrink: 0 }}>{p.Position}</span>}
+              </div>
+              {!isMobile && (
+                <div style={{ color: "#8b9bb4", fontSize: 12, fontFamily: BODY, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.Position} · {p.School}{label ? ` · ${label}${p.mine ? " (yours)" : ""}` : ""}</div>
+              )}
             </div>
             {onClock && <button className="wd-sim-draft" onClick={() => s.draft(p.id)} style={DRAFT_BTN}>DRAFT</button>}
-            {/* Phones: his player page, in a new tab, from a box at the row's end. */}
-            {isMobile && p.Slug && (
-              <Link to={`/player/${p.Slug}`} target="_blank" rel="noopener noreferrer" aria-label={`${p.First} ${p.Last}'s player page`} style={{
-                flexShrink: 0, width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 8,
-                border: "1px solid #24324d", background: "#121c2f", color: "#9fb0c8", fontSize: 15, fontWeight: 900, textDecoration: "none",
-              }}>↗</Link>
-            )}
           </div>
         );
       })}
@@ -2468,9 +2470,44 @@ const REACTION_LEAVE_MS = 500;
 // s.gameTab: a page's own tab, first and open by default ({ key, label,
 // badge, node, focus — bump focus to bring it back up}). The Prospect Sim's
 // draft night: his green room. With it there are no trades (no user team).
-function Console({ s, data, isMobile, fill = false }) {
+// Phones: the console's list takes all the room under the stage while it's
+// scrolled down — the controls bar and the tab bar fold away, and come back
+// on a scroll up, at the top, or on a tab change (user, 2026-12-21: "the
+// stage fixed but scrolling uses all the space below the stage").
+// onCompact(bool) — BroadcastBody owns the state (the bar is its child).
+// ADMIN TEST ONLY for now (user, 2026-12-21: "an admin only link for me to
+// test this before it goes live"): on for admins who open the sim with
+// ?fold=1 (sticks for the tab; ?fold=0 turns it off). Everyone else: off.
+const FOLD_AT = 40, FOLD_DELTA = 24;
+function foldFlag() {
+  try {
+    const q = new URLSearchParams(window.location.search).get("fold");
+    if (q === "1") sessionStorage.setItem("wdSimFold", "1");
+    else if (q === "0") sessionStorage.removeItem("wdSimFold");
+    return sessionStorage.getItem("wdSimFold") === "1";
+  } catch { return false; }
+}
+const foldStyle = (folded, max) => ({ maxHeight: folded ? 0 : max, opacity: folded ? 0 : 1, overflow: folded ? "hidden" : "visible", flexShrink: 0, transition: "max-height .2s ease, opacity .15s ease" });
+function useFoldOnScroll(onCompact) {
+  const last = useRef({ y: 0, acc: 0, folded: false });
+  const set = useCallback((v) => { if (last.current.folded !== v) { last.current.folded = v; onCompact?.(v); } }, [onCompact]);
+  const onScroll = useCallback((e) => {
+    const y = e.currentTarget.scrollTop, st = last.current;
+    const d = y - st.y; st.y = y;
+    if (y <= 8) { st.acc = 0; set(false); return; }
+    st.acc = Math.sign(d) === Math.sign(st.acc) ? st.acc + d : d;
+    if (st.acc > FOLD_DELTA && y > FOLD_AT) set(true);
+    else if (st.acc < -FOLD_DELTA) set(false);
+  }, [set]);
+  const reset = useCallback(() => { last.current.y = 0; last.current.acc = 0; set(false); }, [set]);
+  return [onScroll, reset, last];
+}
+
+function Console({ s, data, isMobile, fill = false, compact = false, onCompact = null }) {
   const game = s.gameTab || null;
   const [tab, setTab] = useState(game ? game.key : isMobile ? "desk" : "draft");
+  const [onFoldScroll, resetFold] = useFoldOnScroll(isMobile ? onCompact : null);
+  useEffect(() => { resetFold(); }, [tab, resetFold]);
   useEffect(() => { if (game?.focus) setTab(game.key); }, [game?.focus]); // eslint-disable-line react-hooks/exhaustive-deps
   // Video mode: every screen flip goes in the video log (utils/draftSim/videoLog.js).
   const vlog = useVideoLog();
@@ -2554,8 +2591,10 @@ function Console({ s, data, isMobile, fill = false }) {
   if (isMobile || fill) {
     return (
       <div style={{ ...PANEL, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", ...(isMobile ? {} : { marginTop: 12 }) }}>
-        <Tabs tabs={tabs} active={tab} onChange={(k) => { setTradeSeed(null); setTab(k); }} />
-        <div key={tab} className="wd-sim-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>{reaction || (back ? <div className="wd-sim-back" style={{ height: "100%" }}>{body}</div> : body)}</div>
+        <div style={isMobile ? foldStyle(compact, 80) : undefined}>
+          <Tabs tabs={tabs} active={tab} onChange={(k) => { setTradeSeed(null); setTab(k); }} />
+        </div>
+        <div key={tab} className="wd-sim-scroll" onScroll={isMobile ? onFoldScroll : undefined} style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>{reaction || (back ? <div className="wd-sim-back" style={{ height: "100%" }}>{body}</div> : body)}</div>
       </div>
     );
   }
@@ -2606,6 +2645,9 @@ export default function SimBroadcast(props) {
 
 function BroadcastBody({ s, data, isMobile, onSettings, onPickTeam, fill = false }) {
   const [colRef, stageZoom] = useStageZoom(fill && !isMobile);
+  const [compact, setCompact] = useState(false);
+  const { profile } = useAuth() || {};
+  const foldOn = isMobile && profile?.role === "admin" && foldFlag();
   // Mobile: the anchored part — the stage, Up Next along its bottom — then
   // the controls and the console filling the rest of the screen (DraftSim.jsx
   // pins this to the viewport).
@@ -2613,8 +2655,10 @@ function BroadcastBody({ s, data, isMobile, onSettings, onPickTeam, fill = false
     return (
       <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         <Stage s={s} data={data} isMobile onPickTeam={onPickTeam} strip={<UpNextStrip s={s} isMobile />} />
-        <BroadcastBar s={s} data={data} isMobile onSettings={onSettings} />
-        <Console s={s} data={data} isMobile />
+        <div style={foldStyle(foldOn && compact, 140)}>
+          <BroadcastBar s={s} data={data} isMobile onSettings={onSettings} />
+        </div>
+        <Console s={s} data={data} isMobile compact={foldOn && compact} onCompact={foldOn ? setCompact : null} />
       </div>
     );
   }

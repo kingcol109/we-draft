@@ -17,14 +17,22 @@ const KNOWN = [
   ".adthrive-footer",                              // Raptive (confirm at onboarding)
   "ins.adsbygoogle[data-anchor-status='displayed']", // AdSense anchor
   "[data-wd-fake-anchor]",                          // ?anchor=N preview
+  // Mediavine (2026-12-21): the adhesion unit sits inside a tall, mostly
+  // empty fixed box (#fixed_container_bottom, ~400px, room for the video
+  // player), which the generic check rejects as too tall — measure the
+  // unit's own wrapper instead (it isn't fixed itself; its box is).
+  "#adhesion_mobile_wrapper",
+  "#adhesion_desktop_wrapper",
 ];
 
 let started = false;
 let current = -1;
 
-function visibleBottomHeight(el) {
+// insideFixed: a known unit that's pinned by a fixed ancestor, not itself.
+function visibleBottomHeight(el, insideFixed = false) {
   const cs = getComputedStyle(el);
-  if (cs.position !== "fixed" || cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return 0;
+  const pinned = cs.position === "fixed" || (insideFixed && pinnedByAncestor(el));
+  if (!pinned || cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return 0;
   const r = el.getBoundingClientRect();
   const vh = window.innerHeight, vw = window.innerWidth;
   if (r.height < 20 || r.height > vh * 0.35 || r.width < vw * 0.5) return 0;
@@ -32,10 +40,19 @@ function visibleBottomHeight(el) {
   return Math.round(vh - Math.max(0, r.top));
 }
 
+function pinnedByAncestor(el) {
+  for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+    const s = getComputedStyle(n);
+    if (s.display === "none" || s.visibility === "hidden") return false;
+    if (s.position === "fixed") return true;
+  }
+  return false;
+}
+
 function measure() {
   const root = document.getElementById("root");
   let h = 0;
-  for (const sel of KNOWN) for (const el of document.querySelectorAll(sel)) h = Math.max(h, visibleBottomHeight(el));
+  for (const sel of KNOWN) for (const el of document.querySelectorAll(sel)) h = Math.max(h, visibleBottomHeight(el, true));
   // Anything else injected straight into <body>/<html> by an ad script.
   const loose = [...document.body.children, ...document.documentElement.children];
   for (const el of loose) {
