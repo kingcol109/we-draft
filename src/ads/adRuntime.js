@@ -45,6 +45,17 @@ const previewOn = () => { const v = readFlag("ads", "wdAdsPreview"); return v ==
 // container (wd-ad wd-ad-{name}, empty) for them to map — visitors without
 // it see nothing new.
 export const containerPreviewOn = () => typeof window !== "undefined" && readFlag("test", "wdNetworkTest") === "placeholders";
+// The whole site in ad preview (user, 2026-12-21: "view entire website with
+// ads on it"): once ?test=placeholders is on for the tab, every page keeps it
+// in its URL, so the network's own preview carries across in-site clicks and
+// reloads too. ?test=off on any page ends it.
+function keepNetworkTestInUrl() {
+  if (!containerPreviewOn()) return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("test") === "placeholders") return;
+  url.searchParams.set("test", "placeholders");
+  window.history.replaceState(window.history.state, "", url.toString());
+}
 export const sampleOn = () => typeof window !== "undefined" && readFlag("ads", "wdAdsPreview") === "sample";
 const fakeAnchorPx = () => {
   const set = readFlag("anchor", "wdAnchorPreview");
@@ -128,7 +139,8 @@ function loadWhenIdle() {
 
 // ── Mounted once in App.js MainLayout ──
 export function AdRuntime() {
-  const { live, preview } = useAdsState();
+  const { live, preview, pathname } = useAdsState();
+  useEffect(() => { keepNetworkTestInUrl(); }, [pathname]);
   const [anchorPx] = useState(() => (typeof window !== "undefined" ? fakeAnchorPx() : 0));
 
   useEffect(() => {

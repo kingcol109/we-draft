@@ -93,8 +93,10 @@ export default function AdSlot({ name, size = "rect", index, sticky = false, top
 
   let body;
   if (containers) {
-    // ?test=placeholders: the real container, for the network to target.
-    body = <div key={pathname} className={`wd-ad wd-ad-${name}`} data-wd-ad={name} data-wd-ad-index={index} style={{ width: w, maxWidth: "100%", minHeight: h }} />;
+    // ?test=placeholders: the real container, for the network to target —
+    // outlined (outline takes no room, so their fill isn't affected) and
+    // named, so our own spots show while previewing the site.
+    body = <div key={pathname} className={`wd-ad wd-ad-${name}`} data-wd-ad={name} data-wd-ad-index={index} title={`wd-ad-${name}`} style={{ width: w, maxWidth: "100%", minHeight: h, outline: "2px dashed #f6a21d", outlineOffset: -2 }} />;
   } else if (!live && sampleOn()) {
     body = <SampleAd w={w} h={h} seed={`${name}${index ?? ""}`} />;
   } else if (!live) {

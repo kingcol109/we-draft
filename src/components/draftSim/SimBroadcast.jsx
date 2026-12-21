@@ -28,7 +28,6 @@ import SimFeed, { Avatar } from "./SimFeed";
 import { SPEEDS } from "./useDraftSim";
 import { PlayerName } from "./FitName";
 import { ProspectCardProvider, PlayerLink } from "./ProspectCard";
-import { useAuth } from "../../context/AuthContext";
 import { fetchEspnRoster, fetchDepthOrder, groupRoster } from "../../utils/nflRoster";
 import TeamStatsPanel from "./TeamStatsPanel";
 import { loadHeadshot, useHeadshot } from "./simHeadshots";
@@ -2475,18 +2474,8 @@ const REACTION_LEAVE_MS = 500;
 // on a scroll up, at the top, or on a tab change (user, 2026-12-21: "the
 // stage fixed but scrolling uses all the space below the stage").
 // onCompact(bool) — BroadcastBody owns the state (the bar is its child).
-// ADMIN TEST ONLY for now (user, 2026-12-21: "an admin only link for me to
-// test this before it goes live"): on for admins who open the sim with
-// ?fold=1 (sticks for the tab; ?fold=0 turns it off). Everyone else: off.
+// On for every phone (user tested it as admin, 2026-12-21: "works well").
 const FOLD_AT = 40, FOLD_DELTA = 24;
-function foldFlag() {
-  try {
-    const q = new URLSearchParams(window.location.search).get("fold");
-    if (q === "1") sessionStorage.setItem("wdSimFold", "1");
-    else if (q === "0") sessionStorage.removeItem("wdSimFold");
-    return sessionStorage.getItem("wdSimFold") === "1";
-  } catch { return false; }
-}
 const foldStyle = (folded, max) => ({ maxHeight: folded ? 0 : max, opacity: folded ? 0 : 1, overflow: folded ? "hidden" : "visible", flexShrink: 0, transition: "max-height .2s ease, opacity .15s ease" });
 function useFoldOnScroll(onCompact) {
   const last = useRef({ y: 0, acc: 0, folded: false });
@@ -2646,8 +2635,7 @@ export default function SimBroadcast(props) {
 function BroadcastBody({ s, data, isMobile, onSettings, onPickTeam, fill = false }) {
   const [colRef, stageZoom] = useStageZoom(fill && !isMobile);
   const [compact, setCompact] = useState(false);
-  const { profile } = useAuth() || {};
-  const foldOn = isMobile && profile?.role === "admin" && foldFlag();
+  const foldOn = isMobile;
   // Mobile: the anchored part — the stage, Up Next along its bottom — then
   // the controls and the console filling the rest of the screen (DraftSim.jsx
   // pins this to the viewport).
