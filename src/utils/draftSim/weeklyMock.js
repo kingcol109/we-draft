@@ -36,6 +36,15 @@ export const WEEKLY_ROUNDS = 7;
 // Rounds by class: the next class's mock is the first three.
 export const WEEKLY_ROUNDS_BY_YEAR = { 2027: 7, 2028: 3, 2029: 1 };
 export const WEEKLY_VARIANCE = "less";
+// Fan Influence in the Weekly Mock (user, 2026-12-21): the CPU teams lean
+// toward what Draft Sim users draft (engine FAN_PULL — team affinity, the
+// week's surges and the league's fan value, none tied to last week's draft
+// order). data.fanPull: loadSimData's. By class (user, 2026-12-21): the
+// 2027 mock on Medium (measured: ~1 more same first-round pick than Light
+// between two runs), the next class (drafted on top of it) on Light.
+export const WEEKLY_FAN_PULL = "light";
+export const WEEKLY_FAN_PULL_BY_YEAR = { 2027: "medium", 2028: "light" };
+const fanOf = (data) => (data.fanPull ? { fan: data.fanPull, fanPull: WEEKLY_FAN_PULL_BY_YEAR[String(data.year)] || WEEKLY_FAN_PULL } : {});
 export const WEEKLY_TRADES = "normal";
 // CPU trades by class: 2027's are Less (engine CPU_TRADES — the light
 // level) in every round; the next class's mock has none ("off").
@@ -63,7 +72,7 @@ export function runWeeklyMock(data, { seed = Date.now(), rounds = WEEKLY_ROUNDS,
   let s = initSim({
     order: data.order, futureOrder: data.futureOrder, futureYear: data.futureYear, board: data.board, chart: data.chart,
     staff: data.staff, needs: data.needs, userTeams: [], rounds, seed, cpuTrades: trades, variance: WEEKLY_VARIANCE, qbTeams, posRules,
-    noTrades: !!data.noTrades, locks: data.locks || null,
+    noTrades: !!data.noTrades, locks: data.locks || null, ...fanOf(data),
   });
   const pickEvents = [];
   // A pick a step, and a step never takes more than one pick — the cap is just a guard.
@@ -137,7 +146,7 @@ export function replayNotes(data, picks, overalls, { trades = [], ctx }) {
 export function simPickFor(data, picks, overall, { seed = Date.now(), qbTeams = null, posRules = null } = {}) {
   const byOverall = Object.fromEntries((picks || []).map((p) => [p.pickNumber, p]));
   const rounds = Math.max(1, ...(picks || []).map((p) => p.round || 1));
-  let s = initSim({ order: data.order, board: data.board, chart: data.chart, staff: data.staff, needs: data.needs, userTeams: [], rounds, seed, variance: WEEKLY_VARIANCE, qbTeams, posRules });
+  let s = initSim({ order: data.order, board: data.board, chart: data.chart, staff: data.staff, needs: data.needs, userTeams: [], rounds, seed, variance: WEEKLY_VARIANCE, qbTeams, posRules, ...fanOf(data) });
   s = { ...s, picks: s.picks.map((p) => ({ ...p, owner: byOverall[p.overall]?.currentTeam || p.owner })) };
   const at = s.picks.findIndex((p) => p.overall === overall);
   if (at < 0) return null;
@@ -162,7 +171,7 @@ export function resimAfter(data, picks, overall, { seed = Date.now(), qbTeams = 
   const rounds = Math.max(1, ...(picks || []).map((p) => p.round || 1));
   let s = initSim({
     order: data.order, board: data.board, chart: data.chart, staff: data.staff, needs: data.needs, userTeams: [], rounds, seed,
-    variance: WEEKLY_VARIANCE, qbTeams, posRules, noTrades: true, cpuTrades: "off", locks: data.locks || null,
+    variance: WEEKLY_VARIANCE, qbTeams, posRules, noTrades: true, cpuTrades: "off", locks: data.locks || null, ...fanOf(data),
   });
   s = { ...s, picks: s.picks.map((p) => ({ ...p, owner: byOverall[p.overall]?.currentTeam || p.owner })) };
   const at = s.picks.findIndex((p) => p.overall === overall);

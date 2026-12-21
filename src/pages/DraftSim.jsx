@@ -528,7 +528,11 @@ class SimErrorBoundary extends Component {
 // Record Mock, components/drafthouse/MockRecorder.jsx): just the broadcast
 // (the results once it's done) filling its box, nothing counted or saved,
 // and every change of the sim handed to onSim.
-export function LiveSim({ data: communityData, config, myGrades, isMobile, contentRef, onRerun, onSettings, onPickTeam, onDone, tabs, onCarry, carryYear, carrying, prepareCarry, onBegin, embed = null }) {
+// challenge: the Daily Draft (pages/DraftChallenge.jsx) — { onFinish(sim,
+// data), result(sim, data) → the end screen }: counted nowhere (no stats,
+// streak, Sim Profile, badges or User Drafts post); the day's own scoring
+// screen instead of the results.
+export function LiveSim({ data: communityData, config, myGrades, isMobile, contentRef, onRerun, onSettings, onPickTeam, onDone, tabs, onCarry, carryYear, carrying, prepareCarry, onBegin, embed = null, challenge = null }) {
   // My Board: their grades over the community's (fixed for this run — the
   // sim remounts on every start).
   // A random order (config.order) over the real one.
@@ -559,7 +563,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // (A dynasty draft too — utils/dynastySim: nothing counted, saved or badged.)
   const redraft = isRedraft(data.year) || !!data.dynasty;
   // (Embedded — a video being recorded: counted nowhere either.)
-  const quiet = redraft || !!embed;
+  const quiet = redraft || !!embed || !!challenge;
   const uid = quiet ? null : user?.uid || null;
   // The streak (simProfile.js extendStreak): the user's first pick of the
   // run counts, and when it's the day's first, it pops up over the sim
@@ -599,7 +603,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // A 2027-only run the user chose to carry over from its results: the
   // screen in between, as a "2027 + 2028" run gets on its own.
   const [rolling, setRolling] = useState(false);
-  useEffect(() => { if (finished && !quiet) { flushPicks(); countSim(uid, "completed"); if (config.carry) countSim(uid, "combosDone"); } if (finished && !redraft) onDone?.(); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (finished && !quiet) { flushPicks(); countSim(uid, "completed"); if (config.carry) countSim(uid, "combosDone"); } if (finished && !redraft) onDone?.(); if (finished && challenge) challenge.onFinish?.(s.sim, data); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
   // Picks are tallied and written in batches (stats.js): leaving the sim writes what's left.
   useEffect(() => flushPicks, []);
   // The signed-in user's Sim Profile (utils/draftSim/simProfile.js), once
@@ -737,6 +741,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // Mobile: the screen in between, as a page.
   if (finished) return <Column wide isMobile={isMobile} contentRef={contentRef}>{doneView()}{toasts}</Column>;
   function doneView() {
+    if (challenge) return <Column wide isMobile={isMobile} contentRef={contentRef}>{challenge.result(s.sim, data)}</Column>;
     const leg = { sim: s.sim, data, ctx: s.ctx, speed: s.speed, mock, counted, badges: badges.runEarned, badgeTotal: badges.total };
     if (interlude) return <CarryInterlude leg={leg} nextYear={carryYear} prepare={() => prepareCarry({ ...leg, config })} onBegin={onBegin} isMobile={isMobile} />;
     return (
@@ -1275,5 +1280,44 @@ export function EmbeddedSim({ team, year = SIM_YEAR, runKey = 0, onSim }) {
   return (
     <LiveSim key={config.seed} data={expanded ? { ...data, board: expanded } : data} config={config} myGrades={null} isMobile={false}
       onRerun={() => {}} onSettings={() => {}} onPickTeam={() => {}} embed={{ onSim }} />
+  );
+}
+
+
+// The Daily Draft's run (pages/DraftChallenge.jsx): the day's challenge as a
+// Draft Sim config — its teams, rounds, seed (the same CPU behavior for
+// everyone), settings and order — on the normal broadcast. onFinish(sim,
+// data) once it ends; result(sim, data) is the end screen.
+export function ChallengeSim({ challenge, isMobile, onFinish, result, onExit }) {
+  const year = String(challenge.year || SIM_YEAR);
+  const [setup, setSetup] = useState(null);
+  const [data, setData] = useState(null);
+  const [expanded, setExpanded] = useState(null);
+  const [error, setError] = useState("");
+  const wantExpanded = EXPANDED_YEARS.includes(year);
+  useEffect(() => {
+    let live = true;
+    Promise.all([loadSimSetup(year), loadSimData(year), wantExpanded ? loadExpandedBoard(year) : null])
+      .then(([st, d, ex]) => { if (!live) return; if (d.headshots) setHeadshotOverrides(d.headshots); setSetup(st); setData(d); setExpanded(ex); })
+      .catch((e) => { console.error("Daily Draft error:", e); if (live) setError(e.message || "Couldn't load the sim."); });
+    return () => { live = false; };
+  }, [year, wantExpanded]);
+  const config = useMemo(() => {
+    if (!setup) return null;
+    const st = challenge.settings || {};
+    const redraft = isRedraft(year);
+    const order = st.orderMode === "random" ? shuffleOrder(setup.order, challenge.seed) : null;
+    return {
+      mode: "sim", teams: challenge.teams, baseRounds: challenge.rounds, rounds: roundsFor(order || setup.order, challenge.teams, challenge.rounds),
+      speed: DEFAULT_SPEED, chatter: DEFAULT_CHATTER, seed: challenge.seed, order, expanded: wantExpanded,
+      board: !st.board || st.board === "community" ? defaultBoard(year) : st.board,
+      cpuTrades: redraft ? "off" : st.cpuTrades || "normal", variance: st.variance || DEFAULT_VARIANCE, fanPull: redraft ? "off" : st.fanPull || DEFAULT_FAN_PULL,
+    };
+  }, [setup, challenge, year, wantExpanded]);
+  if (error) return <div style={{ color: "#ff8a9a", padding: 20, fontFamily: FONT }}>{error}</div>;
+  if (!config || !data) return <div style={{ color: "#8b9bb4", padding: 20, fontFamily: FONT }}>Loading today's draft…</div>;
+  return (
+    <LiveSim key={config.seed} data={expanded ? { ...data, board: expanded } : data} config={config} myGrades={null} isMobile={isMobile}
+      onRerun={onExit} onSettings={onExit} onPickTeam={() => {}} challenge={{ onFinish, result }} />
   );
 }

@@ -130,6 +130,19 @@ function layerFor(cv) {
   return L;
 }
 
+// A canvas that's going away (a drill rep closing): free its model layer's WebGL context — every canvas gets its own
+// renderer, and a page that mounts rep after rep (/arcade, Prospect Sim) runs out of memory otherwise.
+export function releaseCanvas(cv) {
+  if (!cv) return;
+  const L = layers.get(cv);
+  if (L) {
+    if (L.renderer) { try { L.renderer.dispose(); } catch { /* already gone */ } L.renderer = null; }
+    allLayers.delete(L);
+    layers.delete(cv);
+  }
+  drawn.delete(cv); pending.delete(cv); lastArgs.delete(cv);
+}
+
 // frame: grabFrame() data; poses: one 17-joint pose per frame.players; ball: [x, y, z]; bodies: "models" |
 // "mannequins" (default: the saved switch)
 export function drawWorld(cv, camState, opts) {

@@ -38,6 +38,7 @@ import { WEEKLY_ROUNDS_BY_YEAR } from "../utils/draftSim/weeklyMock";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { textOn } from "../utils/teamColors";
 import { PickRow, CardPickRow } from "./ViewMock";
+import { useFanPulse, FanPulseBand, FanPickPanel, fanLive } from "../components/WeeklyFanPulse";
 import ShareLinkButton from "../components/ShareLinkButton";
 import PickVotes, { pickVoteKey, loadPickVotes } from "../components/PickVotes";
 import { useFirstPickGraphic } from "../components/FirstPickGraphic";
@@ -59,8 +60,17 @@ const NUMBER_WORDS = { 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: 
 // A class's latest two published weeks, newest first: by the ids its
 // summary names, or — a summary from before it named them — every week of
 // the class (no composite index needed), sorted here.
-async function loadWeeks(year) {
+// preview: the fan preview's run (compSnapshots/weeklyMockPreview_{year})
+// as the newest week, the published one as the week before it.
+async function loadWeeks(year, preview = false) {
   const summary = await loadWeeklyMockSummary(year);
+  if (preview) {
+    const [p, cur] = await Promise.all([
+      getDoc(doc(db, "compSnapshots", `weeklyMockPreview_${year}`)),
+      summary?.weekId ? getDoc(doc(db, "weeklyMocks", summary.weekId)) : null,
+    ]);
+    if (p.exists()) return [{ id: `preview_${year}`, ...p.data() }, ...(cur?.exists() ? [{ id: cur.id, ...cur.data() }] : [])];
+  }
   if (summary?.weekId) {
     const ids = [summary.weekId, summary.prevWeekId].filter(Boolean);
     const snaps = await Promise.all(ids.map((id) => getDoc(doc(db, "weeklyMocks", id))));
@@ -74,7 +84,9 @@ async function loadWeeks(year) {
 // Phones' ad goes after this many rounds of the team's picks.
 const PHONE_AD_ROUND = 3;
 
-export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR }) {
+// fanPreview (user, 2026-12-21 — /mocks-preview/{year}/{team}): the fan-
+// powered rebrand, as on the full mock (components/WeeklyFanPulse.jsx); noindex.
+export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false }) {
   const isMobile = useIsMobile();
   const [weeks, setWeeks] = useState(null);
   const [teams, setTeams] = useState(null);
@@ -82,9 +94,13 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR }) {
   const [classes, setClasses] = useState(null);
 
   useEffect(() => { fetchNflBranding().then(setTeams).catch(() => setTeams({})); }, []);
+  // The fan-powered page: the preview, or a newest week published after the
+  // launch (fanLive) — the week up at launch keeps the old look.
+  const fan = fanPreview || fanLive(weeks?.[0]?.publishedAt);
+  const pulse = useFanPulse(weeks?.[0]?.id || "", fan);
   useEffect(() => {
-    loadWeeks(year).then(setWeeks).catch((e) => { console.error(e); setWeeks([]); });
-  }, [year]);
+    loadWeeks(year, fanPreview).then(setWeeks).catch((e) => { console.error(e); setWeeks([]); });
+  }, [year, fanPreview]);
   useEffect(() => {
     Promise.all(WEEKLY_YEARS.map((y) => loadWeeklyMockSummary(y))).then((all) => setClasses(Object.fromEntries(WEEKLY_YEARS.map((y, i) => [y, !!all[i]]))));
   }, []);
@@ -356,7 +372,7 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR }) {
         <title>{title}</title>
         <meta name="description" content={description} />
         <link rel="canonical" href={url} />
-        <meta name="robots" content={latest ? "index, follow, max-image-preview:large" : "noindex, follow"} />
+        <meta name="robots" content={latest && !fanPreview ? "index, follow, max-image-preview:large" : "noindex, follow"} />
         <meta property="og:type" content="article" />
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
@@ -387,9 +403,10 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR }) {
 
       <MockPageShell year={year} isMobile={isMobile} adTeam={team} videoPlayerIds={picks.map((p) => p.player?.id).filter(Boolean)} leftRail={<TeamMocksRail current={team} year={year} teams={teams || {}} full={fullMock} />}>
         <Breadcrumbs items={crumbs} />
-        <ArticleHero hero={heroTeam} isMobile={isMobile} kicker={`Weekly Mock Draft · ${year}`}
+        <ArticleHero hero={heroTeam} isMobile={isMobile} kicker={fan ? `Weekly Mock Draft · ${year} · Fan-powered` : `Weekly Mock Draft · ${year}`}
           headline={headline} dek={intro} date={updated ? <time dateTime={publishedIso}>Updated {updated}</time> : ""}
           byline={latest && <WeeklyByline />} actions={switcher} />
+        {fan && latest && <FanPulseBand pulse={pulse} year={year} isMobile={isMobile} team={team} brand={brand} c1={heroTeam.c1} c2={heroTeam.c2} nick={nick(team)} />}
 
         {!latest ? (
           <div style={{ background: "#fff", borderRadius: 14, boxShadow: CARD_SHADOW, padding: 24, textAlign: "center", fontFamily: BODY_FONT, color: "#2a313d" }}>
@@ -422,11 +439,12 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR }) {
                       const asPick = { pickNumber: it.pick.overall, round: it.pick.round, currentTeam: it.pick.owner, tradedFrom: it.pick.original !== it.pick.owner ? it.pick.original : null, selection: it.pick.player, note: it.pick.note || "" };
                       const collegeLogo = it.pick.player?.logo || logos[it.pick.player?.id] || "";
                       const card = cardSlots.get(it.pick.slot);
+                      const fanPanel = fan ? <FanPickPanel pulse={pulse} pick={asPick} nick={nick(team)} color={c1} isMobile={isMobile} /> : null;
                       return card ? (
                         <CardPickRow isMobile={isMobile} brand={brand} year={year} nick={nick(team)} teamPage collegeLogo={collegeLogo} sub={subOf(it.pick)} actions={actions}
-                          notFirst={card.notFirst} eager={it.pick.slot === firstPick?.slot} back={backs[it.pick.player?.id]} headshot={headshots[it.pick.player?.id] || ""} week={weeks?.[0]?.id || ""} espnId={espnIds[it.pick.player?.id] || ""} pick={asPick} />
+                          notFirst={card.notFirst} eager={it.pick.slot === firstPick?.slot} back={backs[it.pick.player?.id]} headshot={headshots[it.pick.player?.id] || ""} week={weeks?.[0]?.id || ""} espnId={espnIds[it.pick.player?.id] || ""} pick={asPick} fan={fanPanel} />
                       ) : (
-                        <PickRow isMobile={isMobile} vertical={isMobile} brand={brand} sub={subOf(it.pick)} teamPage collegeLogo={collegeLogo} headshot={headshots[it.pick.player?.id] || ""} espnId={espnIds[it.pick.player?.id] || ""} actions={actions} pick={asPick} />
+                        <PickRow isMobile={isMobile} vertical={isMobile} brand={brand} sub={subOf(it.pick)} teamPage collegeLogo={collegeLogo} headshot={headshots[it.pick.player?.id] || ""} espnId={espnIds[it.pick.player?.id] || ""} actions={actions} pick={asPick} fan={fanPanel} />
                       );
                     })()}
                     </Fragment>

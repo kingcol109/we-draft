@@ -105,7 +105,7 @@ export default function AdSlot({ name, size = "rect", index, sticky = false, top
   } else if (provider === "adsense") {
     body = <AdSenseUnit key={pathname} name={name} w={w} h={h} onUnfilled={() => setCollapsed(true)} />;
   } else {
-    body = <div key={pathname} data-wd-ad={name} data-wd-ad-index={index} style={{ width: w, maxWidth: "100%", minHeight: h }} />;
+    body = <div key={pathname} className={`wd-ad wd-ad-${name}`} data-wd-ad={name} data-wd-ad-index={index} style={{ width: w, maxWidth: "100%", minHeight: h }} />;
   }
 
   return (

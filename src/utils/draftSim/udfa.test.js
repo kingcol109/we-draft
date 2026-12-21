@@ -1,5 +1,5 @@
 import { buildBoard, initSim, stepCpu } from "./engine";
-import { initUdfa, tickUdfa, userBid, warRoomTargets, finishUdfa, budgetLeft, bidBlock, udfaSummary, committed, UDFA_BUDGET, UDFA_TICK_MS, QUIET_MS, BIDS, setAutoBid, clearAutoBid, autoBlock, autoAmount, AUTO_STEP, CPU_CYCLE_MS } from "./udfa";
+import { initUdfa, tickUdfa, userBid, warRoomTargets, finishUdfa, budgetLeft, bidBlock, udfaSummary, committed, UDFA_BUDGET, UDFA_TICK_MS, QUIET_MS, BIDS, setAutoBid, clearAutoBid, withdrawOffer, autoBlock, autoAmount, AUTO_STEP, CPU_CYCLE_MS } from "./udfa";
 
 const TEAMS = Array.from({ length: 32 }, (_, i) => `T${String(i).padStart(2, "0")}`);
 const POS = ["QB", "WR", "EDGE", "OL", "DB", "RB", "LB", "DL", "TE", "OL", "DB", "WR"];
@@ -158,4 +158,25 @@ test("UDFA War Room: a 15-man class that fits the budget, one QB, none of the to
     // eslint-disable-next-line no-console
     console.log(team, list.map((e) => `${e.pos}:${e.ceiling / 1000}`).join(" "));
   });
+});
+
+test("UDFA: an offer made before the clock can be taken back, not after", () => {
+  const sim = drafted(["T00"]);
+  let u = initUdfa(sim, { teams: TEAMS, userTeams: ["T00"], seed: 5 });
+  const [a, b] = u.pool;
+  u = userBid(u, "T00", a, "low");
+  u = setAutoBid(u, "T00", b, 150000);
+  expect(u.players[a].leader).toBe("T00");
+  const before = budgetLeft(u, "T00");
+  u = withdrawOffer(withdrawOffer(u, "T00", a), "T00", b);
+  expect(u.players[a]).toMatchObject({ leader: null, top: 0, bids: 0, bidders: [] });
+  expect(u.players[b].leader).toBe(null);
+  expect(u.auto.T00[b]).toBeUndefined();
+  expect(u.lead.T00).toBe(0);
+  expect(budgetLeft(u, "T00")).toBe(UDFA_BUDGET);
+  expect(budgetLeft(u, "T00")).toBeGreaterThan(before);
+  expect(u.log.some((x) => x.id === a || x.id === b)).toBe(false);
+  // He can be bid on again, and once the clock runs the offer stands.
+  u = tickUdfa(userBid(u, "T00", a, "low"));
+  expect(withdrawOffer(u, "T00", a)).toBe(u);
 });

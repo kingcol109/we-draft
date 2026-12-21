@@ -17,6 +17,12 @@
 // downloading both cfbLeaders docs (~470 KB, every FBS player). Two more
 // reads a run.
 //
+// honors: each prospect's national awards (awards/_byAthlete, through his
+// ESPN id on playerPhotos) and All-America / all-conference teams
+// (honors/_byCfbd through his CFBD links, honors/_byPlayer) — baked into
+// his stats entry as `honors` (utils/draftSim/honors.js) for Walter
+// Donaldson's award takes. ~10 more reads a run.
+//
 // Only players with a big game are in rows; the sim treats a missing one as
 // "no big game", same as before. Prospects: every class the sim drafts
 // (SIM_YEARS), linked to CFBD ("verified" / "suggested").
@@ -30,6 +36,7 @@
 import { createRequire } from "module";
 import { bestGame } from "../src/utils/draftSim/bestGame.js";
 import { cfbStatsBySlug } from "../src/utils/draftSim/cfbStatsIndex.js";
+import { bakeHonors } from "../src/utils/draftSim/honors.js";
 import { SIM_YEARS } from "../src/utils/draftSim/years.js";
 import { COMP_SNAPSHOT_VERSION } from "../src/utils/historicalStats.js";
 
@@ -50,6 +57,7 @@ const [linkedSnap, ...classSnaps] = await Promise.all([
   db.collection("cfbdPlayers").where("mappingStatus", "in", ["suggested", "verified"]).select("wedraftPlayerId").get(),
   ...SIM_YEARS.map((y) => db.collection("players").where("Eligible", "==", y).select("Slug").get()),
 ]);
+const slugOf = Object.fromEntries(classSnaps.flatMap((s) => s.docs.map((d) => [d.id, d.data().Slug])).filter(([, s]) => s));
 const prospects = new Set(classSnaps.flatMap((s) => s.docs.map((d) => d.id)));
 const slugs = new Set(classSnaps.flatMap((s) => s.docs.map((d) => d.data().Slug).filter(Boolean)));
 const linked = linkedSnap.docs.filter((d) => prospects.has(d.data().wedraftPlayerId));
@@ -67,6 +75,28 @@ for (let i = 0; i < linked.length; i += CHUNK) {
   });
 }
 const stats = cfbStatsBySlug(leadersCur, leadersTables, slugs);
+
+// Awards + honors, into each prospect's stats entry.
+const [awardsByEspn, honorsByCfbd, honorsByPlayer] = await Promise.all([
+  db.collection("awards").doc("_byAthlete").get(), db.collection("honors").doc("_byCfbd").get(), db.collection("honors").doc("_byPlayer").get(),
+].map((p) => p.then((s) => s.data()?.rows || {})));
+const awardsOf = {};
+const espnIds = Object.keys(awardsByEspn);
+for (let i = 0; i < espnIds.length; i += 30) {
+  const snap = await db.collection("playerPhotos").where("headshot.espnId", "in", espnIds.slice(i, i + 30)).select("headshot").get();
+  snap.docs.forEach((d) => { if (prospects.has(d.id)) awardsOf[d.id] = awardsByEspn[d.data().headshot?.espnId] || []; });
+}
+const teamsOf = {};
+Object.entries(honorsByPlayer).forEach(([id, rows]) => { if (prospects.has(id)) (teamsOf[id] ||= []).push(...rows); });
+linked.forEach((d) => { const id = d.data().wedraftPlayerId; if (honorsByCfbd[d.id]) (teamsOf[id] ||= []).push(...honorsByCfbd[d.id]); });
+let honored = 0;
+new Set([...Object.keys(awardsOf), ...Object.keys(teamsOf)]).forEach((id) => {
+  const rows = bakeHonors(awardsOf[id], teamsOf[id]);
+  if (!rows.length || !slugOf[id]) return;
+  (stats[slugOf[id]] ||= { leaders: [], lines: {} }).honors = rows;
+  honored++;
+});
+console.log(`Honors: ${honored} prospects (${Object.keys(awardsOf).length} with a national award)`);
 const doc = { version: COMP_SNAPSHOT_VERSION, season, rows, stats };
 const bytes = Buffer.byteLength(JSON.stringify(doc));
 console.log(`Read ${gameDocs} game docs; ${Object.keys(rows).length} prospects with a big game, ${Object.keys(stats).length} with season stats (${Math.round(bytes / 1024)} KB)`);
@@ -74,6 +104,7 @@ if (bytes > 900 * 1024) throw new Error("simGames would be over Firestore's 1 MB
 
 if (DRY_RUN) {
   console.log("Dry run — sample:", JSON.stringify(Object.entries(rows).slice(0, 3)));
+  console.log("Honors sample:", JSON.stringify(Object.entries(stats).filter(([, v]) => v.honors?.some((h) => h[2] === "a")).slice(0, 8).map(([k, v]) => [k, v.honors])));
 } else {
   await db.collection("compSnapshots").doc("simGames").set({ ...doc, builtAt: FieldValue.serverTimestamp() });
   console.log("Wrote compSnapshots/simGames");

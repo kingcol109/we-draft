@@ -30,6 +30,7 @@ import { SPEEDS } from "./useDraftSim";
 import { PlayerName } from "./FitName";
 import { ProspectCardProvider, PlayerLink } from "./ProspectCard";
 import { fetchEspnRoster, fetchDepthOrder, groupRoster } from "../../utils/nflRoster";
+import TeamStatsPanel from "./TeamStatsPanel";
 import { loadHeadshot, useHeadshot } from "./simHeadshots";
 import { startSimPickCard } from "../FirstPickGraphic";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
@@ -223,7 +224,9 @@ function BroadcastBar({ s, data, isMobile, onSettings }) {
   const [skipOpen, setSkipOpen] = useState(false);
   const [endSure, setEndSure] = useState(false);
   const canEnd = !s.skipToUser;
-  const skips = [
+  // s.skipTo: a page's own Skip To options ([label, on, fn, title]) — the
+  // Prospect Sim's (next moment, his range).
+  const skips = s.skipTo ? s.skipTo.map(([label, on, fn, title]) => [label, on, () => { setEndSure(false); fn(); }, title]) : [
     s.phase === "user"
       ? ["Next Pick", true, () => { setEndSure(false); s.simPick(); }, "The CPU makes your pick"]
       : ["Next Pick", canSkip, () => { setEndSure(false); s.skip(); }, "Make the pick now"],
@@ -291,7 +294,7 @@ function BroadcastBar({ s, data, isMobile, onSettings }) {
       <span style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "#c8102e", color: "#fff", borderRadius: 6, padding: "3px 9px", fontWeight: 900, fontSize: 11, letterSpacing: "0.14em" }}>
         <span className="wd-sim-live-dot" style={{ background: "#fff" }} /> LIVE
       </span>
-      <span style={{ color: "#fff", fontWeight: 900, fontSize: isMobile ? 13 : 15, letterSpacing: "0.08em" }}>{data.year} {data.dynasty ? "DYNASTY DRAFT" : "NFL DRAFT SIM"}</span>
+      <span style={{ color: "#fff", fontWeight: 900, fontSize: isMobile ? 13 : 15, letterSpacing: "0.08em" }}>{s.barTitle || `${data.year} ${data.dynasty ? "DYNASTY DRAFT" : "NFL DRAFT SIM"}`}</span>
       {/* No round · pick · number here — the stage shows it, and the
           controls (with "Are You Sure?" on Skip To) need the room. */}
       <span style={{ flex: 1 }} />
@@ -2049,7 +2052,9 @@ function DavinCard({ davin, school }) {
 // drafted in this sim slotted into their groups — and, in a sim carried
 // over from last year's (data.prior — weeklyMock.js carryOverData), the
 // players it took in that one. Follows the team on the
-// clock until another team is picked.
+// clock until another team is picked. A Roster | Stats switch shows the
+// team's season instead (TeamStatsPanel — a stat page with its own tabs:
+// team vs. opponents, then every player by category; ESPN).
 const rosterCache = {};
 const loadRoster = (team) => rosterCache[team] || (rosterCache[team] = Promise.all([
   fetchEspnRoster(team),
@@ -2062,11 +2067,15 @@ const loadRoster = (team) => rosterCache[team] || (rosterCache[team] = Promise.a
 export function RosterTab({ s, data, isMobile, udfa = null, cols = null }) {
   const onClock = currentPick(s.sim)?.owner;
   const [chosen, setChosen] = useState(null);
+  const [view, setView] = useState("roster");
   // The user's own team by default (not whoever's on the clock) — in Mock
   // Draft mode, the team on the clock, a pick from the list holding only
   // until the next pick's up.
-  useEffect(() => { if (s.quick) setChosen(null); }, [s.quick, onClock]);
-  const team = chosen || (s.quick ? onClock : s.sim.userTeams[0]) || onClock || NFL_TEAM_ABBRS[0];
+  // Controlling several teams (all 32, say) follows the clock too, whenever
+  // one of them is up.
+  const follow = s.quick || (s.sim.userTeams.length > 1 && s.sim.userTeams.includes(onClock));
+  useEffect(() => { if (follow) setChosen(null); }, [follow, onClock]);
+  const team = chosen || (follow ? onClock : s.sim.userTeams[0]) || onClock || NFL_TEAM_ABBRS[0];
   const brand = brandOf(data, team);
   const [loaded, setLoaded] = useState({});
   useEffect(() => {
@@ -2099,15 +2108,24 @@ export function RosterTab({ s, data, isMobile, udfa = null, cols = null }) {
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: "1px solid #1f2b42", flexWrap: "wrap" }}>
         <TeamLogo brand={brand} team={team} size={24} />
-        <span style={{ color: "#fff", fontWeight: 900, fontSize: 12, letterSpacing: "0.12em" }}>{(brand.Team || team).toUpperCase()} ROSTER</span>
-        {prior.length > 0 && <span style={{ color: PRIOR, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{prior.length} FROM {data.prior.year}</span>}
-        {rookies.length > 0 && <span style={{ color: GOLD, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{rookies.length} DRAFTED</span>}
-        {udfas.length > 0 && <span style={{ color: UDFA_HUE, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{udfas.length} UDFA</span>}
+        <span style={{ color: "#fff", fontWeight: 900, fontSize: 12, letterSpacing: "0.12em" }}>{(brand.Team || team).toUpperCase()}</span>
+        <span role="tablist" style={{ display: "inline-flex", gap: 2, padding: 2, borderRadius: 999, background: "#0b1322", border: "1px solid #24324d" }}>
+          {[["roster", "ROSTER"], ["stats", "STATS"]].map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} style={{
+              border: "none", cursor: "pointer", borderRadius: 999, padding: "4px 11px", fontSize: 11, fontWeight: 900, letterSpacing: "0.1em",
+              background: view === k ? GOLD : "transparent", color: view === k ? "#111" : "#c9d4e5",
+            }}>{label}</button>
+          ))}
+        </span>
+        {view === "roster" && prior.length > 0 && <span style={{ color: PRIOR, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{prior.length} FROM {data.prior.year}</span>}
+        {view === "roster" && rookies.length > 0 && <span style={{ color: GOLD, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{rookies.length} DRAFTED</span>}
+        {view === "roster" && udfas.length > 0 && <span style={{ color: UDFA_HUE, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{udfas.length} UDFA</span>}
         <select value={team} onChange={(e) => setChosen(e.target.value)} aria-label="Team" style={{ ...selectStyle, marginLeft: "auto", padding: "5px 10px", fontSize: 12 }}>
           {NFL_TEAM_ABBRS.map((t) => <option key={t} value={t}>{nameOf(t)}{s.sim.userTeams.includes(t) ? " (your team)" : t === onClock ? " (on the clock)" : ""}</option>)}
         </select>
       </div>
-      {!got ? <div style={EMPTY}>Loading roster…</div>
+      {view === "stats" ? <TeamStatsPanel team={team} teamName={brand.Team || team} c1={look.c1} />
+        : !got ? <div style={EMPTY}>Loading roster…</div>
         : got.failed || !Object.keys(groups).length ? <div style={EMPTY}>Roster unavailable.</div>
         : Object.entries(groups).map(([group, players]) => (
           <div key={group} style={{ padding: "10px 14px", borderBottom: "1px solid #18233a" }}>
@@ -2447,8 +2465,13 @@ function Tabs({ tabs, active, onChange }) {
 const REACTION_MS = 10000;
 // Its way out (SIM_CSS .wd-sim-leave), then the tab fades back in (.wd-sim-back).
 const REACTION_LEAVE_MS = 500;
+// s.gameTab: a page's own tab, first and open by default ({ key, label,
+// badge, node, focus — bump focus to bring it back up}). The Prospect Sim's
+// draft night: his green room. With it there are no trades (no user team).
 function Console({ s, data, isMobile, fill = false }) {
-  const [tab, setTab] = useState(isMobile ? "desk" : "draft");
+  const game = s.gameTab || null;
+  const [tab, setTab] = useState(game ? game.key : isMobile ? "desk" : "draft");
+  useEffect(() => { if (game?.focus) setTab(game.key); }, [game?.focus]); // eslint-disable-line react-hooks/exhaustive-deps
   // Video mode: every screen flip goes in the video log (utils/draftSim/videoLog.js).
   const vlog = useVideoLog();
   useEffect(() => { vlog?.add("tab", { tab }); }, [tab, vlog]);
@@ -2461,10 +2484,12 @@ function Console({ s, data, isMobile, fill = false }) {
   };
   // Simming: watch the picks fill in. On the clock: the board, to draft.
   useEffect(() => {
+    if (game) return;
     if (s.phase === "simming") setTab("draft");
     if (s.phase === "user") setTab("board");
-  }, [s.phase]);
+  }, [s.phase]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabs = [
+    ...(game ? [[game.key, game.label, game.badge]] : []),
     ...(isMobile ? [["desk", "The Desk"]] : []),
     ["draft", "Draft"],
     ["board", "Draft Board"],
@@ -2473,7 +2498,7 @@ function Console({ s, data, isMobile, fill = false }) {
     ...(s.sim.userTeams.length ? [...(data.dynasty ? [] : [["warroom", "War Room"]]), ["mypicks", "My Picks"]] : []),
     ...(data.dynasty ? [] : [["roster", "Roster"]]),
     // A re-draft has no trades (engine noTrades).
-    ...(s.sim.noTrades ? [] : [["trades", "Trades", s.sim.offers.length]]),
+    ...(s.sim.noTrades || game ? [] : [["trades", "Trades", s.sim.offers.length]]),
   ];
   // The war room's reaction to the user's pick, wherever it was made: for
   // REACTION_MS after it (the sim goes on underneath), the War Room tab
@@ -2514,7 +2539,7 @@ function Console({ s, data, isMobile, fill = false }) {
       </div>
     )
     : null;
-  const body = {
+  const body = game && tab === game.key ? game.node : {
     desk: <SimFeed feed={s.feed} branding={data.branding} height={isMobile ? "auto" : consoleHeight(isMobile)} isMobile={isMobile} cardPick={{ teams: s.sim.userTeams, year: data.year }} deskAd={deskAdOf(s)} />,
     draft: <DraftTab s={s} data={data} isMobile={isMobile} onTradePick={s.quick || s.sim.noTrades ? null : tradePick} fit={fill && !isMobile} />,
     board: <DraftBoardTab s={s} data={data} isMobile={isMobile} />,

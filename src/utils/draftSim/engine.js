@@ -572,10 +572,15 @@ export const gradeSpreadFactor = (p) => (p.gradeSd != null && (p.count || 0) >= 
 // share that team's fans take him over the whole season (ln of the ratio,
 // shrunk on small samples); g (0 … 1), a player truly surging this week,
 // league-wide, a big enough pull to make him a pick. Spots up a team's
-// board: scale × (f × (1.5 + 0.12 × rank) + g × (3 + 0.3 × rank)).
+// board: scale × (f × (1.5 + 0.12 × rank) + g × (3 + 0.3 × rank) + v).
+// v (user, 2026-12-21): the league's fan value — where fans take him
+// against his board rank, in spots, for every team (insights.js value);
+// none of it depends on the draft order, so it carries week to week.
 export const FAN_PULL = {
   off: { label: "Off", scale: 0, note: "CPU teams ignore what fans draft — the board, needs and staff only." },
   light: { label: "Light", scale: 1, note: "CPU teams lean a little toward the players their fans take in the sim — and a player surging with fans this week can go earlier." },
+  // Medium (user, 2026-12-21): the 2027 Weekly Mock's — between the two.
+  medium: { label: "Medium", scale: 1.5, note: "CPU teams lean clearly toward the players their fans take in the sim, and a player surging with fans can go earlier." },
   heavy: { label: "Heavy", scale: 2, note: "CPU teams draft a lot like their fans do in the sim." },
 };
 export const DEFAULT_FAN_PULL = "light";
@@ -584,7 +589,8 @@ export function fanSpots(fan, team, id, rank, scale) {
   if (!fan || !scale) return 0;
   const f = fan.teams?.[team]?.[id] || 0;
   const g = fan.surge?.[id] || 0;
-  return scale * (f * (1.5 + 0.12 * rank) + g * (3 + 0.3 * rank));
+  const v = fan.value?.[id] || 0;
+  return scale * (f * (1.5 + 0.12 * rank) + g * (3 + 0.3 * rank) + v);
 }
 const teamSeed = (seed, team) => [...team].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), seed ^ 0x811c9dc5) | 0;
 // fan / fanK: Fan Influence's data and scale (FAN_PULL) — applied with no

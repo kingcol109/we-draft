@@ -93,7 +93,9 @@ simIndexes.forEach((s) => console.log(`${simIndexDoc(s.year)}: ${s.rows ? s.rows
 // Fan Influence, a doc a class (the CPU teams' fan pull; engine FAN_PULL).
 const fanDebug = Object.fromEntries(SIM_YEARS.map((y) => [String(y), []]));
 const fanPulls = SIM_YEARS.map((y) => buildFanPull(picks, y, Date.now(), boards[String(y)], DRY_RUN ? fanDebug[String(y)] : null));
-fanPulls.forEach((s) => console.log(`${simFanPullDoc(s.year)}: ${Object.keys(s.teams).length} teams, ${s.surge ? s.surge.split(",").length : 0} surging, ${Math.round(Buffer.byteLength(JSON.stringify(s)) / 1024)}KB`));
+// FAN_DUMP=path (with --dry-run): the fan pull docs as JSON, to inspect.
+if (DRY_RUN && process.env.FAN_DUMP) (await import("fs")).writeFileSync(process.env.FAN_DUMP, JSON.stringify({ fanPulls, boards }));
+fanPulls.forEach((s) => console.log(`${simFanPullDoc(s.year)}: ${Object.keys(s.teams).length} teams, ${s.surge ? s.surge.split(",").length : 0} surging, ${s.value ? s.value.split(",").length : 0} fan-value players, ${Math.round(Buffer.byteLength(JSON.stringify(s)) / 1024)}KB`));
 
 // Each team's own profile, a doc a class and team (the team hubs,
 // /draftsim/{team}). Names, schools, dark logos from the class snapshots

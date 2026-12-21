@@ -184,7 +184,7 @@ test("We-Draft.com facts: national leader, community traits, position rank", () 
   expect(post.card).toMatchObject({ first: "Colin", last: "Simmons", posRank: 1 });
   // Dr. PP Johnson reads the numbers.
   const pp = ANALYSTS.find((a) => a.id === "pp").react(e, { ...deskCtx("all"), rand: () => 0 });
-  expect(pp.lines[0]).toBe("Simmons' 10 sacks in 2026 are the most in college football.");
+  expect(pp.lines[0]).toBe("Simmons' 10 sacks in 2026: the most in college football.");
 });
 
 test("No. 1 overall gets first-pick wording, never 'sitting there a few picks'", () => {

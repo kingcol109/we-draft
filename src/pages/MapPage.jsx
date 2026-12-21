@@ -77,7 +77,7 @@ function Shell({ isMobile, children, panel, overlay, legend, onReset, flat, setF
   return (
     // Flush under the navbar: the body's top padding (80px) and the layout's
     // (25px) run past the navbar (62px, 66px on phones) — taken back here.
-    <div style={{ position: "relative", marginTop: isMobile ? -39 : -38, height: isMobile ? "calc(100vh - 66px)" : "calc(100vh - 62px)", minHeight: 540, background: `radial-gradient(ellipse at 50% 35%, #0f2a5a 0%, ${BG} 70%)`, overflow: "hidden", fontFamily: HEAD }}>
+    <div style={{ position: "relative", marginTop: isMobile ? -8 : -38, height: isMobile ? "calc(100vh - 66px)" : "calc(100vh - 62px)", minHeight: 540, background: `radial-gradient(ellipse at 50% 35%, #0f2a5a 0%, ${BG} 70%)`, overflow: "hidden", fontFamily: HEAD }}>
       {children}
       {loading && <Center>Loading map…</Center>}
       {empty && <Center>{empty}</Center>}
@@ -662,7 +662,7 @@ function MapIndex() {
   return (
     <>
       <Meta title="Interactive College Football and NFL Draft Maps" description="Explore 3D maps of where NFL draft picks come from and where every FBS school finds its recruits." path="/map" />
-      <div style={{ marginTop: isMobile ? -39 : -38, background: `radial-gradient(ellipse at 50% 0%, #12306a 0%, ${BG} 65%)`, minHeight: "calc(100vh - 62px)", padding: isMobile ? "18px 12px 60px" : "36px 24px 80px", fontFamily: HEAD, color: "#fff" }}>
+      <div style={{ marginTop: isMobile ? -8 : -38, background: `radial-gradient(ellipse at 50% 0%, #12306a 0%, ${BG} 65%)`, minHeight: "calc(100vh - 62px)", padding: isMobile ? "18px 12px 60px" : "36px 24px 80px", fontFamily: HEAD, color: "#fff" }}>
         <div style={{ maxWidth: 1080, margin: "0 auto" }}>
           <Kicker>We-Draft.com Maps</Kicker>
           <h1 style={{ margin: "6px 0 8px", fontSize: isMobile ? 30 : 46, textTransform: "uppercase", lineHeight: 1 }}>Interactive Maps</h1>

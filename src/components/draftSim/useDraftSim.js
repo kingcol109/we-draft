@@ -60,8 +60,10 @@ function withRoom(state, event) {
 }
 
 // onUserPick(event): each pick the user makes (Statistics — utils/draftSim/stats.js).
-export default function useDraftSim(data, { userTeams, rounds, speed: initialSpeed = DEFAULT_SPEED, chatter = DEFAULT_CHATTER, seed, cpuTrades, variance, fanPull = "off", quick = false, onUserPick }) {
-  const [sim, setSim] = useState(() => initSim({ order: data.order, futureOrder: data.futureOrder, futureYear: data.futureYear, board: data.board, chart: data.chart, staff: data.staff, needs: data.needs, userTeams, rounds, seed, cpuTrades, variance, qbTeams: data.qbTeams || null, posRules: data.posRules || null, noTrades: !!data.noTrades, locks: data.locks || null, chooser: data.chooser || null, gradeByValue: !!data.gradeByValue, fan: data.fanPull || null, fanPull }));
+// initial: a ready engine state to start from instead of initSim's (the
+// Prospect Sim's draft night — the real class with its prospect slotted in).
+export default function useDraftSim(data, { userTeams, rounds, speed: initialSpeed = DEFAULT_SPEED, chatter = DEFAULT_CHATTER, seed, cpuTrades, variance, fanPull = "off", quick = false, onUserPick, initial = null }) {
+  const [sim, setSim] = useState(() => initial || initSim({ order: data.order, futureOrder: data.futureOrder, futureYear: data.futureYear, board: data.board, chart: data.chart, staff: data.staff, needs: data.needs, userTeams, rounds, seed, cpuTrades, variance, qbTeams: data.qbTeams || null, posRules: data.posRules || null, noTrades: !!data.noTrades, locks: data.locks || null, chooser: data.chooser || null, gradeByValue: !!data.gradeByValue, fan: data.fanPull || null, fanPull }));
   const [phase, setPhase] = useState("intro");
   const [reveal, setReveal] = useState(null);
   const [feed, setFeed] = useState([]);
@@ -127,8 +129,9 @@ export default function useDraftSim(data, { userTeams, rounds, speed: initialSpe
   useEffect(() => {
     if (opened.current) return;
     opened.current = true;
-    publish(openingPosts({ year: data.year, userTeams, ctx }));
-  }, [publish, data.year, userTeams, ctx]);
+    // data.opening: a page's own opening posts (the Prospect Sim's draft night).
+    publish(data.opening || openingPosts({ year: data.year, userTeams, ctx }));
+  }, [publish, data.year, data.opening, userTeams, ctx]);
 
   // Each drafted player's standout game, into ctx.games. Resolves when
   // they're in or after `wait` ms, whichever's first.
@@ -360,6 +363,10 @@ export default function useDraftSim(data, { userTeams, rounds, speed: initialSpe
 
   return {
     sim, phase, reveal, feed, paused, speed, timing, ctx, userPicksLeft, userPicksAfter, skipToUser, simAhead, pendingEvents: pending.current?.events || null,
+    // patchSim(fn): change the engine state in place (the Prospect Sim's
+    // draft-night decisions move him on teams' boards). post(posts): add
+    // desk posts ({ analyst, text }) to the feed now.
+    patchSim: (fn) => setSim(fn), post: (posts) => publish(posts, {}, true),
     setPaused: pause, setSpeed, draft, takeOffer, declineOffer, skip, proposeTrade, simPick, simRound, simToEnd, undo, canUndo: history.current.length > 0, quick,
     start: () => { if (phase === "intro") setPhase("clock"); },
     simToMyPick,

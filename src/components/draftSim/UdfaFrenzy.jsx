@@ -14,7 +14,7 @@
 // user's UDFA class for the results (UdfaClassCard).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { needFor, needName, SIM_POSITIONS, SPECIALISTS } from "../../utils/draftSim/engine";
-import { initUdfa, tickUdfa, userBid, finishUdfa, bidBlock, bidAmount, budgetLeft, decideIn, udfaSummary, warRoomTargets, udfaClass, biggestDeals, money, worthOf, setAutoBid, clearAutoBid, autoBlock, autoHeld, BIDS, AUTO_STEP, UDFA_BUDGET, UDFA_TICK_MS, QUIET_MS, MAX_SIGNINGS } from "../../utils/draftSim/udfa";
+import { initUdfa, tickUdfa, userBid, finishUdfa, bidBlock, bidAmount, budgetLeft, decideIn, udfaSummary, warRoomTargets, udfaClass, biggestDeals, money, worthOf, setAutoBid, clearAutoBid, withdrawOffer, autoBlock, autoHeld, BIDS, AUTO_STEP, UDFA_BUDGET, UDFA_TICK_MS, QUIET_MS, MAX_SIGNINGS } from "../../utils/draftSim/udfa";
 import { NFL_TEAM_ABBRS } from "../../utils/coachHistory";
 import { textOn } from "../../utils/teamColors";
 import { ProspectCardProvider, PlayerLink } from "./ProspectCard";
@@ -68,14 +68,20 @@ function Frenzy({ sim, data, seed, isMobile, onDone, onRan }) {
   const [team, setTeam] = useState(userTeams[0]);
   // The user's Board: the players they've starred (ids), BOARD_MAX at most.
   const [stars, setStars] = useState(() => new Set());
-  // A player they're leading on (or auto-bidding for) stays on the Board (user, 2026-12-13).
-  const starLocked = (id) => u.players[id]?.status === "open" && (u.players[id].leader === team || !!u.auto?.[team]?.[id]);
-  const toggleStar = (id) => setStars((prev) => {
-    if (prev.has(id) && starLocked(id)) return prev;
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else if (next.size < BOARD_MAX) next.add(id);
-    return next;
-  });
+  // A player they're leading on (or auto-bidding for) stays on the Board
+  // (user, 2026-12-13) — once the clock's running. Before it, unstarring
+  // him takes the offer back (user, 2026-12-20: udfa.js withdrawOffer).
+  const inOn = (id) => u.players[id]?.status === "open" && (u.players[id].leader === team || !!u.auto?.[team]?.[id]);
+  const starLocked = (id) => running && inOn(id);
+  const toggleStar = (id) => {
+    if (stars.has(id) && starLocked(id)) return;
+    if (stars.has(id) && !running && inOn(id)) setU((x) => withdrawOffer(x, team, id));
+    setStars((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else if (next.size < BOARD_MAX) next.add(id);
+      return next;
+    });
+  };
   // The console's list and the phone's tab live up here, so nothing a tab
   // switch remounts can reset them. The clock starting opens their Board
   // (once — never again after that).
@@ -475,7 +481,7 @@ function BidRow({ u, pl, p, data, team, watching = false, need, isMobile, onBid,
     <div style={{ display: "grid", gridTemplateColumns: cols, alignItems: "center", gap: isMobile ? "6px 10px" : 12, padding: isMobile ? "9px 10px" : "9px 14px", borderBottom: "1px solid #1a2438", borderLeft: `3px solid ${accent}`, opacity: pl.status === "unsigned" ? 0.5 : 1 }}>
       {!isMobile && <div style={{ color: "#6f7f99", fontWeight: 900, fontSize: 13, textAlign: "right" }}>{p.rank}</div>}
       <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 8 }}>
-        {!watching && <button onClick={() => onStar(pl.id)} aria-pressed={starred} aria-label={starred ? `Unstar ${nameOf(p)}` : `Star ${nameOf(p)}`} title={starred && pl.status === "open" && (mine || !!u.auto?.[team]?.[pl.id]) ? "You're in on him — he stays on your Board" : undefined} style={{ all: "unset", cursor: starred && pl.status === "open" && (mine || !!u.auto?.[team]?.[pl.id]) ? "default" : "pointer", flexShrink: 0, fontSize: isMobile ? 20 : 22, lineHeight: 1, color: starred ? GOLD : "#3a4a66", padding: "2px 2px" }}>{starred ? "★" : "☆"}</button>}
+        {!watching && <button onClick={() => onStar(pl.id)} aria-pressed={starred} aria-label={starred ? `Unstar ${nameOf(p)}` : `Star ${nameOf(p)}`} title={starred && pl.status === "open" && (mine || !!u.auto?.[team]?.[pl.id]) ? (u.t > 0 ? "You're in on him — he stays on your Board" : "Unstar to take your offer back") : undefined} style={{ all: "unset", cursor: starred && pl.status === "open" && u.t > 0 && (mine || !!u.auto?.[team]?.[pl.id]) ? "default" : "pointer", flexShrink: 0, fontSize: isMobile ? 20 : 22, lineHeight: 1, color: starred ? GOLD : "#3a4a66", padding: "2px 2px" }}>{starred ? "★" : "☆"}</button>}
         <div style={{ minWidth: 0, flex: 1 }}>
         <PlayerLink p={p} style={{ display: "block", color: "#fff", fontWeight: 900, fontSize: isMobile ? 14 : 15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nameOf(p)}</PlayerLink>
         <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#8b9bb4", fontSize: 11, fontFamily: BODY, fontWeight: 700, minWidth: 0 }}>
@@ -597,7 +603,7 @@ function TargetCard({ e, n, u, p, data, team, c1, isMobile, onBid, onAuto, onUnA
         </div>
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <button onClick={() => onStar(e.id)} aria-pressed={starred} aria-label={starred ? `Take ${nameOf(p)} off your Board` : `Add ${nameOf(p)} to your Board`} title={starred && pl.status === "open" && (pl.leader === team || !!u.auto?.[team]?.[e.id]) ? "You're in on him — he stays on your Board" : undefined} style={{ all: "unset", cursor: starred && pl.status === "open" && (pl.leader === team || !!u.auto?.[team]?.[e.id]) ? "default" : "pointer", fontSize: 20, lineHeight: 1, color: starred ? GOLD : "#3a4a66" }}>{starred ? "★" : "☆"}</button>
+            <button onClick={() => onStar(e.id)} aria-pressed={starred} aria-label={starred ? `Take ${nameOf(p)} off your Board` : `Add ${nameOf(p)} to your Board`} title={starred && pl.status === "open" && (pl.leader === team || !!u.auto?.[team]?.[e.id]) ? (u.t > 0 ? "You're in on him — he stays on your Board" : "Take him off your Board to take your offer back") : undefined} style={{ all: "unset", cursor: starred && pl.status === "open" && u.t > 0 && (pl.leader === team || !!u.auto?.[team]?.[e.id]) ? "default" : "pointer", fontSize: 20, lineHeight: 1, color: starred ? GOLD : "#3a4a66" }}>{starred ? "★" : "☆"}</button>
             <PlayerLink p={p} style={{ display: "block", color: "#fff", fontWeight: 900, fontSize: isMobile ? 16 : 19, textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nameOf(p)}</PlayerLink>
           </div>
           <div style={{ color: "#c9d4e5", fontSize: 11, fontFamily: BODY, fontWeight: 700 }}>{p.Position} · {p.School} · No. {p.rank} on the board{e.need ? ` · ${e.need}` : ""}</div>

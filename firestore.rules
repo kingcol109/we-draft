@@ -596,6 +596,28 @@ service cloud.firestore {
     }
     // Who posted a User Drafts post (above): only they can read it. Made
     // only in the same batch as a new post — never for one already up.
+    // Daily Draft (pages/DraftChallenge.jsx, utils/draftChallenge/): the
+    // day's challenge is public once scheduled and past its midnight-ET
+    // opening; entries are one a user a day, create-only, readable by their
+    // owner (the leaderboard is a compSnapshots doc the job builds).
+    match /draftChallenges/{date} {
+      allow read: if isAdmin()
+        || (resource.data.status in ['scheduled', 'closed'] && resource.data.opensAt <= request.time);
+      allow write: if isAdmin();
+    }
+    match /draftChallengeEntries/{entryId} {
+      allow read: if isAdmin() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && entryId == request.resource.data.date + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['date', 'uid', 'username', 'raw', 'letter', 'broken', 'picks', 'finishedAt'])
+        && request.resource.data.raw is int && request.resource.data.raw >= 0 && request.resource.data.raw <= 1000
+        && request.resource.data.picks is list && request.resource.data.picks.size() <= 60
+        && (request.resource.data.username == '' || draftSimOwnName(request.resource.data.username))
+        && get(/databases/$(database)/documents/draftChallenges/$(request.resource.data.date)).data.status == 'scheduled'
+        && get(/databases/$(database)/documents/draftChallenges/$(request.resource.data.date)).data.opensAt <= request.time;
+      allow update, delete: if isAdmin();
+    }
     match /draftSimOwners/{simId} {
       allow read: if request.auth != null && resource.data.uid == request.auth.uid;
       allow create: if request.auth != null && request.resource.data.keys().hasOnly(['uid'])
@@ -1514,6 +1536,11 @@ service cloud.firestore {
       // Transfer Portal Sim classes saved from the Final screen
       // (utils/portalSim/publicSims.js). Listed on /portalsim/classes.
       match /portalSims/{simId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+      // Prospect Sim runs saved from its final screen
+      // (utils/prospectSim/saved.js) — listed on /prospectsim's start screen.
+      match /prospectSims/{runId} {
         allow read, write: if request.auth != null && request.auth.uid == uid;
       }
       // Whiteboard graphics saved to the account from the share dialog

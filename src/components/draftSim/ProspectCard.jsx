@@ -4,7 +4,8 @@
 // Draft grid, Draft Board, War Room, My Picks, the results) opens it over
 // the sim instead of leaving for his player page (user, 2026-11-16: "like it
 // does in transfer portal" — components/portalSim/PlayerCard.jsx).
-//   header    his name, school (in its colors), position, the grade badge,
+//   header    his name, school, position (in his school's colors — his
+//             NFL team's, logo too, once he's drafted in this sim), the grade badge,
 //             his headshot (playerPhotos — simHeadshots.js)
 //   status    drafted in this sim (pick, team) or still on the board — with
 //             DRAFT when you're on the clock
@@ -214,8 +215,6 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
   const headshot = useHeadshot(p.id);
   const schools = useSchools(p.School ? [p.School] : []);
   const school = schools[p.School] || {};
-  const c1 = school.Color1 || BLUE;
-  const c2 = school.Color2 || GOLD;
   // On the school-color fill: the dark logo (LogoDark), else the main one.
   const fillLogo = school.LogoDark || school.Logo1 || p.logo || p.logoDark;
   const panelLogo = p.logoDark || p.logo;
@@ -231,6 +230,12 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
 
   const pick = sim.picks.find((x) => x.selection === p.id) || null;
   const pickBrand = pick ? data.branding?.[pick.owner] || {} : null;
+  // The header: his NFL team's colors and logo once he's drafted (user,
+  // 2026-12-20), his school's before. The school's logo stays by its name.
+  const nfl = pickBrand?.Color1 ? pickBrand : null;
+  const c1 = nfl ? nfl.Color1 : school.Color1 || BLUE;
+  const c2 = nfl ? nfl.Color2 || GOLD : school.Color2 || GOLD;
+  const markLogo = nfl ? nfl.LogoDark || nfl.Logo1 || fillLogo : fillLogo;
   const canDraft = !pick && !!onDraft;
   const label = gradeLabel(p.avg);
   const look = label ? gradeLook(label) : null;
@@ -266,10 +271,10 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
         maxHeight: isMobile ? "100%" : "none", overflowY: isMobile ? "auto" : "hidden", boxShadow: "0 20px 60px rgba(0,0,0,0.6)", fontFamily: "inherit",
       }}>
         <style>{SCROLL_CSS}</style>
-        {/* Header, in his school's colors. */}
+        {/* Header, in his NFL team's colors once drafted, else his school's. */}
         <div style={{ position: "relative", overflow: "hidden", background: `linear-gradient(115deg, ${c1} 0%, ${c1} 50%, color-mix(in srgb, ${c2} 70%, ${c1}) 100%)` }}>
           <div style={{ position: "absolute", inset: 0, background: "radial-gradient(circle at 85% 120%, rgba(0,0,0,0.05), rgba(0,0,0,0.55) 70%)" }} />
-          {fillLogo && <img src={fillLogo} alt="" aria-hidden="true" style={{ position: "absolute", right: -30, top: -40, width: isMobile ? 190 : 260, opacity: 0.12, pointerEvents: "none" }} />}
+          {markLogo && <img src={markLogo} alt="" aria-hidden="true" style={{ position: "absolute", right: -30, top: -40, width: isMobile ? 190 : 260, opacity: 0.12, pointerEvents: "none" }} />}
           <div style={{ position: "relative", display: "flex", alignItems: "flex-end", gap: isMobile ? 10 : 18, padding: isMobile ? "14px 14px 0" : "18px 22px 0" }}>
             <div style={{ flex: 1, minWidth: 0, paddingBottom: isMobile ? 14 : 18 }}>
               <div style={{ fontSize: isMobile ? 14 : 18, fontWeight: 900, textTransform: "uppercase", opacity: 0.85, paddingRight: 50 }}>{p.First}</div>

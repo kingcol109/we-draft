@@ -587,6 +587,15 @@ export const slotPlayerIds = (doc) => [...new Set(Object.values(doc.slots).flatM
 // taking him well ahead of his board rank now, past the usual lead every
 // player gets (users can only take a player before the CPU does): a board
 // move alone isn't a surge — the CPU already reads the board.
+// Recency (user, 2026-12-21): every pick counts by its age — half as much
+// every FAN_HALF_LIFE days, the rolled-up old days (dated "0000-00-00") at
+// FAN_OLD_WEIGHT — so last week leads but older weeks still add sample.
+// value: "id:v,…" (with ranks) — the league's fan value, v in board spots
+// (+ earlier, − later): his recency-weighted median pick against his board
+// rank, after the usual lead every player gets (the median ratio), a share
+// (FAN_VALUE_SHARE) of the gap, held to ± max(2, 10% of his rank). It
+// reads where fans take a player, never which pick number or team — so it
+// carries over when the draft order changes (user, 2026-12-21).
 export const simFanPullDoc = (year) => `simFanPull_${year}`;
 const FAN_PRIOR = 4;
 const FAN_MIN_SEEN = 3;
@@ -595,6 +604,23 @@ const FAN_MAX = Math.log(4);
 const FAN_LIST = 150;
 const FAN_NEAR = 3;
 const FAN_NEAR_LATER = 6;
+export const FAN_HALF_LIFE = 14;
+export const FAN_OLD_WEIGHT = 0.2;
+export const FAN_VALUE_MIN = 8;
+export const FAN_VALUE_SHARE = 0.25;
+const FAN_VALUE_FLOOR = 0.5;
+export const fanWeight = (day, now = Date.now()) => {
+  if (!day || day < "1000") return FAN_OLD_WEIGHT;
+  const age = Math.max(0, (now - Date.parse(`${day}T12:00:00Z`)) / 86400000);
+  return Math.max(FAN_OLD_WEIGHT, 0.5 ** (age / FAN_HALF_LIFE));
+};
+const weightedMedian = (list) => {
+  const v = [...list].sort((a, b) => a[0] - b[0]);
+  const half = v.reduce((t, [, w]) => t + w, 0) / 2;
+  let acc = 0;
+  for (const [x, w] of v) { acc += w; if (acc >= half) return x; }
+  return v.length ? v[v.length - 1][0] : 0;
+};
 export const SURGE_MIN_WEEK = 12;
 export const SURGE_RATIO = 1.6;
 export const SURGE_Z = 3;
@@ -610,11 +636,11 @@ export function buildFanPull(picks, year, now = Date.now(), ranks = null, debug 
     const cut = key.indexOf("_");
     const overall = Number(key.slice(0, cut));
     const id = key.slice(cut + 1);
-    if (id && overall >= 1 && n > 0) rows.push({ o: overall, team: d.team || "", id, n, recent: d.day >= week });
+    if (id && overall >= 1 && n > 0) rows.push({ o: overall, team: d.team || "", id, n, w: n * fanWeight(d.day, now), recent: d.day >= week });
   }));
-  // Every fan's picks at each pick number.
+  // Every fan's picks at each pick number (recency-weighted).
   const at = {};
-  rows.forEach((r) => { const a = (at[r.o] = at[r.o] || {}); a[r.id] = (a[r.id] || 0) + r.n; });
+  rows.forEach((r) => { const a = (at[r.o] = at[r.o] || {}); a[r.id] = (a[r.id] || 0) + r.w; });
   const nearCache = {};
   const nearDist = (o) => {
     if (nearCache[o]) return nearCache[o];
@@ -630,9 +656,10 @@ export function buildFanPull(picks, year, now = Date.now(), ranks = null, debug 
   // Teams: seen vs expected at the picks they made.
   const byTeam = {};
   rows.filter((r) => /^[A-Z]{2,3}$/.test(r.team)).forEach((r) => {
-    const t = (byTeam[r.team] = byTeam[r.team] || { seen: {}, slots: {} });
-    t.seen[r.id] = (t.seen[r.id] || 0) + r.n;
-    t.slots[r.o] = (t.slots[r.o] || 0) + r.n;
+    const t = (byTeam[r.team] = byTeam[r.team] || { seen: {}, raw: {}, slots: {} });
+    t.seen[r.id] = (t.seen[r.id] || 0) + r.w;
+    t.raw[r.id] = (t.raw[r.id] || 0) + r.n;
+    t.slots[r.o] = (t.slots[r.o] || 0) + r.w;
   });
   const teams = {};
   Object.entries(byTeam).sort((a, b) => keyOrder(a[0], b[0])).forEach(([team, t]) => {
@@ -642,7 +669,7 @@ export function buildFanPull(picks, year, now = Date.now(), ranks = null, debug 
       if (tot) Object.entries(acc).forEach(([id, c]) => { expected[id] = (expected[id] || 0) + (n * c) / tot; });
     });
     const list = Object.entries(t.seen)
-      .filter(([, n]) => n >= FAN_MIN_SEEN)
+      .filter(([id]) => t.raw[id] >= FAN_MIN_SEEN)
       .map(([id, n]) => [id, Math.min(FAN_MAX, Math.log((n + FAN_PRIOR) / ((expected[id] || 0) + FAN_PRIOR)))])
       .filter(([, f]) => f >= FAN_MIN)
       .sort((a, b) => b[1] - a[1] || keyOrder(a[0], b[0]))
@@ -687,11 +714,28 @@ export function buildFanPull(picks, year, now = Date.now(), ranks = null, debug 
     });
   }
   surge.sort((a, b) => b[1] - a[1] || keyOrder(a[0], b[0]));
-  return { year: String(year), picks: total, week: weekTotal, teams, surge: surge.map(([id, g]) => `${id}:${g}`).join(",") };
+  // Fan value: where fans take him (weighted median) against his board rank.
+  const value = [];
+  if (ranks) {
+    const at2 = {};
+    rows.forEach((r) => { const a = (at2[r.id] = at2[r.id] || { n: 0, list: [] }); a.n += r.n; a.list.push([r.o, r.w]); });
+    const cands = Object.entries(at2).filter(([id, a]) => a.n >= FAN_VALUE_MIN && ranks[id]).map(([id, a]) => [id, weightedMedian(a.list)]);
+    const usualRatio = median(cands.map(([id, m]) => m / ranks[id]));
+    if (usualRatio > 0) {
+      cands.forEach(([id, m]) => {
+        const rank = ranks[id];
+        const cap = Math.max(2, 0.1 * rank);
+        const v = Math.max(-cap, Math.min(cap, FAN_VALUE_SHARE * (rank - m / usualRatio)));
+        if (Math.abs(v) >= FAN_VALUE_FLOOR) value.push([id, r2(v)]);
+      });
+    }
+    value.sort((a, b) => b[1] - a[1] || keyOrder(a[0], b[0]));
+  }
+  return { year: String(year), picks: total, week: weekTotal, teams, surge: surge.map(([id, g]) => `${id}:${g}`).join(","), value: value.map(([id, v]) => `${id}:${v}`).join(",") };
 }
-// The doc as the engine reads it: { teams: { [team]: { [id]: f } }, surge: { [id]: g } }.
+// The doc as the engine reads it: { teams: { [team]: { [id]: f } }, surge: { [id]: g }, value: { [id]: v } }.
 const unpack = (s) => Object.fromEntries(String(s || "").split(",").filter(Boolean).map((x) => { const i = x.lastIndexOf(":"); return [x.slice(0, i), Number(x.slice(i + 1)) || 0]; }));
 export function unpackFanPull(doc) {
   if (!doc?.teams) return null;
-  return { teams: Object.fromEntries(Object.entries(doc.teams).map(([t, s]) => [t, unpack(s)])), surge: unpack(doc.surge) };
+  return { teams: Object.fromEntries(Object.entries(doc.teams).map(([t, s]) => [t, unpack(s)])), surge: unpack(doc.surge), value: unpack(doc.value) };
 }

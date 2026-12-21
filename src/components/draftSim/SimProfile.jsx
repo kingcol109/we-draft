@@ -446,7 +446,8 @@ export function SimSnapshot({ branding = {}, names, year = SIM_YEAR, counted = t
 // on the finished-draft screen (SimResults ActionTiles) — a graphic, not a
 // table: the average grade huge, sims + streak under it, the favorite team's
 // logo behind. null while it loads / signed out (the sign-up panel covers that).
-export function SimProfileTile({ branding = {}, year = SIM_YEAR, counted = true, style, children }) {
+// wide: it's alone in the row (desktop) — WideProfileTile's layout.
+export function SimProfileTile({ branding = {}, year = SIM_YEAR, counted = true, wide = false, names = (t) => t, style, children }) {
   const { user } = useAuth();
   const prof = useSimProfile(user, year);
   if (!user || (!prof && !children)) return null;
@@ -455,6 +456,7 @@ export function SimProfileTile({ branding = {}, year = SIM_YEAR, counted = true,
   const logo = favB.LogoDark || favB.Logo1;
   const avg = prof ? averageGrade(prof.grades) : null;
   const c1 = favB.Color1 || "#0e1626";
+  if (wide) return <WideProfileTile {...{ prof, fav, favB, logo, avg, c1, year, counted, names, style }}>{children}</WideProfileTile>;
   return (
     <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, border: `1px solid ${favB.Color2 || "#1f2b42"}`, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 10,
       background: `linear-gradient(135deg, ${c1}, #0a1426 85%)`, ...style }}>
@@ -478,6 +480,54 @@ export function SimProfileTile({ branding = {}, year = SIM_YEAR, counted = true,
       <Link to={PROFILE_PATH} style={{ position: "relative", marginTop: "auto", alignSelf: "flex-start", border: "none", borderRadius: 999, padding: "11px 18px", fontWeight: 900, fontSize: 13, letterSpacing: "0.06em", background: "#fff", color: "#0a1426", textDecoration: "none" }}>
         VIEW PROFILE →
       </Link>
+    </div>
+  );
+}
+
+// The Sim Profile tile with the row to itself (user, 2026-12-20: nothing
+// else to promote once the UDFA and carry-over are done): one wide band —
+// the average grade and sims big on the left, then most drafted as / top
+// position / top school, this draft's badges, and the button on the right.
+function WideProfileTile({ prof, fav, favB, logo, avg, c1, year, counted, names, style, children }) {
+  const pos = prof ? top(prof.positions, 1)[0] : null;
+  const school = prof ? top(prof.schools, 1)[0] : null;
+  const label = { color: "#9fb0c8", fontSize: 10, fontWeight: 900, letterSpacing: "0.14em" };
+  const val = { color: "#fff", fontSize: 22, fontWeight: 900, lineHeight: 1.1, marginTop: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
+  const stat = { minWidth: 0, padding: "0 18px", borderLeft: "1px solid rgba(255,255,255,0.12)" };
+  return (
+    <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, border: `1px solid ${favB.Color2 || "#1f2b42"}`, padding: "18px 22px",
+      background: `linear-gradient(115deg, ${c1}, #0a1426 70%)`, ...style }}>
+      {logo && <img src={logo} alt="" aria-hidden style={{ position: "absolute", right: 150, top: "50%", transform: "translateY(-50%)", height: "150%", opacity: 0.08, pointerEvents: "none" }} />}
+      <div style={{ position: "relative", color: GOLD, fontSize: 11, fontWeight: 900, letterSpacing: "0.16em", marginBottom: 12 }}>YOUR {year} SIM PROFILE</div>
+      <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 0, flexWrap: "wrap", rowGap: 14 }}>
+        {prof && <div style={{ display: "flex", alignItems: "flex-end", gap: 18, paddingRight: 22 }}>
+          <div>
+            <div style={{ fontSize: 72, fontWeight: 900, lineHeight: 0.85, color: avg ? gradeColor(avg) : "#fff" }}>{avg || "—"}</div>
+            <div style={{ ...label, marginTop: 6 }}>AVG GRADE</div>
+          </div>
+          <div>
+            <div style={{ fontSize: 38, fontWeight: 900, lineHeight: 0.9, color: "#fff" }}>{prof.sims || 0}</div>
+            <div style={{ ...label, marginTop: 6 }}>SIMS</div>
+          </div>
+          <div style={{ color: "#fff", fontSize: 13, fontWeight: 800, fontFamily: BODY, paddingBottom: 2, maxWidth: 170 }}>
+            {counted ? streakText(prof.streak) : "Not counted — streak kept"}
+          </div>
+        </div>}
+        {prof && <div style={{ ...stat, display: "flex", alignItems: "center", gap: 10 }}>
+          {logo && <img src={logo} alt="" style={{ width: 44, height: 44, objectFit: "contain", flexShrink: 0 }} />}
+          <div style={{ minWidth: 0 }}>
+            <div style={label}>MOST DRAFTED AS</div>
+            <div style={{ ...val, fontSize: 16 }}>{fav ? `${names(fav[0])} · ${fav[1]}` : "—"}</div>
+          </div>
+        </div>}
+        {prof && <div style={stat}><div style={label}>TOP POSITION</div><div style={val}>{pos ? pos[0] : "—"}</div></div>}
+        {prof && <div style={{ ...stat, maxWidth: 220 }}><div style={label}>TOP SCHOOL</div><div style={val}>{school ? school[0] : "—"}</div></div>}
+        {/* This draft's badges, when any. */}
+        {children && <div style={{ ...stat, flex: 1, minWidth: 160 }}>{children}</div>}
+        <Link to={PROFILE_PATH} style={{ marginLeft: "auto", flexShrink: 0, border: "none", borderRadius: 999, padding: "12px 20px", fontWeight: 900, fontSize: 13, letterSpacing: "0.06em", background: "#fff", color: "#0a1426", textDecoration: "none" }}>
+          VIEW PROFILE →
+        </Link>
+      </div>
     </div>
   );
 }

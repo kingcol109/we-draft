@@ -247,7 +247,7 @@ export function CardBack({ theme: t, number, name, pos, school, logo, profile: p
             <div style={{ display: "grid", gridTemplateColumns: `repeat(${shown.length}, 1fr)` }}>
               {shown.map((s, i) => (
                 <div key={s.key || s.label} style={{ textAlign: "center", padding: "2cqw 0.6cqw", borderLeft: i ? `0.3cqw solid ${rule}` : "none" }}>
-                  <div style={{ fontFamily: HEAD, fontWeight: 900, fontSize: "5.6cqw", lineHeight: 1, color: t.accent, fontVariantNumeric: "tabular-nums" }}>{s.value}</div>
+                  <div style={{ fontFamily: HEAD, fontWeight: 900, fontSize: "5.6cqw", lineHeight: 1, color: "#fff", fontVariantNumeric: "tabular-nums" }}>{s.value}</div>
                   <div style={{ fontWeight: 900, fontSize: "2.4cqw", letterSpacing: "0.06em", textTransform: "uppercase", marginTop: "1cqw", color: "rgba(255,255,255,0.7)" }}>{s.label}</div>
                 </div>
               ))}

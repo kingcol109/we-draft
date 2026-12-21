@@ -44,6 +44,23 @@ const pickWord = (g, year) => (g.overall && String(g.year) === String(year)
 // Same family for "the 3rd corner off the board".
 const POS_FAMILY = { OT: "OL", IOL: "OL", G: "OL", C: "OL", OG: "OL", DT: "DL", IDL: "DL", NT: "DL", DL: "DL", S: "S", FS: "S", SS: "S", ILB: "LB", OLB: "LB", LB: "LB" };
 const family = (pos) => POS_FAMILY[pos] || pos;
+// "tied for 10th", never "T-10" (user, 2026-12-21).
+const ORDINAL_WORDS = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+function ORDINAL(n) {
+  if (ORDINAL_WORDS[n]) return ORDINAL_WORDS[n];
+  const t = n % 100;
+  const suf = t >= 11 && t <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
+  return `${n}${suf}`;
+}
+// The needs a player at this position fills (nflTeamNeeds keys), so the
+// writer only calls a pick a need when the team lists one (user, 2026-12-21).
+const NEEDS_FOR = {
+  QB: ["QB"], RB: ["RB", "RB3"], WR: ["WR", "SLOTWR", "BIGWR", "DEEPWR"], TE: ["TE", "BLOCKTE"],
+  OL: ["OT", "G", "C", "IOL"], DL: ["IDL", "RUSHDL", "RUNDL", "NOSE"], EDGE: ["EDGE", "RUSHEDGE"],
+  LB: ["LB", "SUBLB"], DB: ["CB", "SLOTCB", "S", "SS", "FS"], CB: ["CB", "SLOTCB"], S: ["S", "SS", "FS"],
+};
+// Community grade → the picks it covers (utils/gradeScale: Early First 1–10 …).
+const GRADE_PICKS = { "Early First Round": [1, 10], "Middle First Round": [11, 21], "Late First Round": [22, 32], "Second Round": [33, 64], "Third Round": [65, 100] };
 
 function draftSoFar(p, picks, trades, year) {
   const before = picks.filter((q) => q.pick < p.pick);
@@ -72,11 +89,31 @@ function draftSoFar(p, picks, trades, year) {
   if (mine.length) out.teamEarlierPicks = mine.slice(-4);
   // A run at the position: how many went before him, and the last few.
   const same = before.filter((q) => family(q.pos) === family(p.pos));
-  if (same.length >= 2) out.positionOrder = `${ORD[same.length + 1] || `#${same.length + 1}`} ${p.pos} taken`;
+  // Always given (user, 2026-12-21: a note counted "the third edge" with only
+  // one before him) — the writer never counts for itself.
+  out.positionOrder = `${ORDINAL(same.length + 1)} ${family(p.pos)} taken in this mock`;
   if (same.length) out.lastAtPosition = same.slice(-3).map((q) => `No. ${q.pick} ${q.player} to ${q.team}`);
   const recent = before.slice(-6).filter((q) => family(q.pos) === family(p.pos)).length;
   if (recent >= 2) out.positionRun = `${recent} of the previous 6 picks were ${p.pos}s`;
   return out;
+}
+
+// A Draft Sim fact worth a sentence, or null: this team's fans took him
+// more than any other prospect.
+function standout(p, fans, fan) {
+  if (!fan || fan.n < 10) return null;
+  const top = Object.entries(fans).sort((a, b) => b[1].n - a[1].n)[0];
+  if (top && String(top[0]) === String(p.id)) return `${TEAM_NAMES[p.team] || p.team} fans took him more than any other prospect in the We-Draft.com Draft Sim`;
+  return null;
+}
+
+// How the pick sits against his community grade, as a plain fact.
+function gradeVs(pick, grade) {
+  const r = GRADE_PICKS[grade];
+  if (!grade) return "";
+  if (!r) return `; his community grade is ${grade}`;
+  const rel = pick < r[0] ? "ahead of" : pick > r[1] ? "after" : "inside";
+  return `; his community grade is ${grade}, so No. ${pick} is ${rel} that range`;
 }
 
 // Reach or value, worked out here rather than by the model: the pick
@@ -84,7 +121,7 @@ function draftSoFar(p, picks, trades, year) {
 // Quarterbacks get paid up for (user, 2026-12-18: "drafting QBs above their
 // range shouldn't read as a reach unless egregious") — a QB is a reach only
 // when fans usually take him three times later and 15+ picks later.
-function valueRead(pick, b, pos) {
+function valueRead(pick, b, pos, grade) {
   const sim = b.n >= 5 && b.med;
   const ref = sim ? Math.round(b.med) : b.rank;
   if (!ref) return null;
@@ -93,10 +130,11 @@ function valueRead(pick, b, pos) {
   const room = Math.max(3, Math.round(ref * 0.25));
   if (pick < ref - room) {
     if (pos === "QB" && !(pick * 3 <= ref && ref - pick >= 15)) return `QB premium — earlier than ${where}, but teams pay up for quarterbacks; don't call it a reach`;
-    return `reach — ${where}, and he went No. ${pick}`;
+    return `earlier than expected — ${where}, and he went No. ${pick}${gradeVs(pick, grade)}`;
   }
   if (pick > ref + room) return `value — ${where}, and he lasted to No. ${pick}`;
-  return `in range — ${where}; neither a reach nor value`;
+  // In range isn't news (user, 2026-12-21) — nothing to tempt a closer.
+  return null;
 }
 
 const num = (v) => (v === "" || v == null ? null : Number(v));
@@ -140,7 +178,7 @@ async function withContext(db, year, picks, trades = []) {
   const byTeam = Object.fromEntries(teams.map((t, i) => [t, {
     fans: parseTable(teamDocs[i]?.table),
     needs: Object.entries(needDocs[i]?.needs || {})
-      .map(([key, n]) => ({ need: NEED_NAMES[key] || key, labels: (n?.labels || []).filter((l) => URGENT.includes(l)), note: n?.note || "" }))
+      .map(([key, n]) => ({ key, need: NEED_NAMES[key] || key, labels: (n?.labels || []).filter((l) => URGENT.includes(l)), note: n?.note || "" }))
       .filter((n) => n.labels.length),
     notes: Object.fromEntries([...(targetDocs[i]?.featured || []), ...(targetDocs[i]?.list || [])].filter((e) => String(e.note || "").trim()).map((e) => [e.id, e.note.trim()])),
   }]));
@@ -150,6 +188,8 @@ async function withContext(db, year, picks, trades = []) {
     const st = p.slug ? games?.stats?.[p.slug] : null;
     const t = byTeam[p.team] || { fans: {}, needs: [], notes: {} };
     const fan = t.fans[p.id];
+    const fills = NEEDS_FOR[family(p.pos)] || NEEDS_FOR[p.pos] || [];
+    const grade = g ? gradeLabel(g[0]) : null;
     return {
       ...p,
       teamName: TEAM_NAMES[p.team] || p.team,
@@ -157,17 +197,29 @@ async function withContext(db, year, picks, trades = []) {
       ...(via && !trades.some((t) => t.up === p.team && (t.upGot || []).some((g) => g.overall === p.pick)) ? { pickAcquiredBeforeDraftFrom: TEAM_NAMES[via] || via } : {}),
       context: {
         weDraftBoardRank: b.rank ?? null,
-        communityGrade: g ? gradeLabel(g[0]) : null,
+        communityGrade: grade,
         strengths: g?.[2] ? String(g[2]).split("|").filter(Boolean) : [],
-        weaknesses: g?.[3] ? String(g[3]).split("|").filter(Boolean) : [],
-        draftSim: b.n >= 5 ? { fanPicksAllTeams: b.n } : null,
-        teamFans: fan ? { timesTaken: fan.n, averagePick: fan.avg == null ? null : Math.round(fan.avg) } : { timesTaken: 0 },
-        teamNeeds: t.needs.slice(0, 5),
-        stats: st ? { season: games?.season || null, lines: statLines(st.lines), nationalRanks: (st.leaders || []).slice(0, 4).map((l) => `${l.tied ? "T-" : ""}${l.rank} in ${l.title}`) } : null,
+        // One concern, the community's, optional (user, 2026-12-21: no negatives
+        // but the community's, and not in every note).
+        // Every third pick, so "the community flagged X, but…" isn't every note.
+        communityConcern: g?.[3] && p.pick % 3 === 0 ? String(g[3]).split("|").filter(Boolean)[0] || "" : "",
+        // The Sim only when it says something (the page shows its numbers).
+        draftSimStandout: standout(p, t.fans, fan),
+        // The team's listed needs he fills — empty means don't call him a need.
+        // DB / DL / OL stay broad so the note never picks his spot for him.
+        needsAtHisPosition: (() => {
+          const hit = t.needs.filter((n) => fills.includes(n.key));
+          if (!hit.length) return [];
+          const broad = { DB: "the secondary", DL: "the defensive line", OL: "the offensive line" }[family(p.pos)];
+          return broad ? [broad] : [...new Set(hit.map((n) => n.need))];
+        })(),
+        stats: st ? { season: games?.season || null, lines: statLines(st.lines),
+        // Top-25 spots only — a 45th place reads as a knock.
+        nationalRanks: (st.leaders || []).filter((l) => Number(l.rank) <= 25).slice(0, 4).map((l) => `${l.tied ? "tied for " : ""}${ORDINAL(Number(l.rank))} nationally in ${l.title}`) } : null,
         teamTargetNote: t.notes[p.id] || "",
         scoutingBlurb: String(blurbs?.blurbs?.[p.id]?.text || "").trim(),
         draftSoFar: draftSoFar(p, picks, trades || [], year),
-        valueRead: valueRead(p.pick, b, p.pos),
+        valueRead: valueRead(p.pick, b, p.pos, grade),
       },
     };
   });

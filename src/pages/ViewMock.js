@@ -19,7 +19,7 @@
 // his graphic on the left (FirstPickGraphic.jsx — a team's second first-
 // rounder gets its own, by pick number), the pick on the right. Every other
 // pick keeps the plain row.
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, cloneElement, isValidElement, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, Link, Navigate } from "react-router-dom";
 import { doc, getDoc, getDocs, collection, query, where, documentId } from "firebase/firestore";
 import { db } from "../firebase";
@@ -47,6 +47,7 @@ import { fetchEspnSeason } from "../components/PlayerStatsCard";
 import { seasonHeadline } from "../utils/profileHub";
 import AdSlot from "../ads/AdSlot";
 import { homageRetired } from "../ads/adRuntime";
+import { useFanPulse, FanPulseBand, FanPickPanel, fanDek, fanLive } from "../components/WeeklyFanPulse";
 
 // Phones: the Homage card goes after this pick of the round.
 const PHONE_AD_AFTER = 5;
@@ -66,7 +67,10 @@ const WEEKLY_HERO = { c1: "#00305c", c2: BLUE, ink: "#fff", accent: GOLD, wordma
 // mockId: the mock to show, in place of the URL's; yearPage: the class
 // whose /mocks/{year} page this is (WeeklyYearPage); yearRound: the round
 // its URL names (/mocks/{year}/round-{n} — weeklyRoundHref), on a class page.
-export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRound = 1 }) {
+// fanPreview: the fan-powered rebrand (user, 2026-12-21 — /mocks-preview/{year},
+// WeeklyYearPage): the header band and each pick's fan panel
+// (components/WeeklyFanPulse.jsx), round tabs on the preview's own URL, noindex.
+export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRound = 1, fanPreview = false }) {
   const params = useParams();
   const mockId = shownId || params.mockId;
   const navigate = useNavigate();
@@ -104,6 +108,10 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   useEffect(() => {
     const load = async () => {
       try {
+        // The fan preview: its own run (compSnapshots/weeklyMockPreview_{year}),
+        // when there is one, in place of the published week.
+        const prev = fanPreview && yearPage ? await getDoc(doc(db, "compSnapshots", `weeklyMockPreview_${yearPage}`)).catch(() => null) : null;
+        if (prev?.exists() && prev.data().mock) { setMock({ id: `preview-${yearPage}`, ...prev.data().mock }); return; }
         const snap = await getDoc(doc(db, "mockDrafts", mockId));
         if (!snap.exists()) return;
         const data = { id: snap.id, ...snap.data() };
@@ -119,7 +127,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
       finally { setLoading(false); }
     };
     load();
-  }, [mockId]);
+  }, [mockId, fanPreview, yearPage]);
 
   // The Weekly Mock's headshots (playerPhotos/{playerId}.headshot — Admin →
   // Content → Photos): { [playerId]: url }, 30 ids a query. Community mocks
@@ -167,6 +175,10 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
     loadScoutBacks(list).then((b) => live && setBacks(b)).catch(() => {});
     return () => { live = false; };
   }, [weeklyClass, mock, graphicIds, espnIds]);
+  // fan: the fan-powered page — the preview, or the current week once it
+  // was published after the launch (fanLive); older weeks keep the old look.
+  const fan = !!weeklyClass && (fanPreview || (!!mock && currentWeekly === mock.id && fanLive(currentPublishedAt)));
+  const pulse = useFanPulse(mock?.id === `preview-${yearPage}` ? `preview_${yearPage}` : currentWeekId, fan);
 
   // Prerender.io's cue (public/index.html): the mock, its team branding and
   // the current-week lookup all in — or the mock not found. 8s cap, then a
@@ -217,8 +229,8 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   // A round this mock doesn't have (/mocks/2028/round-6 while 2028 is 3 rounds): its first.
   if (yearPage && yearRound > 1 && !availableRounds.includes(yearRound)) return <Navigate to={weeklyYearHref(yearPage)} replace />;
   // A past week's Weekly Mock: still readable, not indexed.
-  const pastWeek = weekly && !!currentWeekly && currentWeekly !== mock.id;
-  const indexable = mock.visibility === "public" && !pastWeek;
+  const pastWeek = weekly && !!currentWeekly && currentWeekly !== mock.id && !fanPreview;
+  const indexable = mock.visibility === "public" && !pastWeek && !fanPreview;
   // A class with no team pages (2029's) isn't called weekly on the page.
   const mockLabel = hasTeamPages(year) ? "Weekly Mock Draft" : "Mock Draft";
   // A class page past Round 1 (/mocks/{year}/round-{n}) is its own page:
@@ -275,6 +287,8 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
       if (!first) notFirstPicks.add(p.pickNumber);
     });
   }
+  // The preview's team links: that team's preview page.
+  const previewTeamHref = (pick) => (fanPreview && teamPages ? `/mocks-preview/${year}/${String(pick.currentTeam).toLowerCase()}` : "");
   const sharePicks = roundPicks.map((p) => ({ pickNumber: p.pickNumber, currentTeam: p.currentTeam, tradedFrom: p.tradedFrom, player: p.selection }));
 
   const headline = weekly ? `${rounds}-Round ${year} NFL Mock Draft` : mock.name || "Mock Draft";
@@ -363,8 +377,9 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
                 This is a past week&apos;s mock. <Link to={weeklyYearHref(year)} style={{ color: BLUE, fontWeight: 800 }}>See this week&apos;s {mockLabel} →</Link>
               </div>
             )}
-            <ArticleHero hero={WEEKLY_HERO} isMobile={isMobile} kicker={`${mockLabel} · ${year}`}
-              headline={headline} dek={description} date={updated ? `Updated ${updated}` : ""} byline={<WeeklyByline />} actions={heroActions} />
+            <ArticleHero hero={WEEKLY_HERO} isMobile={isMobile} kicker={fan ? `${mockLabel} · ${year} · Fan-powered` : `${mockLabel} · ${year}`}
+              headline={headline} dek={fan && teamPages ? fanDek(year, rounds) : description} date={updated ? `Updated ${updated}` : ""} byline={<WeeklyByline />} actions={heroActions} />
+            {fan && <FanPulseBand pulse={pulse} year={year} isMobile={isMobile} />}
           </>
         ) : (
           <MockHero
@@ -407,7 +422,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
               // A class page's tabs are links (each round its own URL, so
               // crawlers reach them); replace keeps Back and the scroll as
               // the old buttons left them.
-              <Link key={r} role="tab" aria-selected={r === activeRound} to={weeklyRoundHref(yearPage, r)} replace
+              <Link key={r} role="tab" aria-selected={r === activeRound} to={fanPreview ? `/mocks-preview/${yearPage}${r > 1 ? `?round=${r}` : ""}` : weeklyRoundHref(yearPage, r)} replace
                 style={{ ...chip(r === activeRound, isMobile), borderRadius: 8, textDecoration: "none", display: "inline-block", lineHeight: "normal" }}>
                 {isMobile ? `R${r}` : `Round ${r}`}
               </Link>
@@ -424,8 +439,8 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
             <Fragment key={pick.pickNumber}>
               {tradeCards(pick)}
               {cardPicks.has(pick.pickNumber)
-                ? <CardPickRow pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} year={year} teamMock={teamPages ? year : ""} nick={nick(pick.currentTeam)} eager={i < 2} notFirst={notFirstPicks.has(pick.pickNumber)} back={backs[pick.selection?.id]} headshot={headshots[pick.selection?.id] || ""} week={currentWeekId} espnId={espnIds[pick.selection?.id] || ""} />
-                : <PickRow pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} teamMock={teamPages ? year : ""} vertical={weekly && isMobile} headshot={weekly ? headshots[pick.selection?.id] || "" : ""} espnId={weekly ? espnIds[pick.selection?.id] || "" : ""} />}
+                ? <CardPickRow pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} year={year} teamMock={teamPages ? year : ""} nick={nick(pick.currentTeam)} eager={i < 2} notFirst={notFirstPicks.has(pick.pickNumber)} back={backs[pick.selection?.id]} headshot={headshots[pick.selection?.id] || ""} week={currentWeekId} espnId={espnIds[pick.selection?.id] || ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} picksHref={previewTeamHref(pick)} />
+                : <PickRow pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} teamMock={teamPages ? year : ""} vertical={weekly && isMobile} headshot={weekly ? headshots[pick.selection?.id] || "" : ""} espnId={weekly ? espnIds[pick.selection?.id] || "" : ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} teamHref={previewTeamHref(pick)} />}
               {weekly && i === Math.min(BANNER_AFTER, roundPicks.length) - 1 && <MakeYourOwnBanner c1={BLUE} c2={GOLD} ink="#fff" isMobile={isMobile} margin="4px 0" />}
               {i === Math.min(PHONE_AD_AFTER, roundPicks.length) - 1 && <PhoneAd isMobile={isMobile} preferTeam={roundPicks[0]?.currentTeam || ""} />}
               {homageRetired() && (i + 1) % (weekly ? WEEKLY_AD_EVERY : AD_EVERY) === 0 && i < roundPicks.length - 1 && <AdSlot name="mock-list" index={(i + 1) / (weekly ? WEEKLY_AD_EVERY : AD_EVERY) - 1} style={{ margin: "8px 0" }} />}
@@ -536,7 +551,7 @@ function TeamMockSelect({ year }) {
   );
 }
 
-export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, collegeLogo = "", headshot = "", teamMock = "", vertical = false, actions = null, espnId = "" }) {
+export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, collegeLogo = "", headshot = "", teamMock = "", vertical = false, actions = null, espnId = "", fan = null, teamHref = "" }) {
   const player = pick.selection;
   const c1 = brand.Color1 || BLUE;
   const c2 = brand.Color2 || GOLD;
@@ -652,10 +667,11 @@ export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, c
             <NoteText text={note} />
           </p>
         )}
+        {fan}
         {((teamPage && player?.Slug) || teamMock || actions) && (
           <div style={{ position: "relative", marginTop: isMobile ? 8 : 10, display: "flex", alignItems: "center", gap: 10 }}>
             {((teamPage && player?.Slug) || teamMock) && (
-              <Link to={teamPage ? `/player/${player.Slug}` : weeklyMockHref(pick.currentTeam, teamMock)} style={{
+              <Link to={teamPage ? `/player/${player.Slug}` : teamHref || weeklyMockHref(pick.currentTeam, teamMock)} style={{
                 display: "inline-block", borderRadius: 999, padding: "6px 14px", background: c1, color: ink, fontSize: 11, fontWeight: 900,
                 letterSpacing: "0.06em", textTransform: "uppercase", textDecoration: "none",
               }}>{teamPage ? "View more" : `View all ${brand.Team || pick.currentTeam} picks`} →</Link>
@@ -678,7 +694,7 @@ export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, c
 // back: the card's scouting report data (loadScoutBacks). A team's page
 // (WeeklyTeamMock.jsx) passes teamPage: his college's logo in place of the
 // team's, sub (last week), actions (its votes), and a View more to him.
-export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick = "", eager = false, notFirst = false, back = null, teamPage = false, collegeLogo = "", sub = null, actions = null, headshot = "", week = "", espnId = "" }) {
+export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick = "", eager = false, notFirst = false, back = null, teamPage = false, collegeLogo = "", sub = null, actions = null, headshot = "", week = "", espnId = "", fan = null, picksHref = "" }) {
   const player = pick.selection;
   const c1 = brand.Color1 || BLUE;
   const c2 = brand.Color2 || GOLD;
@@ -719,7 +735,8 @@ export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick =
 
   const info = (
     <div style={{ position: "relative", flex: 1, minWidth: 0, padding: isMobile ? "12px 14px 16px" : "4px 6px 4px 0" }}>
-      {(brand.Wordmark || brand.WordmarkDark) && (
+      {/* Phones: no wordmark — it runs into the team line (user, 2026-12-21). */}
+      {!isMobile && (brand.Wordmark || brand.WordmarkDark) && (
         <img src={brand.Wordmark || brand.WordmarkDark} alt="" aria-hidden="true" style={{
           position: "absolute", right: isMobile ? 6 : 0, top: isMobile ? 10 : 0, height: isMobile ? 46 : 70, maxWidth: "45%", objectFit: "contain", opacity: 0.1, pointerEvents: "none",
         }} />
@@ -774,10 +791,11 @@ export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick =
           <NoteText text={note} />
         </p>
       )}
+      {fan && (isMobile || !isValidElement(fan) ? fan : cloneElement(fan, { part: "rest" }))}
       {((teamPage && player?.Slug) || (!teamPage && teamMock) || actions) && (
         <div style={{ position: "relative", marginTop: isMobile ? 10 : 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           {((teamPage && player?.Slug) || (!teamPage && teamMock)) && (
-            <Link to={teamPage ? `/player/${player.Slug}` : weeklyMockHref(pick.currentTeam, teamMock)} style={{
+            <Link to={teamPage ? `/player/${player.Slug}` : picksHref || weeklyMockHref(pick.currentTeam, teamMock)} style={{
               display: "inline-block", borderRadius: 999, padding: "7px 15px", background: c1, color: ink, fontSize: 11, fontWeight: 900,
               letterSpacing: "0.06em", textTransform: "uppercase", textDecoration: "none",
             }}>{teamPage ? "View more" : `View all ${brand.Team || pick.currentTeam} picks`} →</Link>
@@ -793,7 +811,14 @@ export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick =
       position: "relative", overflow: "hidden", borderRadius: 14, background: "#fff", boxShadow: CARD_SHADOW,
       ...(isMobile ? { borderTop: `5px solid ${c1}` } : { display: "flex", alignItems: "stretch", gap: 22, padding: 14, borderLeft: `6px solid ${c1}` }),
     }}>
-      {card}
+      {/* Desktop (user, 2026-12-21): the fan panel's numbers fill the space
+          under the card (part "stats"); the rest stays beside it. */}
+      {!isMobile && isValidElement(fan) ? (
+        <div style={{ flexShrink: 0, width: 300, display: "flex", flexDirection: "column", gap: 12 }}>
+          {card}
+          {cloneElement(fan, { part: "stats" })}
+        </div>
+      ) : card}
       {info}
     </div>
   );
@@ -803,7 +828,7 @@ export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick =
 // (the class's summary names it), shown as ViewMock shows it, at a URL that
 // stays put week to week. Nothing published yet: a note and a 404 status
 // for crawlers.
-export function WeeklyYearPage({ year, round = 1 }) {
+export function WeeklyYearPage({ year, round = 1, fanPreview = false }) {
   const [summary, setSummary] = useState(undefined);
   useEffect(() => { loadWeeklyMockSummary(year).then(setSummary); }, [year]);
   useEffect(() => {
@@ -811,7 +836,7 @@ export function WeeklyYearPage({ year, round = 1 }) {
     window.prerenderReady = true;
   }, [summary]);
   if (summary === undefined) return <LoadingSpinner label="Loading" size={56} minHeight="calc(60vh / var(--pz, 1))" />;
-  if (summary?.mockId) return <ViewMock key={summary.mockId} mockId={summary.mockId} yearPage={year} yearRound={round} />;
+  if (summary?.mockId) return <ViewMock key={summary.mockId} mockId={summary.mockId} yearPage={year} yearRound={round} fanPreview={fanPreview} />;
   return (
     <div style={{ maxWidth: 600, margin: "80px auto", padding: "0 20px", textAlign: "center", fontFamily: BODY_FONT }}>
       <Helmet>

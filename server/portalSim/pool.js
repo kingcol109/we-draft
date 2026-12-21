@@ -91,7 +91,7 @@ function dedupeRoster(list, weight) {
 async function buildPortalSimPool(db, { dry = false } = {}) {
   const { solidStats, eligLeft, decodeGrade } = await import("../../src/utils/portalStars.mjs");
   const { packStats } = await import("../../src/utils/portalSim/stats.mjs");
-  const [teamsSnap, schoolsSnap, rosterSnap, starsSnap, pffSnap, linkSnap, wdSnap, gradesSnap] = await Promise.all([
+  const [teamsSnap, schoolsSnap, rosterSnap, starsSnap, pffSnap, linkSnap, wdSnap, gradesSnap, posSnap] = await Promise.all([
     db.collection("compSnapshots").doc("_cfbTeams").get(),
     db.collection("schools").select("School", "Latitude", "Longitude", "Logo1", "LogoDark", "LogoBlack", "Color1", "Color2").get(),
     db.collection("cfbRosters").get(),
@@ -100,7 +100,11 @@ async function buildPortalSimPool(db, { dry = false } = {}) {
     db.collection("cfbdPlayers").where("mappingStatus", "in", ["suggested", "verified"]).select("wedraftPlayerId").get(),
     db.collection("players").select("Declared", "InPortal", "Eligible", "RecruitYear").get(),
     db.collection("config").doc("portalGrades").get(),
+    db.collection("config").doc("portalPositions").get(),
   ]);
+  // The admin's position fixes by CFBD id ({ rows: { id: "EDGE" } }) — CFBD
+  // lumps ends and tackles into DL, and PFF doesn't cover everyone.
+  const posFix = posSnap.data()?.rows || {};
   const locks = gradesSnap.data()?.rows || {};
   const fbs = teamsSnap.data()?.teams || {};
   const slugBySchool = new Map(Object.entries(fbs).map(([slug, t]) => [t.School, slug]));
@@ -160,7 +164,7 @@ async function buildPortalSimPool(db, { dry = false } = {}) {
     dupesMerged += deduped.merged;
     const players = deduped.list.map((p) => {
       const rec = pff.get(String(p.id));
-      const pos = (rec && PFF_POS[rec.pos]) || CFBD_POS[String(p.pos || "").toUpperCase()] || null;
+      const pos = CFBD_POS[String(posFix[String(p.id)] || "").toUpperCase()] || (rec && PFF_POS[rec.pos]) || CFBD_POS[String(p.pos || "").toUpperCase()] || null;
       const SUB = pos === "DB" ? DB_SUB : pos === "OL" ? OL_SUB : null;
       const sub = SUB ? SUB[rec?.pos] || SUB[String(p.pos || "").toUpperCase()] || "" : "";
       return { p, rec, pos, sub };

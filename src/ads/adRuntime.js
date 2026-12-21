@@ -132,12 +132,19 @@ export function AdRuntime() {
     else loadWhenIdle();
   }, [live]);
 
-  // Raptive: a script already on the page (visitor navigated from a mock
-  // into a no-ad page, or just joined Plus) is told to stand down.
-  // Class name per Raptive's ad-free docs — confirm at onboarding.
+  // Ad-free body class (Raptive, 2026-12-18: "We can exclude ads for
+  // signed-in We-Draft+ members and on selected pages using a body class …
+  // please share that with me"). `wd-no-ads` is on <body> whenever ads must
+  // not run for this visitor on this page: We-Draft+ members, NO_AD_ROUTES,
+  // bots — and until auth resolves, so a member never gets a flash of ads.
+  // Kept current on every in-site navigation and on joining Plus, so a
+  // network script already on the page stands down too. Tell the network
+  // this class name at onboarding.
   useEffect(() => {
-    if (AD_PROVIDER !== "raptive" || !scriptPromise) return;
-    document.body.classList.toggle("adthrive-disable-all", !live);
+    if (AD_PROVIDER === "none") return;
+    document.body.classList.toggle("wd-no-ads", !live);
+    // Raptive's own documented class as a backup — confirm at onboarding.
+    if (AD_PROVIDER === "raptive") document.body.classList.toggle("adthrive-disable-all", !live);
   }, [live]);
 
   useEffect(() => { if (preview || anchorPx) startAnchorWatch(); }, [preview, anchorPx]);

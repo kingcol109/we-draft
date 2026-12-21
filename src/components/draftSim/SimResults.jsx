@@ -89,10 +89,13 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
 
   // What's next, as tiles side by side (user, 2026-12-16): the UDFA Frenzy,
   // the carry-over, and (signed in, Draft Sim) their Sim Profile.
+  // The profile on its own (UDFA and the carry-over done or not offered):
+  // its wide layout, the row to itself (user, 2026-12-20).
+  const profileWide = !isMobile && !onUdfa && !(onCarry && carryYear);
   const tiles = [
     onUdfa && <UdfaPanel key="udfa" onUdfa={onUdfa} isMobile={isMobile} />,
     onCarry && carryYear && <CarryPanel key="carry" year={carryYear} onCarry={onCarry} busy={carrying} isMobile={isMobile} />,
-    !mock && !dynasty && user && <SimProfileTile key="profile" branding={data.branding} year={data.year} counted={counted}><TileBadges badges={badges} max={isMobile ? 4 : 5} /></SimProfileTile>,
+    !mock && !dynasty && user && <SimProfileTile key="profile" branding={data.branding} year={data.year} counted={counted} wide={profileWide} names={teamNamer(data.branding).teamName}>{badges.length ? <TileBadges badges={badges} max={isMobile ? 4 : profileWide ? 8 : 5} /> : null}</SimProfileTile>,
   ].filter(Boolean);
   const carry = tiles.length ? (
     <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : `repeat(${tiles.length}, minmax(0, 1fr))`, gap: 12, marginBottom: 12 }}>{tiles}</div>

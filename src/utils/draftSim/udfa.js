@@ -374,6 +374,25 @@ export function setAutoBid(prev, team, id, max) {
   runAutos(state);
   return state;
 }
+// Before the clock starts (t 0), the user can take an offer back — taking
+// him off their Board does it (user, 2026-12-20). Only the CPU bids once
+// the clock runs, so before it their offer is the only one on him: he goes
+// back to untouched, and an auto-bid on him goes too. Once the clock's
+// started an offer on top stands.
+export function withdrawOffer(prev, team, id) {
+  const pl = prev.players[id];
+  if (prev.t !== 0 || prev.done || !prev.user.includes(team) || !pl || pl.status !== "open") return prev;
+  const auto = prev.auto?.[team]?.[id] != null;
+  if (pl.leader !== team && !auto) return prev;
+  const state = { ...prev };
+  if (auto) dropAuto(state, team, id);
+  if (pl.leader === team) {
+    state.lead = { ...state.lead, [team]: state.lead[team] - pl.top };
+    state.players = { ...state.players, [id]: { ...pl, top: 0, leader: null, lastAt: null, bids: 0, bidders: [] } };
+    state.log = state.log.filter((x) => !(x.type === "bid" && x.id === id));
+  }
+  return state;
+}
 export function clearAutoBid(prev, team, id) {
   if (!prev.auto?.[team]?.[id]) return prev;
   const state = { ...prev };

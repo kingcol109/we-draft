@@ -55,6 +55,7 @@
 import { gradeLabel } from "../communityGrades";
 import { pickName, SIM_POSITIONS, SPECIALISTS, needWord, MAJOR_NEED, groupedNeeds } from "./engine";
 import { starLinks, starVars } from "./stars";
+import { honorsOf } from "./honors";
 
 // ── Desk chatter (personalities on CPU picks) ──
 export const CHATTER = [
@@ -86,6 +87,9 @@ export const VARIABLES = {
   fromGm: "GM trading down", fromHc: "Head coach trading down",
   best: "Best pick (results screen)", bestN: "Best pick's number (results screen)",
   needRound: "Results screen: the round a pressing need was first answered (fourth)",
+  award: "His national award (Biletnikoff Award) — the biggest one he won", awardYear: "The season he won it (2026)", awardTimes: "\"two-time\" when he won it more than once, else blank",
+  awards: "Every award he won that season (the Heisman Trophy and the Maxwell Award)", awardCount: "How many awards he won that season (3)",
+  honor: "His best All-America or all-conference team (First-Team All-SEC)", aHonor: "With a/an (a First-Team All-American)", honorYear: "The season(s) he made it (2025 and 2026)", honorTimes: "\"two-time\" when he made it more than once, else blank",
   prev: "Thad: the earlier player he's comparing to (Bo Nix)", prevYear: "Thad: that player's draft year", prevN: "Thad: his overall pick",
   club: "Thad: the school's (or team's) earlier first-rounders — or Day 2 picks — at the position (Bo Nix and Justin Herbert)", prevRound: "Thad: his round", prevNick: "Thad: the team that took him (Broncos)",
   recordSchool: "Thad: the school that last had that many (Alabama)", recordTimes: "Thad: how many that school, or that draft, had (6)",
@@ -104,6 +108,7 @@ export const VARIABLE_GROUPS = [
   ["Staff fit", ["fit", "fitWord", "staffer", "stafferPoss", "title"]],
   ["Runs & games", ["runCount", "leftName", "leftRank", "gameLine", "opp", "season"]],
   ["Team needs", ["needLabel", "needPos", "needNote", "passed", "aPassed", "passes"]],
+  ["Awards", ["award", "awardYear", "awardTimes", "awards", "awardCount", "honor", "aHonor", "honorYear", "honorTimes"]],
   ["Davin", ["legend", "legendPos", "legendSchool"]],
   ["Thad (history)", ["club", "prev","prevYear", "prevN", "prevRound", "prevNick", "firstYear", "times", "timesOrd", "recordSchool", "recordTimes", "seatName", "seatLast", "seatPoss", "seatTitle", "seatSince", "drafts", "mascot", "schoolPoss"]],
   ["Stats", ["value", "stat", "statTitle", "rankOrd", "YDS", "TD", "INT", "PCT", "ATT", "COMPLETIONS", "YPA", "CAR", "YPC", "REC", "YPR", "TOT", "TFL", "SACKS", "QB HUR", "PD"]],
@@ -202,6 +207,21 @@ export const WEDRAFT_LINES = {
       "{spots} spots ahead of the board for {last}.",
     ],
   },
+  award: {
+    label: "National award winner", when: "He won a national award (Heisman, Biletnikoff, Outland…).",
+    lines: [
+      "{awardYear} {award} winner.",
+      "{last} won the {award} in {awardYear}.",
+      "Hardware: the {awardYear} {award}.",
+    ],
+  },
+  allAmerican: {
+    label: "All-American", when: "He made an All-America team.",
+    lines: [
+      "{honor} in {honorYear}.",
+      "{last} was {aHonor} in {honorYear}.",
+    ],
+  },
   staffFit: {
     label: "Staff fit (coach tendencies)", when: "His staff fit for the team is Strong or better.",
     lines: [
@@ -239,62 +259,64 @@ export const PP_LINES = {
       "Let me read you the {season} file on {last}.",
     ],
   },
+  // Lines name the season ("in {season}") rather than "this season" / "so
+  // far", so they read right during the season and after it.
   leaderFirst: {
-    label: "National stat leader", when: "The player leads college football in a stat this season.",
+    label: "National stat leader", when: "The player led college football in a stat in the season.",
     lines: [
-      "{lastPoss} {value} {stat} in {season} are the most in college football.",
-      "Nobody in college football has more {stat} than {player} this season ({value}).",
-      "{player} leads the country with {value} {stat} in {season}.",
-      "{value} {stat} — {last} is college football's {season} leader.",
-      "No. 1 in the nation: {lastPoss} {value} {stat} top every player in college football this season.",
+      "{lastPoss} {value} {stat} in {season}: the most in college football.",
+      "Nobody in college football had more {stat} than {player} in {season} ({value}).",
+      "{player} led the country with {value} {stat} in {season}.",
+      "{value} {stat} — {last} was college football's {season} leader.",
+      "No. 1 in the nation: {lastPoss} {value} {stat} topped every player in college football in {season}.",
     ],
   },
   leaderRanked: {
-    label: "Top-25 nationally", when: "The player ranks in the national top 25 in a stat (or shares the lead).",
+    label: "Top-25 nationally", when: "The player ranked in the national top 25 in a stat (or shared the lead).",
     lines: [
-      "{lastPoss} {value} {stat} rank {rankOrd} in college football this season.",
-      "{last} sits {rankOrd} nationally in {statTitle} ({value}) in {season}.",
-      "{player} is {rankOrd} in the country with {value} {stat}.",
+      "{lastPoss} {value} {stat} ranked {rankOrd} in college football in {season}.",
+      "{last} finished {rankOrd} nationally in {statTitle} ({value}) in {season}.",
+      "{player} was {rankOrd} in the country with {value} {stat} in {season}.",
       "{value} {stat} in {season} — {rankOrd} in college football for {last}.",
     ],
   },
   passing: {
-    label: "Passing stat line", when: "A QB with a real sample this season.",
+    label: "Passing stat line", when: "A QB with a real sample in the season.",
     lines: [
-      "{last} has thrown for {YDS} yards, {TD} TDs and {INT} INTs on {PCT}% passing in {season}.",
-      "{season} so far: {COMPLETIONS}/{ATT}, {YDS} yards, {TD} touchdowns for {last}.",
-      "{YPA} yards an attempt, {TD} touchdowns and {INT} interceptions for {last} this season.",
+      "{lastPoss} {season}: {YDS} yards, {TD} TDs and {INT} INTs on {PCT}% passing.",
+      "{season} for {last}: {COMPLETIONS}/{ATT}, {YDS} yards, {TD} touchdowns.",
+      "{YPA} yards an attempt, {TD} touchdowns and {INT} interceptions for {last} in {season}.",
     ],
   },
   rushing: {
-    label: "Rushing stat line", when: "A ball carrier with a real sample this season.",
+    label: "Rushing stat line", when: "A ball carrier with a real sample in the season.",
     lines: [
-      "{last} has {YDS} rushing yards and {TD} TDs at {YPC} yards a carry in {season}.",
-      "{CAR} carries, {YDS} yards, {TD} scores — {lastPoss} {season} so far.",
-      "{YPC} yards per carry on {CAR} attempts this season for {last}.",
+      "{lastPoss} {season}: {YDS} rushing yards and {TD} TDs at {YPC} yards a carry.",
+      "{CAR} carries, {YDS} yards, {TD} scores — {lastPoss} {season}.",
+      "{YPC} yards per carry on {CAR} attempts in {season} for {last}.",
     ],
   },
   receiving: {
-    label: "Receiving stat line", when: "A pass catcher with a real sample this season.",
+    label: "Receiving stat line", when: "A pass catcher with a real sample in the season.",
     lines: [
-      "{last} has {REC} catches for {YDS} yards and {TD} TDs in {season}.",
-      "{YPR} yards a catch on {REC} receptions this season for {last}.",
-      "{season} so far: {REC} grabs, {YDS} yards, {TD} touchdowns for {last}.",
+      "{lastPoss} {season}: {REC} catches for {YDS} yards and {TD} TDs.",
+      "{YPR} yards a catch on {REC} receptions in {season} for {last}.",
+      "{season} for {last}: {REC} grabs, {YDS} yards, {TD} touchdowns.",
     ],
   },
   defensive: {
-    label: "Defensive stat line", when: "A defender with a real sample this season.",
+    label: "Defensive stat line", when: "A defender with a real sample in the season.",
     lines: [
-      "{last} has {TOT} tackles, {TFL} for loss and {SACKS} sacks in {season}.",
-      "{season} so far: {TOT} stops, {TFL} TFL, {SACKS} sacks for {last}.",
-      "{TFL} tackles for loss and {QB HUR} QB hurries this season for {last}.",
+      "{lastPoss} {season}: {TOT} tackles, {TFL} for loss and {SACKS} sacks.",
+      "{season} for {last}: {TOT} stops, {TFL} TFL, {SACKS} sacks.",
+      "{TFL} tackles for loss and {QB HUR} QB hurries in {season} for {last}.",
     ],
   },
   coverage: {
-    label: "Coverage stat line", when: "A defensive back with a real sample this season.",
+    label: "Coverage stat line", when: "A defensive back with a real sample in the season.",
     lines: [
-      "{last} has {TOT} tackles, {PD} passes defended and {INT} INTs in {season}.",
-      "{PD} pass breakups and {INT} picks this season for {last}.",
+      "{lastPoss} {season}: {TOT} tackles, {PD} passes defended and {INT} INTs.",
+      "{PD} pass breakups and {INT} picks in {season} for {last}.",
     ],
   },
 };
@@ -485,8 +507,69 @@ export const ISAAC_LINES = {
       "Wow. I did not think {player} would go this early — the board had him at {rank}.",
     ],
   },
+  heisman: {
+    label: "Heisman winner", when: "He won the Heisman Trophy. {awardYear} is the season.",
+    lines: [
+      "The {awardYear} Heisman Trophy winner is a {nick}. {player} is the pick.",
+      "You don't see a Heisman winner on the board every year. The {nick} take {player}.",
+      "{player} has a Heisman Trophy on his shelf, and now he has a {nick} hat. The best player in college football in {awardYear} is theirs.",
+      "Heisman winner. {last} was the best player in the country in {awardYear}, and the {nick} get him at {n}.",
+      { text: "A Heisman Trophy winner at {n}? I'll take that all day if I'm the {nick}.", minPick: 6 },
+    ],
+  },
+  awards: {
+    label: "Swept the awards", when: "He won two or more national awards in one season. {awards} lists them; {awardCount} counts them.",
+    lines: [
+      "{last} cleaned up on awards night in {awardYear}: {awards}. The {nick} get the most decorated player in the class.",
+      "{awardCount} national awards in {awardYear} — {awards}. {player} is a {nick}.",
+      "When you win {awards} in the same season, people notice. The {nick} noticed. {player} at {n}.",
+    ],
+  },
+  award: {
+    label: "National award winner", when: "He won a national award (Biletnikoff, Outland, Butkus…). {award} / {awardYear}; {awardTimes} is \"two-time\" for a repeat winner.",
+    lines: [
+      "The {nick} get the {awardYear} {award} winner. {player} is the pick.",
+      "You don't win the {award} by accident. {player} to the {nick}.",
+      "{last} brings the {award} with him to {city}. Love that kind of resume at {n}.",
+      "{player} won the {award} in {awardYear}. The {nick} just drafted hardware.",
+      "The {award} voters already told you what {last} is. The {nick} were listening.",
+    ],
+  },
+  awardSteal: {
+    label: "Award winner as a steal", when: "A national award winner who went well after his board rank.",
+    lines: [
+      "The {awardYear} {award} winner at {n}? Somebody explain how {last} lasted this long.",
+      "{player} won the {award}, and the {nick} get him {spots} picks after the board had him. Steal.",
+      "Award winners don't usually fall this far. {last} — {award}, {awardYear} — is a {nick} at {n}.",
+    ],
+  },
+  allAmerican: {
+    label: "All-American", when: "He made an All-America team. {honor} is the team (First-Team All-American); {aHonor} with a/an; {honorYear} the season(s).",
+    lines: [
+      "{player} was {aHonor} in {honorYear}. The {nick} get a proven player at {n}.",
+      "{honor} in {honorYear}. {last} has been one of the best at his position in the country, and now he's a {nick}.",
+      "You want resumes? {last} was {aHonor}. Good pick by the {nick}.",
+      "The {nick} add {aHonor} in {player}. That's how you build a roster.",
+    ],
+  },
+  allConf: {
+    label: "All-conference", when: "He made a first-team (or second-team) all-conference team. {honor} is the team (First-Team All-SEC); {honorTimes} is \"two-time\" when he made it more than once.",
+    lines: [
+      "{player} was {honor} in {honorYear}. He produced against the best in his league, and the {nick} took notice.",
+      "{last} made {honor} in {honorYear}. Proven player, good pick.",
+      "{honor} in {honorYear}. The {nick} get a guy who's already been one of the best in his conference.",
+    ],
+  },
+  allConfRepeat: {
+    label: "All-conference, more than once", when: "He made the same all-conference team two or more seasons. {honorTimes} (two-time), {honor}, {honorYear} (2025 and 2026).",
+    lines: [
+      "{honorTimes} {honor}. {last} did it year after year, and the {nick} get that consistency.",
+      "{player} made {honor} in {honorYear}. You don't do that twice by accident.",
+      "Consistency. {last} was {honor} in {honorYear}, and now he's a {nick}.",
+    ],
+  },
   game: {
-    label: "The game that did it", when: "The player had a standout CFBD game this season (when Walter chimes in on a non-headline pick).",
+    label: "The game that did it", when: "The player had a standout CFBD game in the season (when Walter chimes in on a non-headline pick).",
     lines: [
       "{player} put himself on my radar when he had {gameLine} against {opp}.",
       "I keep coming back to the {opp} game — {gameLine}. That's the {last} the {nick} are drafting.",
@@ -1363,6 +1446,10 @@ export function weDraftFacts(e, ctx) {
   if (e.value >= Math.max(5, e.pick.overall * 0.2)) add("value", 2.2);
   if (-e.value >= Math.max(8, e.pick.overall * 0.3)) add("reach", 2.2);
   if (base.fitWord && base.staffer) add("staffFit", (e.fit?.s || 0) >= 80 ? 2.4 : 1.4);
+  // Awards and All-America teams (honors.js).
+  const hon = honorsOf(p.stats);
+  if (hon.award) add("award", hon.award.rank >= 8 ? 3.4 : 2.8, hon.award);
+  else if (hon.allAmerican) add("allAmerican", hon.allAmerican.rank >= 10 ? 2.2 : 1.6, hon.allAmerican);
   if (e.positionRun >= 3 && base.leftName) add("run", 2);
   return out;
 }
@@ -1756,6 +1843,35 @@ const qbChaseUp = (e) => !!e.pick.tradeUp && e.prospect.Position === "QB" && e.n
 // A star link (stars.js starLinks) → its ISAAC_LINES situation.
 const STAR_CAT = { qbShade: "starQbShade", weapon: "starWeapon", protect: "starProtect", lanes: "starLanes", rush: "starRush", pair: "starPair" };
 
+// Walter's national-award take, or null (not this time / every line used).
+// A Heisman winner almost always; any other award most of the time.
+function awardTake(e, ctx, v, hon) {
+  const a = hon.award;
+  if (!a || ctx.rand() >= (a.award === "Heisman Trophy" ? 0.9 : 0.7)) return null;
+  const vars = { ...v, ...a };
+  const steal = e.value >= Math.max(6, e.pick.overall * 0.25);
+  const cats = [
+    a.award === "Heisman Trophy" && "heisman",
+    steal && "awardSteal",
+    a.awardCount >= 2 && ctx.rand() < 0.6 && "awards",
+    "award",
+  ].filter(Boolean);
+  for (const cat of cats) {
+    const text = lineFrom(ISAAC_LINES, cat, vars, ctx, "isaac");
+    if (text) return text;
+  }
+  return null;
+}
+
+// Walter's All-America / all-conference take, or null.
+function teamTake(e, ctx, v, hon) {
+  const aa = hon.allAmerican;
+  if (aa && ctx.rand() < 0.65) return lineFrom(ISAAC_LINES, "allAmerican", { ...v, ...aa }, ctx, "isaac");
+  const c = hon.allConf;
+  if (!c || ctx.rand() >= (c.rank >= 5 ? 0.4 : 0.2)) return null;
+  return lineFrom(ISAAC_LINES, c.honorTimes ? "allConfRepeat" : "allConf", { ...v, ...c }, ctx, "isaac");
+}
+
 function isaacPick(e, ctx) {
   const v = pickVars(e, ctx);
   // Traded up for him: the trade and the pick, one take.
@@ -1768,6 +1884,10 @@ function isaacPick(e, ctx) {
   // A shock — over the smaller steal / reach takes (No. 1's surprise has its own lines below).
   const shock = shockOf(e);
   if (shock && e.pick.overall !== 1) return { text: lineFrom(ISAAC_LINES, shock, v, ctx, "isaac") };
+  // A national award winner — the hardware's the story (user, 2026-12-20).
+  const hon = honorsOf(e.prospect.stats);
+  const awardText = awardTake(e, ctx, v, hon);
+  if (awardText) return { text: awardText };
   // Passed on a big need for a lesser one.
   if (e.passedNeed && e.pick.overall !== 1 && ctx.rand() < 0.8) return { text: lineFrom(ISAAC_LINES, passedCat(e), v, ctx, "isaac") };
   // A blocker or a target for the QB they took in round 1.
@@ -1795,6 +1915,11 @@ function isaacPick(e, ctx) {
   else if ((e.fit?.s || 0) >= 80) cat = "fit";
   else if (e.positionRun >= 3) cat = "run";
   else cat = "value";
+  // An All-America or all-conference team, on a pick without a headline.
+  if (e.pick.overall !== 1 && !["qb", "bigReach", "heir", "crowded"].includes(cat)) {
+    const text = teamTake(e, ctx, v, hon);
+    if (text) return { text };
+  }
   const game = gameFor(e, ctx);
   if (game && e.pick.overall !== 1 && !["qb", "bigReach", "heir", "crowded"].includes(cat) && ctx.rand() < 0.6) {
     return { text: lineFrom(ISAAC_LINES, "game", { ...v, gameLine: game.line, opp: game.opp }, ctx, "isaac") };
@@ -1841,8 +1966,8 @@ export const ANALYSTS = [
   {
     id: "isaac", name: "Walter Donaldson", handle: "@WalterDonaldson", role: "Draft Analyst", verified: true, enabled: true,
     color: "#14a3a3", initials: "WD", delay: 1300, lines: ISAAC_LINES,
-    about: "Opinions — steals, reaches, quarterbacks, staff fits, the CFBD game that put a player on his radar, trades up, and your final grade.",
-    cadence: "Most likely on a shock (10+ spots off the board in round 1, 25+ on Day 2) and the other headline picks: No. 1, QBs, steals, reaches, big games, a blocker or target for a team's first-round QB, a pick that links to one of the team's stars (Elite / Difference Maker players), a team passing on a big need (more so the second time), and a team trading up — told with the pick.",
+    about: "Opinions — steals, reaches, quarterbacks, staff fits, award winners and All-Americans, the CFBD game that put a player on his radar, trades up, and your final grade.",
+    cadence: "Most likely on a shock (10+ spots off the board in round 1, 25+ on Day 2) and the other headline picks: No. 1, national award winners (a Heisman winner most of all), All-Americans, QBs, steals, reaches, big games, a blocker or target for a team's first-round QB, a pick that links to one of the team's stars (Elite / Difference Maker players), a team passing on a big need (more so the second time), and a team trading up — told with the pick.",
     weight: (e, ctx) => {
       if (e.type !== "pick") return 0;
       if (e.pick.overall === 1) return 100;
@@ -1852,8 +1977,12 @@ export const ANALYSTS = [
       if (e.passedNeed) return e.passedNeed.times ? 6 : 4;
       if (qbSupport(e)) return 4;
       if (starLinks(ctx?.stars, e.team, e.prospect, e.pick.round).length) return 4;
+      // Award winners and All-Americans: Walter wants to talk about them.
+      const hon = honorsOf(e.prospect.stats);
+      if (hon.award) return hon.award.award === "Heisman Trophy" ? 12 : 6;
+      if (hon.allAmerican) return 3.5;
       const notable = (e.prospect.Position === "QB" && e.pick.round <= 2) || Math.abs(e.value) >= Math.max(6, e.pick.overall * 0.25);
-      return notable ? 3 : 1.3;
+      return notable ? 3 : hon.allConf?.rank >= 5 ? 2 : 1.3;
     },
     react: (e, ctx) => (e.type === "pick" ? isaacPick(e, ctx) : null),
   },
@@ -1868,8 +1997,8 @@ export const ANALYSTS = [
   {
     id: "pp", name: "Dr. PP Johnson", handle: "@DrPPJohnson", role: "Stats", verified: false, enabled: true,
     color: "#2e9e5b", initials: "PJ", delay: 1300, lines: PP_LINES,
-    about: "The stat guy. Reads out the drafted player's CFBD numbers — his season line and where he ranks nationally.",
-    cadence: "Picks with a real stat line this season; most likely when the player ranks nationally. Not a pick a team traded up for, or a shock (his stat lines don't tell either).",
+    about: "The stat guy. Reads out the drafted player's CFBD numbers — his season line and where he ranked nationally.",
+    cadence: "Picks with a real stat line in the season; most likely when the player ranks nationally. Not a pick a team traded up for, or a shock (his stat lines don't tell either).",
     weight: (e, ctx) => {
       // Not on a traded-up pick or a shock — his numbers don't tell either.
       if (e.type !== "pick" || e.pick.tradeUp || shockOf(e)) return 0;

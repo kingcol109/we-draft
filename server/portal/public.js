@@ -439,6 +439,24 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
   // Every We-Draft player's stars (live portal rows) + the CFBD-only entries.
   const stars = {};
   pool.players.forEach((p) => { if (p.wdId) stars[p.wdId] = [p.id, p.stars || null, p.elig ?? null]; });
+  // A CFBD entry the pool has no match for (no id) still gets his season
+  // stats when his old school's CFBD roster has exactly one player by that
+  // name: the entry carries that roster id as sid, the Stats view's key.
+  const rosterByName = new Map();
+  rosterSnap.docs.forEach((d) => {
+    const t = d.data();
+    (t.players || []).forEach((r) => {
+      if (!r.s) return;
+      const k = `${normName(`${r.first || ""} ${r.last || ""}`)}|${normName(t.school)}`;
+      rosterByName.set(k, rosterByName.has(k) ? null : r); // ambiguous → no match
+    });
+  });
+  const extraStatIds = new Set();
+  boardEntries.forEach((e) => {
+    if (e.id) return;
+    const r = rosterByName.get(`${normName(e.n)}|${normName(e.from)}`);
+    if (r) { e.sid = String(r.id); extraStatIds.add(e.sid); }
+  });
   boardEntries.sort((a, b) => (b.d || 0) - (a.d || 0));
   const parts = Math.max(1, Math.ceil(boardEntries.length / BOARD_CHUNK));
   const boardDocs = Array.from({ length: parts }, (_, i) => ({
@@ -455,7 +473,7 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
     if (t.season && (!statSeason || t.season > statSeason)) statSeason = t.season;
     (t.players || []).forEach((r) => {
       const id = String(r.id);
-      if (!inPortal.has(id) || statRows[id]) return;
+      if ((!inPortal.has(id) && !extraStatIds.has(id)) || statRows[id]) return;
       const packed = packStats(r.s);
       if (packed) statRows[id] = packed;
     });

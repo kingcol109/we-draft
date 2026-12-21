@@ -1,7 +1,7 @@
 // src/App.js
 import { AdRuntime } from "./ads/adRuntime";
 import { lazy, Suspense } from "react";
-import { BrowserRouter as Router, Routes, Route, Navigate, useParams } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { wePickHref } from "./utils/wePickRoutes";
 import { Analytics } from "@vercel/analytics/react";
 import { HelmetProvider, Helmet } from "react-helmet-async";
@@ -380,6 +380,9 @@ function MainLayout() {
                 fully built but never actually routed anywhere, so a mock's
                 own owner had no way to see it without landing straight in
                 the editor at the plain /mocks/:mockId path below. */}
+            {/* The fan-powered Weekly Mock, in preview (user, 2026-12-21; noindex). */}
+            <Route path="/mocks-preview/:year" element={<WeeklyFanPreview />} />
+            <Route path="/mocks-preview/:year/:team" element={<WeeklyFanPreview />} />
             <Route path="/mocks/:mockId/view" element={<ViewMock />} />
             <Route path="/mocks/:mockId" element={<MockOrTeam />} />
             <Route path="/mocks/:mockId/:year" element={<MockOrTeam />} />
@@ -438,6 +441,18 @@ function MainLayout() {
 // Mock IDs are 20-character Firestore IDs, so the two never collide. A
 // team code in capitals (/mocks/MIA) goes to the lowercase URL, the one
 // canonical and in the sitemap.
+// /mocks-preview/{year}[?round=n] — a class's current Weekly Mock with the
+// fan-powered header and pick panels (ViewMock fanPreview).
+function WeeklyFanPreview() {
+  const { year, team } = useParams();
+  const [params] = useSearchParams();
+  if (!WEEKLY_YEARS.includes(year)) return <Navigate to="/mocks" replace />;
+  if (team) return hasTeamPages(year) && /^[a-z]{2,3}$/.test(team)
+    ? <WeeklyTeamMock key={`fan-${team}-${year}`} team={team.toUpperCase()} year={year} fanPreview />
+    : <Navigate to={`/mocks-preview/${year}`} replace />;
+  return <WeeklyYearPage key={`fan-${year}`} year={year} round={Number(params.get("round")) || 1} fanPreview />;
+}
+
 function MockOrTeam() {
   const { mockId, year } = useParams();
   // /mocks/{year} and /mocks/{year}/round-{n} (both routes render this, so

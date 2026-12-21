@@ -462,7 +462,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
         status, committed: status === "committed", withdrawn: status === "withdrawn", from: e.from || "", to: e.st === "u" ? "" : e.to || "",
         committedMs: status === "committed" ? e.d || 0 : 0, withdrawnMs: status === "withdrawn" ? e.d || 0 : 0, enteredMs: e.d || 0,
         elig: e.e ?? null, eligEst: false,
-        stars: starsWithLocks(locks, { id: e.id, stars: e.s }), poolId: e.id || null,
+        stars: starsWithLocks(locks, { id: e.id, stars: e.s }), poolId: e.id || null, statId: e.sid || null,
         // An FCS player the admin hasn't given transfer stars: behind the
         // board's "Show more" (server/portal/public.js x).
         unrated: !!e.x,
@@ -949,7 +949,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   );
   const statDefault = statCols ? Math.max(0, statCols.findIndex((c) => c.label === "YDS")) : 0;
   const statIdx = statSort.i >= 0 && statCols?.[statSort.i] ? statSort.i : statDefault;
-  const statOf = (p) => (p.poolId && stats?.rows?.[String(p.poolId)]) || null;
+  const statOf = (p) => { const id = p.poolId || p.statId; return (id && stats?.rows?.[String(id)]) || null; };
   // Players with no stats last; ties by stars.
   const statRows = !statsView ? [] : [...shown].sort((a, b) => {
     const sa = statOf(a);

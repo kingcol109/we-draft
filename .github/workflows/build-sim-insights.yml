@@ -41,3 +41,13 @@ jobs:
         run: node scripts/buildMockHub.mjs
         env:
           GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+
+      # The Weekly Mock's fan side (scripts/buildWeeklyFanPulse.js →
+      # compSnapshots/weeklyFanPulse_{weekId}): each class's current week,
+      # once, after it's published (weeks from before the fan launch and
+      # weeks already built are skipped).
+      - name: Build Weekly Mock fan pulse
+        if: always()
+        run: node scripts/buildWeeklyFanPulse.js
+        env:
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
