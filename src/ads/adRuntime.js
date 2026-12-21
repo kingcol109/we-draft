@@ -38,6 +38,13 @@ function readFlag(param, key) {
 // slot plus a sticky footer (user, 2026-12-16: "see how the site would look
 // with ads") — local review only, the creatives are fake brands.
 const previewOn = () => { const v = readFlag("ads", "wdAdsPreview"); return v === "preview" || v === "sample"; };
+// ?test=placeholders is the network's own preview flag (Mediavine,
+// 2026-12-21: "add ?test=placeholders to the end of any URL"). Before launch
+// our slot containers only exist once a provider is switched on, so their
+// team couldn't see them; with the flag, every slot renders its real
+// container (wd-ad wd-ad-{name}, empty) for them to map — visitors without
+// it see nothing new.
+export const containerPreviewOn = () => typeof window !== "undefined" && readFlag("test", "wdNetworkTest") === "placeholders";
 export const sampleOn = () => typeof window !== "undefined" && readFlag("ads", "wdAdsPreview") === "sample";
 const fakeAnchorPx = () => {
   const set = readFlag("anchor", "wdAnchorPreview");
@@ -48,7 +55,7 @@ const fakeAnchorPx = () => {
 // Homage is retired the moment a network is picked (or while previewing):
 // its rails, cards and banners render nothing and fetch nothing, and the
 // AdSlots in their spots take over.
-export const homageRetired = () => AD_PROVIDER !== "none" || (typeof window !== "undefined" && previewOn());
+export const homageRetired = () => AD_PROVIDER !== "none" || (typeof window !== "undefined" && (previewOn() || containerPreviewOn()));
 
 // ── The one question every slot asks ──
 // live:    a real network runs for this visitor on this page
@@ -58,10 +65,11 @@ export function useAdsState() {
   const { pathname } = useLocation();
   const { authReady } = useAuth() || {};
   const adFree = useAdFree();
-  const preview = typeof window !== "undefined" && previewOn();
+  const containers = typeof window !== "undefined" && containerPreviewOn();
+  const preview = typeof window !== "undefined" && (previewOn() || containers);
   const allowed = routeAllowsAds(pathname) && !IS_BOT;
   const live = AD_PROVIDER !== "none" && !!authReady && !adFree && allowed;
-  return { live, preview: !live && preview && allowed, provider: AD_PROVIDER, pathname };
+  return { live, preview: !live && preview && allowed, containers: !live && containers && allowed, provider: AD_PROVIDER, pathname };
 }
 
 // ── Script loading ──

@@ -79,7 +79,7 @@ function AdSenseUnit({ name, w, h, onUnfilled }) {
 }
 
 export default function AdSlot({ name, size = "rect", index, sticky = false, top = 86, style, className }) {
-  const { live, preview, provider, pathname } = useAdsState();
+  const { live, preview, containers, provider, pathname } = useAdsState();
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => { setCollapsed(false); }, [pathname]);
   if ((!live && !preview) || collapsed) return null;
@@ -92,7 +92,10 @@ export default function AdSlot({ name, size = "rect", index, sticky = false, top
   };
 
   let body;
-  if (!live && sampleOn()) {
+  if (containers) {
+    // ?test=placeholders: the real container, for the network to target.
+    body = <div key={pathname} className={`wd-ad wd-ad-${name}`} data-wd-ad={name} data-wd-ad-index={index} style={{ width: w, maxWidth: "100%", minHeight: h }} />;
+  } else if (!live && sampleOn()) {
     body = <SampleAd w={w} h={h} seed={`${name}${index ?? ""}`} />;
   } else if (!live) {
     body = (
