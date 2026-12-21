@@ -473,16 +473,34 @@ function CommunityBoardPage() {
   const roundSlug = round && positionParams.length === 1 && hasRoundPages(eligibleYear, positionParams[0]) && ROUND_PAGES[round] ? round : null;
   const roundPage = roundSlug ? ROUND_PAGES[roundSlug] : null;
 
+  // Titles, headings and descriptions in the words people search (user,
+  // 2026-12-21 SEO pass, Ahrefs): "{year} nfl draft prospects", "{year}
+  // draft class", "{year} qb draft class", "top qb prospects {year}" —
+  // not "community board" (0 searches) or "quarterback rankings".
+  // posAbbr: the URL's positions as written ("QB", "DL/EDGE").
+  const posAbbr = positionParams.join("/");
+  // A round's name as an adjective: "First-Round", "Day 2", "Third-Round".
+  const roundAdj = roundPage ? (roundSlug.endsWith("-round") ? roundPage.label.replace(" Round", "-Round") : roundPage.label) : "";
+  const roundSpan = roundSlug === "day-2" ? " (rounds 2–3)" : roundSlug === "day-3" ? " (rounds 4–7)" : "";
   const pageTitle = roundPage
-    ? eligibleYear + " NFL Draft " + roundPage.label + " " + positionLabel + " Rankings | We-Draft.com"
+    ? eligibleYear + " " + roundAdj + " " + posAbbr + " Prospects: " + positionLabel + " Draft Rankings | We-Draft.com"
     : positionLabel
-    ? eligibleYear + " NFL Draft " + positionLabel + " Rankings | We-Draft.com"
-    : eligibleYear + " NFL Draft Community Board | We-Draft.com";
+    ? eligibleYear + " " + posAbbr + " Draft Class: Top " + positionLabel + " Prospects Ranked | We-Draft.com"
+    : eligibleYear + " NFL Draft Prospects: Consensus Big Board & Class Rankings | We-Draft.com";
   const pageDescription = roundPage
-    ? "We-Draft.com " + eligibleYear + " NFL Draft " + positionLabel.toLowerCase() + " prospects with a " + (roundSlug.startsWith("day") ? roundPage.label + " (" + (roundSlug === "day-2" ? "rounds 2–3" : "rounds 4–7") + ")" : roundPage.label.toLowerCase()) + " community grade — rankings, strengths, weaknesses, and NFL fit projections, voted on by the community."
+    ? "The " + eligibleYear + " " + posAbbr + " prospects with a " + roundAdj.toLowerCase() + roundSpan + " community grade, ranked: strengths, weaknesses and NFL fits for every " + positionLabel.toLowerCase() + " prospect, voted on by the community."
     : positionLabel
-    ? "We-Draft.com " + eligibleYear + " NFL Draft " + positionLabel + " rankings. Community grades, strengths, weaknesses, and NFL fit projections for top " + positionLabel.toLowerCase() + " prospects, voted on by the community."
-    : "We-Draft.com " + eligibleYear + " NFL Draft community scouting board. Player grades, strengths, weaknesses, and NFL fit projections, voted on by the community.";
+    ? "The " + eligibleYear + " " + posAbbr + " draft class ranked: the top " + positionLabel.toLowerCase() + " prospects with community grades, strengths, weaknesses and NFL fits, voted on by the community."
+    : "The top " + eligibleYear + " NFL Draft prospects, ranked: the full " + eligibleYear + " draft class big board with community grades, strengths, weaknesses and NFL fits, voted on by the community.";
+  // The page's heading, as lead + gold accent (desktop hero and the phone
+  // board's BoardHero), and the line under it.
+  const headLead = roundPage ? eligibleYear + " " + roundAdj + " " + posAbbr : positionLabel ? eligibleYear + " " + posAbbr : eligibleYear + " NFL Draft";
+  const headAccent = roundPage ? "Prospects" : positionLabel ? "Draft Class" : "Prospects";
+  const headSub = roundPage
+    ? "Top " + eligibleYear + " " + positionLabel + " Prospects" + roundSpan.replace(" (", " · ").replace(")", "") + " · Ranked by Community Grades"
+    : positionLabel
+    ? "Top " + eligibleYear + " " + positionLabel + " Prospects · Ranked by Community Grades"
+    : eligibleYear + " Draft Class Big Board · Ranked by Community Grades";
   const pageUrl = "https://we-draft.com" + yearPath(eligibleYear, positionParam, roundSlug);
 
   const SeoTags = (
@@ -1053,6 +1071,31 @@ function CommunityBoardPage() {
   // sidebars) renders as normal and only the ranking list shows a spinner —
   // never an alphabetical list that then re-sorts.
   const listLoading = loading || !gradesReady;
+  // Two sentences crawlers can read above the list (user, 2026-12-21 SEO
+  // pass): how many prospects the page ranks and its top three, linked.
+  // Only on the page as its URL defines it — not while a visitor's own
+  // search or filters change the list.
+  const introTop = sortedPlayers.filter((p) => p.Slug).slice(0, 3);
+  const pageAsDefined = !searchQuery.trim() && selectedSchools.length === 0 && selectedMyGrades.length === 0 && !showAvailableOnly;
+  const boardIntro = !listLoading && pageAsDefined && introTop.length > 0 ? (() => {
+    const n = sortedPlayers.length;
+    const names = introTop.map((p, i) => (
+      <React.Fragment key={p.id}>
+        {i > 0 ? (i === introTop.length - 1 ? " and " : ", ") : ""}
+        <Link to={"/player/" + p.Slug} style={{ color: BLUE, fontWeight: 800, textDecoration: "none" }}>{(p.First || "") + " " + (p.Last || "")}</Link>
+      </React.Fragment>
+    ));
+    const lead = roundPage
+      ? <>{n} {eligibleYear} {posAbbr} prospect{n !== 1 ? "s carry" : " carries"} a {roundAdj.toLowerCase()}{roundSpan} community grade, led by </>
+      : positionLabel
+      ? <>The {eligibleYear} {posAbbr} draft class has {n} {positionLabel.toLowerCase()} prospect{n !== 1 ? "s" : ""} on our board, led by </>
+      : <>The {eligibleYear} NFL Draft class has {n} prospects on our consensus big board, led by </>;
+    return (
+      <p style={{ margin: "0 0 10px", color: "#3a4658", fontSize: "14px", lineHeight: 1.55, fontFamily: "Arial, sans-serif", fontWeight: 400 }}>
+        {lead}{names}. Rankings come from community grades: every grade fans give a prospect, combined.
+      </p>
+    );
+  })() : null;
   const ListSpinner = <div style={{ background: "#fff" }}><LoadingSpinner label="Loading Board" size={48} minHeight="320px" /></div>;
 
   // The round links under the position chips (one position, 2027/2028).
@@ -1187,15 +1230,16 @@ function CommunityBoardPage() {
             letterSpacing: "0.03em", color: "#fff", lineHeight: 1.05, textAlign: "center", width: "100%",
             margin: 0,
           }}>
-            {eligibleYear + " " + (roundPage ? roundPage.label + " " : "")}<span style={{ color: GOLD }}>{positionLabel || "Draft Class"}</span>{" Rankings"}
+            {headLead + " "}<span style={{ color: GOLD }}>{headAccent}</span>
           </h1>
           <div style={{ fontSize: isMobile ? "10px" : "12px", fontWeight: 700, color: "rgba(255,255,255,0.8)", letterSpacing: "0.06em", textTransform: "uppercase", textAlign: "center", lineHeight: 1.3 }}>
-            {eligibleYear + " NFL Draft " + (positionLabel ? positionLabel + " Board" : "Community Board") + " · Ranked by Community Grades"
-              + (roundSlug === "day-2" ? " · Rounds 2–3" : roundSlug === "day-3" ? " · Rounds 4–7" : "")}
+            {headSub}
           </div>
         </div>
         <div className="wdb-stripe" style={{ height: "3px", background: GOLD }} />
       </div>
+
+      {boardIntro}
 
       {/* Draft Sim strip — mobile only, between the class header and the
           filters; desktop has the full card above Videos in the right rail. */}
@@ -1669,15 +1713,15 @@ function CommunityBoardPage() {
   const mobileSorts = MOBILE_SORTS.filter((s) => !s.only || s.only(is2026));
   const sortValue = effectiveSortKey + ":" + sortOrder;
   const sortLabel = (mobileSorts.find((s) => s.value === sortValue) || mobileSorts[0]).label;
-  const boardTitle = selectedPositions.length === 1 ? (POSITION_LABELS[selectedPositions[0]] || selectedPositions[0]) + "s" : selectedPositions.length ? selectedPositions.join(" / ") : "Draft Class";
   const heroYears = [...yearTabs.map((y) => [y, y]), ...ARCHIVE_YEARS.map((y) => [y, y + " Archive"])];
   const MobileMain = (
     <div style={{ fontFamily: "'Arial Black', Arial, sans-serif" }}>
       <BoardHero
-        kicker="Community Board" title={eligibleYear + (roundPage ? " " + roundPage.label : "")} accent={boardTitle}
+        kicker="Community Board" title={headLead} accent={headAccent}
         sub={listLoading ? "Ranked by community grades" : sortedPlayers.length + " players · ranked by community grades"}
         years={heroYears} year={eligibleYear} yearHref={(y) => yearPath(y)}
       />
+      {boardIntro && <div style={{ margin: "12px 0 0" }}>{boardIntro}</div>}
       {is2029Empty ? (
         <div style={{ margin: "16px 0", padding: "36px 20px", textAlign: "center", background: "#fff", borderRadius: 16, border: "1px solid #e3e8ef" }}>
           <div style={{ fontSize: 18, fontWeight: 900, color: BLUE, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>{eligibleYear} Players Coming Soon</div>

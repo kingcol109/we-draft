@@ -29,7 +29,7 @@ import {
   DraftButton, TeamRail, TeamStrip, Headshot, Cutout, PlayerName, Meta, Ring, Rising, PlayerList,
   SeoFresh, builtMs, updatedText,
 } from "./simKit";
-import { simMeta } from "../../utils/draftSim/meta";
+import { simMeta, simHeadline } from "../../utils/draftSim/meta";
 
 const POS_NAMES = { QB: "Quarterback", RB: "Running Back", WR: "Wide Receiver", TE: "Tight End", OL: "Offensive Line", DL: "Defensive Line", EDGE: "Edge Rusher", LB: "Linebacker", DB: "Defensive Back", Other: "Other" };
 // The sim's need keys → the board's positions.
@@ -129,7 +129,7 @@ export default function TeamSimHub({ team, year, setup, names, isMobile, onReady
     <div style={{ fontFamily: BODY, color: "#fff" }}>
       <style>{KIT_CSS}</style>
       {seo && <SeoFresh url={seo.url} name={seo.title} description={seo.description} ms={seo.ms} images={seo.images}
-        crumbs={[["Mock Draft Simulator", year === SIM_YEARS[0] ? "/draftsim" : `/draftsim/${year}`], [full, pathFor(team)]]} />}
+        crumbs={[["NFL Mock Draft Simulator", year === SIM_YEARS[0] ? "/draftsim" : `/draftsim/${year}`], [full, pathFor(team)]]} />}
       <div className="tsh-layout">
         {/* ── Left margin: every team ── */}
         <TeamRail team={team} branding={setup.branding} names={names} pathFor={pathFor} accent={accent} />
@@ -157,7 +157,10 @@ export default function TeamSimHub({ team, year, setup, names, isMobile, onReady
               </h1>
             </div>
             <p style={{ position: "relative", maxWidth: 680, margin: isMobile ? "14px 0 0" : "18px 0 0", fontSize: isMobile ? 14.5 : 17, lineHeight: 1.5, color: "rgba(255,255,255,.86)" }}>
-              See who {nick} fans draft{firstPick ? ` at No. ${firstPick}` : ""}, their {year} mock, the positions they go after and the players they reach for. Then take over the war room yourself.
+              See who {nick} fans draft{firstPick ? ` at No. ${firstPick}` : ""}, their {year} mock, the positions they go after and the players they reach for. Then take over the war room yourself
+              {/* The main sim, in words (user, 2026-12-21 SEO pass): 32 team pages
+                  pointing at the page that should rank for the simulator searches. */}
+              {" "}or draft for every team in the <Link to={year === SIM_YEARS[0] ? "/draftsim" : `/draftsim/${year}`} style={{ color: accent, fontWeight: 800, textDecoration: "none" }}>{simHeadline(year)}</Link>.
             </p>
             <div ref={heroCta} style={{ position: "relative", marginTop: isMobile ? 18 : 26, display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "center", gap: isMobile ? 10 : 22 }}>
               <DraftButton nick={nick} accent={accent} onClick={play} size={isMobile ? "md" : "lg"} full={isMobile} />

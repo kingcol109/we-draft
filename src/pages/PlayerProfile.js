@@ -70,6 +70,7 @@ import { fetchTeammateVideos } from "../components/PlayerSidebars";
 import { canonicalEvalData } from "../utils/evaluationCopies";
 import { isPlus } from "../utils/plus";
 import { buildPlayerMetaDescription } from "../utils/playerMetaDescription";
+import PlayerQuickFacts, { exactAge } from "../components/player/PlayerQuickFacts";
 import { classSnapshotRanks } from "../utils/classRanks";
 import { readableOn, textOn } from "../utils/teamColors";
 import { communityAverage, gradeCounts } from "../utils/gradeWindow";
@@ -2759,9 +2760,13 @@ export default function PlayerProfile() {
   // each — the classes with team pages only); a prospect gets the team that
   // takes him in his class's mock, if any.
   const [weeklyMockItems, setWeeklyMockItems] = useState([]);
+  // His own class's current Weekly Mock pick (a prospect only) — Quick
+  // facts and the meta description: { year, overall, team, teamName }.
+  const [mockPick, setMockPick] = useState(null);
   useEffect(() => {
     let live = true;
     setWeeklyMockItems([]);
+    setMockPick(null);
     Promise.all(WEEKLY_YEARS.map((y) => loadWeeklyMockSummary(y))).then((all) => {
       if (!live) return;
       const items = all.filter(Boolean).map((s) => {
@@ -2770,12 +2775,13 @@ export default function PlayerProfile() {
           return first ? { id: `weeklyMock${s.year}`, type: "mock", publishedAt: s.publishedAt, href: weeklyYearHref(s.year), title: weeklyMockPlayerTitle(s.year, draftedBy, lastNameOf(first.name)) } : null;
         }
         const at = s.players?.[player?.id];
+        if (at && String(s.year) === String(player?.Eligible)) setMockPick({ year: String(s.year), overall: at.overall, team: at.team, teamName: s.teams?.[at.team]?.name || at.team });
         return at ? { id: `weeklyMock${s.year}`, type: "mock", aboutPlayer: true, publishedAt: s.publishedAt, href: weeklyYearHref(s.year), title: weeklyMockPlayerTitle(s.year, at.team, player.Last) } : null;
       }).filter(Boolean);
       setWeeklyMockItems(items);
     });
     return () => { live = false; };
-  }, [draftedBy, player?.id, player?.Last]);
+  }, [draftedBy, player?.id, player?.Last, player?.Eligible]);
   // His class's Draft Risers board (/risers/{year}), when he's on it — an
   // In The News item like the weekly mocks: "2027 Draft Risers: Moore On
   // Fire", dated the board's last save, linking to the board.
@@ -3742,7 +3748,15 @@ useEffect(() => {
     communityGrade: community.avgGrade != null ? gradeLabels[Math.round(community.avgGrade)] : "",
     hasTraits: community.topStrengths.length > 0 || community.topWeaknesses.length > 0,
     publicEvalCount: publicFeed.length,
+    age: exactAge(player.Birthday),
+    projection: mockPick ? `Projected No. ${mockPick.overall} to the ${mockPick.teamName} in our weekly mock.` : "",
   });
+  // Quick facts (components/player/PlayerQuickFacts.jsx), shown on every layout.
+  const quickFacts = (
+    <PlayerQuickFacts player={player} height={formatHeightForDisplay(player.Height)} isMobile={isMobile} color={SITE_BLUE}
+      grade={community.avgGrade != null ? gradeLabels[Math.round(community.avgGrade)] : ""} mock={mockPick}
+      drafted={draftedBy && draftInfo ? `Round ${draftInfo.round} · Pick ${draftInfo.pick}, ${teamNameFromAbbr(draftedBy)}` : ""} />
+  );
 
   // ── "Last updated" stamp — the most recent of: the player record itself
   // being edited (player.updatedAt), any scouting evaluation on this player
@@ -5583,6 +5597,7 @@ useEffect(() => {
         {archivedEvalSection}
         {publicFeedSection}
         <MobileSection color={siteC1}>{DraftClassDropdown}</MobileSection>
+        {quickFacts}
         <SimAdCard player={player} />
         {ownVideos && playerVideos.length > 0 && VideosSidebar}
         {NewsSidebar}
@@ -5617,12 +5632,12 @@ useEffect(() => {
   return (
     <>
       <Helmet>
-        <title>{`${player.First||""} ${player.Last||""} NFL Draft Scouting Report and Projection`}</title>
+        <title>{`${player.First||""} ${player.Last||""} NFL Draft Profile: Scouting Report & Measurables`}</title>
         {preview && <meta name="robots" content="noindex, nofollow" />}
         <meta name="description" content={metaDescription} />
         <link rel="canonical" href={`https://we-draft.com/player/${slug}`} />
         <meta property="og:type" content="article" />
-        <meta property="og:title" content={`${player.First||""} ${player.Last||""} NFL Draft Scouting Report and Projection`} />
+        <meta property="og:title" content={`${player.First||""} ${player.Last||""} NFL Draft Profile: Scouting Report & Measurables`} />
         <meta property="og:description" content={metaDescription} />
         <meta property="og:url" content={`https://we-draft.com/player/${slug}`} />
         <meta property="og:site_name" content="We-Draft.com" />
@@ -5638,7 +5653,7 @@ useEffect(() => {
         {ogCover && <meta property="og:image:alt" content={`${player.First||""} ${player.Last||""} NFL Draft scouting report`.trim()} />}
         {ogCover && <meta name="twitter:image" content={ogCover.wide} />}
         <meta name="twitter:card" content={ogCover ? "summary_large_image" : "summary"} />
-        <meta name="twitter:title" content={`${player.First||""} ${player.Last||""} NFL Draft Scouting Report and Projection`} />
+        <meta name="twitter:title" content={`${player.First||""} ${player.Last||""} NFL Draft Profile: Scouting Report & Measurables`} />
         <meta name="twitter:description" content={metaDescription} />
         <meta name="robots" content="index, follow, max-image-preview:large" />
 
@@ -5665,7 +5680,7 @@ useEffect(() => {
           "url": `https://we-draft.com/player/${slug}`,
           // The cover in Google's three shapes (16:9, 4:3, 1:1) — the page's image.
           ...(ogCover ? { "image": [ogCover.wide, ogCover.four3, ogCover.square], "primaryImageOfPage": { "@type": "ImageObject", "url": ogCover.wide, "width": 1200, "height": 675 } } : {}),
-          "name": `${player.First||""} ${player.Last||""} NFL Draft Scouting Report and Projection`.trim(),
+          "name": `${player.First||""} ${player.Last||""} NFL Draft Profile: Scouting Report & Measurables`.trim(),
           "mainEntity": {
             "@type": "Person",
             "name": `${player.First||""} ${player.Last||""}`.trim(),
@@ -5673,6 +5688,11 @@ useEffect(() => {
             ...(player.School ? { "affiliation": { "@type": "SportsTeam", "name": player.School } } : {}),
             ...(player.Position ? { "jobTitle": player.Position } : {}),
             ...(headshot ? { "image": sanitizeUrl(headshot) } : {}),
+            ...(formatHeightForDisplay(player.Height) ? { "height": formatHeightForDisplay(player.Height) } : {}),
+            ...(/^\d+(\.\d+)?$/.test(String(player.Weight || "").trim()) ? { "weight": { "@type": "QuantitativeValue", "value": Number(player.Weight), "unitCode": "LBR" } } : {}),
+            ...(exactAge(player.Birthday) ? { "birthDate": String(player.Birthday).trim() } : {}),
+            ...(player.Hometown ? { "homeLocation": { "@type": "Place", "name": player.Hometown } } : {}),
+            ...(player.HighSchool ? { "alumniOf": { "@type": "HighSchool", "name": [player.HighSchool, player.State].filter(Boolean).join(", ") } } : {}),
           },
         })}</script>
       </Helmet>
@@ -6434,6 +6454,7 @@ useEffect(() => {
             or the site's newest videos go under In The News instead. */}
         {isMobile ? (
           <div className="wdm-col" style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+            {quickFacts}
             <SimAdCard player={player} />
             {ownVideos && playerVideos.length > 0 && VideosSidebar}
             {NewsSidebar}
@@ -6443,6 +6464,7 @@ useEffect(() => {
         ) : (
           <div className="wdm-col" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>
             <PlayerLiveCard player={player} />
+            {quickFacts}
             <SimAdCard player={player} />
             {ownVideos && playerVideos.length > 0 && VideosSidebar}
             {NewsSidebar}

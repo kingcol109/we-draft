@@ -13,7 +13,7 @@
 // og:image; all three go in the structured data). The older static cards
 // (public/draftsim-og, scripts/buildDraftSimPreviewImages.mjs) aren't used.
 import { NFL_TEAMS } from "../coachHistory.js";
-import { SIM_YEAR, SIM_YEARS } from "./years.js";
+import { SIM_YEAR, SIM_YEARS, ROUND_CAPS } from "./years.js";
 
 const SITE = "https://we-draft.com";
 
@@ -38,13 +38,18 @@ export const SIM_IMAGE_SIZE = [1200, 675];
 // The page's path (/draftsim/2028/tb).
 export const simPath = ({ team, year }) => `/draftsim${year === SIM_YEAR ? "" : `/${year}`}${team ? `/${team.toLowerCase()}` : ""}`;
 
+// The main page's name (user, 2026-12-21 SEO pass, Ahrefs): the current
+// class says "NFL Mock Draft Simulator {year}", the next class leads with
+// its year ("2028 NFL Mock Draft Simulator") — the searches each matches.
+export const simHeadline = (year) => (year === SIM_YEAR ? `NFL Mock Draft Simulator ${year}` : `${year} NFL Mock Draft Simulator`);
+
 export function simMeta({ team, year }) {
   const teamName = team ? NFL_TEAMS[team] : null;
   return {
-    title: teamName ? `${teamName} ${year} Mock Draft Simulator` : `${year} Mock Draft Simulator | Make Every Pick in the Draft`,
+    title: teamName ? `${teamName} ${year} Mock Draft Simulator` : `${simHeadline(year)}: Free, With Trades & Grades | We-Draft.com`,
     description: teamName
       ? `Who ${teamName} fans draft in the ${year} mock draft simulator: the fans' first-round pick, their 7-round mock, the positions they target and the players they reach for. Then draft as the ${teamName.split(" ").pop()} yourself.`
-      : `Make every pick in the ${year} NFL Draft. Draft for one team or all 32, make trades and get live analyst reactions and a grade for every pick.`,
+      : `Free NFL mock draft simulator for the ${year} draft: pick for one team or all 32 through ${(ROUND_CAPS[year] || 7) === 7 ? "all 7 rounds" : `${ROUND_CAPS[year]} rounds`}, make trades, and get live analyst reactions and a grade for every pick.`,
     url: `${SITE}${simPath({ team, year })}`,
     image: simImages({ team: teamName ? team : null, year }).wide,
     images: simImages({ team: teamName ? team : null, year }),

@@ -15,6 +15,10 @@
 // (or failed), so the page can tell Prerender.io it's ready.
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { Helmet } from "react-helmet-async";
+import { SIM_YEARS, ROUND_CAPS } from "../../utils/draftSim/years";
+import { simHeadline } from "../../utils/draftSim/meta";
+import { DYNASTY_YEARS } from "../../utils/dynastySim/engine";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
 import { SIM_YEAR } from "../../utils/draftSim/data";
 import { INSIGHTS_DOC } from "../../utils/draftSim/insights";
@@ -128,6 +132,63 @@ export default function SimSetupGuide({ year, setup, names, isMobile, onReady })
           <div style={{ color: MUTED, fontSize: 11.5, fontWeight: 700, marginTop: 12 }}>{fmt(doc.totals.week.sims)} mock drafts run this week.</div>
         )}
       </section>
+
+      <SimAbout year={year} />
     </div>
+  );
+}
+
+// What the simulator is and the questions people search (user, 2026-12-21
+// SEO pass, Ahrefs: "free", "with trades", "with grades", "7 rounds"), in
+// text crawlers read, plus the FAQ as structured data. Everything it says
+// must stay true of the sim: guests can draft (only My Board needs an
+// account), trades both ways, a grade on every pick and the class, rounds
+// from ROUND_CAPS.
+export function simFaq(year) {
+  const rounds = ROUND_CAPS[year] || 7;
+  const roundsText = rounds === 7 ? "all 7 rounds" : `${rounds} rounds`;
+  return [
+    ["Is the mock draft simulator free?", "Yes. It's free and you don't need an account to draft. Sign in to draft off your own big board and track your drafts on your sim profile."],
+    ["Can you make trades in the mock draft simulator?", "Yes. Trade picks with other teams while you're on the clock, and the CPU teams make trades of their own (you can turn those off)."],
+    [`How many rounds does the ${year} mock draft simulator go?`, `The ${year} class drafts ${roundsText}${rounds === 7 ? ", then the UDFA Frenzy for the players who went undrafted" : ""}. You can also stop after fewer rounds.`],
+    ["Does the simulator grade my mock draft?", "Yes. In Draft Sim mode a desk of analysts reacts to every pick live, every pick gets a grade, and the results page grades your whole draft class. Mock Draft mode skips the grades so you can post the finished mock."],
+    ["Which draft classes can I simulate?", `The ${SIM_YEARS.join(" and ")} NFL Drafts, plus dynasty fantasy rookie drafts for ${DYNASTY_YEARS.join(", ")}.`],
+  ];
+}
+
+function SimAbout({ year }) {
+  const rounds = ROUND_CAPS[year] || 7;
+  const faq = simFaq(year);
+  const next = SIM_YEARS.find((y) => y !== year);
+  const ld = {
+    "@context": "https://schema.org", "@type": "FAQPage",
+    mainEntity: faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })),
+  };
+  const link = { color: GOLD, fontWeight: 800, textDecoration: "none" };
+  return (
+    <section className="tsh-card">
+      <Helmet><script type="application/ld+json">{JSON.stringify(ld)}</script></Helmet>
+      <div className="tsh-kick">How it works</div>
+      <h2 className="tsh-h2" style={{ marginTop: 4, marginBottom: 8 }}>About the {simHeadline(year)}</h2>
+      <p style={{ color: SOFT, fontSize: 14, lineHeight: 1.6, margin: "0 0 10px" }}>
+        We-Draft.com&apos;s NFL mock draft simulator lets you run the {year} NFL Draft yourself, free and with no account needed.
+        Draft for one team, several or all 32 through {rounds === 7 ? "all 7 rounds" : `${rounds} rounds`} and make trades, while every other team
+        picks the way its front office actually drafts: the community big board, positional value, each staff&apos;s own pick history
+        and what fans take in the sim.
+      </p>
+      <p style={{ color: SOFT, fontSize: 14, lineHeight: 1.6, margin: "0 0 12px" }}>
+        A desk of analysts reacts live to every card, every pick gets a grade, and your whole class gets one at the end.
+        {next ? <> Looking further ahead? Try the <Link to={`/draftsim/${next}`} style={link}>{simHeadline(next)}</Link>.</> : null}
+        {" "}Playing fantasy? Run a <Link to={`/draftsim/dynasty/${DYNASTY_YEARS[0]}`} style={link}>{DYNASTY_YEARS[0]} dynasty rookie mock draft</Link>.
+        {" "}Or see <Link to="/draftsim/community" style={link}>what fans draft in the simulator</Link>.
+      </p>
+      <h3 style={{ margin: "16px 0 2px", fontSize: 15, fontWeight: 900 }}>Mock draft simulator FAQ</h3>
+      {faq.map(([q, a]) => (
+        <div key={q} style={{ borderTop: `1px solid ${LINE}`, padding: "10px 0" }}>
+          <h4 style={{ margin: "0 0 4px", fontSize: 14, fontWeight: 900 }}>{q}</h4>
+          <p style={{ margin: 0, color: SOFT, fontSize: 13.5, lineHeight: 1.55 }}>{a}</p>
+        </div>
+      ))}
+    </section>
   );
 }

@@ -150,8 +150,8 @@ function Setup({ board, year, isMobile, initial, onYear, onStart, navigate }) {
     <div className="wd-sim-in">
       <div style={{ textAlign: "center", margin: isMobile ? "6px 0 14px" : "14px 0 18px", color: "#fff" }}>
         <div style={{ color: GOLD, fontFamily: FONT, fontSize: 12, letterSpacing: "0.2em" }}>FANTASY FOOTBALL</div>
-        <h1 style={{ fontFamily: FONT, fontSize: isMobile ? 28 : 42, lineHeight: 1.05, margin: "6px 0", textTransform: "uppercase" }}>{year} Dynasty Draft Simulator</h1>
-        <div style={{ color: "#c9d4e5", fontSize: 14, maxWidth: 620, margin: "0 auto", lineHeight: 1.5, fontFamily: BODY }}>Draft the {year} class&apos;s quarterbacks, running backs, receivers and tight ends, live, against the CPU. Every other team reads the board its own way.</div>
+        <h1 style={{ fontFamily: FONT, fontSize: isMobile ? 28 : 42, lineHeight: 1.05, margin: "6px 0", textTransform: "uppercase" }}>{year} Dynasty Rookie Mock Draft Simulator</h1>
+        <div style={{ color: "#c9d4e5", fontSize: 14, maxWidth: 620, margin: "0 auto", lineHeight: 1.5, fontFamily: BODY }}>Run your {year} dynasty rookie mock draft: the {year} class&apos;s quarterbacks, running backs, receivers and tight ends, live, against the CPU. Every other team reads the board its own way.</div>
       </div>
       <div style={{ background: "#0e1626", border: "1px solid #1f2b42", borderRadius: 16, padding: isMobile ? 14 : 22 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8, marginBottom: 18 }}>

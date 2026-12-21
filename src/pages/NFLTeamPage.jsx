@@ -34,7 +34,9 @@ const BLUE = "#0055a5";
 // Page titles — the main page's is its search title.
 const TEAM_TAB_TITLES = {
   targets: (t) => `${t} ${TARGETS_YEAR} Draft Targets & Projected Picks`,
-  picks: (t) => `${t} Draft Order and ${ORDER_YEAR} Picks`,
+  // "{team} draft picks {year}" (user, 2026-12-21 SEO pass, Ahrefs): this
+  // tab, not the main page, so the two don't compete for it.
+  picks: (t) => `${t} ${ORDER_YEAR} Draft Picks: Every Pick & Draft Order`,
   staff: (t) => `${t} Coaching Staff and Front Office`,
   depth: (t) => `${t} Depth Chart`,
   history: (t) => `${t} Draft History`,

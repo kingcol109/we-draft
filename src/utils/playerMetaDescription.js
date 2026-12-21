@@ -29,6 +29,11 @@ function possessive(name) {
  * @param {string} [p.communityGrade] e.g. "Second Round" (omit for none / Watchlist)
  * @param {boolean} [p.hasTraits]     community strengths/weaknesses exist
  * @param {number} [p.publicEvalCount]
+ * @param {number} [p.age]            whole years, only from a real birthday
+ * @param {string} [p.projection]     a sentence, e.g. "Projected No. 12 to the
+ *                                    New York Jets in our weekly mock."
+ * (age, projection: user, 2026-12-21 SEO pass — what people search about a
+ * prospect; the richest version that fits wins, as before.)
  */
 export function buildPlayerMetaDescription(p = {}) {
   const name = (p.name || "").trim();
@@ -36,7 +41,9 @@ export function buildPlayerMetaDescription(p = {}) {
   const position = (p.position || "").trim();
   const year = /^\d{4}$/.test(String(p.classYear || "").trim()) ? String(p.classYear).trim() : "";
   const grade = p.communityGrade && p.communityGrade !== "Watchlist" ? p.communityGrade : "";
-  const measurements = [String(p.height || "").trim(), weightLabel(p.weight)].filter(Boolean).join(", ");
+  const age = Number(p.age) > 0 ? `age ${Math.floor(Number(p.age))}` : "";
+  const projection = String(p.projection || "").trim();
+  const measurements = [String(p.height || "").trim(), weightLabel(p.weight), age].filter(Boolean).join(", ");
   const evalCount = Number(p.publicEvalCount) || 0;
 
   const report = `${year ? year + " " : ""}NFL Draft scouting report`;
@@ -57,6 +64,8 @@ export function buildPlayerMetaDescription(p = {}) {
 
   // Priority: identity + grade > measurements > the follow-up sentence.
   const candidates = [
+    projection ? `${lead(true)} ${projection} ${follow}` : "",
+    projection ? `${lead(true)} ${projection}` : "",
     `${lead(true)} ${follow}`,
     p.hasTraits ? `${lead(true)} ${shortFollow}` : "",
     lead(true),

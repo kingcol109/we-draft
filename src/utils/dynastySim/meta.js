@@ -12,8 +12,10 @@ export const dynastyPath = (year) => `/draftsim/dynasty/${year}`;
 
 export function dynastyMeta(year) {
   return {
-    title: `${year} Dynasty Draft Simulator | Fantasy Football`,
-    description: `Mock your ${year} dynasty rookie draft. Pick the quarterbacks, running backs, receivers and tight ends of the ${year} class against 5 to 19 other teams, snake or linear, up to 7 rounds.`,
+    // The searches (user, 2026-12-21 SEO pass, Ahrefs): "{year} dynasty rookie
+    // mock draft", "{year} dynasty mock draft", "{year} rookie mock draft".
+    title: `${year} Dynasty Rookie Mock Draft Simulator | Fantasy Football | We-Draft.com`,
+    description: `Run a free ${year} dynasty rookie mock draft. Pick the quarterbacks, running backs, receivers and tight ends of the ${year} class against 5 to 19 other teams, snake or linear, up to 7 rounds.`,
     url: `${SITE}${dynastyPath(year)}`,
     image: `${SITE}/draftsim-og/default.png`,
     imageAlt: `${year} Dynasty Draft Simulator on We-Draft.com`,
