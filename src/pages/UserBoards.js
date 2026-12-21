@@ -768,8 +768,9 @@ export default function UserBoards() {
           <div style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}><BoardsFeedCard /></div>
         </div>
       ) : (
-        <div ref={contentRef} className="wdb" style={{ maxWidth: "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: `${homageRetired() ? 300 : 280}px minmax(0, 1300px) 280px`, gap: "20px", alignItems: "start" }}>
-          <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>
+        <div ref={contentRef} className="wdb" style={{ maxWidth: homageRetired() ? "1648px" : "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? "minmax(0, 1300px) 280px" : "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
+          {/* The left ad column goes once a network runs (Mediavine dual edge rails, user 2026-12-21: "we can go rail") — the open space either side is theirs. */}
+          {!homageRetired() && <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>}
           <div>{MainContent}</div>
           <div style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>
             <BoardsFeedCard />

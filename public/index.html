@@ -50,8 +50,17 @@
 
     <!-- Mediavine ads script (onboarding 2026-12-16; serves no ads until Mediavine launches the site). See src/ads/adConfig.js. -->
     <script type="text/javascript" async="async" data-noptimize="1" data-cfasync="false" src="//scripts.mediavine.com/tags/458c273c-614f-4422-b229-6cebdd41b977.js"></script>
+    <!-- Mediavine (2026-12-21): the Draft Sim's ad containers switch this class, never re-created (src/ads/SimAdDock.jsx). -->
+    <style>.wd-ad-hidden { display: none !important; }</style>
   </head>
   <body>
+    <!-- The first page's ad classes, before the network's script reads them (src/ads/bodyClasses.js keeps them current after):
+         wd-no-ads = the no-ad pages (src/ads/adConfig.js NO_AD_ROUTES — keep in step), bots, a We-Draft+ member last seen on this browser;
+         wd-no-video = the sims and the live draft (bodyClasses.js NO_VIDEO_ROUTES). -->
+    <script>(function(){try{var p=location.pathname,c=[];
+if(/^\/(admin|plus|terminal|voice|offseasonsim|broadcast|film|whiteboard|profile|draft-tracker)|^\/(x|u|map|live|sim)(\/|$)|^\/draftsim\/live|^\/shop\/success|^\/support\/thanks|^\/creators\/join|^\/(terms|privacy|guidelines|cookies)(\/|$)/.test(p)||localStorage.getItem("wdAdFree")==="1"||/prerender|headlesschrome|googlebot|bingbot|applebot|yandex|baiduspider|facebookexternalhit|twitterbot|slurp/i.test(navigator.userAgent||""))c.push("wd-no-ads");
+if(/^\/(draftsim|portalsim|draft)(\/|$)/.test(p))c.push("wd-no-video");
+for(var i=0;i<c.length;i++)document.body.classList.add(c[i]);}catch(e){}})();</script>
     <noscript>You need to enable JavaScript to run this app.</noscript>
     <div id="root"></div>
   </body>

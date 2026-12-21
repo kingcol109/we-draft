@@ -189,7 +189,8 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
       <BadgeFont />
       <MarginAds contentRef={contentRef} isMobile={isMobile} horizontalPadding={24} />
 
-      <div ref={contentRef} style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
+      {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
+      <div ref={contentRef} className="wd-content" style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
         {/* Breadcrumb */}
         <nav style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", color: "#8a94a6", marginBottom: 10, flexWrap: "wrap" }}>
           <Link to="/events" style={{ color: ev.color, textDecoration: "none" }}>Events</Link><span>›</span>
@@ -952,7 +953,8 @@ function CombineHub({ index, isMobile, now, section, pos, drillSlug }) {
         {jsonLd && <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>}
       </Helmet>
       <MarginAds contentRef={contentRef} isMobile={isMobile} horizontalPadding={24} />
-      <div ref={contentRef} style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
+      {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
+      <div ref={contentRef} className="wd-content" style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
         <nav style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", color: "#8a94a6", marginBottom: 10, flexWrap: "wrap" }}>
           <Link to="/events" style={{ color: ev.color, textDecoration: "none" }}>Events</Link><span>›</span>
           {tab || pos ? <><Link to="/events/combine" style={{ color: ev.color, textDecoration: "none" }}>Combine</Link><span>›</span>

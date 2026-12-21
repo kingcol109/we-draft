@@ -388,7 +388,8 @@ function StagePanel({ children, isMobile }) {
           position: "absolute", inset: 0, pointerEvents: "none",
           background: "radial-gradient(900px 380px at 10% -10%, rgba(0,85,165,0.12), transparent 65%), radial-gradient(700px 340px at 105% 0%, rgba(246,162,29,0.12), transparent 60%)",
         }} />
-        <div style={{ position: "relative" }}>{children}</div>
+        {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
+        <div className="wd-content" style={{ position: "relative" }}>{children}</div>
       </div>
   );
 }

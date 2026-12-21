@@ -79,27 +79,41 @@ function AdSenseUnit({ name, w, h, onUnfilled }) {
 }
 
 export default function AdSlot({ name, size = "rect", index, sticky = false, top = 86, style, className }) {
-  const { live, preview, containers, provider, pathname } = useAdsState();
+  const { live, mount, hold, preview, containers, provider, pathname } = useAdsState();
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => { setCollapsed(false); }, [pathname]);
-  if ((!live && !preview) || collapsed) return null;
+  // A managed network's container is on the page from the first render
+  // (useAdsState mount) — before auth resolves, and for members too, where
+  // it's hidden (display:none, still on the page) and wd-no-ads keeps it empty.
+  const held = hold && !preview;
+  if ((!live && !preview && !mount) || collapsed) return null;
 
   const { w, h } = SLOT_SIZES[size] || SLOT_SIZES.rect;
   const outer = {
     width: "100%", minHeight: h + LABEL_H, display: "flex", flexDirection: "column", alignItems: "center",
     ...(sticky ? { position: "sticky", top } : null),
     ...style,
+    ...(held ? { display: "none" } : null),
   };
+  // The network's container: never a fixed size — min-height only, the full
+  // width it's given (Mediavine, 2026-12-21: "they grow slightly to fit our ads").
+  const box = { width: "100%", minHeight: h };
 
   let body;
+  const container = <div key={pathname} className={`wd-ad wd-ad-${name}`} data-wd-ad={name} data-wd-ad-index={index} style={box} />;
   if (containers) {
     // ?test=placeholders: the real container, for the network to target —
     // outlined (outline takes no room, so their fill isn't affected) and
     // named, so our own spots show while previewing the site.
-    body = <div key={pathname} className={`wd-ad wd-ad-${name}`} data-wd-ad={name} data-wd-ad-index={index} title={`wd-ad-${name}`} style={{ width: w, maxWidth: "100%", minHeight: h, outline: "2px dashed #f6a21d", outlineOffset: -2 }} />;
-  } else if (!live && sampleOn()) {
+    body = <div key={pathname} className={`wd-ad wd-ad-${name}`} data-wd-ad={name} data-wd-ad-index={index} title={`wd-ad-${name}`} style={{ ...box, outline: "2px dashed #f6a21d", outlineOffset: -2 }} />;
+  } else if (live && provider === "adsense") {
+    body = <AdSenseUnit key={pathname} name={name} w={w} h={h} onUnfilled={() => setCollapsed(true)} />;
+  } else if (live || mount) {
+    // The same element before and after auth resolves — never replaced.
+    body = container;
+  } else if (sampleOn()) {
     body = <SampleAd w={w} h={h} seed={`${name}${index ?? ""}`} />;
-  } else if (!live) {
+  } else {
     body = (
       <div style={{ width: w, maxWidth: "100%", height: h, border: "2px dashed #b9c3d3", borderRadius: 8, background: "rgba(185,195,211,0.12)",
         display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#7b879b", fontFamily: "Arial, sans-serif" }}>
@@ -107,10 +121,6 @@ export default function AdSlot({ name, size = "rect", index, sticky = false, top
         <div style={{ fontSize: 11, marginTop: 2 }}>{name}{index != null ? ` #${index + 1}` : ""}</div>
       </div>
     );
-  } else if (provider === "adsense") {
-    body = <AdSenseUnit key={pathname} name={name} w={w} h={h} onUnfilled={() => setCollapsed(true)} />;
-  } else {
-    body = <div key={pathname} className={`wd-ad wd-ad-${name}`} data-wd-ad={name} data-wd-ad-index={index} style={{ width: w, maxWidth: "100%", minHeight: h }} />;
   }
 
   return (

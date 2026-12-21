@@ -438,7 +438,8 @@ export default function HighSchoolTeamPage() {
             very top of the page — same as TeamPage.js's own layout, not a
             full-width header with sidebars only appearing below it. ===== */}
         {isMobile ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          // wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21).
+          <div className="wd-content" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <HeroCard school={school} color1={color1} color2={color2} isMobile={isMobile} heroLogo={heroLogo} cityState={cityState} geo={geo} />
             <RankStrip stats={stats} state={school.State} color1={color1} isMobile={isMobile} loading={contentLoading} />
             <TopPicks archive={archive} color1={color1} color2={color2} isMobile={isMobile} loading={contentLoading} />
@@ -452,7 +453,8 @@ export default function HighSchoolTeamPage() {
             <div style={{ position: "sticky", top: "20px" }}>
               <StateBoardSidebar board={stateBoard} school={school} sideC1={sideC1} />
             </div>
-            <div>
+            {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
+            <div className="wd-content">
               <HeroCard school={school} color1={color1} color2={color2} isMobile={isMobile} heroLogo={heroLogo} cityState={cityState} geo={geo} />
               <RankStrip stats={stats} state={school.State} color1={color1} isMobile={isMobile} loading={contentLoading} />
               <TopPicks archive={archive} color1={color1} color2={color2} isMobile={isMobile} loading={contentLoading} />

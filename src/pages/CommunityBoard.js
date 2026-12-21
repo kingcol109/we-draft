@@ -1828,15 +1828,17 @@ function CommunityBoardPage() {
 
       {isMobile ? (
         <div className={modern ? "wdb" : undefined} style={{ padding: "4px 10px 60px", display: "flex", flexDirection: "column", gap: "24px" }}>
-          <div style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}>{mobileV2 ? MobileMain : MainContent}</div>
+          {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
+          <div className="wd-content" style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}>{mobileV2 ? MobileMain : MainContent}</div>
           {sidebarNews.length > 0 && <div style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}>{NewsSidebar}</div>}
           {sidebarVideos.length > 0 && <div style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}>{VideosSidebar}</div>}
         </div>
       ) : (
-        <div className={modern ? "wdb" : undefined} style={{ maxWidth: "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: `${homageRetired() ? 300 : 280}px minmax(0, 1300px) 280px`, gap: "20px", alignItems: "start" }}>
+        <div className={modern ? "wdb" : undefined} style={{ maxWidth: homageRetired() ? "1648px" : "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? "minmax(0, 1300px) 280px" : "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
           {/* Left column is the ad rail; News only shows in the mobile stack. */}
-          <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>
-          <div>{MainContent}</div>
+          {/* The left ad column goes once a network runs (Mediavine dual edge rails, user 2026-12-21: "we can go rail") — the open space either side is theirs. */}
+          {!homageRetired() && <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>}
+          <div className="wd-content">{MainContent}</div>
           <div style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>
             <SimAdCard year={eligibleYear} />
             {VideosSidebar}

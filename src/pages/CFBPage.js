@@ -485,6 +485,8 @@ export default function CFBPage() {
   return (
     <div
       ref={contentRef}
+      // wd-content: Mediavine's in-content ads, on the stats views (Ben, 2026-12-21: "college stats").
+      className={activeTab === "stats" ? "wd-content" : undefined}
       style={{
         maxWidth: "1200px",
         margin: "0 auto",

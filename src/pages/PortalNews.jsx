@@ -295,7 +295,8 @@ export default function PortalNews({ view = "news" }) {
             </div>
           </>
         )}
-        <div style={{ maxWidth: COLUMN, margin: "0 auto", padding: isMobile ? "4px 10px 60px" : "10px 24px 60px", fontFamily: HEAD }}>
+        {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
+        <div className="wd-content" style={{ maxWidth: COLUMN, margin: "0 auto", padding: isMobile ? "4px 10px 60px" : "10px 24px 60px", fontFamily: HEAD }}>
           {news?.simulated && !isUpdates && <SimNotice isMobile={isMobile} />}
           <Hero isMobile={isMobile} updated={updated} pos={pos} updates={isUpdates} side={show} />
 

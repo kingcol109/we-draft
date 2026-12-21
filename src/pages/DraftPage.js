@@ -142,7 +142,8 @@ export default function DraftPage() {
         <title>2026 NFL Draft | We-Draft</title>
       </Helmet>
 
-      <div style={{ maxWidth: "1100px", margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 20px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
+      {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
+      <div className="wd-content" style={{ maxWidth: "1100px", margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 20px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
 
         {/* ===== Header ===== */}
         <div style={{ marginBottom: "20px" }}>

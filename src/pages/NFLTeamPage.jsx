@@ -766,7 +766,8 @@ export default function NFLTeamPage() {
           <DraftOrderRail currentTeam={teamKey} color1={c1} />
         </div>
       )}
-      <div style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
+      {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
+      <div className="wd-content" style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
 
         {/* ===== HERO ===== */}
         {/* Same recipe/layout as TeamPage.js's college HeroCard: a

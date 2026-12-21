@@ -22,6 +22,10 @@ import { useAdFree } from "../utils/adFree";
 import { AD_PROVIDER, ADSENSE_CLIENT, RAPTIVE_SITE_ID, MEDIAVINE_TAG_ID, IS_BOT, routeAllowsAds } from "./adConfig";
 import { startAnchorWatch } from "./anchorWatch";
 import { SampleAnchor } from "./SampleAd";
+import { installBodyClassHooks, applyBodyClasses, setAdFree, cachedAdFree } from "./bodyClasses";
+
+// The ad network's <body> classes follow every URL change from the start.
+installBodyClassHooks();
 
 // ── Preview flags (sessionStorage, so they survive in-site navigation) ──
 function readFlag(param, key) {
@@ -80,7 +84,17 @@ export function useAdsState() {
   const preview = typeof window !== "undefined" && (previewOn() || containers);
   const allowed = routeAllowsAds(pathname) && !IS_BOT;
   const live = AD_PROVIDER !== "none" && !!authReady && !adFree && allowed;
-  return { live, preview: !live && preview && allowed, containers: !live && containers && allowed, provider: AD_PROVIDER, pathname };
+  // mount: a managed network (Mediavine, Raptive) is switched on and this
+  // page can carry ads — the slot containers go on the page straight away,
+  // before auth resolves (Mediavine, 2026-12-21: their script "can only fill
+  // containers that are already on the page when the page loads"). Members
+  // get them too, hidden; wd-no-ads keeps them empty (bodyClasses.js).
+  const mount = (AD_PROVIDER === "mediavine" || AD_PROVIDER === "raptive") && allowed;
+  // hold: mounted but kept out of sight — a member (or, before auth, the
+  // last visitor on this browser was one). Everyone else's spot shows from
+  // the start, so nothing jumps when the ad arrives.
+  const hold = mount && !live && (authReady ? true : cachedAdFree());
+  return { live, mount, hold, preview: !live && preview && allowed, containers: !live && containers && allowed, provider: AD_PROVIDER, pathname };
 }
 
 // ── Script loading ──
@@ -152,20 +166,20 @@ export function AdRuntime() {
     else loadWhenIdle();
   }, [live]);
 
-  // Ad-free body class (Raptive, 2026-12-18: "We can exclude ads for
-  // signed-in We-Draft+ members and on selected pages using a body class …
-  // please share that with me"). `wd-no-ads` is on <body> whenever ads must
-  // not run for this visitor on this page: We-Draft+ members, NO_AD_ROUTES,
-  // bots — and until auth resolves, so a member never gets a flash of ads.
-  // Kept current on every in-site navigation and on joining Plus, so a
-  // network script already on the page stands down too. Tell the network
-  // this class name at onboarding.
+  // Ad-free body class (Raptive 2026-12-18, Mediavine 2026-12-21): wd-no-ads
+  // and wd-no-video, set on every URL change before the page renders
+  // (bodyClasses.js). Here: auth's member answer once it's in, and again on
+  // joining Plus — a network script already on the page stands down too.
+  // Set whatever the provider switch says: the Mediavine tag in index.html
+  // runs (pre-launch preview included) regardless of it.
+  const { authReady } = useAuth() || {};
+  const adFree = useAdFree();
   useEffect(() => {
-    if (AD_PROVIDER === "none") return;
-    document.body.classList.toggle("wd-no-ads", !live);
+    if (authReady) setAdFree(adFree);
+    applyBodyClasses(pathname);
     // Raptive's own documented class as a backup — confirm at onboarding.
     if (AD_PROVIDER === "raptive") document.body.classList.toggle("adthrive-disable-all", !live);
-  }, [live]);
+  }, [authReady, adFree, live, pathname]);
 
   useEffect(() => { if (preview || anchorPx) startAnchorWatch(); }, [preview, anchorPx]);
   // A network tag hard-coded in index.html (Mediavine's, in <head>) can serve

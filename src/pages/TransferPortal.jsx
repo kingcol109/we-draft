@@ -1674,7 +1674,8 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   );
 
   const Main = isTeam ? (
-    <div style={{ fontFamily: "'Arial Black', Arial, sans-serif" }}>
+    // wd-content: Mediavine's in-content ads on the team roster (Ben, 2026-12-21: "portal team rosters").
+    <div className={teamTab === "roster" ? "wd-content" : undefined} style={{ fontFamily: "'Arial Black', Arial, sans-serif" }}>
       {!team ? <LoadingSpinner label="Loading" size={40} minHeight="300px" /> : (
         <>
           {TeamHero}
@@ -1920,8 +1921,9 @@ export default function TransferPortal({ view = "board", embedded = false }) {
           {isTeam ? ConfCard : Sidebars && <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>{Sidebars}</div>}
         </div>
       ) : (
-        <div className="wdb" style={{ maxWidth: "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: `${homageRetired() ? 300 : 280}px minmax(0, 1300px) 280px`, gap: "20px", alignItems: "start" }}>
-          <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>
+        <div className="wdb" style={{ maxWidth: homageRetired() ? "1648px" : "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? "minmax(0, 1300px) 280px" : "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
+          {/* The left ad column goes once a network runs (Mediavine dual edge rails, user 2026-12-21: "we can go rail") — the open space either side is theirs. */}
+          {!homageRetired() && <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>}
           {Main}
           <div style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>{isTeam ? ConfCard : Sidebars}</div>
         </div>

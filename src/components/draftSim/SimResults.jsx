@@ -30,7 +30,7 @@ import { Avatar, Verified } from "./SimFeed";
 import { saveSim, postSim, setPostVisibility, RECENT_PATH } from "../../utils/draftSim/publicSims";
 import { VisibilityPicker } from "./SavedSims";
 import { SimProfileTile } from "./SimProfile";
-import AdSlot from "../../ads/AdSlot";
+import { DockSpot } from "../../ads/SimAdDock";
 import { useAdsState } from "../../ads/adRuntime";
 import { SignUpPanel, TileBadges } from "./SimBadges";
 import MockExport from "./MockExport";
@@ -170,7 +170,8 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
         ) : user ? ((ads.live || ads.preview) &&
           <div style={{ display: "grid", gap: 12, minWidth: 0 }}>
             {/* An ad where the Sim Profile was — it's a tile up top now (user, 2026-12-16). */}
-            <AdSlot name="sim-results" size={isMobile ? "rect" : "sidebar"} />
+            {/* The page's one sim-results container (ads/SimAdDock.jsx) is laid over this. */}
+            <DockSpot name="sim-results" size={isMobile ? "rect" : "sidebar"} />
           </div>
         ) : (
           <div style={{ display: "grid", gap: 12, minWidth: 0, alignContent: "start" }}>

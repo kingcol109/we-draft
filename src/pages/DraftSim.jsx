@@ -49,6 +49,7 @@ import { DYNASTY_YEARS } from "../utils/dynastySim/engine";
 import { useIsMobile, BLUE, GOLD } from "../components/MockDraftKit";
 import useDraftSim, { SPEEDS, DEFAULT_SPEED } from "../components/draftSim/useDraftSim";
 import SimBroadcast, { SIM_CSS, introHeadline } from "../components/draftSim/SimBroadcast";
+import SimAdDock from "../ads/SimAdDock";
 import SimResults, { DoubleResults, CarryInterlude } from "../components/draftSim/SimResults";
 import VideoStage, { VIDEO_FRAME, readVideoMode, writeVideoMode } from "../components/draftSim/VideoMode";
 import { isCreator } from "../utils/creators";
@@ -367,6 +368,8 @@ export default function DraftSim({ page = null }) {
         marginTop: isMobile ? -MOBILE_MAIN_PADDING : -APP_TOP_PADDING,
         minHeight: isMobile ? `calc(100svh - ${MOBILE_NAV_HEIGHT}px)` : "calc(100vh / var(--pz, 1) - 35px)",
       }}>
+        {/* The sim's two ad containers, on the page from its first render (ads/SimAdDock.jsx). */}
+        <SimAdDock />
         {error ? (
           <Column isMobile={isMobile}><div style={{ color: "#fff", textAlign: "center", padding: 60, fontFamily: BODY }}>Couldn&apos;t load the draft — try again.</div></Column>
         ) : !setup || (config && !boardReady) ? (
@@ -403,7 +406,8 @@ export default function DraftSim({ page = null }) {
           </>
         ) : hub ? (
           // Its own width: the team list and Rising stand in the margins (no side ads).
-          <div ref={contentRef} style={{ maxWidth: 1640, margin: "0 auto", padding: isMobile ? "12px 10px 90px" : "18px 20px 60px", fontFamily: FONT }}>
+          // wd-content: Mediavine's in-content ads on the team sim pages (Ben, 2026-12-21).
+          <div ref={contentRef} className="wd-content" style={{ maxWidth: 1640, margin: "0 auto", padding: isMobile ? "12px 10px 90px" : "18px 20px 60px", fontFamily: FONT }}>
             <SetupTabs tab="community" onTab={setTab} isMobile={isMobile} />
             <TeamSimHub team={validTeam} year={year} setup={setup} names={names} isMobile={isMobile} onReady={onHubReady} />
           </div>

@@ -10,7 +10,7 @@ import { ANALYSTS } from "../../utils/draftSim/analysts";
 import { gradeLook } from "../../utils/communityGrades";
 import { useHeadshot } from "./simHeadshots";
 import { isReadable, textOn } from "../../utils/teamColors";
-import AdSlot from "../../ads/AdSlot";
+import { DockSpot } from "../../ads/SimAdDock";
 
 const FILTERS = [["all", "All"], ["mine", "My Picks"], ["trade", "Trades"]];
 
@@ -202,8 +202,11 @@ function UserPickShot({ card, brand, year }) {
 // Sim passes its own; "mine" = posts flagged userInvolved).
 // The Desk's ad: its own neutral card (no team colors, logos or names on
 // or around it — user, 2026-12-15, unlicensed team marks), labeled.
-function DeskAd({ overall, name = "sim-desk" }) {
-  return <AdSlot name={name} index={overall - 1} style={{ padding: "12px 14px", borderBottom: "1px solid #18233a", boxSizing: "border-box" }} />;
+// One spot, while the user's on the clock: the page's one sim-desk container
+// (ads/SimAdDock.jsx — Mediavine fills only containers there from page load)
+// is laid over it.
+function DeskAd() {
+  return <DockSpot name="sim-desk" style={{ padding: "12px 14px", borderBottom: "1px solid #18233a", boxSizing: "border-box" }} />;
 }
 
 // deskAd: { onClock: overall | null, done: [overall…] } — the ad team's
@@ -226,7 +229,9 @@ export default function SimFeed({ feed, height, isMobile, branding = {}, filters
   if (deskAd && filter !== "trade") {
     const oldest = new Map(); // overall → index of its oldest shown post
     shown.forEach((p, i) => { if (p.overall != null) oldest.set(p.overall, i); });
-    const ads = [...(deskAd.done || []), ...(deskAd.onClock != null ? [deskAd.onClock] : [])];
+    // The on-the-clock pick only (Mediavine, 2026-12-21: one container,
+    // shown while the user is on the clock) — none left behind in the feed.
+    const ads = deskAd.onClock != null ? [deskAd.onClock] : [];
     const top = ads.filter((n) => !oldest.has(n)).sort((x, y) => y - x);
     top.forEach((n) => flat.push({ ad: n }));
     const after = new Map();
@@ -313,8 +318,10 @@ export default function SimFeed({ feed, height, isMobile, branding = {}, filters
         {shown.length === 0 && (
           <div style={{ padding: 24, textAlign: "center", color: "#6f7f99", fontSize: 13, fontFamily: "Arial, sans-serif" }}>Nothing here yet.</div>
         )}
-        {flat.map((it) => (it.ad != null ? <DeskAd key={`ad-${it.ad}`} overall={it.ad} name={adName} />
-          : it.p.ad != null ? <div key={it.p.id} className="wd-sim-post"><DeskAd overall={it.p.ad} name={adName} /></div>
+        {flat.map((it) => (it.ad != null ? <DeskAd key={`ad-${it.ad}`} />
+          // The Portal Wire's ad posts: off for now — Mediavine fills only
+          // containers on the page from load, and these arrive mid-run.
+          : it.p.ad != null ? null
             : renderPost(it.p)))}
       </div>
     </div>

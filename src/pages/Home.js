@@ -92,7 +92,8 @@ export default function Home() {
           its place in the tree (no remount) when they appear. */}
       <div className={`hx-shell${rails ? " railed" : ""}`}>
         {rails && <aside className="hx hx-rail" aria-label="Recent evaluations"><RecentEvals max={5} /></aside>}
-        <div className="hx">
+        {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
+        <div className="hx wd-content">
           <HomeHero mode={mode || "offseason"} />
           {mode === "offseason" && <HomeOffSeason rails={rails} />}
         </div>

@@ -253,7 +253,8 @@ export default function Risers() {
             </div>
           </>
         )}
-      <div style={{ maxWidth: COLUMN, margin: "0 auto", padding: isMobile ? "4px 10px 60px" : "10px 24px 60px", fontFamily: HEAD }}>
+      {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
+      <div className="wd-content" style={{ maxWidth: COLUMN, margin: "0 auto", padding: isMobile ? "4px 10px 60px" : "10px 24px 60px", fontFamily: HEAD }}>
         <Hero year={year} isMobile={isMobile} updated={updated} />
         {edition && (
           <div style={{
