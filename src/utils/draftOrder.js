@@ -12,6 +12,10 @@
 //            original picks in that round, the earlier goes to `earlier`, the
 //            later to `later`. Resolved against the current order every time
 //            (so it follows the weekly re-sort) and wins over `trades`.
+//   comp     [{ round, team, holder? }] — compensatory picks. They come
+//            after the 32 regular picks of their round, ordered by each
+//            team's place in `order` (a team with two keeps them together).
+//            `holder` only when a comp pick has been traded.
 //   auto     true = the Tuesday refresh (scripts/refreshDraftOrder.mjs)
 //            re-sorts `order` from the standings; false = admin-only
 //   source   "standings" | "admin", asOf (standings date), updatedAt
@@ -27,7 +31,7 @@ export const tradeKey = (round, team) => `${round}-${team}`;
 // of its own (re-sorted from the standings every Tuesday); later drafts
 // follow it — for now there's nothing to base them on — and keep only their
 // own trades.
-export const UPCOMING_DRAFT_YEARS = ["2027", "2028"];
+export const UPCOMING_DRAFT_YEARS = ["2027", "2028", "2029"];
 export const ORDER_YEAR = UPCOMING_DRAFT_YEARS[0];
 export const followsOrder = (year) => String(year) !== ORDER_YEAR;
 
@@ -52,22 +56,34 @@ export function conditionalHolders(order, conditions) {
 
 // Every pick in the draft: [{ Round, Pick (overall), Slot (in its round),
 // Team (original owner), Traded (holder, when it changed hands),
-// Conditional (its condition's note, when one decides it) }].
+// Conditional (its condition's note, when one decides it), Comp (true for a
+// compensatory pick) }]. Comp picks follow the round's regular picks, so
+// overall numbers run on through them.
 export function picksFromOrder(data, rounds = DRAFT_ROUNDS) {
   const order = data?.order || [];
   const trades = data?.trades || {};
   const conditional = conditionalHolders(order, data?.conditions);
+  const comps = (data?.comp || []).filter((c) => order.includes(c.team));
   const out = [];
   for (let round = 1; round <= rounds; round += 1) {
-    order.forEach((team, i) => {
+    const regular = order.map((team, i) => {
       const cond = conditional[tradeKey(round, team)];
       const holder = cond ? cond.holder : trades[tradeKey(round, team)];
-      out.push({
-        Round: round, Pick: (round - 1) * order.length + i + 1, Slot: i + 1, Team: team,
+      return {
+        Round: round, Slot: i + 1, Team: team,
         ...(holder && holder !== team ? { Traded: holder } : {}),
         ...(cond?.condition.note ? { Conditional: cond.condition.note } : {}),
-      });
+      };
     });
+    const extra = comps
+      .filter((c) => Number(c.round) === round)
+      .sort((a, b) => order.indexOf(a.team) - order.indexOf(b.team))
+      .map((c, j) => ({
+        Round: round, Slot: order.length + j + 1, Team: c.team, Comp: true,
+        ...(c.holder && c.holder !== c.team ? { Traded: c.holder } : {}),
+      }));
+    const start = out.length;
+    [...regular, ...extra].forEach((p, k) => out.push({ ...p, Pick: start + k + 1 }));
   }
   return out;
 }

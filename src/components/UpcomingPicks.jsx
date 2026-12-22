@@ -25,6 +25,7 @@ import {
 export const UPCOMING_DRAFTS = [
   { year: "2027", legacy: "draftOrder2027" },
   { year: "2028", legacy: "draftOrder2028" },
+  { year: "2029", legacy: "draftOrder2029" },
 ];
 
 const nickname = (abbr) => (NFL_TEAMS[abbr] || abbr).split(" ").pop();
@@ -194,7 +195,8 @@ export default function UpcomingPicks({ team, teamName, color1, color2, isMobile
                         #{p.Pick}
                       </span>
                       <span style={{ fontSize: 11, fontWeight: 800, color: "#3a4352", lineHeight: 1.25 }}>
-                        {viaTrade ? <>via {nickname(p.Team)}</> : "Own pick"}
+                        {viaTrade ? <>via {nickname(p.Team)}</> : p.Comp ? "Comp pick" : "Own pick"}
+                        {viaTrade && p.Comp && <span style={{ display: "block", fontSize: 10, fontWeight: 700, color: "#7a8597" }}>Comp pick</span>}
                         {p.Conditional && <span style={{ display: "block", fontSize: 10, fontWeight: 700, color: "#7a8597" }}>Conditional</span>}
                       </span>
                     </span>

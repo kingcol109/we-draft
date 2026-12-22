@@ -221,6 +221,11 @@ export default function DraftOrderPage() {
                       {p.Conditional && (
                         <span style={{ fontSize: 10, fontWeight: 800, color: "#5f6b7a", fontStyle: "italic", whiteSpace: "nowrap" }}>Conditional</span>
                       )}
+                      {p.Comp && (
+                        <span style={{ fontSize: 10, fontWeight: 900, color: "#0055a5", background: "#e8f0fa", border: "1px solid #b9cfe8", borderRadius: 999, padding: "3px 9px", letterSpacing: "0.04em", textTransform: "uppercase", whiteSpace: "nowrap" }}>
+                          Comp
+                        </span>
+                      )}
                     </span>
                   </span>
                 </Link>

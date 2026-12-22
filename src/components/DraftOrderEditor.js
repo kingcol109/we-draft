@@ -17,7 +17,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { collection, doc, getDoc, getDocs, setDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase";
-import { DRAFT_ROUNDS, tradeKey, orderFromLegacyPicks, fetchStandingsOrder, followsOrder, ORDER_YEAR, conditionalHolders } from "../utils/draftOrder";
+import { DRAFT_ROUNDS, tradeKey, orderFromLegacyPicks, fetchStandingsOrder, followsOrder, ORDER_YEAR, conditionalHolders, picksFromOrder } from "../utils/draftOrder";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -25,6 +25,7 @@ const INK = "#0b1a2e";
 const UPCOMING = [
   { year: "2027", legacy: "draftOrder2027" },
   { year: "2028", legacy: "draftOrder2028" },
+  { year: "2029", legacy: "draftOrder2029" },
 ];
 
 export default function DraftOrderEditor() {
@@ -55,7 +56,7 @@ export default function DraftOrderEditor() {
       const snap = await getDoc(doc(db, "draftOrders", y));
       if (snap.exists()) {
         const d = snap.data();
-        return { order: d.order || [], trades: d.trades || {}, conditions: d.conditions || [], auto: d.auto !== false, source: d.source || "", asOf: d.asOf || "", fresh: false };
+        return { order: d.order || [], trades: d.trades || {}, conditions: d.conditions || [], comp: d.comp || [], auto: d.auto !== false, source: d.source || "", asOf: d.asOf || "", fresh: false };
       }
       const legacy = UPCOMING.find((u) => u.year === y).legacy;
       const old = await getDocs(collection(db, legacy));
@@ -88,6 +89,11 @@ export default function DraftOrderEditor() {
   // doc's `conditions` untouched (merge).
   const conditional = useMemo(() => conditionalHolders(draft?.order || [], draft?.conditions), [draft]);
   const dirty = !!draft && !!saved && JSON.stringify({ o: draft.order, t: draft.trades, a: draft.auto }) !== JSON.stringify({ o: saved.order, t: saved.trades, a: saved.auto });
+  // Overall pick numbers, comp picks included (they run after each round's 32).
+  // Comp picks are shown read-only; saving leaves the doc's `comp` untouched.
+  const allPicks = useMemo(() => (draft ? picksFromOrder(draft) : []), [draft]);
+  const overallOf = useMemo(() => new Map(allPicks.filter((p) => !p.Comp).map((p) => [tradeKey(p.Round, p.Team), p.Pick])), [allPicks]);
+  const compsIn = (r) => allPicks.filter((p) => p.Comp && p.Round === r);
   const tradesIn = (r) => Object.keys(draft?.trades || {}).filter((k) => k.startsWith(`${r}-`)).length;
 
   const move = (from, to) => setDraft((d) => {
@@ -127,7 +133,10 @@ export default function DraftOrderEditor() {
       await setDoc(doc(db, "draftOrders", year), followsOrder(year)
         ? { trades: draft.trades, source: "admin", updatedAt: serverTimestamp() }
         : { order: draft.order, trades: draft.trades, auto: draft.auto, source: "admin", updatedAt: serverTimestamp() },
-      { merge: true });
+      // mergeFields, not merge: `trades` is replaced whole, so a pick set
+      // back to "Own pick" really loses its key; other fields (conditions,
+      // comp) stay as they are.
+      { mergeFields: followsOrder(year) ? ["trades", "source", "updatedAt"] : ["order", "trades", "auto", "source", "updatedAt"] });
       setSaved(draft);
       setMsg("Saved.");
     } catch (e) {
@@ -249,7 +258,7 @@ export default function DraftOrderEditor() {
                   return (
                     <tr key={abbr} style={{ background: traded ? "#f3f8ff" : "#fff" }}>
                       <td style={{ ...td, width: "70px", fontWeight: 900 }}>
-                        {i + 1}<span style={{ color: "#9aa5b4", fontSize: "11px", marginLeft: "4px" }}>#{(round - 1) * draft.order.length + i + 1}</span>
+                        {i + 1}<span style={{ color: "#9aa5b4", fontSize: "11px", marginLeft: "4px" }}>#{overallOf.get(tradeKey(round, abbr)) || (round - 1) * draft.order.length + i + 1}</span>
                       </td>
                       <td style={td}>
                         <span style={{ display: "flex", alignItems: "center", gap: "8px", color: traded ? "#9aa5b4" : INK }}>
@@ -280,6 +289,12 @@ export default function DraftOrderEditor() {
                 })}
               </tbody>
             </table>
+            {compsIn(round).length > 0 && (
+              <div style={{ padding: "8px 16px", fontSize: "12px", fontWeight: 700, color: INK, borderTop: "1px solid #eee", background: "#f7f9fc" }}>
+                <span style={{ fontWeight: 900, color: BLUE }}>Comp picks</span> (after the {draft.order.length} regular picks, read-only):{" "}
+                {compsIn(round).map((p) => `#${p.Pick} ${p.Traded ? `${p.Team}→${p.Traded}` : p.Team}`).join(" · ")}
+              </div>
+            )}
           </div>
         </div>
       )}
