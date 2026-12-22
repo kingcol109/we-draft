@@ -378,6 +378,7 @@ export default function AdminWeeklyMock() {
             <span style={{ color: "#5b6b84", fontSize: "12px" }}>{(w.trades || []).length} trade{(w.trades || []).length === 1 ? "" : "s"}</span>
             <button onClick={() => navigate(`/mocks/${w.mockId}`)} style={btn(false)}>Edit</button>
             <AiWriteups w={w} user={user} onApplied={() => (w.publishedAt ? syncPicks(w, false) : null)} />
+            <WeeklyIntros w={w} />
             <a href={`/mocks/${w.mockId}/view`} target="_blank" rel="noopener noreferrer" style={{ ...btn(false), textDecoration: "none" }}>View</a>
             {w.publishedAt
               ? <button onClick={() => syncPicks(w, false)} disabled={!!busy} title="Copy the mock's picks (after an edit) to the team pages" style={btn(false, !busy)}>{busy === `sync:${w.id}` ? "Updating…" : "Update team pages"}</button>
@@ -396,6 +397,58 @@ export default function AdminWeeklyMock() {
 
 // A week's AI write-ups: one call to the admin API — never automatic — and,
 // once made, "Use AI notes" to put them on the mock's picks.
+// The week's intros (user, 2026-12-22 — rewritten every week with the pick
+// notes, scripts/weeklyMockNotes.cjs intros): the full mock's header dek
+// (mockDrafts/{mockId}.weeklyIntro) and each team page's
+// (weeklyMocks/{id}.teamIntros[TEAM]). Empty = the page's standard text.
+function WeeklyIntros({ w }) {
+  const [open, setOpen] = useState(false);
+  const [main, setMain] = useState("");
+  const [teams, setTeams] = useState({});
+  const [recaps, setRecaps] = useState({});
+  const [team, setTeam] = useState(NFL_TEAM_ABBRS[0]);
+  const [state, setState] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    getDoc(doc(db, "mockDrafts", w.mockId)).then((s) => setMain(s.data()?.weeklyIntro || "")).catch(() => {});
+    getDoc(doc(db, "weeklyMocks", w.id)).then((s) => { setTeams(s.data()?.teamIntros || {}); setRecaps(s.data()?.teamRecaps || {}); }).catch(() => {});
+  }, [open, w.id, w.mockId]);
+  const save = async () => {
+    setState("Saving…");
+    try {
+      await updateDoc(doc(db, "mockDrafts", w.mockId), { weeklyIntro: main.trim(), updatedAt: Timestamp.now() });
+      if (hasTeamPages(w.year)) await updateDoc(doc(db, "weeklyMocks", w.id), { teamIntros: teams, teamRecaps: recaps });
+      setState("Saved");
+    } catch (e) { setState(`Couldn't save: ${e.message}`); }
+  };
+  const box = { width: "100%", boxSizing: "border-box", minHeight: 90, padding: 8, borderRadius: 8, border: "1px solid #cfd6e0", fontSize: 13, fontFamily: "inherit", lineHeight: 1.45 };
+  if (!open) return <button onClick={() => setOpen(true)} style={btn(false)}>Intros</button>;
+  return (
+    <div style={{ flexBasis: "100%", background: "#f6f8fb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+      <b style={{ fontSize: 12, color: "#33415a" }}>Full mock intro</b>
+      <textarea value={main} onChange={(e) => { setMain(e.target.value); setState(""); }} style={box} placeholder="Empty: the page's standard text" />
+      {hasTeamPages(w.year) && (
+        <>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <b style={{ fontSize: 12, color: "#33415a" }}>Team page intro</b>
+            <select value={team} onChange={(e) => setTeam(e.target.value)} style={{ padding: "3px 6px", borderRadius: 6 }}>
+              {NFL_TEAM_ABBRS.map((t) => <option key={t} value={t}>{t}{teams[t] ? "" : " (none)"}</option>)}
+            </select>
+          </div>
+          <textarea value={teams[team] || ""} onChange={(e) => { setTeams({ ...teams, [team]: e.target.value }); setState(""); }} style={box} placeholder="Empty: the page's standard text" />
+          <b style={{ fontSize: 12, color: "#33415a" }}>{team} class recap (end of the page; a blank line between paragraphs)</b>
+          <textarea value={recaps[team] || ""} onChange={(e) => { setRecaps({ ...recaps, [team]: e.target.value }); setState(""); }} style={{ ...box, minHeight: 140 }} placeholder="Empty: the class list and the Draft Sim button alone" />
+        </>
+      )}
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <button onClick={save} style={btn(true)}>Save intros</button>
+        <button onClick={() => setOpen(false)} style={btn(false)}>Close</button>
+        <span style={{ fontSize: 12, color: "#5b6b84" }}>{state}</span>
+      </div>
+    </div>
+  );
+}
+
 function AiWriteups({ w, user, onApplied }) {
   const weekId = w.id;
   const [state, setState] = useState(null);

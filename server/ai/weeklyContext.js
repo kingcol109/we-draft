@@ -68,7 +68,8 @@ function draftSoFar(p, picks, trades, year) {
   // Traded up into this pick, in the draft.
   const up = trades.find((t) => t.up === p.team && (t.upGot || []).some((g) => g.overall === p.pick && String(g.year) === String(year)));
   if (up) {
-    out.tradedUp = {
+    out.mockTradeUp = {
+      kind: "a simulated trade made during this mock — NOT a real NFL trade",
       with: TEAM_NAMES[up.down] || up.down,
       gave: (up.downGot || []).map((g) => pickWord(g, year)),
       alsoGot: (up.upGot || []).filter((g) => g.overall !== p.pick).map((g) => pickWord(g, year)),
@@ -77,7 +78,8 @@ function draftSoFar(p, picks, trades, year) {
   // A pick this team got by trading back.
   const down = trades.find((t) => t.down === p.team && (t.downGot || []).some((g) => g.overall === p.pick && String(g.year) === String(year)));
   if (down) {
-    out.fromTradeBack = {
+    out.mockTradeBack = {
+      kind: "a simulated trade made during this mock — NOT a real NFL trade",
       movedBackFrom: `No. ${down.at}`,
       with: TEAM_NAMES[down.up] || down.up,
       tookAtTheirOldSpot: (() => { const q = picks.find((x) => x.pick === down.at); return q ? `${q.player} (${q.pos})` : null; })(),
@@ -91,21 +93,12 @@ function draftSoFar(p, picks, trades, year) {
   const same = before.filter((q) => family(q.pos) === family(p.pos));
   // Always given (user, 2026-12-21: a note counted "the third edge" with only
   // one before him) — the writer never counts for itself.
+  // Always given, so the writer never counts (it called the second QB "the
+  // first" without it); cleanNote cuts a count that doesn't match.
   out.positionOrder = `${ORDINAL(same.length + 1)} ${family(p.pos)} taken in this mock`;
-  if (same.length) out.lastAtPosition = same.slice(-3).map((q) => `No. ${q.pick} ${q.player} to ${q.team}`);
-  const recent = before.slice(-6).filter((q) => family(q.pos) === family(p.pos)).length;
-  if (recent >= 2) out.positionRun = `${recent} of the previous 6 picks were ${p.pos}s`;
   return out;
 }
 
-// A Draft Sim fact worth a sentence, or null: this team's fans took him
-// more than any other prospect.
-function standout(p, fans, fan) {
-  if (!fan || fan.n < 10) return null;
-  const top = Object.entries(fans).sort((a, b) => b[1].n - a[1].n)[0];
-  if (top && String(top[0]) === String(p.id)) return `${TEAM_NAMES[p.team] || p.team} fans took him more than any other prospect in the We-Draft.com Draft Sim`;
-  return null;
-}
 
 // How the pick sits against his community grade, as a plain fact.
 function gradeVs(pick, grade) {
@@ -133,7 +126,8 @@ function valueRead(pick, b, pos, grade) {
     return `earlier than expected — ${where}, and he went No. ${pick}${gradeVs(pick, grade)}`;
   }
   if (pick > ref + room) return `value — ${where}, and he lasted to No. ${pick}`;
-  // In range isn't news (user, 2026-12-21) — nothing to tempt a closer.
+  // In range isn't news — every note ended "right in line with
+  // expectations" when it was passed (2026-12-22).
   return null;
 }
 
@@ -161,11 +155,98 @@ function statLines(lines = {}) {
 // db: Admin Firestore; year: the class; picks: the mock's pick lines
 // (weeklyWriteups.js pickLines — slot, pick, round, team, via, id, player,
 // pos, school, slug). → the same picks, each with { context }.
-async function withContext(db, year, picks, trades = []) {
+// Drop empty fields (null, "", [], {}) all the way down: a model handed
+// "stats": null writes "stats aren't available" (user, 2026-12-22), so it
+// only ever sees what's there.
+function prune(v) {
+  if (Array.isArray(v)) { const a = v.map(prune).filter((x) => x !== undefined); return a.length ? a : undefined; }
+  if (v && typeof v === "object") {
+    const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, prune(x)]).filter(([, x]) => x !== undefined));
+    return Object.keys(o).length ? o : undefined;
+  }
+  return v === null || v === "" ? undefined : v;
+}
+// A stats block that's only its season says nothing — drop it too.
+function pruned(pick) {
+  const out = prune(pick);
+  const st = out?.context?.stats;
+  if (st && !st.lines && !st.nationalRanks) delete out.context.stats;
+  return out;
+}
+
+// His awards and honors (the player page's Career Path): national awards
+// by ESPN athlete id (his headshot's), all-conference / All-America honors
+// by CFBD athlete or We-Draft id. → { [playerId]: ["2026 Heisman Trophy", …] }
+// newest first, at most 4. Real facts only — the writer may name them.
+async function accoladesFor(db, ids) {
+  if (!ids.length) return {};
+  const get = (ref) => ref.get().then((d) => (d.exists ? d.data() : null)).catch(() => null);
+  const [awards, byCfbd, byPlayer, photos, links] = await Promise.all([
+    get(db.collection("awards").doc("_byAthlete")),
+    get(db.collection("honors").doc("_byCfbd")),
+    get(db.collection("honors").doc("_byPlayer")),
+    db.getAll(...ids.map((id) => db.collection("playerPhotos").doc(id))).catch(() => []),
+    Promise.all(Array.from({ length: Math.ceil(ids.length / 30) }, (_, i) => ids.slice(i * 30, i * 30 + 30))
+      .map((chunk) => db.collection("cfbdPlayers").where("wedraftPlayerId", "in", chunk).get().then((q) => q.docs).catch(() => []))),
+  ]);
+  const espn = Object.fromEntries(photos.filter((d) => d.exists).map((d) => [d.id, d.data()?.headshot?.espnId]).filter(([, e]) => e));
+  const cfbd = {};
+  links.flat().forEach((d) => { const x = d.data(); if (["suggested", "verified"].includes(x.mappingStatus)) (cfbd[x.wedraftPlayerId] ||= []).push(d.id); });
+  return Object.fromEntries(ids.map((id) => {
+    const seen = new Set();
+    const rows = [
+      ...((espn[id] && awards?.rows?.[String(espn[id])]) || []).map(([season, name]) => [Number(season), name]),
+      ...(cfbd[id] || []).flatMap((c) => byCfbd?.rows?.[c] || []).map(([season, label]) => [Number(season), label]),
+      ...(byPlayer?.rows?.[id] || []).map(([season, label]) => [Number(season), label]),
+    ].filter(([season, text]) => { const k = `${season}|${text}`; if (seen.has(k)) return false; seen.add(k); return true; })
+      .sort((a, b) => b[0] - a[0]).slice(0, 4).map(([season, text]) => `${season} ${text}`);
+    return [id, rows];
+  }));
+}
+
+// Last week's mock, for "last week we had …" (user's rewrites, 2026-12-22):
+// where this player went, and who this team took first.
+function lastWeekFacts(p, lastPicks) {
+  if (!lastPicks?.length) return null;
+  const him = lastPicks.find((q) => q.id && q.id === p.id);
+  const teamFirst = lastPicks.filter((q) => q.team === p.team && q.round === p.round)[0];
+  const atThisPick = lastPicks.find((q) => q.pick === p.pick);
+  return {
+    thisPlayer: him ? `went No. ${him.pick} to the ${TEAM_NAMES[him.team] || him.team}` : "wasn't picked in last week's mock",
+    ...(teamFirst ? { thisTeamTookInThisRound: `${teamFirst.player} (${teamFirst.pos}) at No. ${teamFirst.pick}` } : {}),
+    ...(atThisPick ? { atThisPickNumber: `the ${TEAM_NAMES[atThisPick.team] || atThisPick.team} took ${atThisPick.player} (${atThisPick.pos})` } : {}),
+  };
+}
+
+// The note's angle, picked here — gpt-4o-mini left alone opens every note
+// the same way and skips the good hooks (user, 2026-12-22). One lead a pick:
+// a trade made in this mock, a change from last week, where he went against
+// expectations, a national award, or just what he does well.
+const NATIONAL_AWARD = /(trophy|award|heisman|player of the year)/i;
+// lastWeekOk: false once a recent pick already led with last week (about
+// one pick in four at most) — and only a big move counts (5+ spots, or he
+// wasn't in last week's mock).
+function angleFor(p, ctx, lastWeekOk = true) {
+  const lw = lastWeekOk ? ctx.lastWeek : null;
+  const lastNo = Number((/^went No\. (\d+)/.exec(ctx.lastWeek?.thisPlayer || "") || [])[1]) || null;
+  const bigMove = lastNo ? Math.abs(lastNo - p.pick) >= 5 : /wasn't picked/.test(ctx.lastWeek?.thisPlayer || "");
+  if (ctx.draftSoFar?.mockTradeUp) return "the trade-up in this mock";
+  if (ctx.draftSoFar?.mockTradeBack) return "the trade back in this mock";
+  if (p.round === 1 && lw && bigMove) return `last week: he ${lw.thisPlayer}`;
+  if (/^(earlier than expected|QB premium|value)/.test(ctx.valueRead || "")) return `where he went: ${ctx.valueRead.split(" — ")[0]}`;
+  const award = (ctx.awardsAndHonors || []).find((a) => NATIONAL_AWARD.test(a));
+  if (award) return `his award: ${award}`;
+  if (ctx.teamTargetNote) return "our team target note on him";
+  return "what he does well";
+}
+
+// lastPicks: last week's published mock of this class (pickLines shape), or [].
+async function withContext(db, year, picks, trades = [], lastPicks = []) {
   const snaps = db.collection("compSnapshots");
   const teams = [...new Set(picks.map((p) => p.team).filter(Boolean))];
   const get = (ref) => ref.get().then((d) => (d.exists ? d.data() : null)).catch(() => null);
-  const [index, grades, games, blurbs, teamDocs, needDocs, targetDocs] = await Promise.all([
+  const [accolades, index, grades, games, blurbs, teamDocs, needDocs, targetDocs] = await Promise.all([
+    accoladesFor(db, [...new Set(picks.map((p) => p.id).filter(Boolean))]).catch(() => ({})),
     get(snaps.doc(`simIndex_${year}`)),
     get(snaps.doc("_grades")),
     get(snaps.doc("simGames")),
@@ -182,29 +263,39 @@ async function withContext(db, year, picks, trades = []) {
       .filter((n) => n.labels.length),
     notes: Object.fromEntries([...(targetDocs[i]?.featured || []), ...(targetDocs[i]?.list || [])].filter((e) => String(e.note || "").trim()).map((e) => [e.id, e.note.trim()])),
   }]));
+  let sinceLastWeekAngle = 99;
   return picks.map(({ via, ...p }) => {
+    const soFar = draftSoFar(p, picks, trades || [], year);
+    const mockTrade = !!(soFar.mockTradeUp || soFar.mockTradeBack);
     const b = board[p.id] || {};
     const g = grades?.rows?.[p.id];
     const st = p.slug ? games?.stats?.[p.slug] : null;
     const t = byTeam[p.team] || { fans: {}, needs: [], notes: {} };
-    const fan = t.fans[p.id];
     const fills = NEEDS_FOR[family(p.pos)] || NEEDS_FOR[p.pos] || [];
     const grade = g ? gradeLabel(g[0]) : null;
-    return {
+    const built = pruned({
       ...p,
       teamName: TEAM_NAMES[p.team] || p.team,
-      // A pick that changed hands BEFORE the draft (in-draft trades are draftSoFar.tradedUp / fromTradeBack).
-      ...(via && !trades.some((t) => t.up === p.team && (t.upGot || []).some((g) => g.overall === p.pick)) ? { pickAcquiredBeforeDraftFrom: TEAM_NAMES[via] || via } : {}),
+      // Real vs. simulated trades, spelled out (user, 2026-12-22: a pick the
+      // Jets got from the Colts before the draft was written up as "the Jets
+      // traded up"). A pick that changed hands BEFORE the draft is a real
+      // trade; draftSoFar.mockTradeUp / mockTradeBack are the sim's own.
+      ...(via && !mockTrade ? {
+        realTradeBeforeDraft: `The ${TEAM_NAMES[p.team] || p.team} own this pick because of a real NFL trade with the ${TEAM_NAMES[via] || via} made before the draft. It is NOT a move in this mock: they did not trade up, down or move for it.`,
+      } : {}),
+      ...(!mockTrade ? { tradeInThisMock: "none" } : {}),
       context: {
         weDraftBoardRank: b.rank ?? null,
         communityGrade: grade,
         strengths: g?.[2] ? String(g[2]).split("|").filter(Boolean) : [],
-        // One concern, the community's, optional (user, 2026-12-21: no negatives
-        // but the community's, and not in every note).
-        // Every third pick, so "the community flagged X, but…" isn't every note.
-        communityConcern: g?.[3] && p.pick % 3 === 0 ? String(g[3]).split("|").filter(Boolean)[0] || "" : "",
+        // The community's weaknesses, every pick — the writer may give ONE a
+        // fair "but" (user's rewrites: "a raw prospect but has the tools") and
+        // must never praise him for one.
+        communityWeaknesses: g?.[3] ? String(g[3]).split("|").filter(Boolean) : [],
+        awardsAndHonors: accolades[p.id] || [],
+        lastWeek: lastWeekFacts(p, lastPicks),
+        teamPicksThisRoundInThisMock: picks.filter((q) => q.team === p.team && q.round === p.round).length,
         // The Sim only when it says something (the page shows its numbers).
-        draftSimStandout: standout(p, t.fans, fan),
         // The team's listed needs he fills — empty means don't call him a need.
         // DB / DL / OL stay broad so the note never picks his spot for him.
         needsAtHisPosition: (() => {
@@ -218,10 +309,21 @@ async function withContext(db, year, picks, trades = []) {
         nationalRanks: (st.leaders || []).filter((l) => Number(l.rank) <= 25).slice(0, 4).map((l) => `${l.tied ? "tied for " : ""}${ORDINAL(Number(l.rank))} nationally in ${l.title}`) } : null,
         teamTargetNote: t.notes[p.id] || "",
         scoutingBlurb: String(blurbs?.blurbs?.[p.id]?.text || "").trim(),
-        draftSoFar: draftSoFar(p, picks, trades || [], year),
+        draftSoFar: soFar,
         valueRead: valueRead(p.pick, b, p.pos, grade),
       },
-    };
+    });
+    const c = built.context || (built.context = {});
+    c.angle = angleFor(p, { ...c, draftSoFar: soFar }, sinceLastWeekAngle >= 3);
+    sinceLastWeekAngle = c.angle.startsWith("last week") ? 0 : sinceLastWeekAngle + 1;
+    // The writer only sees last week through the angle — left in, it leads
+    // with it every time.
+    if (!c.angle.startsWith("last week")) delete c.lastWeek;
+    // One "but" on every other pick, named for the writer (examples: half
+    // had one). The full list stays for the code check (never praised).
+    const weak = c.communityWeaknesses || [];
+    if (weak.length && p.pick % 2 === 0) c.oneWeaknessToMention = weak[0];
+    return built;
   });
 }
 

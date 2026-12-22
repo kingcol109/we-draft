@@ -38,6 +38,28 @@ const fmt = (n) => Number(n || 0).toLocaleString("en-US");
 const pct = (n, of) => (of ? Math.round((n / of) * 100) : 0);
 const shortDay = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
+// The weekly intro's first sentence leads with the page's search phrase
+// ("This week's New York Jets 2027 mock draft…" — user, 2026-12-22), so it
+// is the meta description when it names the class's year and fits (≤160);
+// otherwise the page's standard one. Splits only before a capital, so
+// "No. 4" and "Jr." don't end it.
+export function introLead(intro, year, fallback) {
+  const m = String(intro || "").trim().match(/^(.+?[.!?])(?=\s+["A-Z]|$)/);
+  const lead = m ? m[1] : "";
+  if (!(lead && lead.length <= 160 && lead.includes(String(year)))) return fallback;
+  // A short lead takes the next sentence too while the whole stays within
+  // 160 characters (search results show about that much).
+  const rest = String(intro).trim().slice(lead.length).trim();
+  const n = rest.match(/^(.+?[.!?])(?=\s+["A-Z]|$)/);
+  return n && lead.length < 110 && lead.length + 1 + n[1].length <= 160 ? `${lead} ${n[1]}` : lead;
+}
+// The whole intro for link previews (Reddit, X…), cut at a word near 300.
+export function introPreview(intro, fallback) {
+  const t = String(intro || "").trim();
+  if (!t) return fallback;
+  return t.length <= 300 ? t : `${t.slice(0, 297).replace(/\s+\S*$/, "")}…`;
+}
+
 // The header's dek, in place of the usual one.
 export const fanDek = (year, rounds) =>
   `The latest We-Draft.com ${year} NFL mock draft: ${rounds === 1 ? "the first round" : `all ${rounds} rounds`}, made by the Draft Sim from community player grades, team needs and each staff's draft history — and now from your picks. Every team leans toward the players its own fans take in the Draft Sim, so the more you draft, the more this mock sounds like you.`;
@@ -112,6 +134,57 @@ export function FanPulseBand({ pulse, year, isMobile, team = "", brand = null, c
       <p style={{ position: "relative", margin: isMobile ? "12px 0 0" : "14px 0 0", fontSize: isMobile ? 12 : 13, lineHeight: 1.5, color: "rgba(255,255,255,0.82)" }}>
         Each pick below shows where Draft Sim users take the player (his fan ADP), how the team&apos;s own fans drafted him, and the other players fans take around that pick.
       </p>
+    </section>
+  );
+}
+
+// The same numbers inside the page's header (ArticleHero footer) — user,
+// 2026-12-22: "combine the two headers since they tell the same story".
+// A label row (Draft Sim dates + the sim link), then the tiles; colors come
+// from the header (ink on its fill, labels in its accent).
+export function FanPulseStats({ pulse, year, isMobile, team = "", nick = "", accent = GOLD, ink = "#fff" }) {
+  if (!pulse) return null;
+  const t = pulse.totals || {};
+  const mine = team ? pulse.teams?.[team] : null;
+  const rankOf = mine ? 1 + Object.values(pulse.teams || {}).filter((x) => x.sims > mine.sims).length : 0;
+  const top = mine?.top ? pulse.players?.[mine.top[0]] : null;
+  const name = nick || team;
+  const tiles = mine
+    ? [
+      [fmt(mine.sims), `Sims as the ${name}`, rankOf ? `No. ${rankOf} of 32` : ""],
+      [fmt(mine.picks), `Picks for the ${name}`, ""],
+      ...(top ? [[top.name, "Fans' top pick", `${fmt(mine.top[1])} times`, true]] : []),
+    ]
+    : [
+      [fmt(t.sims), "Sims run", ""],
+      [fmt(t.completed), "Drafts finished", ""],
+      [fmt(t.classPicks), `${year} picks made`, ""],
+    ];
+  const href = team ? `/draftsim/${team.toLowerCase()}?play=1` : "/draftsim";
+  return (
+    <section aria-label="Last week in the Draft Sim" style={{ borderTop: "1px solid rgba(255,255,255,0.18)", paddingTop: isMobile ? 12 : 14, fontFamily: BODY_FONT, color: ink }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.14em", textTransform: "uppercase", color: accent }}>
+          Powered by your picks · Draft Sim {shortDay(pulse.from)} – {shortDay(pulse.to)}
+        </span>
+        <Link to={href} style={{ fontSize: 12, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", color: ink, textDecoration: "none", whiteSpace: "nowrap" }}>
+          {mine ? `Draft as the ${name} →` : "Make your picks →"}
+        </Link>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${tiles.length}, 1fr)`, gap: isMobile ? 6 : 10, marginTop: 10 }}>
+        {tiles.map(([value, label, sub, text]) => (
+          <div key={label} style={{ borderRadius: 10, background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.16)", padding: isMobile ? "8px 4px" : "10px 12px", textAlign: "center", minWidth: 0 }}>
+            <div style={{
+              fontFamily: "'Arial Black', Arial, sans-serif", fontWeight: 900, lineHeight: 1.05, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere",
+              fontSize: text ? (isMobile ? 12 : 16) : isMobile ? 18 : 26, textTransform: text ? "uppercase" : "none",
+              minHeight: text ? (isMobile ? 19 : 27) : undefined, display: text ? "flex" : "block", alignItems: "center", justifyContent: "center",
+            }}>{value}</div>
+            <div style={{ marginTop: 5, fontSize: isMobile ? 9 : 10, fontWeight: 900, color: accent, letterSpacing: "0.08em", textTransform: "uppercase", lineHeight: 1.25 }}>
+              {label}{sub ? <span style={{ color: ink, opacity: 0.7, letterSpacing: "0.04em" }}> · {sub}</span> : null}
+            </div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }

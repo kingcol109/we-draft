@@ -43,6 +43,58 @@ function pickLines(mock) {
     }));
 }
 
+// Sentences a note must never keep, whatever the model writes (user,
+// 2026-12-22: "While specific stats for his college performance aren't
+// available…"): talk about missing data, and calling a pick a reach.
+const BANNED = [
+  /\b(aren'?t|are not|isn'?t|is not|wasn'?t|were not|weren'?t|not)\s+(yet\s+)?(available|provided|listed|reported|known|given|on hand)\b/i,
+  /\b(unavailable|unknown|not reported|no stats|without stats|lack of (stats|data|numbers)|limited (data|stats|information))\b/i,
+  /\b(specific|detailed)\s+(stats|statistics|numbers|data)\b/i,
+  /\bdata\b/i,
+  /\breach\b/i,
+  // Made-up team talk (user, 2026-12-22: "well-suited for the Falcons'
+  // offensive scheme") — we pass nothing about schemes or systems.
+  /\b(scheme|system|philosophy|identity|culture)\b/i,
+];
+// Where he "should" have gone — only allowed when the pick came with a
+// valueRead (the rules say so; gpt-4o-mini writes it anyway).
+const VALUE_TALK = [
+  /\b(ahead of|behind|within|inside|outside|in) (that|his|the) (range|projection)\b/i,
+  /\b(expectations?|expected|projected|anticipated)\b/i,
+  /\b(aligns|in line|lines up|consistent) with (his|their|the) (board|grade|rank|ranking|projection|community)/i,
+  /\bright where\b/i,
+  /\b(earlier|later) than\b/i,
+];
+// → the note with every banned sentence cut (null when nothing is left).
+// allowValue: the pick had a valueRead, so where-he-went lines may stay.
+// weaknesses: the community's (communityWeaknesses) — a sentence naming one
+// is cut unless it frames it as something to work on ("raw … but has the
+// tools", "questions about …", "the community flagged …"); praise for a
+// weakness ("his ability to make plays off-script") goes.
+const termOf = (w) => String(w).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+function namesWeakness(sentence, weaknesses) {
+  const s = termOf(sentence);
+  if (/\b(community|but|though|although|while|despite|still|raw|questions?|concerns?|work on|needs?|refin\w*|develop\w*|polish\w*|improv\w*|seasoning|talk about|flagged|knock)\b/.test(s)) return false;
+  return weaknesses.some((w) => { const t = termOf(w); return t && new RegExp(`\\b${t.replace(/ /g, "\\s*")}\\b`).test(s); });
+}
+// A count he doesn't have ("the first quarterback off the board" for the
+// second QB): positionOrder says which one he is.
+const ORDINAL_RE = /\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th))\b(?=[^.]{0,40}\b(off the board|taken|selected|drafted|picked|off the board))/i;
+function wrongCount(sentence, positionOrder) {
+  const m = ORDINAL_RE.exec(sentence);
+  if (!m) return false;
+  if (/\b(pick|overall|round|year|season)\b/i.test(sentence.slice(m.index, m.index + 30))) return false;
+  return !positionOrder || !String(positionOrder).toLowerCase().startsWith(m[1].toLowerCase());
+}
+function cleanNote(text, { allowValue = true, weaknesses = [], positionOrder = null } = {}) {
+  // A sentence ends at . ! ? + space + a capital or quote — not inside
+  // "We-Draft.com", "No. 4" or after "Jr.".
+  const sentences = String(text).trim().split(/(?<!\b(?:No|Jr|Sr|St|vs|Mr|Dr)\.)(?<=[.!?]["”’)]*)\s+(?=[A-Z"“])/);
+  const banned = allowValue ? BANNED : [...BANNED, ...VALUE_TALK];
+  const kept = sentences.map((s) => s.trim()).filter((s) => s && !banned.some((re) => re.test(s)) && !namesWeakness(s, weaknesses) && !wrongCount(s, positionOrder));
+  return kept.length ? kept.join(" ") : null;
+}
+
 const fill = (tpl, vars) => String(tpl || "").replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
 const chunks = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, (i + 1) * n));
 
@@ -54,7 +106,7 @@ async function readiness(db) {
     !rules.pickPrompt && "aiWriteups/_rules.pickPrompt",
     rules.enabled === false && "aiWriteups/_rules.enabled",
   ].filter(Boolean);
-  return { rules, missing, model: modelName() };
+  return { rules, missing, model: rules.model || modelName() };
 }
 
 // action "status": { ready, missing, model, last } for a week.
@@ -75,8 +127,16 @@ async function handle(db, action, { weekId, force = false } = {}, by = null) {
   const lines = pickLines(mock);
   if (!lines.length) throw userError(400, "That mock has no picks.");
   // Everything we know about each pick; the prompt doesn't need our ids.
-  const picks = (await withContext(db, String(week.year), lines, mock.trades || week.trades || [])).map(({ id, slug, ...rest }) => rest);
+  // Last week's published mock of this class, for "last week we had …".
+  const lastWeek = await db.collection("weeklyMocks").where("year", "in", [String(week.year), Number(week.year)]).get()
+    .then((q) => q.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .filter((w) => w.id !== String(weekId) && w.publishedAt && (!week.publishedAt || w.publishedAt.toMillis() < week.publishedAt.toMillis()))
+      .sort((a, b) => b.publishedAt.toMillis() - a.publishedAt.toMillis())[0] || null)
+    .catch(() => null);
+  const lastMock = lastWeek?.mockId ? (await db.collection("mockDrafts").doc(String(lastWeek.mockId)).get()).data() : null;
+  const picks = (await withContext(db, String(week.year), lines, mock.trades || week.trades || [], lastMock ? pickLines(lastMock) : [])).map(({ id, slug, ...rest }) => rest);
   const rules = ready.rules || {};
+  const bySlot = Object.fromEntries(picks.map((p) => [p.slot, p]));
   const perCall = Math.max(4, Math.min(64, Number(rules.perCall) || 32));
   const calls = chunks(picks, perCall).map((group) => ({
     system: fill(rules.system, { year: week.year }),
@@ -100,7 +160,7 @@ async function handle(db, action, { weekId, force = false } = {}, by = null) {
     // Three at a time.
     for (let i = 0; i < calls.length; i += 3) {
       const results = await Promise.all(calls.slice(i, i + 3).map((c) => generate({
-        system: c.system, prompt: c.prompt, json: true, maxTokens: Number(rules.maxTokens) || 4000, temperature: rules.temperature ?? 0.7,
+        system: c.system, prompt: c.prompt, json: true, model: rules.model || null, maxTokens: Number(rules.maxTokens) || 4000, temperature: rules.temperature ?? 0.7,
       })));
       for (const [k, r] of results.entries()) {
         usage.in += r.usage.in;
@@ -111,7 +171,8 @@ async function handle(db, action, { weekId, force = false } = {}, by = null) {
         try { parsed = JSON.parse(r.text); } catch { parsed = {}; }
         const want = new Set(calls[i + k].slots);
         Object.entries(parsed.notes || {}).forEach(([slot, text]) => {
-          if (want.has(slot) && typeof text === "string" && text.trim()) notes[slot] = text.trim().slice(0, 1200);
+          const clean = want.has(slot) && typeof text === "string" ? cleanNote(text, { allowValue: !!bySlot[slot]?.context?.valueRead, weaknesses: bySlot[slot]?.context?.communityWeaknesses || [], positionOrder: bySlot[slot]?.context?.draftSoFar?.positionOrder }) : null;
+          if (clean) notes[slot] = clean.slice(0, 1200);
         });
       }
     }
@@ -127,4 +188,4 @@ async function handle(db, action, { weekId, force = false } = {}, by = null) {
   return { ready: true, status: "done", count: Object.keys(notes).length, of: picks.length, usage, model };
 }
 
-module.exports = { handle, pickLines, readiness };
+module.exports = { handle, pickLines, readiness, cleanNote };

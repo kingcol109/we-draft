@@ -20,7 +20,7 @@
 // cached — it names this week's and last week's weeklyMocks docs), those
 // two docs, and the other classes' summaries for the switch (a player the
 // editor swapped in, with no saved logo, costs his position's class snapshot).
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import AdSlot from "../ads/AdSlot";
 import { homageRetired } from "../ads/adRuntime";
@@ -38,13 +38,13 @@ import { WEEKLY_ROUNDS_BY_YEAR } from "../utils/draftSim/weeklyMock";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { textOn } from "../utils/teamColors";
 import { PickRow, CardPickRow } from "./ViewMock";
-import { useFanPulse, FanPulseBand, FanPickPanel, fanLive } from "../components/WeeklyFanPulse";
+import { useFanPulse, FanPulseStats, FanPickPanel, fanLive, introLead, introPreview } from "../components/WeeklyFanPulse";
 import ShareLinkButton from "../components/ShareLinkButton";
 import PickVotes, { pickVoteKey, loadPickVotes } from "../components/PickVotes";
 import { useFirstPickGraphic } from "../components/FirstPickGraphic";
-import { FLIP_CSS, loadScoutBacks } from "../components/ScoutCard";
+import { FLIP_CSS, loadScoutBacks, teamTheme } from "../components/ScoutCard";
 import {
-  BLUE, CARD_SHADOW, BODY_FONT, MOCK_CARD_CSS, useIsMobile, MockPageShell, ArticleHero, WeeklyByline, MakeYourOwnBanner, TradeCard, tradeChip,
+  BLUE, GOLD, CARD_SHADOW, BODY_FONT, MOCK_CARD_CSS, useIsMobile, MockPageShell, ArticleHero, WeeklyByline, MakeYourOwnBanner, TradeCard, tradeChip,
   Breadcrumbs, breadcrumbLd, SITE_PUBLISHER, TeamMocksRail, WeeklyYearSwitch, PhoneAd,
 } from "../components/MockDraftKit";
 
@@ -119,6 +119,24 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
         Object.entries(d?.hidden || {}).forEach(([id, h]) => { if (h.lg) map[id] = h.lg; });
       });
       setLogos(map);
+    });
+    return () => { live = false; };
+  }, [weeks, team]);
+
+  // Dark-background school logos for the class recap card, by school name —
+  // LogoBlack, else LogoDark, else Logo1 (the Draft Sim's order).
+  const [darkLogos, setDarkLogos] = useState({});
+  useEffect(() => {
+    const names = [...new Set((weeks?.[0]?.picks || []).filter((p) => p.owner === team && p.player?.School).map((p) => p.player.School))];
+    if (!names.length) return undefined;
+    let live = true;
+    const chunks = [];
+    for (let i = 0; i < names.length; i += 30) chunks.push(names.slice(i, i + 30));
+    Promise.all(chunks.map((c) => getDocs(query(collection(db, "schools"), where("School", "in", c))).catch(() => null))).then((snaps) => {
+      if (!live) return;
+      const map = {};
+      snaps.forEach((snap) => snap?.docs.forEach((d) => { const x = d.data(); const lg = x.LogoBlack || x.LogoDark || x.Logo1; if (lg) map[x.School] = lg; }));
+      setDarkLogos(map);
     });
     return () => { live = false; };
   }, [weeks, team]);
@@ -370,12 +388,12 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
     <>
       <Helmet>
         <title>{title}</title>
-        <meta name="description" content={description} />
+        <meta name="description" content={introLead(latest?.teamIntros?.[team], year, description)} />
         <link rel="canonical" href={url} />
         <meta name="robots" content={latest && !fanPreview ? "index, follow, max-image-preview:large" : "noindex, follow"} />
         <meta property="og:type" content="article" />
         <meta property="og:title" content={title} />
-        <meta property="og:description" content={description} />
+        <meta property="og:description" content={introPreview(latest?.teamIntros?.[team], description)} />
         <meta property="og:url" content={url} />
         <meta property="og:site_name" content="We-Draft.com" />
         {ogImage && <meta property="og:image" content={ogImage} />}
@@ -384,11 +402,11 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
         {ogImage && <meta property="og:image:alt" content={`${teamName} ${year} mock draft picks`} />}
         <meta name="twitter:card" content={ogImage ? "summary_large_image" : "summary"} />
         <meta name="twitter:title" content={title} />
-        <meta name="twitter:description" content={description} />
+        <meta name="twitter:description" content={introPreview(latest?.teamIntros?.[team], description)} />
         {ogImage && <meta name="twitter:image" content={ogImage} />}
         {publishedIso && <meta property="article:modified_time" content={publishedIso} />}
         <script type="application/ld+json">{JSON.stringify({
-          "@context": "https://schema.org", "@type": "WebPage", url, name: headline, description,
+          "@context": "https://schema.org", "@type": "WebPage", url, name: headline, description: introLead(latest?.teamIntros?.[team], year, description),
           ...(publishedIso ? { dateModified: publishedIso } : {}), inLanguage: "en-US",
           isPartOf: { "@type": "WebSite", name: "We-Draft", url: "https://we-draft.com" }, publisher: SITE_PUBLISHER,
           // The First Pick graphic when there is one (its permanent URL), else the team's logo.
@@ -404,9 +422,9 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
       <MockPageShell year={year} isMobile={isMobile} adTeam={team} videoPlayerIds={picks.map((p) => p.player?.id).filter(Boolean)} leftRail={<TeamMocksRail current={team} year={year} teams={teams || {}} full={fullMock} />}>
         <Breadcrumbs items={crumbs} />
         <ArticleHero hero={heroTeam} isMobile={isMobile} kicker={fan ? `Weekly Mock Draft · ${year} · Fan-powered` : `Weekly Mock Draft · ${year}`}
-          headline={headline} dek={intro} date={updated ? <time dateTime={publishedIso}>Updated {updated}</time> : ""}
-          byline={latest && <WeeklyByline />} actions={switcher} />
-        {fan && latest && <FanPulseBand pulse={pulse} year={year} isMobile={isMobile} team={team} brand={brand} c1={heroTeam.c1} c2={heroTeam.c2} nick={nick(team)} />}
+          headline={headline} wideDek={!!latest?.teamIntros?.[team]} dek={latest?.teamIntros?.[team] || intro} date={updated ? <time dateTime={publishedIso}>Updated {updated}</time> : ""}
+          byline={latest && <WeeklyByline />} actions={switcher}
+          footer={fan && latest ? <FanPulseStats pulse={pulse} year={year} isMobile={isMobile} team={team} nick={nick(team)} accent={heroTeam.accent || GOLD} ink={heroTeam.ink || "#fff"} /> : null} />
 
         {!latest ? (
           <div style={{ background: "#fff", borderRadius: 14, boxShadow: CARD_SHADOW, padding: 24, textAlign: "center", fontFamily: BODY_FONT, color: "#2a313d" }}>
@@ -463,6 +481,12 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
             ))}
             {/* The network's unit, once, after the last pick (user, 2026-12-15). */}
             {homageRetired() && shownRounds.length > 0 && <AdSlot name="teammock-end" style={{ marginTop: 18 }} />}
+            {/* The class recap (user, 2026-12-22), after the ad: the week's written recap and every pick in a line. */}
+            {latest && picks.length > 0 && (
+              <div style={{ marginTop: 18 }}>
+                <ClassRecap team={team} year={year} nick={nick(team)} date={updated} picks={picks} text={latest.teamRecaps?.[team] || ""} cards={latest.teamRecapCards?.[team] || null} logos={logos} darkLogos={darkLogos} headshots={headshots} brand={brand} isMobile={isMobile} />
+              </div>
+            )}
             {recap && <div style={{ marginTop: 18 }}>{recap}</div>}
             {changes && <div style={{ marginTop: 18 }}><WhatChanged changes={changes} isMobile={isMobile} /></div>}
           </>
@@ -471,6 +495,187 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
         {isMobile && <div style={{ marginTop: 22 }}><TeamMocksRail current={team} year={year} teams={teams || {}} full={fullMock} columns={8} /></div>}
       </MockPageShell>
     </>
+  );
+}
+
+// The class recap (user, 2026-12-22), after the end-of-page ad, in two parts.
+// 1. An Instagram-size (4:5) card — "{Nick} Community Mock", the class year
+//    and the week's date, every pick on a line — made to screenshot and
+//    share, with the written breakdown of the mock beside it (under it on
+//    phones).
+// 2. Separately under it: last week in the team's Draft Sim — the sim
+//    paragraphs, three tiles (weeklyMocks.teamRecapCards[TEAM]: most picked,
+//    biggest riser, late-round favorite; scripts/weeklyMockNotes.cjs
+//    recapFacts), the closing copy and the Draft Sim button.
+// weeklyMocks.teamRecaps[TEAM] is the text: the breakdown, a line "---", then
+// the sim paragraphs, the last one the closing copy. Without a "---", the
+// first paragraph is the breakdown.
+const ARIAL_BLACK = "'Arial Black', Arial, sans-serif";
+function RecapHead({ src, size, ring }) {
+  return (
+    <span style={{ width: size, height: size, flexShrink: 0, borderRadius: "50%", overflow: "hidden", background: "rgba(255,255,255,0.08)", border: `2px solid ${ring}`, display: "inline-flex", alignItems: "flex-end", justifyContent: "center", boxSizing: "border-box" }}>
+      {src ? <img src={src} alt="" aria-hidden="true" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 18%" }} /> : null}
+    </span>
+  );
+}
+// A washed-out accent (a gray or silver second color — the Jets') reads as
+// dull on the dark: white instead.
+const isGrayish = (hex) => {
+  const m = String(hex || "").replace("#", "").match(/^([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return false;
+  const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16));
+  return Math.max(r, g, b) - Math.min(r, g, b) < 40;
+};
+const splitRecap = (text) => {
+  const raw = String(text || "");
+  const paras = (s) => s.split(/\n{2,}/).map((t) => t.trim()).filter(Boolean);
+  const cut = raw.split(/\n\s*---\s*\n/);
+  if (cut.length > 1) {
+    const rest = paras(cut.slice(1).join("\n\n"));
+    return { mock: paras(cut[0]), sim: rest.slice(0, -1), cta: rest[rest.length - 1] || "" };
+  }
+  const all = paras(raw);
+  const rest = all.slice(1);
+  return { mock: all.slice(0, 1), sim: rest.slice(0, -1), cta: rest[rest.length - 1] || "" };
+};
+// The card's width, for sizes that scale with it (a screenshot looks the
+// same on any screen).
+function useWidth() {
+  const ref = useRef(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w];
+}
+// AP month short forms, for the card's date line.
+const AP_MONTH = { January: "Jan.", February: "Feb.", August: "Aug.", September: "Sept.", October: "Oct.", November: "Nov.", December: "Dec." };
+const shortDate = (d) => String(d || "").replace(/^([A-Z][a-z]+)/, (m) => AP_MONTH[m] || m);
+function RecapCard({ year, nick, date, picks, logos, darkLogos, headshots, brand, th }) {
+  const [ref, w] = useWidth();
+  const u = (w || 420) / 100;
+  const logo = brand.LogoDark || brand.Logo1 || "";
+  const n = Math.max(picks.length, 1);
+  // 125 units tall: ~33 header, ~9 footer, the rest the picks.
+  const rowH = Math.min(14, 80 / n);
+  const k = Math.min(rowH / 9, 1.2); // type scale, set for a 9-unit row
+  const nickSize = Math.min(12, 88 / (String(nick).length * 0.82));
+  return (
+    <div ref={ref} style={{ position: "relative", width: "100%", aspectRatio: "4 / 5", overflow: "hidden", borderRadius: 2.5 * u, color: "#fff", fontFamily: BODY_FONT,
+      background: `linear-gradient(160deg, ${th.mid} 0%, ${th.deep} 58%, #05080f 100%)`, boxShadow: "0 14px 34px rgba(0,0,0,0.3)", display: "flex", flexDirection: "column" }}>
+      {logo && <img src={logo} alt="" aria-hidden="true" style={{ position: "absolute", right: -12 * u, top: -4 * u, height: 50 * u, opacity: 0.1, pointerEvents: "none" }} />}
+      <div style={{ position: "relative", padding: `${6 * u}px ${6 * u}px ${3 * u}px`, flexShrink: 0 }}>
+        <div style={{ fontFamily: ARIAL_BLACK, fontSize: nickSize * u, lineHeight: 0.95, textTransform: "uppercase", whiteSpace: "nowrap" }}>{nick}</div>
+        <div style={{ marginTop: 0.8 * u, fontFamily: ARIAL_BLACK, fontSize: 6.4 * u, lineHeight: 1, textTransform: "uppercase", color: th.accent, whiteSpace: "nowrap" }}>Community Mock</div>
+        <div style={{ marginTop: 2 * u, fontSize: 2.9 * u, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(255,255,255,0.75)", whiteSpace: "nowrap" }}>
+          {year} NFL Draft{date ? ` · ${shortDate(date)}` : ""}
+        </div>
+      </div>
+      <ol style={{ position: "relative", listStyle: "none", margin: `0 ${6 * u}px`, padding: 0, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "center", borderTop: `${0.6 * u}px solid ${th.edge}` }}>
+        {picks.map((p) => {
+          const pl = p.player;
+          const lg = darkLogos[pl.School] || pl.logo || logos[pl.id] || "";
+          const name = `${pl.First} ${pl.Last}`;
+          const nameStyle = { display: "block", color: "#fff", textDecoration: "none", fontSize: Math.min(4.3 * k, 0.4 * rowH) * u, fontWeight: 900, lineHeight: 1.1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+          return (
+            <li key={p.overall} style={{ flex: `0 0 ${rowH * u}px`, overflow: "hidden", display: "flex", alignItems: "center", gap: 2.6 * u * k, borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+              <span style={{ width: 12 * u * k, flexShrink: 0, lineHeight: 1 }}>
+                <span style={{ display: "block", fontSize: 2.1 * u * k, fontWeight: 900, letterSpacing: "0.1em", color: "rgba(255,255,255,0.55)" }}>RD {p.round}</span>
+                <span style={{ display: "block", fontFamily: ARIAL_BLACK, fontSize: 5 * u * k, color: th.accent, fontVariantNumeric: "tabular-nums" }}>{p.overall}</span>
+              </span>
+              <RecapHead src={headshots[pl.id] || ""} size={rowH * u * 0.78} ring="rgba(255,255,255,0.3)" />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                {pl.Slug ? <Link to={`/player/${pl.Slug}`} style={nameStyle}>{name}</Link> : <span style={nameStyle}>{name}</span>}
+                <span style={{ marginTop: 0.03 * rowH * u, display: "flex", alignItems: "center", gap: 1.4 * u, fontSize: Math.min(2.6 * k, 0.25 * rowH) * u, lineHeight: 1.15, fontWeight: 800, color: "rgba(255,255,255,0.68)", whiteSpace: "nowrap", overflow: "hidden" }}>
+                  <span style={{ flexShrink: 0, borderRadius: 1 * u, padding: `${0.15 * u}px ${1 * u}px`, fontWeight: 900, letterSpacing: "0.05em",
+                    background: th.accent, color: th.deep }}>{pl.Position}</span>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{pl.School}</span>
+                </span>
+              </span>
+              {lg ? <img src={lg} alt="" aria-hidden="true" loading="lazy" style={{ width: 7 * u * k, height: 7 * u * k, objectFit: "contain", flexShrink: 0 }} /> : null}
+            </li>
+          );
+        })}
+      </ol>
+      <div style={{ position: "relative", flexShrink: 0, padding: `${2.4 * u}px ${6 * u}px ${3.6 * u}px`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 3 * u, whiteSpace: "nowrap" }}>
+        <span style={{ fontSize: 2.4 * u, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(255,255,255,0.6)" }}>Picked by the fans</span>
+        <span style={{ fontFamily: ARIAL_BLACK, fontSize: 3.6 * u, color: th.accent }}>We-Draft.com</span>
+      </div>
+    </div>
+  );
+}
+function ClassRecap({ team, year, nick, date, picks, text, cards, logos, darkLogos, headshots, brand, isMobile }) {
+  const base = teamTheme(brand);
+  // A gray accent, or one lightened from a dark second color (a red goes
+  // pink — the Patriots'), reads wrong: white type and chips instead, with
+  // the team's real second color kept for the rules and edges.
+  const lightened = base.accent !== base.c1 && base.accent !== base.c2;
+  const th = isGrayish(base.accent) || lightened ? { ...base, accent: "#ffffff", edge: lightened ? base.c2 : "#ffffff" } : { ...base, edge: base.accent };
+  const simHref = year === MAIN_WEEKLY_YEAR ? `/draftsim/${team.toLowerCase()}` : `/draftsim/${year}/${team.toLowerCase()}`;
+  const { mock, sim, cta } = splitRecap(text);
+  const mine = picks.filter((p) => p.player);
+  const nameLink = (pl) => (pl.slug
+    ? <Link to={`/player/${pl.slug}`} style={{ color: "#fff", textDecoration: "none" }}>{pl.name}</Link>
+    : <span>{pl.name}</span>);
+  const tiles = cards ? [
+    cards.most && { k: "most", label: "Most picked", c: cards.most, stat: `${cards.most.n} picks · ${cards.most.share}% of ${nick} fans' picks${cards.most.before != null ? (cards.most.before ? ` (up from ${cards.most.before}%)` : " (none the week before)") : ""}` },
+    cards.riser && { k: "riser", label: "Biggest riser", c: cards.riser, stat: `${cards.riser.before}% → ${cards.riser.now}% of picks` },
+    cards.late && { k: "late", label: `${cards.late.label} favorite`, c: cards.late, stat: `${cards.late.n} ${cards.late.label} picks` },
+  ].filter(Boolean) : [];
+  const para = (t, i, first, dark) => <p key={i} style={{ margin: first ? 0 : "12px 0 0", fontSize: isMobile ? 15 : 17, lineHeight: 1.62, color: dark ? "#1f2937" : "rgba(255,255,255,0.92)", fontFamily: "Georgia, 'Times New Roman', serif" }}>{t}</p>;
+  const kicker = (t, color) => <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color }}>{t}</div>;
+  return (
+    <section aria-label={`${nick} ${year} class recap`} style={{ fontFamily: BODY_FONT }}>
+      {/* 1. The card and the breakdown. */}
+      <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", gap: isMobile ? 16 : 26, alignItems: "flex-start" }}>
+        <div style={{ width: isMobile ? "100%" : 440, flexShrink: 0 }}>
+          <RecapCard year={year} nick={nick} date={date} picks={mine} logos={logos} darkLogos={darkLogos || {}} headshots={headshots} brand={brand} th={th} />
+        </div>
+        {mock.length > 0 && (
+          <div style={{ flex: 1, minWidth: 0, paddingTop: isMobile ? 0 : 6 }}>
+            {kicker("Class recap", th.mid)}
+            {/* The search phrase in the heading (SEO, 2026-12-22): "{Nick} {year} mock draft". */}
+            <h2 style={{ margin: "6px 0 12px", fontFamily: ARIAL_BLACK, fontSize: isMobile ? 24 : 30, lineHeight: 1.05, color: "#111827", textTransform: "uppercase" }}>Breaking down the {nick}&apos; {year} mock draft</h2>
+            {mock.map((t, i) => para(t, i, i === 0, true))}
+          </div>
+        )}
+      </div>
+
+      {/* 2. Last week in the team's Draft Sim. */}
+      {(sim.length > 0 || tiles.length > 0) && (
+        <div style={{ marginTop: isMobile ? 18 : 24, borderRadius: 18, overflow: "hidden", color: "#fff", padding: isMobile ? "18px 16px 20px" : "24px 28px 26px",
+          background: `linear-gradient(160deg, ${th.mid} 0%, ${th.deep} 60%, #05080f 100%)`, boxShadow: "0 14px 34px rgba(0,0,0,0.24)", borderBottom: `5px solid ${th.edge}` }}>
+          {kicker("Draft Sim stats", th.accent)}
+          <h3 style={{ margin: "6px 0 0", fontFamily: ARIAL_BLACK, fontSize: isMobile ? 22 : 28, lineHeight: 1.05, textTransform: "uppercase" }}>Last week in the {nick} Draft Sim</h3>
+          {sim.length > 0 && <div style={{ marginTop: 12 }}>{sim.map((t, i) => para(t, i, i === 0))}</div>}
+          {tiles.length > 0 && (
+            <div style={{ marginTop: 16, display: "grid", gap: 8 }}>
+              {tiles.map((t) => (
+                <div key={t.k} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 12, background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.12)" }}>
+                  <RecapHead src={t.c.h} size={isMobile ? 44 : 52} ring={th.edge} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.14em", textTransform: "uppercase", color: th.accent }}>{t.label}</div>
+                    <div style={{ fontSize: isMobile ? 15 : 17, fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameLink(t.c)} <span style={{ fontSize: 12, fontWeight: 800, color: "rgba(255,255,255,0.6)" }}>{t.c.pos} · {t.c.school}</span></div>
+                    {/* Phones: the number under the name (beside it, it ran off the tile). */}
+                    {isMobile && <div style={{ marginTop: 2, fontSize: 12, fontWeight: 900, color: "#fff" }}>{t.stat}</div>}
+                  </div>
+                  {!isMobile && <div style={{ flexShrink: 0, textAlign: "right", fontSize: 13, fontWeight: 900, color: "#fff" }}>{t.stat}</div>}
+                </div>
+              ))}
+            </div>
+          )}
+          {cta && <div style={{ marginTop: 16 }}>{para(cta, "cta", true)}</div>}
+          <Link to={simHref} style={{
+            display: "inline-block", marginTop: 14, width: isMobile ? "100%" : "auto", textAlign: "center", boxSizing: "border-box", borderRadius: 999, padding: "12px 24px",
+            background: th.accent, color: th.deep, fontSize: 13, fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase", textDecoration: "none", boxShadow: "0 4px 14px rgba(0,0,0,0.3)",
+          }}>See the {nick}&apos; Draft Sim stats →</Link>
+        </div>
+      )}
+    </section>
   );
 }
 

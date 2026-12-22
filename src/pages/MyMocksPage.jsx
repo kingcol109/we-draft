@@ -12,12 +12,11 @@ import LoadingSpinner from "../components/LoadingSpinner";
 import { useAuth } from "../context/AuthContext";
 import {
   BLUE, INK, MUTED, CARD_SHADOW, BODY_FONT, MOCK_CARD_CSS,
-  useIsMobile, MockPageShell, MockHero, heroText, chip, button, SectionTitle, PhoneAd,
+  useIsMobile, MockPageShell, MockHero, heroText, chip, button, SectionTitle, PhoneAd, UNLIMITED_UIDS,
 } from "../components/MockDraftKit";
 
 const MAX_MOCKS_PER_CLASS = 10;
-// The site's own account (King Cold Sports) writes as many as it likes.
-const UNLIMITED_UIDS = ["pYSpX6IRyHdAlYpFP5NNbQ19ARI3"];
+// The site's own account (King Cold Sports, UNLIMITED_UIDS) writes as many as it likes.
 const ACTIVE_YEARS = ["2027", "2028"];
 const ARCHIVE_YEARS = ["2026"];
 

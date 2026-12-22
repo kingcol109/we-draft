@@ -15,7 +15,8 @@ const modelName = () => process.env.OPENAI_MODEL || DEFAULT_MODEL;
 
 // { system, prompt, maxTokens, json } → { text, usage: { in, out }, model }.
 // json: ask for one JSON object back (the caller parses text).
-async function generate({ system, prompt, maxTokens = 2000, json = false, temperature = 0.7 }) {
+// model: a caller's own choice (the weekly write-ups' rules), else OPENAI_MODEL / the default.
+async function generate({ system, prompt, maxTokens = 2000, json = false, temperature = 0.7, model = null }) {
   if (!configured()) {
     const e = new Error("AI isn't set up: OPENAI_API_KEY is missing.");
     e.status = 501;
@@ -26,7 +27,7 @@ async function generate({ system, prompt, maxTokens = 2000, json = false, temper
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
     body: JSON.stringify({
-      model: modelName(),
+      model: model || modelName(),
       messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: prompt }],
       max_tokens: maxTokens,
       temperature,

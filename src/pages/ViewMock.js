@@ -39,7 +39,6 @@ import {
   useIsMobile, MockPageShell, MockHero, heroPill, chip, button, PhoneAd,
   ArticleHero, WeeklyByline, MakeYourOwnBanner, Breadcrumbs, breadcrumbLd, SITE_PUBLISHER, TeamMocksRail, WeeklyYearSwitch, TradeCard, tradeChip,
 } from "../components/MockDraftKit";
-import WdOutline from "../assets/Logo2.png";
 import { useFirstPickGraphic } from "../components/FirstPickGraphic";
 import { FlipCard, CardBack, FLIP_CSS, teamTheme, loadScoutBacks } from "../components/ScoutCard";
 import { STATS_SEASON } from "../utils/risers";
@@ -47,7 +46,7 @@ import { fetchEspnSeason } from "../components/PlayerStatsCard";
 import { seasonHeadline } from "../utils/profileHub";
 import AdSlot from "../ads/AdSlot";
 import { homageRetired } from "../ads/adRuntime";
-import { useFanPulse, FanPulseBand, FanPickPanel, fanDek, fanLive } from "../components/WeeklyFanPulse";
+import { useFanPulse, FanPulseStats, FanPickPanel, fanDek, fanLive, introLead, introPreview } from "../components/WeeklyFanPulse";
 
 // Phones: the Homage card goes after this pick of the round.
 const PHONE_AD_AFTER = 5;
@@ -59,9 +58,12 @@ const AD_EVERY = 12;
 const WEEKLY_AD_EVERY = 6;
 // The Weekly Mock's "Don't like the picks?" goes after this pick of the round.
 const BANNER_AFTER = 3;
+// The fixed navbar's height (Navbar.js minHeight 66, every width): the round tabs stick just under it.
+const STICKY_TOP = 66;
 
-// The Weekly Mock's header, in the site's colors with its wordmark faded behind.
-const WEEKLY_HERO = { c1: "#00305c", c2: BLUE, ink: "#fff", accent: GOLD, wordmark: WdOutline };
+// The Weekly Mock's header, in the site's colors (no faded wordmark behind —
+// user, 2026-12-22).
+const WEEKLY_HERO = { c1: "#00305c", c2: BLUE, ink: "#fff", accent: GOLD };
 
 
 // mockId: the mock to show, in place of the URL's; yearPage: the class
@@ -82,6 +84,20 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   // A class page's round is its URL's (the tabs are links); any other mock's is a tab state.
   const [tabRound, setActiveRound] = useState(1);
   const activeRound = yearPage ? yearRound : tabRound;
+  // Changing rounds from further down (the tabs stick under the navbar —
+  // user, 2026-12-22): back up to the round's first pick, just under the
+  // tabs. From above the list nothing moves; the first pick is in view.
+  const tabsRef = useRef(null);
+  const listRef = useRef(null);
+  const shownRound = useRef(activeRound);
+  useEffect(() => {
+    if (shownRound.current === activeRound) return;
+    shownRound.current = activeRound;
+    const list = listRef.current;
+    if (!list) return;
+    const y = list.getBoundingClientRect().top + window.scrollY - (STICKY_TOP + (tabsRef.current?.offsetHeight || 0) + 8);
+    if (window.scrollY > y) window.scrollTo(0, Math.max(0, y));
+  }, [activeRound]);
   const [ownerLabel, setOwnerLabel] = useState("");
   const [brandingDone, setBrandingDone] = useState(false);
   // The current Weekly Mock's id for this mock's class (its summary), to
@@ -217,7 +233,15 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   const totalPicks = picksArray.filter((p) => p.selection).length;
   const isOwner = !!(user && mock.ownerId === user.uid);
   const weekly = mock.source === "weeklyMock" && !!mock.official;
-  const intro = (mock.description || "").trim();
+  // The week's intro (mockDrafts.weeklyIntro — written each week with the
+  // pick notes, scripts/weeklyMockNotes.cjs intros; user, 2026-12-22): the
+  // header's dek, and it replaces the gold lede (2028's draft-order note is
+  // folded into it).
+  // Round 1's page only: rounds 2+ (/mocks/{year}/round-{n}) keep their own
+  // round dek, so seven URLs don't repeat one block (user, 2026-12-22).
+  const weeklyIntroText = weekly ? (mock.weeklyIntro || "").trim() : "";
+  const weeklyIntro = yearPage && activeRound > 1 ? "" : weeklyIntroText;
+  const intro = weeklyIntroText ? "" : (mock.description || "").trim();
   const year = mock.draftClass || "2027";
   // The current week is dated by when it was published, same as its team
   // pages and the sitemap; anything else by its last edit.
@@ -341,11 +365,11 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
     <>
       <Helmet>
         <title>{title}</title>
-        <meta name="description" content={description} />
+        <meta name="description" content={weeklyIntro ? introLead(weeklyIntro, year, description) : description} />
         <link rel="canonical" href={url} />
         <meta property="og:type" content="article" />
         <meta property="og:title" content={title} />
-        <meta property="og:description" content={description} />
+        <meta property="og:description" content={weeklyIntro ? introPreview(weeklyIntro, description) : description} />
         <meta property="og:url" content={url} />
         <meta property="og:site_name" content="We-Draft.com" />
         {ogImage && <meta property="og:image" content={ogImage} />}
@@ -354,12 +378,12 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
         {ogImage && <meta property="og:image:alt" content={`${year} NFL mock draft — the first picks`} />}
         <meta name="twitter:card" content={ogImage ? "summary_large_image" : "summary"} />
         <meta name="twitter:title" content={title} />
-        <meta name="twitter:description" content={description} />
+        <meta name="twitter:description" content={weeklyIntro ? introPreview(weeklyIntro, description) : description} />
         {ogImage && <meta name="twitter:image" content={ogImage} />}
         {!indexable && <meta name="robots" content="noindex, follow" />}
         {modifiedIso && <meta property="article:modified_time" content={modifiedIso} />}
         {weekly && <script type="application/ld+json">{JSON.stringify({
-          "@context": "https://schema.org", "@type": "WebPage", url, name: roundPage ? `${year} NFL Mock Draft: Round ${roundPage}` : headline, description,
+          "@context": "https://schema.org", "@type": "WebPage", url, name: roundPage ? `${year} NFL Mock Draft: Round ${roundPage}` : headline, description: weeklyIntro ? introLead(weeklyIntro, year, description) : description,
           ...(modifiedIso ? { dateModified: modifiedIso } : {}), inLanguage: "en-US",
           isPartOf: { "@type": "WebSite", name: "We-Draft", url: "https://we-draft.com" }, publisher: SITE_PUBLISHER,
         })}</script>}
@@ -378,8 +402,8 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
               </div>
             )}
             <ArticleHero hero={WEEKLY_HERO} isMobile={isMobile} kicker={fan ? `${mockLabel} · ${year} · Fan-powered` : `${mockLabel} · ${year}`}
-              headline={headline} dek={fan && teamPages ? fanDek(year, rounds) : description} date={updated ? `Updated ${updated}` : ""} byline={<WeeklyByline />} actions={heroActions} />
-            {fan && <FanPulseBand pulse={pulse} year={year} isMobile={isMobile} />}
+              headline={headline} wideDek={!!weeklyIntro} dek={weeklyIntro || (fan && teamPages ? fanDek(year, rounds) : description)} date={updated ? `Updated ${updated}` : ""} byline={<WeeklyByline />} actions={heroActions}
+              footer={fan ? <FanPulseStats pulse={pulse} year={year} isMobile={isMobile} accent={WEEKLY_HERO.accent || GOLD} ink={WEEKLY_HERO.ink} /> : null} />
           </>
         ) : (
           <MockHero
@@ -417,7 +441,11 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
         {/* Phone, the weekly mock: jump to a team's own mock (user, 2026-11-19) — right above the rounds. */}
         {weekly && isMobile && <TeamMockSelect year={teamPages ? year : MAIN_WEEKLY_YEAR} />}
         {availableRounds.length > 1 && (
-          <div role="tablist" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 18 }}>
+          <div ref={tabsRef} role="tablist" style={{
+            display: "flex", flexWrap: "wrap", gap: 6, position: "sticky", top: STICKY_TOP, zIndex: 40,
+            margin: isMobile ? "0 -10px 12px" : "0 -8px 12px", padding: isMobile ? "8px 10px" : "8px",
+            background: "rgba(244,246,249,0.94)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
+          }}>
             {availableRounds.map((r) => (yearPage ? (
               // A class page's tabs are links (each round its own URL, so
               // crawlers reach them); replace keeps Back and the scroll as
@@ -434,7 +462,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
           </div>
         )}
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div ref={listRef} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {roundPicks.map((pick, i) => (
             <Fragment key={pick.pickNumber}>
               {tradeCards(pick)}

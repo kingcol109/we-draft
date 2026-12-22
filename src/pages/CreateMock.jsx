@@ -32,7 +32,7 @@ import { fetchNflBranding } from "../utils/draftProfileData";
 import { picksFromOrder, followsOrder, withEffectiveOrder, orderFromLegacyPicks, ORDER_YEAR } from "../utils/draftOrder";
 import { textOn } from "../utils/teamColors";
 import {
-  BLUE, GOLD, INK, MUTED, CARD_SHADOW, BODY_FONT, FONT, INTRO_MAX, NOTE_MAX,
+  BLUE, GOLD, INK, MUTED, CARD_SHADOW, BODY_FONT, FONT, INTRO_MAX, noteMaxFor,
   useIsMobile, MockPageShell, MockHero, heroText, chip, button,
 } from "../components/MockDraftKit";
 
@@ -126,6 +126,7 @@ export default function CreateMock() {
   const navigate = useNavigate();
   const { user, authReady, login } = useAuth();
   const userId = user?.uid || null;
+  const noteMax = noteMaxFor(userId); // Infinity for King Cold
   const isMobile = useIsMobile();
   const filterRef = useRef(null);
 
@@ -783,11 +784,11 @@ export default function CreateMock() {
 
                   {(pick.note || (player && openNotes[pick.pickNumber])) && (
                     <div style={{ padding: "6px 0 0 48px" }}>
-                      <textarea value={pick.note || ""} onChange={(e) => handleNoteChange(pick.pickNumber, e.target.value.slice(0, NOTE_MAX))} autoFocus={!pick.note}
+                      <textarea value={pick.note || ""} onChange={(e) => handleNoteChange(pick.pickNumber, e.target.value.slice(0, noteMax))} autoFocus={!pick.note}
                         onBlur={() => { if (!pick.note?.trim()) setOpenNotes((o) => ({ ...o, [pick.pickNumber]: false })); }}
                         rows={pick.note ? 3 : 2} placeholder="Why this pick? (optional)" aria-label={`Note for pick ${pick.pickNumber}`}
                         style={{ ...field, border: "1px solid #e1e7ef", borderRadius: 8, padding: "6px 10px", fontSize: 13, lineHeight: 1.5, fontFamily: "Georgia, 'Times New Roman', serif", resize: "vertical", background: "#fbfcfe" }} />
-                      {pick.note && <div style={{ textAlign: "right", fontSize: 10, color: "#98a2b3", fontFamily: BODY_FONT }}>{pick.note.length}/{NOTE_MAX}</div>}
+                      {pick.note && noteMax !== Infinity && <div style={{ textAlign: "right", fontSize: 10, color: "#98a2b3", fontFamily: BODY_FONT }}>{pick.note.length}/{noteMax}</div>}
                     </div>
                   )}
                   {isOwner && (player || !isNext) && (
