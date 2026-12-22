@@ -90,7 +90,7 @@ export default function PlayerHeaderShell() {
   return isMobile ? (
     <div className="mx-auto" style={{ padding: "10px 10px 160px" }}>{body}</div>
   ) : (
-    <div className="mx-auto" style={{ maxWidth: "1600px", margin: "-24px auto 0", padding: "0 60px 160px", display: "grid", gridTemplateColumns: "260px minmax(0, 800px) 260px", gap: "18px", alignItems: "start", justifyContent: "center" }}>
+    <div className="mx-auto" style={{ maxWidth: "1320px", margin: "6px auto 0", padding: "0 24px 160px", display: "grid", gridTemplateColumns: "220px minmax(0, 800px) 220px", gap: "16px", alignItems: "start", justifyContent: "center" }}>
       <div />
       {body}
       <div />

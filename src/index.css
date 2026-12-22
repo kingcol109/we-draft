@@ -2,11 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  body {
-    @apply pt-20; /* add padding-top so content isn't hidden behind fixed navbar */
-  }
-}
+/* Desktop: the content starts just under the 66px navbar (user, 2026-12-22:
+   "weird gaps between navbar and content" — it was 80px of body padding +
+   25px of .wd-main, ~40px of nothing, and the sticky footer ad takes the
+   bottom of the screen). --wd-nav-offset is where the navbar ends — 0px
+   while it's tucked away on scroll (Navbar.js) — for things that stick
+   under it. */
+:root { --wd-nav-offset: 66px; }
+body { padding-top: 66px; }
 /* Phones (user, 2026-11-20 — 75% of traffic): the content starts just
    under the 66px navbar instead of ~40px further down. .wd-main is
    App.js's MainLayout wrapper. */
@@ -15,7 +18,7 @@
    everything of ours pinned to the bottom of the screen sits above it. */
 :root { --wd-anchor: 0px; }
 body { padding-bottom: var(--wd-anchor); }
-.wd-main { padding-top: 25px; }
+.wd-main { padding-top: 10px; }
 @media (max-width: 767px) {
   body { padding-top: 66px; }
   .wd-main { padding-top: 8px; }

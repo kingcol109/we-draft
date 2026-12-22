@@ -67,6 +67,12 @@ export default function LegalPageLayout({ title, description, lastUpdated, intro
           </ol>
         </nav>
 
+        <style>{`.wd-legal-html h3 { font-size: 15px; font-weight: 900; color: #111; margin: 20px 0 6px; }
+.wd-legal-html br { display: none; }
+.wd-legal-html p, .wd-legal-html li { font-size: 14.5px; line-height: 1.7; color: #333; }
+.wd-legal-html p { margin: 0 0 14px; }
+.wd-legal-html ul { margin: 0 0 14px; padding-left: 22px; display: grid; gap: 6px; list-style: disc; }
+.wd-legal-html a { color: ${BLUE}; font-weight: 700; text-decoration: underline; }`}</style>
         {sections.map((s) => (
           <section key={s.id} id={s.id} style={{ marginBottom: "34px", scrollMarginTop: "90px" }}>
             <h2 style={{ fontFamily: "'Arial Black', Arial, sans-serif", fontSize: "18px", fontWeight: 900, color: BLUE, textTransform: "uppercase", letterSpacing: "0.02em", borderBottom: `2px solid ${BLUE}`, paddingBottom: "8px", marginBottom: "14px" }}>
@@ -79,6 +85,10 @@ export default function LegalPageLayout({ title, description, lastUpdated, intro
                     <li key={j} style={{ fontSize: "14.5px", lineHeight: 1.7, color: "#333" }}>{item}</li>
                   ))}
                 </ul>
+              ) : block.type === "html" ? (
+                // Required third-party language that must stay word-for-word
+                // (Mediavine's privacy block) — our own constant, never user input.
+                <div key={i} className="wd-legal-html" dangerouslySetInnerHTML={{ __html: block.html }} />
               ) : block.type === "h" ? (
                 <h3 key={i} style={{ fontSize: "15px", fontWeight: 900, color: "#111", margin: "20px 0 6px" }}>{block.text}</h3>
               ) : (

@@ -7,10 +7,10 @@
 // videos side columns when the window has room, and the NFL margin ads in
 // the gutters outside both; phones get MobileAdCard in the content instead.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import MarginAds, { useAdSelection, teamNameFromAbbr } from "./MarginAds";
 import { MobileAdCard, MOBILE_AD_HEIGHT } from "./AdBanner";
-import { TopProspectsRail, RecentVideosRail } from "./DraftSideRails";
+import { RecentVideosRail } from "./DraftSideRails";
 import DraftNowButton from "./DraftNowButton";
 import { SIM_YEAR, SIM_YEARS } from "../utils/draftSim/years";
 import { viewportCssWidth } from "../utils/pageZoom";
@@ -51,14 +51,27 @@ export function useIsMobile() {
   return isMobile;
 }
 
-// The page frame. width: the content column; year: the class for the top
-// prospects rail. rails={false} drops the side columns (the editor needs the
-// room) but keeps the margin ads. leftRail: a column of the page's own in
-// place of the top prospects (the weekly mock's team pages: every team).
-// videoPlayerIds: the players the right rail's videos lead with (RecentVideosRail).
-// adTeam: the NFL team whose ad the margin ads show first (a team's mock page).
-export function MockPageShell({ width = 1000, year = "2027", rails: allowRails = true, leftRail = null, videoPlayerIds = null, adTeam = "", isMobile, children }) {
-  const fits = () => typeof window !== "undefined" && viewportCssWidth() >= width + 2 * SIDE + 32;
+// The page frame. width: the content column; year: the class for the Draft
+// Sim card. rails={false} drops the side column (the editor needs the room)
+// but keeps the margin ads. videoPlayerIds: the players the videos lead with
+// (RecentVideosRail). adTeam: the NFL team whose ad the margin ads show first.
+//
+// ONE side column, on the left (user, 2026-12-22 — Mediavine's dual edge
+// rails): the Draft Sim card, then the videos. It used to be two (a page
+// rail on the left — the teams, or the top prospects — and the sim + videos
+// on the right), which left laptops ~60px of margin either side and no room
+// for the network's rails; with one, the whole frame is centered and the
+// open space on each side roughly triples. The weekly mocks' 32-team grid
+// moved into a Teams menu by the round buttons (TeamMocksMenu). leftRail is
+// no longer drawn (kept so callers don't break).
+//
+// adContent: puts wd-content on the frame (Ben, Mediavine, 2026-12-22 — dual
+// edge ads build in the space either side of the wd-content container, so it
+// goes on the whole frame, side column included, and they never cover it).
+// On the weekly mocks (/mocks/2027, ViewMock) and team mocks (/mocks/nyj,
+// WeeklyTeamMock) only — the user, 2026-12-22.
+export function MockPageShell({ width = 1000, year = "2027", rails: allowRails = true, leftRail: _leftRail = null, videoPlayerIds = null, adTeam = "", adContent = false, isMobile, children }) {
+  const fits = () => typeof window !== "undefined" && viewportCssWidth() >= width + SIDE + 32;
   const [showRails, setShowRails] = useState(fits);
   const contentRef = useRef(null);
   useEffect(() => {
@@ -76,18 +89,13 @@ export function MockPageShell({ width = 1000, year = "2027", rails: allowRails =
   return (
     <>
       <MarginAds contentRef={contentRef} isMobile={isMobile} horizontalPadding={rails ? 0 : 24} preferTeam={adTeam} watch={[rails]} />
-      <div ref={contentRef} style={{ position: "relative", maxWidth: rails ? width + 2 * SIDE : width, margin: "0 auto", padding: rails ? `0 ${SIDE}px` : 0, boxSizing: "border-box" }}>
+      <div ref={contentRef} className={adContent ? "wd-content" : undefined} style={{ position: "relative", maxWidth: rails ? width + SIDE : width, margin: "0 auto", padding: rails ? `0 0 0 ${SIDE}px` : 0, boxSizing: "border-box" }}>
         {rails && (
-          <>
-            <div style={{ position: "absolute", top: 24, bottom: 60, left: 0, width: RAIL_WIDTH }}>
-              <div style={{ position: "sticky", top: 16 }}>{leftRail || <TopProspectsRail year={year} />}</div>
-            </div>
-            <div style={{ position: "absolute", top: 24, bottom: 60, right: 0, width: RAIL_WIDTH }}>
-              <div style={{ position: "sticky", top: 16 }}><SimStatsRail year={year} /><RecentVideosRail playerIds={videoPlayerIds} /></div>
-            </div>
-          </>
+          <div style={{ position: "absolute", top: 24, bottom: 60, left: 0, width: RAIL_WIDTH }}>
+            <div style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease" }}><SimStatsRail year={year} /><RecentVideosRail playerIds={videoPlayerIds} /></div>
+          </div>
         )}
-        <div style={{ maxWidth: width, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: FONT }}>
+        <div style={{ maxWidth: width, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "16px 24px 60px", fontFamily: FONT }}>
           {children}
         </div>
       </div>
@@ -321,6 +329,43 @@ export function TeamMocksRail({ current = "", year, teams, full = null, columns 
           display: "block", marginTop: 10, padding: "9px 10px", borderRadius: 8, background: BLUE, color: "#fff", textDecoration: "none",
           fontSize: 11, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", textAlign: "center",
         }}>{full.label} →</Link>
+      )}
+    </div>
+  );
+}
+
+// Desktop, the weekly mocks: every team's mock behind a "Teams" button by
+// the round buttons (user, 2026-12-22 — the 32-team grid was a whole side
+// column). Opens the same grid (TeamMocksRail) under the button; closes on a
+// pick, a click outside or Escape.
+export function TeamMocksMenu({ current = "", year, teams, full = null, style }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  const { pathname } = useLocation();
+  useEffect(() => { setOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const cur = current && teams?.[current];
+  return (
+    <div ref={box} style={{ position: "relative", ...style }}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="true" style={{
+        display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 12px", borderRadius: 8, cursor: "pointer",
+        border: `2px solid ${BLUE}`, background: open ? BLUE : "#fff", color: open ? "#fff" : BLUE,
+        fontFamily: BODY_FONT, fontSize: 13, fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase", whiteSpace: "nowrap",
+      }}>
+        {cur?.Logo1 && <img src={cur.Logo1} alt="" style={{ width: 18, height: 18, objectFit: "contain" }} />}
+        {current || "Teams"} <span aria-hidden="true" style={{ fontSize: 11 }}>{open ? "▴" : "▾"}</span>
+      </button>
+      {open && (
+        <div style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 60, width: 460, boxShadow: "0 14px 36px rgba(0,30,70,0.22)", borderRadius: 14 }}>
+          <TeamMocksRail current={current} year={year} teams={teams} full={full} columns={8} />
+        </div>
       )}
     </div>
   );

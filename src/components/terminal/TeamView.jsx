@@ -508,7 +508,7 @@ export default function TeamView({ initialSchool = "", myEvals = {}, keyForRoste
 
   return (
     <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-      <div style={{ position: "sticky", top: 68, zIndex: 10, background: T.bg, padding: "12px 0" }}>
+      <div style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 2px)", zIndex: 10, background: T.bg, padding: "12px 0" }}>
         {teams ? <Picker teams={teams} current={team} onPick={setSchool} wide={wide} /> : <div className="st-live" style={{ color: T.dim, fontSize: 13.5, padding: 10 }}>{err || "Loading teams…"}</div>}
       </div>
 

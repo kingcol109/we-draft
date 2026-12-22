@@ -37,7 +37,7 @@ import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../utils/coachHistory";
 import {
   BLUE, GOLD, INK, MUTED, CARD_SHADOW, BODY_FONT, MOCK_CARD_CSS,
   useIsMobile, MockPageShell, MockHero, heroPill, chip, button, PhoneAd,
-  ArticleHero, WeeklyByline, MakeYourOwnBanner, Breadcrumbs, breadcrumbLd, SITE_PUBLISHER, TeamMocksRail, WeeklyYearSwitch, TradeCard, tradeChip,
+  ArticleHero, WeeklyByline, MakeYourOwnBanner, Breadcrumbs, breadcrumbLd, SITE_PUBLISHER, TeamMocksRail, TeamMocksMenu, WeeklyYearSwitch, TradeCard, tradeChip,
 } from "../components/MockDraftKit";
 import { useFirstPickGraphic } from "../components/FirstPickGraphic";
 import { FlipCard, CardBack, FLIP_CSS, teamTheme, loadScoutBacks } from "../components/ScoutCard";
@@ -59,7 +59,13 @@ const WEEKLY_AD_EVERY = 6;
 // The Weekly Mock's "Don't like the picks?" goes after this pick of the round.
 const BANNER_AFTER = 3;
 // The fixed navbar's height (Navbar.js minHeight 66, every width): the round tabs stick just under it.
-const STICKY_TOP = 66;
+// Under the navbar — or the top edge while it's tucked away (Navbar.js --wd-nav-offset).
+const STICKY_TOP = "var(--wd-nav-offset, 66px)";
+const stickyTopPx = () => {
+  if (typeof document === "undefined") return 66;
+  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--wd-nav-offset"));
+  return Number.isFinite(v) ? v : 66;
+};
 
 // The Weekly Mock's header, in the site's colors (no faded wordmark behind —
 // user, 2026-12-22).
@@ -95,7 +101,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
     shownRound.current = activeRound;
     const list = listRef.current;
     if (!list) return;
-    const y = list.getBoundingClientRect().top + window.scrollY - (STICKY_TOP + (tabsRef.current?.offsetHeight || 0) + 8);
+    const y = list.getBoundingClientRect().top + window.scrollY - (stickyTopPx() + (tabsRef.current?.offsetHeight || 0) + 8);
     if (window.scrollY > y) window.scrollTo(0, Math.max(0, y));
   }, [activeRound]);
   const [ownerLabel, setOwnerLabel] = useState("");
@@ -361,6 +367,8 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
     </>
   );
 
+  // Desktop, the weekly mock: the Teams menu in the round bar.
+  const teamsMenu = weekly && !isMobile;
   return (
     <>
       <Helmet>
@@ -392,7 +400,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
       <style>{MOCK_CARD_CSS}</style>
       <style>{FLIP_CSS}</style>
 
-      <MockPageShell year={mock.draftClass || "2027"} isMobile={isMobile} leftRail={weekly ? <TeamMocksRail year={teamPages ? year : MAIN_WEEKLY_YEAR} teams={teams} /> : null}>
+      <MockPageShell year={mock.draftClass || "2027"} adContent isMobile={isMobile}>
         {weekly ? (
           <>
             <Breadcrumbs items={crumbs} />
@@ -440,13 +448,16 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
 
         {/* Phone, the weekly mock: jump to a team's own mock (user, 2026-11-19) — right above the rounds. */}
         {weekly && isMobile && <TeamMockSelect year={teamPages ? year : MAIN_WEEKLY_YEAR} />}
-        {availableRounds.length > 1 && (
-          <div ref={tabsRef} role="tablist" style={{
-            display: "flex", flexWrap: "wrap", gap: 6, position: "sticky", top: STICKY_TOP, zIndex: 40,
+        {(availableRounds.length > 1 || teamsMenu) && (
+          <div ref={tabsRef} style={{
+            display: "flex", alignItems: "center", gap: 6, position: "sticky", top: STICKY_TOP, zIndex: 40, transition: "top .25s ease",
             margin: isMobile ? "0 -10px 12px" : "0 -8px 12px", padding: isMobile ? "8px 10px" : "8px",
             background: "rgba(244,246,249,0.94)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
           }}>
-            {availableRounds.map((r) => (yearPage ? (
+            {/* Desktop: every team's mock, left of the rounds (user, 2026-12-22 — was the left column). */}
+            {teamsMenu && <TeamMocksMenu year={teamPages ? year : MAIN_WEEKLY_YEAR} teams={teams} style={{ marginRight: 6 }} />}
+            <div role="tablist" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {availableRounds.length > 1 && availableRounds.map((r) => (yearPage ? (
               // A class page's tabs are links (each round its own URL, so
               // crawlers reach them); replace keeps Back and the scroll as
               // the old buttons left them.
@@ -459,6 +470,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
                 {isMobile ? `R${r}` : `Round ${r}`}
               </button>
             )))}
+            </div>
           </div>
         )}
 

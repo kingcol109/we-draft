@@ -174,7 +174,7 @@ html:has(.wdl) { scrollbar-color: #2e3d5c #0a0f1a; }
 .wdl-slot-swap { animation: wdl-swap 0.45s ease-out; }
 @keyframes wdl-swap { 0% { opacity: 0; transform: scale(0.985); } 100% { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .wdl-slot-swap { animation: none; } }
-@media (min-width: 1150px) { .wdl-rail { position: sticky; top: 84px; max-height: calc(100vh / var(--pz, 1) - 100px); overflow-y: auto; padding-right: 4px; } }
+@media (min-width: 1150px) { .wdl-rail { position: sticky; top: calc(var(--wd-nav-offset, 66px) + 18px); transition: top .25s ease; max-height: calc(100vh / var(--pz, 1) - 100px); overflow-y: auto; padding-right: 4px; } }
 .wdl-railhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 12px; }
 .wdl-railsub { margin-left: 8px; color: #4f6080; letter-spacing: 0.04em; text-transform: none; font-weight: 800; }
 .wdl-iconbtn.on { border-color: ${GOLD}; color: ${GOLD}; }
@@ -392,7 +392,7 @@ html:has(.wdl) { scrollbar-color: #2e3d5c #0a0f1a; }
 }
 @media (min-width: 1150px) {
   .wdl-wp-grid { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); align-items: start; }
-  .wdl-wp-side { position: sticky; top: 84px; max-height: calc(100vh / var(--pz, 1) - 100px); overflow-y: auto; }
+  .wdl-wp-side { position: sticky; top: calc(var(--wd-nav-offset, 66px) + 18px); transition: top .25s ease; max-height: calc(100vh / var(--pz, 1) - 100px); overflow-y: auto; }
 }
 .wdl-wp-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #1d2840; }
 .wdl-wp-tab { display: inline-flex; align-items: center; gap: 6px; background: #111a2b; color: #9fb0c8; border: 1px solid #26324a; border-radius: 999px; padding: 6px 14px; font-weight: 800; font-size: 13px; text-decoration: none; white-space: nowrap; }

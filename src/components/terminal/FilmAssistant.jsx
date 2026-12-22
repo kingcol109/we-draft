@@ -647,7 +647,7 @@ export default function FilmAssistant({ uid, myEvals, rowFor, keyForRosterRow, o
             {scoreBar}
             {view === "rosters" ? teamsBlock : reviewBlock}
           </div>
-          <div className="st-scroll" style={{ position: "sticky", top: 82, maxHeight: "calc(100vh - 100px)", display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="st-scroll" style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 16px)", maxHeight: "calc(100vh - 100px)", display: "flex", flexDirection: "column", gap: 10 }}>
             {tabsRow}
             {voiceBar}
             {replyCard}

@@ -225,12 +225,12 @@ export default function TalkPage() {
           </>
         ) : (
           <div style={{ display: "grid", gridTemplateColumns: "220px minmax(0, 1fr) 290px", gap: 20, marginTop: 20, alignItems: "start" }}>
-            <nav aria-label="Boards" className="wd-talk-nav" style={{ ...card, position: "sticky", top: 80, padding: 8 }}>
+            <nav aria-label="Boards" className="wd-talk-nav" style={{ ...card, position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", padding: 8 }}>
               <div style={{ fontSize: 10.5, fontWeight: 900, color: "#94a3b8", letterSpacing: "0.16em", padding: "6px 10px 6px" }}>BOARDS</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>{MAIN_BOARDS.map(boardLink)}</div>
             </nav>
             <main style={{ minWidth: 0 }}>{feed}</main>
-            <aside style={{ display: "flex", flexDirection: "column", gap: 14, position: "sticky", top: 80 }}>
+            <aside style={{ display: "flex", flexDirection: "column", gap: 14, position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)" }}>
               {aboutCard}
               {teamsCard}
               {rulesCard}

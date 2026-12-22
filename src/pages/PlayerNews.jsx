@@ -655,7 +655,7 @@ function HubTabs({ tabs, active, onChange, isMobile, color }) {
   };
   if (isMobile) {
     return (
-      <div style={{ position: "sticky", top: 66, zIndex: 20, padding: "10px 10px", background: "rgba(244,246,249,0.94)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" }}>
+      <div style={{ position: "sticky", top: "var(--wd-nav-offset, 66px)", zIndex: 20, padding: "10px 10px", background: "rgba(244,246,249,0.94)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" }}>
         <div role="tablist" aria-label="Sections" onKeyDown={onKey} style={{ display: "flex", background: "#e6ebf1", borderRadius: 999, padding: 4, gap: 2 }}>
           {tabs.map(([key, , short]) => {
             const on = key === active;
@@ -674,7 +674,7 @@ function HubTabs({ tabs, active, onChange, isMobile, color }) {
     );
   }
   return (
-    <div style={{ position: "sticky", top: 80, zIndex: 20, background: "rgba(255,255,255,0.96)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", paddingTop: 12 }}>
+    <div style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", zIndex: 20, background: "rgba(255,255,255,0.96)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", paddingTop: 12 }}>
       <div role="tablist" aria-label="Sections" onKeyDown={onKey} style={{ display: "flex", alignItems: "flex-end", gap: 30 }}>
         {tabs.map(([key, label]) => {
           const on = key === active;

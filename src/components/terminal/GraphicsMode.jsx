@@ -97,7 +97,7 @@ function Options({ changed, onReset, children }) {
 }
 function Preview({ src, busy, failed, alt, children, note, isMobile }) {
   return (
-    <section className="st-card" style={{ position: isMobile ? "static" : "sticky", top: 80 }}>
+    <section className="st-card" style={{ position: isMobile ? "static" : "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)" }}>
       <div style={{ opacity: busy && src ? 0.55 : 1, transition: "opacity .15s" }}>
         <ShareImagePreview src={src} alt={alt} failed={failed} failedText="Couldn't draw the graphic. Try again." />
       </div>
@@ -605,7 +605,7 @@ function CreatorSettings({ isMobile }) {
       </div>
 
       {/* Their card, live. */}
-      <section className="st-card" style={{ position: isMobile ? "static" : "sticky", top: 80 }}>
+      <section className="st-card" style={{ position: isMobile ? "static" : "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)" }}>
         <div className="st-label" style={{ marginBottom: 10 }}>Your card</div>
         <div style={{ background: "#eef2f7", borderRadius: 12, padding: 16, display: "flex", justifyContent: "center" }}>
           <div style={{ ...VERIFIED_CARD_STYLE, maxWidth: "100%" }}>

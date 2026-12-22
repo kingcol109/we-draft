@@ -263,9 +263,9 @@ function Stage({ children, isMobile, left, right }) {
   if (wide) {
     return (
       <div style={{ maxWidth: "1720px", margin: "0 auto", padding: "20px 24px 60px", display: "grid", gridTemplateColumns: "260px minmax(0, 1fr) 260px", gap: "20px", alignItems: "start" }}>
-        <div style={{ position: "sticky", top: "84px" }}>{left}</div>
+        <div style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 18px)", transition: "top .25s ease" }}>{left}</div>
         {stage}
-        <div style={{ position: "sticky", top: "84px" }}>{right}</div>
+        <div style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 18px)", transition: "top .25s ease" }}>{right}</div>
       </div>
     );
   }

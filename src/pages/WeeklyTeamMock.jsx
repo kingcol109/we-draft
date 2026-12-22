@@ -45,7 +45,7 @@ import { useFirstPickGraphic } from "../components/FirstPickGraphic";
 import { FLIP_CSS, loadScoutBacks, teamTheme } from "../components/ScoutCard";
 import {
   BLUE, GOLD, CARD_SHADOW, BODY_FONT, MOCK_CARD_CSS, useIsMobile, MockPageShell, ArticleHero, WeeklyByline, MakeYourOwnBanner, TradeCard, tradeChip,
-  Breadcrumbs, breadcrumbLd, SITE_PUBLISHER, TeamMocksRail, WeeklyYearSwitch, PhoneAd,
+  Breadcrumbs, breadcrumbLd, SITE_PUBLISHER, TeamMocksRail, TeamMocksMenu, WeeklyYearSwitch, PhoneAd,
 } from "../components/MockDraftKit";
 
 const playerText = (p) => (p ? `${p.First} ${p.Last}, ${[p.Position, p.School].filter(Boolean).join(", ")}` : "no selection");
@@ -419,12 +419,14 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
       <style>{MOCK_CARD_CSS}</style>
       <style>{FLIP_CSS}</style>
 
-      <MockPageShell year={year} isMobile={isMobile} adTeam={team} videoPlayerIds={picks.map((p) => p.player?.id).filter(Boolean)} leftRail={<TeamMocksRail current={team} year={year} teams={teams || {}} full={fullMock} />}>
+      <MockPageShell year={year} adContent isMobile={isMobile} adTeam={team} videoPlayerIds={picks.map((p) => p.player?.id).filter(Boolean)}>
         <Breadcrumbs items={crumbs} />
         <ArticleHero hero={heroTeam} isMobile={isMobile} kicker={fan ? `Weekly Mock Draft · ${year} · Fan-powered` : `Weekly Mock Draft · ${year}`}
           headline={headline} wideDek={!!latest?.teamIntros?.[team]} dek={latest?.teamIntros?.[team] || intro} date={updated ? <time dateTime={publishedIso}>Updated {updated}</time> : ""}
           byline={latest && <WeeklyByline />} actions={switcher}
           footer={fan && latest ? <FanPulseStats pulse={pulse} year={year} isMobile={isMobile} team={team} nick={nick(team)} accent={heroTeam.accent || GOLD} ink={heroTeam.ink || "#fff"} /> : null} />
+        {/* Desktop: every team's mock behind a Teams menu (user, 2026-12-22 — was the left column). */}
+        {!isMobile && <TeamMocksMenu current={team} year={year} teams={teams || {}} full={fullMock} style={{ margin: "4px 0 2px" }} />}
 
         {!latest ? (
           <div style={{ background: "#fff", borderRadius: 14, boxShadow: CARD_SHADOW, padding: 24, textAlign: "center", fontFamily: BODY_FONT, color: "#2a313d" }}>

@@ -54,7 +54,6 @@ import PlayerEspnStats from "../components/PlayerEspnStats";
 // "Playing now" + Follow Live while the player's team is on the field.
 import PlayerLiveCard, { LivePill, usePlayerLiveGame } from "../components/PlayerLiveCard";
 import SimAdCard from "../components/draftSim/SimAdCard";
-import RisersTop5 from "../components/RisersTop5";
 import { Helmet } from "react-helmet-async";
 import ShareTextButton from "../components/ShareTextButton";
 import PlayerEvalGraphic from "../components/PlayerEvalGraphic";
@@ -3752,11 +3751,15 @@ useEffect(() => {
     projection: mockPick ? `Projected No. ${mockPick.overall} to the ${mockPick.teamName} in our weekly mock.` : "",
   });
   // Quick facts (components/player/PlayerQuickFacts.jsx), shown on every layout.
-  const quickFacts = (
-    <PlayerQuickFacts player={player} height={formatHeightForDisplay(player.Height)} isMobile={isMobile} color={SITE_BLUE}
+  const quickFactsFor = (narrow) => (
+    <PlayerQuickFacts narrow={narrow} player={player} height={formatHeightForDisplay(player.Height)} isMobile={isMobile} color={SITE_BLUE}
       grade={community.avgGrade != null ? gradeLabels[Math.round(community.avgGrade)] : ""} mock={mockPick}
       drafted={draftedBy && draftInfo ? `Round ${draftInfo.round} · Pick ${draftInfo.pick}, ${teamNameFromAbbr(draftedBy)}` : ""} />
   );
+  const quickFacts = quickFactsFor(false);
+  // Desktop: the same facts at the top of the left column (user, 2026-12-22 —
+  // the Risers top 5 came off the player page to make room), stacked to fit it.
+  const quickFactsNarrow = quickFactsFor(true);
 
   // ── "Last updated" stamp — the most recent of: the player record itself
   // being edited (player.updatedAt), any scouting evaluation on this player
@@ -4264,10 +4267,7 @@ useEffect(() => {
     </details>
   );
 
-  // ── Sidebar: his class's Draft Risers, the top 5 (components/
-  // RisersTop5.jsx) — where the site-wide Trending list used to be. His own
-  // trend tag (Up / Breakout / On Fire) still shows in the header. ──
-  const TrendingSidebarCard = <RisersTop5 player={player} />;
+  // (The Risers top 5 sidebar came off the player page — user, 2026-12-22; Quick facts took its spot.)
 
   // ── Videos sidebar — only rendered at all when the player has at least one
   // attached video; each row shows that video's per-slug title/thumb as a
@@ -5913,13 +5913,20 @@ useEffect(() => {
       {mobileV2 ? mobileLayout : (
       <div
         ref={mainGridRef}
-        className={"mx-auto pb-40" + (modern ? " wdm" : "")}
+        // wd-content (Ben, Mediavine, 2026-12-22): on the whole frame, side
+        // columns included, so the dual edge ads build outside them. maxWidth
+        // 1320 = 220 + 800 + 220 + 2×16 gap + 2×24 padding, so the frame's
+        // edges are where the content ends (1600 left the box wider than the
+        // columns and no measured open space).
+        className={"mx-auto pb-40 wd-content" + (modern ? " wdm" : "")}
         style={
           isMobile
             ? { "--c1": siteC1, "--c2": siteC2, padding: "10px 10px 160px", display: "flex", flexDirection: "column", gap: "24px" }
-            // Pulled up under the navbar: the gap above the columns was ~64px
-            // (body's navbar padding + the layout's 25px + this padding) — now ~16px.
-            : { "--c1": siteC1, "--c2": siteC2, maxWidth: "1600px", margin: "-24px auto 0", padding: "0 60px 160px", display: "grid", gridTemplateColumns: "260px minmax(0, 800px) 260px", gap: "18px", alignItems: "start", justifyContent: "center" }
+            // ~16px under the navbar (.wd-main pads 10px — index.css, 2026-12-22;
+            // this pulled up -24px when that was 80 + 25). Side columns 220px
+            // (were 260 — user, 2026-12-22: room either side for Mediavine's
+            // rails, the layout otherwise as it was).
+            : { "--c1": siteC1, "--c2": siteC2, maxWidth: "1320px", margin: "6px auto 0", padding: "0 24px 160px", display: "grid", gridTemplateColumns: "220px minmax(0, 800px) 220px", gap: "16px", alignItems: "start", justifyContent: "center" }
         }
       >
 
@@ -5930,9 +5937,9 @@ useEffect(() => {
             {DraftClassDropdown}
           </div>
         ) : (
-          <div className="wdm-col" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "16px" }}>
-            {/* Preview links: the current class's list replaces Trending. */}
-            {!preview && TrendingSidebarCard}
+          <div className="wdm-col" style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease", display: "flex", flexDirection: "column", gap: "16px" }}>
+            {/* Quick facts where the Risers top 5 was (user, 2026-12-22). */}
+            {quickFactsNarrow}
             {DraftClassList}
           </div>
         )}
@@ -6462,9 +6469,8 @@ useEffect(() => {
             <PlayerStatsCard player={player} color1={SITE_BLUE} color2={SITE_GOLD} espnId={showStatsTab ? espnId : ""} />
           </div>
         ) : (
-          <div className="wdm-col" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>
+          <div className="wdm-col" style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease", display: "flex", flexDirection: "column", gap: "18px" }}>
             <PlayerLiveCard player={player} />
-            {quickFacts}
             <SimAdCard player={player} />
             {ownVideos && playerVideos.length > 0 && VideosSidebar}
             {NewsSidebar}

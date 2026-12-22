@@ -79,9 +79,10 @@ const DEFAULT_ROUNDS = 7;
 const EXPANDED_YEARS = ["2028"];
 // Mock Draft mode's default.
 const MOCK_ROUNDS = 1;
-// App.js pads every page 25px below the navbar; the sim's dark stage runs
-// up under the navbar instead of leaving a white strip.
-const APP_TOP_PADDING = 25;
+// .wd-main pads every page 10px below the navbar (index.css, 2026-12-22 —
+// was 80 + 25); the sim's dark stage runs right up to the navbar instead of
+// leaving a white strip.
+const APP_TOP_PADDING = 10;
 // On mobile it runs right up to the navbar's bottom edge and fills the screen below. Phones
 // pad the body to the 66px navbar already and .wd-main 8px (index.css, 2026-11-20 navbar
 // rework) — so it pulls up just those 8px (it pulled up 39 for the old 80 + 25, which hid

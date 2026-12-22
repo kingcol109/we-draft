@@ -154,7 +154,11 @@ function loadWhenIdle() {
 // ── Mounted once in App.js MainLayout ──
 export function AdRuntime() {
   const { live, preview, pathname } = useAdsState();
-  useEffect(() => { keepNetworkTestInUrl(); }, [pathname]);
+  // Re-checked when only the query changes too: a page that rewrites its own
+  // URL in place (the comparison page's canonical slug) drops ?test=placeholders
+  // (Mediavine, 2026-12-22).
+  const { search } = useLocation();
+  useEffect(() => { keepNetworkTestInUrl(); }, [pathname, search]);
   const [anchorPx] = useState(() => (typeof window !== "undefined" ? fakeAnchorPx() : 0));
 
   useEffect(() => {

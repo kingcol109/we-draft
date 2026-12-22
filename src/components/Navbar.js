@@ -46,8 +46,6 @@ export default function Navbar() {
   const { user, profile, login } = useAuth();
   const location = useLocation();
 
-  const [show, setShow] = useState(true);
-  const [lastScrollY, setLastScrollY] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [tickerText, setTickerText] = useState(FALLBACK_MESSAGE);
@@ -131,17 +129,36 @@ export default function Navbar() {
   }, []);
 
   /* ======================
-     SCROLL HIDE (DESKTOP)
+     TUCK ON SCROLL (DESKTOP)
+     Scrolling down tucks the navbar up out of the way; scrolling up (or
+     the ▼ tab, or the top of the page) brings it back (user, 2026-12-22:
+     "make the navbar collapsable to give us more room" — the sticky footer
+     ad takes the bottom of the screen). html.wd-nav-tucked moves it, and
+     --wd-nav-offset (66px / 0px) is where sticky bars that sit under it
+     go (the weekly mock's round bar, the mock pages' side column).
   ====================== */
+  const [tucked, setTucked] = useState(false);
+  const lastY = useRef(0);
   useEffect(() => {
-    if (isMobile) return;
-    const handleScroll = () => {
-      setShow(window.scrollY < lastScrollY || window.scrollY < 10);
-      setLastScrollY(window.scrollY);
+    if (isMobile || siteFullscreen) { setTucked(false); return undefined; }
+    lastY.current = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      const d = y - lastY.current;
+      if (y < 80) setTucked(false);
+      else if (d > 8) setTucked(true);
+      else if (d < -8) setTucked(false);
+      if (Math.abs(d) > 8 || y < 80) lastY.current = y;
     };
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, [lastScrollY, isMobile]);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [isMobile, siteFullscreen]);
+  useEffect(() => { setTucked(false); }, [location.pathname]);
+  useEffect(() => {
+    const html = document.documentElement;
+    html.classList.toggle("wd-nav-tucked", tucked && !isMobile);
+    return () => html.classList.remove("wd-nav-tucked");
+  }, [tucked, isMobile]);
   const showNavbar = true;
 
   /* ======================
@@ -308,6 +325,9 @@ export default function Navbar() {
         html.wd-fs-navhide .wd-navbar-wrap { transform: translateY(-100%); }
         html.wd-fs-navhide.wd-fs-navopen .wd-navbar-wrap { transform: none; }
         html.wd-fs-navhide body { padding-top: 0; }
+        html.wd-nav-tucked .wd-navbar-wrap { transform: translateY(-100%); }
+        html.wd-nav-tucked, html.wd-fs-navhide { --wd-nav-offset: 0px; }
+        html.wd-fs-navhide.wd-fs-navopen { --wd-nav-offset: 66px; }
         .wd-fs-navtab { position: fixed; left: 50%; transform: translateX(-50%); z-index: 10002; width: 64px; height: 22px;
           display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; color: #fff;
           background: linear-gradient(180deg, #0055a5, #003a78); border: 1px solid rgba(255,255,255,0.18); border-top: none;
@@ -635,6 +655,14 @@ export default function Navbar() {
           </div>
         )}
       </div>
+
+      {/* The tucked navbar's way back (desktop, not in site full screen). */}
+      {tucked && !isMobile && !siteFullscreen && (
+        <button type="button" className="wd-fs-navtab" onClick={() => setTucked(false)}
+          aria-label="Show the menu" title="Show the menu" style={{ top: 0 }}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 7h16l-8 11z" /></svg>
+        </button>
+      )}
 
       {siteFullscreen && (
         <button type="button" className={`wd-fs-navtab${fsNavOpen ? " is-open" : ""}`} onClick={() => setFsNavOpen((o) => !o)}

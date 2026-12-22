@@ -37,7 +37,10 @@ const weightText = (w) => {
 // player: the player doc. height: display-formatted. grade: his community
 // grade label ("" / "Watchlist" for none). mock: { year, overall, teamName }
 // from his class's current Weekly Mock. drafted: "Round 1 · Pick 3, New York Jets".
-export default function PlayerQuickFacts({ player, height = "", grade = "", mock = null, drafted = "", color = "#0055a5", isMobile = false }) {
+// narrow: the desktop side column (220px — user, 2026-12-22): each label
+// sits over its value instead of beside it, and the short facts (height,
+// weight, age) share a row as tiles.
+export default function PlayerQuickFacts({ player, height = "", grade = "", mock = null, drafted = "", color = "#0055a5", isMobile = false, narrow = false }) {
   if (!player) return null;
   const name = `${player.First || ""} ${player.Last || ""}`.trim();
   const age = exactAge(player.Birthday);
@@ -58,6 +61,37 @@ export default function PlayerQuickFacts({ player, height = "", grade = "", mock
     ["Weekly mock", mock ? <Link to={`/mocks/${mock.year}`} style={{ color, fontWeight: 800, textDecoration: "none" }}>No. {mock.overall} to the {mock.teamName}</Link> : ""],
   ].filter(([, v]) => v);
   if (rows.length < 2) return null;
+  if (narrow) {
+    const w = weightText(player.Weight);
+    const tiles = [["Height", height], ["Weight", w], ["Age", age ? String(age) : ""]].filter(([, v]) => v);
+    const skip = tiles.length >= 2 ? ["Height / weight", "Age"] : [];
+    const label = { fontSize: 10, fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase", color: "#7a8699" };
+    return (
+      <section aria-label={`${name} quick facts`} style={{ background: "#fff", border: `2px solid ${color}`, borderRadius: 10, overflow: "hidden" }}>
+        <h2 style={{ margin: 0, background: color, color: "#fff", padding: "9px 12px", fontSize: 13, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", lineHeight: 1.25 }}>
+          {name} quick facts
+        </h2>
+        {tiles.length >= 2 && (
+          <div style={{ display: "grid", gridTemplateColumns: `repeat(${tiles.length}, 1fr)`, gap: 6, padding: "10px 10px 2px" }}>
+            {tiles.map(([k, v]) => (
+              <div key={k} style={{ background: "#f3f6fa", borderRadius: 8, padding: "7px 4px", textAlign: "center" }}>
+                <div style={{ fontSize: 15, fontWeight: 900, color: "#1b2533", lineHeight: 1.1, whiteSpace: "nowrap" }}>{v.replace(/ lbs$/, "")}</div>
+                <div style={{ ...label, fontSize: 9, marginTop: 3 }}>{k === "Weight" && /lbs$/.test(v) ? "Lbs" : k}</div>
+              </div>
+            ))}
+          </div>
+        )}
+        <dl style={{ margin: 0, padding: "4px 12px 8px" }}>
+          {rows.filter(([k]) => !skip.includes(k)).map(([k, value], i) => (
+            <div key={k} style={{ padding: "7px 0", borderTop: i ? "1px solid #eef1f5" : "none" }}>
+              <dt style={label}>{k}</dt>
+              <dd style={{ margin: "2px 0 0", color: "#1b2533", fontWeight: 700, fontSize: 13, lineHeight: 1.35 }}>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    );
+  }
   return (
     <section aria-label={`${name} quick facts`} style={{ background: "#fff", border: `2px solid ${color}`, borderRadius: 10, overflow: "hidden" }}>
       <h2 style={{ margin: 0, background: color, color: "#fff", padding: isMobile ? "8px 12px" : "9px 14px", fontSize: isMobile ? 13 : 14, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase" }}>
