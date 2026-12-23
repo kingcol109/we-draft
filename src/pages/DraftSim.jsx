@@ -770,7 +770,9 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // navbar and only its console scrolls (SimBroadcast fill).
   return (
     <Column wide isMobile={isMobile} contentRef={contentRef}>
-      <DesktopFill><SimBroadcast s={s} data={data} isMobile={isMobile} onSettings={onSettings} onPickTeam={onPickTeam} fill /></DesktopFill>
+      {/* The navbar tucks away for the whole run too (user, 2026-12-23): the frame
+          gets its room back, so the footer ad costs the board nothing. */}
+      <DesktopFill tuck><SimBroadcast s={s} data={data} isMobile={isMobile} onSettings={onSettings} onPickTeam={onPickTeam} fill /></DesktopFill>
       {toasts}
     </Column>
   );

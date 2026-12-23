@@ -152,7 +152,10 @@ const HOME_STYLE = `
 .hx-three.solo .hx-board .hx-prow:nth-child(5) { border-bottom: 0; }
 
 /* ── Wide screens: Recent Evals and Latest in the page's side margins ── */
-.hx-shell.railed { display: grid; grid-template-columns: minmax(260px, 320px) minmax(0, 1fr) minmax(260px, 320px); gap: 28px; align-items: start; }
+.hx-shell.railed { display: grid; grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); gap: 28px; align-items: start; }
+/* The right column is an ad (Home.js): a 300px sidebar slot, sticky down the page. */
+.hx-shell.railed.adrail { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr) 300px; }
+.hx-adcol { align-self: stretch; }
 .hx-shell.railed > .hx { max-width: 1280px; width: 100%; }
 .hx.hx-rail { max-width: none; margin: 0; }
 .hx-rail .hx-sechead { min-height: 52px; }

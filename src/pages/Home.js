@@ -23,6 +23,8 @@ import HomeSimPulse from "./HomeSimPulse";
 import HomeInstagram from "./HomeInstagram";
 import HOME_MODERN_STYLE from "./homeModernStyle";
 import HOME_STYLE from "./homeStyle";
+import AdSlot from "../ads/AdSlot";
+import { useAdsState } from "../ads/adRuntime";
 
 const MODE_KEY = "homeMode";
 // Wide enough for side rails: Recent Evals in the left margin, Latest in
@@ -83,6 +85,13 @@ export default function Home() {
   const modern = typeof window === "undefined" || new URLSearchParams(window.location.search).get("modern") !== "0";
 
   const rails = wide && mode === "offseason";
+  // Wide screens: the right column is an ad (user, 2026-12-23) — a sticky
+  // 300×600 sidebar slot. Its container goes on the page from the first render
+  // (Mediavine fills only containers there at load); for an ad-free member it
+  // stays in the tree but hidden, and the main column takes the room.
+  const { live, mount, hold, preview } = useAdsState();
+  const adRail = rails && (live || mount || preview);
+  const adHidden = adRail && hold && !preview;
 
   return (
     <div className={modern ? "wdh" : undefined} style={{ width: "100%", padding: isMobile ? "10px 10px 60px" : "20px 4% 60px", fontFamily: "'Arial Black', Arial, sans-serif", boxSizing: "border-box" }}>
@@ -90,14 +99,21 @@ export default function Home() {
       {modern && <style>{HOME_MODERN_STYLE}</style>}
       {/* The rails are siblings around the main column, so the hero keeps
           its place in the tree (no remount) when they appear. */}
-      <div className={`hx-shell${rails ? " railed" : ""}`}>
-        {rails && <aside className="hx hx-rail" aria-label="Recent evaluations"><RecentEvals max={5} /></aside>}
-        {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
-        <div className="hx wd-content">
+      {/* wd-content: where Mediavine places in-content ads (Ben, 2026-12-21); its
+          dual edge side ads build outside that box. With the rails up it wraps the
+          whole three-column shell, or they land on the rails (user, 2026-12-23). */}
+      <div className={`hx-shell${rails ? " railed wd-content" : ""}${adRail && !adHidden ? " adrail" : ""}`}>
+        {/* Left: Draft Sim, then the latest news, then recent evaluations (user, 2026-12-23). */}
+        {rails && <aside className="hx hx-rail" aria-label="Draft Sim, latest news and recent evaluations"><HomeSimPulse /><Latest /><RecentEvals max={5} /></aside>}
+        <div className={rails ? "hx" : "hx wd-content"}>
           <HomeHero mode={mode || "offseason"} />
           {mode === "offseason" && <HomeOffSeason rails={rails} />}
         </div>
-        {rails && <aside className="hx hx-rail" aria-label="Draft Sim and latest news"><HomeSimPulse /><Latest /></aside>}
+        {adRail && (
+          <aside className="hx-adcol" style={adHidden ? { display: "none" } : undefined}>
+            <AdSlot name="home-sidebar" size="sidebar" sticky style={{ top: "calc(var(--wd-nav-offset, 66px) + 14px)" }} />
+          </aside>
+        )}
       </div>
       {mode === "inseason" && (
         <>

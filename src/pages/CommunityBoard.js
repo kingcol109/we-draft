@@ -11,7 +11,8 @@ import { canonicalEvalData } from "../utils/evaluationCopies";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { classSnapshotRanks, compareRanks } from "../utils/classRanks";
 import { SideRailAd } from "../components/MarginAds";
-import { homageRetired } from "../ads/adRuntime";
+import { homageRetired, useAdsState } from "../ads/adRuntime";
+import AdSlot from "../ads/AdSlot";
 import SimAdCard from "../components/draftSim/SimAdCard";
 import { BOARD_MODERN_STYLE, RANK_CHIP, rankSlotWidth, POS_COL_W, LOGO_COL_W, RankChips, DropdownChecklist, ArchiveDropdown as KitArchiveDropdown, gradeScale, GradeBadge, PlusBadge, displayCommGrade, formatHeight, parseHeight } from "../components/boardKit";
 import { SUB_TABS, inSubTab } from "../utils/subPositions";
@@ -437,6 +438,13 @@ export default function CommunityBoard() {
 }
 
 function CommunityBoardPage() {
+  // PC: the left column is an ad (user, 2026-12-23), like the home page — a
+  // sticky 300×600 slot on the page from the first render; hidden for an
+  // ad-free member, whose board takes the room.
+  const ads = useAdsState();
+  const adCol = homageRetired() && (ads.live || ads.mount || ads.preview);
+  const adColHidden = adCol && ads.hold && !ads.preview;
+  const adColShown = adCol && !adColHidden;
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const { year, position, round } = useParams();
@@ -1834,11 +1842,18 @@ function CommunityBoardPage() {
           {sidebarVideos.length > 0 && <div style={{ maxWidth: "700px", margin: "0 auto", width: "100%" }}>{VideosSidebar}</div>}
         </div>
       ) : (
-        <div className={modern ? "wdb" : undefined} style={{ maxWidth: homageRetired() ? "1648px" : "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? "minmax(0, 1300px) 280px" : "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
+        // wd-content on the whole frame once a network runs: Mediavine's dual edge
+        // side ads build outside it, so they never land on the Videos column.
+        <div className={[modern ? "wdb" : "", homageRetired() ? "wd-content" : ""].filter(Boolean).join(" ") || undefined} style={{ maxWidth: homageRetired() ? (adColShown ? "1968px" : "1648px") : "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? (adColShown ? "300px minmax(0, 1300px) 280px" : "minmax(0, 1300px) 280px") : "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
           {/* Left column is the ad rail; News only shows in the mobile stack. */}
           {/* The left ad column goes once a network runs (Mediavine dual edge rails, user 2026-12-21: "we can go rail") — the open space either side is theirs. */}
           {!homageRetired() && <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>}
-          <div className="wd-content">{MainContent}</div>
+          {adCol && (
+            <aside style={{ alignSelf: "stretch", ...(adColHidden ? { display: "none" } : null) }}>
+              <AdSlot name="community-sidebar" size="sidebar" sticky style={{ top: "calc(var(--wd-nav-offset, 66px) + 14px)" }} />
+            </aside>
+          )}
+          <div className={homageRetired() ? undefined : "wd-content"}>{MainContent}</div>
           <div className="wd-sticky-fit" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>
             <SimAdCard year={eligibleYear} />
             {VideosSidebar}
