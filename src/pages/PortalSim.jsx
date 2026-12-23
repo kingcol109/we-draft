@@ -61,6 +61,8 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS as CSS_DND } from "@dnd-kit/utilities";
 import SimFeed from "../components/draftSim/SimFeed";
 import MarginSlots from "../ads/MarginSlots";
+import SimAdDock, { PORTAL_DOCK_NAMES } from "../ads/SimAdDock";
+import { useNavTuck } from "../utils/navTuck";
 import { loadPortalSim, money } from "../utils/portalSim/data";
 import { mergeConfig } from "../utils/portalSim/config";
 import { FBS_CONFERENCES } from "../utils/portalTeams";
@@ -201,6 +203,9 @@ export default function PortalSim({ page = null }) {
   const [doneView, setDoneView] = useState("insights");
   const branding = useBranding(data?.branding);
   const pageRef = useRef(null);
+  // Desktop: the navbar tucks away once a run starts (user, 2026-12-23); its
+  // ▼ tab or scrolling up brings it back. Phones hide it already (wd-sim-navhide).
+  useNavTuck(!!run && !isMobile);
 
   // The pool loads for the sim itself — the community pages only need branding.
   const needData = !page || !!run;
@@ -231,6 +236,9 @@ export default function PortalSim({ page = null }) {
   return (
     <div style={{ background: BG, minHeight: "100vh", color: INK, fontFamily: "Arial, sans-serif" }}>
       <style>{CSS}</style>
+      {/* The Wire's ad container, on the page from its first render (ads/SimAdDock.jsx —
+          Mediavine fills only containers there from load). */}
+      <SimAdDock names={PORTAL_DOCK_NAMES} />
       {/* Network ads in the desktop margins (user, 2026-12-16). */}
       <MarginSlots contentRef={pageRef} horizontalPadding={isMobile ? 10 : 24} isMobile={isMobile} watch={[!!run, !!data, page]} />
       <div ref={pageRef} style={{ maxWidth: 1320, margin: "0 auto", padding: isMobile ? "10px 10px 60px" : "18px 24px 60px" }}>
@@ -491,7 +499,7 @@ function LiveSim({ data, run, isMobile, onSettings, onRerun, onOptions, tabs: do
     if (stage === "window" && state.window === 1 && phase === "window" && !briefed.current) { briefed.current = true; setBrief(true); }
   }, [stage, state.window, phase]);
 
-  const body = tab === "desk" ? <SimFeed feed={sim.feed} branding={data.branding} height="auto" isMobile filters={DESK_FILTERS} title="THE WIRE" lineup={false} adName="portal-wire" className="wd-wire" />
+  const body = tab === "desk" ? <SimFeed feed={sim.feed} branding={data.branding} height="auto" isMobile filters={DESK_FILTERS} title="THE WIRE" lineup={false} adName="sim-desk" className="wd-wire" />
     : tab === "market" ? <MarketTab sim={sim} team={run.team} brand={brand} isMobile={isMobile} />
       : tab === "nfl" ? <NflTab sim={sim} team={run.team} isMobile={isMobile} />
         : tab === "leaving" ? <LeavingTab sim={sim} team={run.team} brand={brand} isMobile={isMobile} />
@@ -570,7 +578,7 @@ function LiveSim({ data, run, isMobile, onSettings, onRerun, onOptions, tabs: do
           {/* The tab: the only thing that scrolls. */}
           <div ref={bodyRef} className="wd-sim-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>
             {/* The transition: the Wire scrolls in while everyone else decides. */}
-            {phase === "simming" ? (sim.feed.length ? <SimFeed feed={sim.feed} branding={data.branding} height="auto" isMobile filters={DESK_FILTERS} title="THE WIRE" lineup={false} adName="portal-wire" className="wd-wire" /> : <LoadingSpinner label="Simming the window" size={36} minHeight="40vh" />) : body}
+            {phase === "simming" ? (sim.feed.length ? <SimFeed feed={sim.feed} branding={data.branding} height="auto" isMobile filters={DESK_FILTERS} title="THE WIRE" lineup={false} adName="sim-desk" className="wd-wire" /> : <LoadingSpinner label="Simming the window" size={36} minHeight="40vh" />) : body}
             <div style={{ padding: "12px 12px 20px", fontSize: 10, color: SUB, fontWeight: 700 }}>For simulation purposes only — not We-Draft.com projections. Seed {run.seed}.</div>
           </div>
         </div>
@@ -591,7 +599,7 @@ function LiveSim({ data, run, isMobile, onSettings, onRerun, onOptions, tabs: do
       {(phase === "ready" || phase === "done") && !fs && doneTabs}
       {/* The header — anchored under the navbar (the screen's top when
           fullscreen); every window advances from its button. */}
-      <div style={{ ...PANEL, position: "sticky", top: fs ? 0 : 66 /* the navbar, in CSS px (page zoom scales both) */, zIndex: 50, marginBottom: 12, background: `linear-gradient(115deg, ${c1} 0%, ${c1} 55%, color-mix(in srgb, ${c2} 60%, ${c1}) 100%)`, boxShadow: "0 8px 24px rgba(0,0,0,0.45)" }}>
+      <div style={{ ...PANEL, position: "sticky", top: fs ? 0 : "var(--wd-nav-offset, 66px)" /* under the navbar, or the top while it's tucked */, transition: "top .25s ease", zIndex: 50, marginBottom: 12, background: `linear-gradient(115deg, ${c1} 0%, ${c1} 55%, color-mix(in srgb, ${c2} 60%, ${c1}) 100%)`, boxShadow: "0 8px 24px rgba(0,0,0,0.45)" }}>
         <div style={{ position: "absolute", inset: 0, background: "linear-gradient(rgba(0,0,0,0.25), rgba(0,0,0,0.45))" }} />
         <div style={{ position: "relative", display: "flex", alignItems: "center", gap: isMobile ? 10 : 18, padding: isMobile ? "10px 12px 8px" : "12px 20px 10px" }}>
           <Logo onColor b={b} size={isMobile ? 40 : 58} />
@@ -663,7 +671,7 @@ function LiveSim({ data, run, isMobile, onSettings, onRerun, onOptions, tabs: do
       </div>
       {!isMobile && (
         <div style={{ width: 340, flexShrink: 0 }}>
-          <SimFeed feed={sim.feed} branding={data.branding} height={fs ? FS_DESK : DESK_HEIGHT} isMobile={false} filters={DESK_FILTERS} title="THE WIRE" lineup={false} adName="portal-wire" className="wd-wire" />
+          <SimFeed feed={sim.feed} branding={data.branding} height={fs ? FS_DESK : DESK_HEIGHT} isMobile={false} filters={DESK_FILTERS} title="THE WIRE" lineup={false} adName="sim-desk" className="wd-wire" />
         </div>
       )}
       </div>}

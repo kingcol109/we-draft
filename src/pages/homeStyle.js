@@ -274,6 +274,10 @@ const HOME_STYLE = `
   .hx-feature-top { height: 180px; }
   .hx-feature-body { padding: 16px 8px 12px 20px; width: 60%; }
   .hx-feature-traits { padding: 10px 12px 12px 20px; }
+  /* Arrows above the card on phones: below it they sat under the footer ad on
+     first load (user, 2026-12-23). */
+  .hx-feature-wrap { display: flex; flex-direction: column; }
+  .hx-feature-nav { order: -1; margin: 0 0 10px; }
   .hx-feature-tag { font-size: 9.5px; }
   .hx-feature-first { margin-top: 10px; font-size: 11px; }
   .hx-quick { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 14px -10px 0; padding: 2px 10px 6px; }

@@ -37,6 +37,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from "react-route
 import { simHeadline } from "../utils/draftSim/meta";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { useMobileStuckPageWatchdog } from "../hooks/useMobileStuckPageWatchdog";
+import { useNavTuck } from "../utils/navTuck";
 import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../utils/coachHistory";
 import { loadSimSetup, loadSimData, loadExpandedBoard, loadMyGrades, SIM_YEAR, SIM_YEARS, REDRAFT_YEARS, WEDRAFT_BOARD_YEARS, isRedraft, classRounds, teamNamer, udfaYear } from "../utils/draftSim/data";
 import { applyBoardOrder, applyMyGrades, teamHaul, shuffleOrder, relabelOrder, orderTeams, randomTeamMap, swapTeams, CPU_TRADES, VARIANCE, DEFAULT_VARIANCE, FAN_PULL, DEFAULT_FAN_PULL } from "../utils/draftSim/engine";
@@ -728,7 +729,8 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   if (frenzy) {
     return (
       <Column wide isMobile={isMobile} contentRef={contentRef}>
-        <DesktopFill>{frenzyView(false)}</DesktopFill>
+        {/* The navbar tucks away for the frenzy (user, 2026-12-23) and the frame takes its room. */}
+        <DesktopFill tuck>{frenzyView(false)}</DesktopFill>
         {toasts}
       </Column>
     );
@@ -782,8 +784,11 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
 // so this frame — to the whole screen.
 const FILL_BOTTOM_GAP = 14;
 const FULLSCREEN_PAD = 14;
-function DesktopFill({ children }) {
+// tuck: the navbar tucks away while it's up and the frame grows into its
+// room (utils/navTuck.js) — the UDFA Frenzy.
+function DesktopFill({ children, tuck = false }) {
   const ref = useRef(null);
+  useNavTuck(tuck, { pull: true });
   const [height, setHeight] = useState(null);
   const [full, setFull] = useState(false);
   useLayoutEffect(() => {
@@ -805,10 +810,14 @@ function DesktopFill({ children }) {
     read();
     window.addEventListener("resize", read);
     window.addEventListener("wd-anchor", read);
+    // The navbar tucking or coming back moves the frame's top (wd-nav-pull).
+    const navMoved = () => requestAnimationFrame(read);
+    window.addEventListener("wd-nav-change", navMoved);
     document.addEventListener("fullscreenchange", read);
     return () => {
       window.removeEventListener("resize", read);
       window.removeEventListener("wd-anchor", read);
+      window.removeEventListener("wd-nav-change", navMoved);
       document.removeEventListener("fullscreenchange", read);
       html.classList.remove("wd-sim-lock");
       document.body.classList.remove("wd-sim-nofooter");

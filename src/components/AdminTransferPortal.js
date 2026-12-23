@@ -42,6 +42,11 @@ const btn = (on, color = BLUE) => ({
 // season's uncommitted entry is left alone — CFBD keeps players who
 // withdrew and stayed listed as uncommitted forever.
 function recommend(entry, p, year) {
+  // PortalIgnore (players doc): the admin's word that CFBD has him wrong
+  // (user, 2026-12-23 — Eli Finley kept getting moved in). Never recommended
+  // in or out, and his CFBD entry stays matched to him, so the public portal
+  // (server/portal/public.js) goes by his We-Draft record, not CFBD's.
+  if (p.PortalIgnore) return { done: true, text: "Kept out of the portal sync (PortalIgnore)" };
   if (!entry.dest) {
     if (year < NEXT_SEASON) return { done: true, text: "Uncommitted in a past portal — likely withdrew; no change" };
     return p.InPortal

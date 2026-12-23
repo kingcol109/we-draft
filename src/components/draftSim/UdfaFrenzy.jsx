@@ -131,8 +131,8 @@ function Frenzy({ sim, data, seed, isMobile, onDone, onRan }) {
     );
   }
   return (
-    <div style={{ height: "100%", display: "grid", gridTemplateColumns: "minmax(0, 1fr) 360px", gridTemplateRows: "minmax(0, 1fr)", gap: 12 }}>
-      <div style={{ minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+    <div style={{ height: "100%", display: "grid", gridTemplateColumns: "minmax(0, 1fr) 270px", gridTemplateRows: "minmax(0, 1fr)", gap: 10 }}>
+      <div style={{ minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 }}>
         {stage}
         <div style={{ ...PANEL, flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>{board}</div>
       </div>
@@ -175,22 +175,22 @@ function FrenzyStage({ u, stars, data, team, setTeam, userTeams, watching, runni
   const left = u.clock - u.t;
   const late = running && !u.done && left <= 30000;
   const mySigned = u.signed[team] || [];
-  const btn = { border: "none", borderRadius: 999, padding: isMobile ? "8px 14px" : "10px 18px", cursor: "pointer", fontFamily: "inherit", fontWeight: 900, fontSize: isMobile ? 12 : 13, letterSpacing: "0.08em" };
+  const btn = { border: "none", borderRadius: 999, padding: isMobile ? "8px 14px" : "8px 16px", cursor: "pointer", fontFamily: "inherit", fontWeight: 900, fontSize: isMobile ? 12 : 13, letterSpacing: "0.08em" };
   return (
     <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, flexShrink: 0, background: `linear-gradient(115deg, #0a1324 0%, #0a1324 46%, ${c1} 120%)`, color: "#fff", border: "1px solid #1f2b42" }}>
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "repeating-linear-gradient(115deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 22px)", pointerEvents: "none" }} />
-      <div style={{ position: "relative", display: "grid", gridTemplateColumns: isMobile ? "auto minmax(0, 1fr)" : "180px minmax(0, 1fr) minmax(360px, 420px)", alignItems: "stretch" }}>
+      <div style={{ position: "relative", display: "grid", gridTemplateColumns: isMobile ? "auto minmax(0, 1fr)" : "150px minmax(0, 1fr) minmax(290px, 350px)", alignItems: "stretch" }}>
         {/* The clock. */}
-        <div style={{ padding: isMobile ? "10px 12px" : "18px 20px", borderRight: "1px solid rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-          <div style={{ color: GOLD, fontSize: isMobile ? 10 : 12, fontWeight: 900, letterSpacing: "0.18em" }}>UDFA FRENZY</div>
-          <div aria-live="off" style={{ fontSize: isMobile ? 38 : 68, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums", color: late ? RED : "#fff", transition: "color .3s" }}>{clockText(left)}</div>
+        <div style={{ padding: isMobile ? "10px 12px" : "10px 16px", borderRight: "1px solid rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+          <div style={{ color: GOLD, fontSize: isMobile ? 10 : 11, fontWeight: 900, letterSpacing: isMobile ? "0.18em" : "0.12em", whiteSpace: "nowrap" }}>UDFA FRENZY</div>
+          <div aria-live="off" style={{ fontSize: isMobile ? 38 : 52, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums", color: late ? RED : "#fff", transition: "color .3s" }}>{clockText(left)}</div>
           <div style={{ color: "#8b9bb4", fontSize: isMobile ? 10 : 12, fontWeight: 800, fontFamily: BODY, marginTop: 2 }}>
             {u.done ? "Signing period's over" : running ? `${u.pool.filter((id) => u.players[id].status === "open").length} still unsigned` : "Undrafted free agency"}
           </div>
         </div>
         {/* The start, the user's board, the end. */}
         {!isMobile && (
-          <div style={{ padding: "16px 20px", minWidth: 0, display: "flex", alignItems: "center" }}>
+          <div style={{ padding: "10px 16px", minWidth: 0, display: "flex", alignItems: "center" }}>
             {!running
               ? <StartPanel onStart={onStart} onSimToEnd={onSimToEnd} btn={btn} />
               : u.done
@@ -199,7 +199,7 @@ function FrenzyStage({ u, stars, data, team, setTeam, userTeams, watching, runni
           </div>
         )}
         {/* The user's money — the biggest thing on the stage (user, 2026-12-13). */}
-        <div style={{ padding: isMobile ? "10px 12px" : "14px 18px", borderLeft: isMobile ? "none" : "1px solid rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", justifyContent: "center", gap: 6, minWidth: 0 }}>
+        <div style={{ padding: isMobile ? "10px 12px" : "10px 16px", borderLeft: isMobile ? "none" : "1px solid rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", justifyContent: "center", gap: 6, minWidth: 0 }}>
           <BudgetMeter u={u} team={team} b={b} isMobile={isMobile} />
           {userTeams.length > 1 && (
             <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
@@ -242,7 +242,7 @@ function WatchStage({ u, running, isMobile, onStart, onSimToEnd, onFinish }) {
   const signed = all.filter((pl) => pl.status === "signed");
   const spent = signed.reduce((n, pl) => n + pl.top, 0);
   const top = signed.reduce((m, pl) => Math.max(m, pl.top), 0);
-  const btn = { border: "none", borderRadius: 999, padding: isMobile ? "8px 14px" : "10px 18px", cursor: "pointer", fontFamily: "inherit", fontWeight: 900, fontSize: isMobile ? 12 : 13, letterSpacing: "0.08em" };
+  const btn = { border: "none", borderRadius: 999, padding: isMobile ? "8px 14px" : "8px 16px", cursor: "pointer", fontFamily: "inherit", fontWeight: 900, fontSize: isMobile ? 12 : 13, letterSpacing: "0.08em" };
   const tiles = [
     ["ON THE BOARD", `${open.length}`, "unsigned", GOLD],
     ["LIVE OFFERS", `${open.filter((pl) => pl.leader).length}`, "players with one", BLUE],
@@ -251,13 +251,13 @@ function WatchStage({ u, running, isMobile, onStart, onSimToEnd, onFinish }) {
   ];
   return (
     <div style={{ position: "relative", overflow: "hidden", borderRadius: 16, flexShrink: 0, background: "linear-gradient(115deg, #0a1324 0%, #0a1324 46%, #0d2f5c 120%)", color: "#fff", border: "1px solid #1f2b42" }}>
-      <div style={{ position: "relative", display: "grid", gridTemplateColumns: isMobile ? "1fr" : "200px minmax(0, 1fr)", alignItems: "stretch" }}>
-        <div style={{ padding: isMobile ? "10px 12px" : "18px 20px", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.08)" }}>
+      <div style={{ position: "relative", display: "grid", gridTemplateColumns: isMobile ? "1fr" : "170px minmax(0, 1fr)", alignItems: "stretch" }}>
+        <div style={{ padding: isMobile ? "10px 12px" : "10px 16px", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.08)" }}>
           <div style={{ color: GOLD, fontSize: isMobile ? 10 : 12, fontWeight: 900, letterSpacing: "0.18em" }}>UDFA FRENZY · LEAGUE</div>
-          <div style={{ fontSize: isMobile ? 38 : 68, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums", color: late ? RED : "#fff" }}>{clockText(left)}</div>
+          <div style={{ fontSize: isMobile ? 38 : 52, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums", color: late ? RED : "#fff" }}>{clockText(left)}</div>
           <div style={{ color: "#8b9bb4", fontSize: isMobile ? 10 : 12, fontWeight: 800, fontFamily: BODY, marginTop: 2 }}>{u.done ? "Signing period's over" : "32 teams · $1M each"}</div>
         </div>
-        <div style={{ padding: isMobile ? "8px 12px 12px" : "16px 20px", minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: 10 }}>
+        <div style={{ padding: isMobile ? "8px 12px 12px" : "10px 16px", minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: 8 }}>
           {!running ? (
             <>
               <div style={{ fontSize: isMobile ? 13 : 15, color: "#c9d4e5", fontFamily: BODY, lineHeight: 1.4 }}>Watch all 32 teams spend {money(UDFA_BUDGET)} each on the players nobody drafted — 3:00 on the clock. A player signs once nobody tops his offer for {QUIET_MS / 1000} seconds.</div>
@@ -296,8 +296,8 @@ const START_COPY = `Every team has ${money(UDFA_BUDGET)} and 3:00 to sign the pl
 function StartPanel({ onStart, onSimToEnd, btn }) {
   return (
     <div>
-      <div style={{ fontSize: 30, fontWeight: 900, lineHeight: 1, textTransform: "uppercase" }}>The draft's over. The frenzy starts now.</div>
-      <div style={{ color: "#c9d4e5", fontSize: 14, fontFamily: BODY, lineHeight: 1.4, margin: "8px 0 12px", maxWidth: 560 }}>{START_COPY}</div>
+      <div style={{ fontSize: 22, fontWeight: 900, lineHeight: 1.05, textTransform: "uppercase" }}>The draft's over. The frenzy starts now.</div>
+      <div style={{ color: "#c9d4e5", fontSize: 13, fontFamily: BODY, lineHeight: 1.35, margin: "5px 0 9px" }}>{START_COPY}</div>
       <div style={{ display: "flex", gap: 8 }}>
         <button onClick={onStart} style={{ ...btn, background: `linear-gradient(90deg, ${GOLD}, #ffcc66)`, color: "#fff" }}>START THE CLOCK →</button>
         <button onClick={onSimToEnd} style={{ ...btn, background: "rgba(0,0,0,0.35)", color: "#c9d4e5" }}>SKIP IT</button>
@@ -310,8 +310,8 @@ function EndPanel({ u, team, onFinish, btn }) {
   const mine = u.signed[team] || [];
   return (
     <div>
-      <div style={{ fontSize: 30, fontWeight: 900, lineHeight: 1, textTransform: "uppercase" }}>That's the whistle.</div>
-      <div style={{ color: "#c9d4e5", fontSize: 14, fontFamily: BODY, margin: "8px 0 12px" }}>
+      <div style={{ fontSize: 22, fontWeight: 900, lineHeight: 1.05, textTransform: "uppercase" }}>That's the whistle.</div>
+      <div style={{ color: "#c9d4e5", fontSize: 13, fontFamily: BODY, margin: "5px 0 9px" }}>
         {mine.length ? `${mine.length} undrafted free agent${mine.length === 1 ? "" : "s"} signed for ${money(u.spent[team])}.` : "No undrafted free agents signed."}
       </div>
       <button onClick={onFinish} style={{ ...btn, background: `linear-gradient(90deg, ${GOLD}, #ffcc66)`, color: "#fff" }}>SEE THE RESULTS →</button>
@@ -333,20 +333,20 @@ function BudgetMeter({ u, team, b, isMobile }) {
   const pct = (x) => `${Math.max(0, Math.min(100, (x / UDFA_BUDGET) * 100))}%`;
   const stripes = "repeating-linear-gradient(135deg, rgba(0,0,0,0.22) 0 4px, transparent 4px 8px)";
   return (
-    <div style={{ display: "grid", gap: isMobile ? 6 : 9, minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 8 : 12 }}>
-        <Logo brand={b} team={team} size={isMobile ? 34 : 54} />
+    <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 8 : 10 }}>
+        <Logo brand={b} team={team} size={isMobile ? 34 : 40} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ fontSize: isMobile ? 9 : 11, fontWeight: 900, letterSpacing: "0.16em", color: "#c9d4e5" }}>BUDGET LEFT</div>
           <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-            <span style={{ fontSize: isMobile ? 26 : 44, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums", color: left < 100000 ? RED : "#fff" }}>{money(left)}</span>
+            <span style={{ fontSize: isMobile ? 26 : 34, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums", color: left < 100000 ? RED : "#fff" }}>{money(left)}</span>
             <span style={{ fontSize: isMobile ? 10 : 12, color: "#8b9bb4", fontFamily: BODY, fontWeight: 700 }}>of {money(UDFA_BUDGET)}</span>
           </div>
         </div>
       </div>
       {/* One bar: signed | live bids | auto-bids | left. */}
       <div role="img" aria-label={`${money(left)} left: ${parts.map((p) => `${money(p.amount)} ${p.label.toLowerCase()}`).join(", ")}`}
-        style={{ display: "flex", height: isMobile ? 10 : 16, borderRadius: 999, overflow: "hidden", background: "rgba(255,255,255,0.1)", boxShadow: "inset 0 1px 3px rgba(0,0,0,0.5)" }}>
+        style={{ display: "flex", height: isMobile ? 10 : 12, borderRadius: 999, overflow: "hidden", background: "rgba(255,255,255,0.1)", boxShadow: "inset 0 1px 3px rgba(0,0,0,0.5)" }}>
         {parts.map((p) => (
           <div key={p.key} style={{ width: pct(p.amount), background: p.key === "auto" ? `${stripes}, ${p.color}` : p.color, transition: "width .45s ease", borderRight: p.amount ? "1px solid rgba(0,0,0,0.35)" : "none" }} />
         ))}
@@ -357,7 +357,7 @@ function BudgetMeter({ u, team, b, isMobile }) {
             <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: isMobile ? 8 : 10, fontWeight: 900, letterSpacing: "0.1em", color: "#c9d4e5", whiteSpace: "nowrap" }}>
               <span style={{ width: 8, height: 8, borderRadius: 2, flexShrink: 0, background: p.key === "auto" ? `${stripes}, ${p.color}` : p.color }} />{p.label}
             </div>
-            <div style={{ fontSize: isMobile ? 13 : 17, fontWeight: 900, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+            <div style={{ fontSize: isMobile ? 13 : 15, fontWeight: 900, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
               {money(p.amount)}<span style={{ fontSize: isMobile ? 9 : 11, color: "#8b9bb4", fontWeight: 800 }}> · {p.n}</span>
             </div>
           </div>
@@ -382,9 +382,9 @@ function MyBoard({ u, stars, team, isMobile }) {
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: isMobile ? 6 : 8, width: "100%" }}>
       {tiles.map(([label, value, sub, color]) => (
-        <div key={label} style={{ background: "rgba(0,0,0,0.28)", borderRadius: 10, padding: isMobile ? "6px 8px" : "7px 10px", borderTop: `3px solid ${color}` }}>
-          <div style={{ fontSize: isMobile ? 9 : 10, fontWeight: 900, letterSpacing: "0.14em", color: "#c9d4e5" }}>{label}</div>
-          <div style={{ fontSize: isMobile ? 20 : 24, fontWeight: 900, lineHeight: 1.05, fontVariantNumeric: "tabular-nums", color }}>{value}</div>
+        <div key={label} style={{ background: "rgba(0,0,0,0.28)", borderRadius: 10, padding: isMobile ? "5px 8px" : "6px 9px", borderTop: `3px solid ${color}` }}>
+          <div style={{ fontSize: isMobile ? 9 : 10, fontWeight: 900, letterSpacing: "0.12em", color: "#c9d4e5" }}>{label}</div>
+          <div style={{ fontSize: isMobile ? 18 : 22, fontWeight: 900, lineHeight: 1.05, fontVariantNumeric: "tabular-nums", color }}>{value}</div>
           {!isMobile && <div style={{ fontSize: 10, color: "#8b9bb4", fontFamily: BODY, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</div>}
         </div>
       ))}
@@ -545,17 +545,17 @@ function WarRoom({ u, sim, data, team, targets, isMobile, onBid, onAuto, onUnAut
   );
   return (
     <div>
-      <div style={{ position: "relative", overflow: "hidden", padding: isMobile ? "12px" : "16px 18px", background: `linear-gradient(115deg, ${c1}, ${c1} 55%, ${c2} 150%)`, color: ink }}>
+      <div style={{ position: "relative", overflow: "hidden", padding: isMobile ? "10px 12px" : "12px 16px", background: `linear-gradient(115deg, ${c1}, ${c1} 55%, ${c2} 150%)`, color: ink }}>
         {b.LogoDark || b.Logo1 ? <img src={b.LogoDark || b.Logo1} alt="" aria-hidden="true" style={{ position: "absolute", right: -20, top: "50%", transform: "translateY(-50%)", height: "170%", opacity: 0.14, pointerEvents: "none" }} /> : null}
-        <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ position: "relative", display: "flex", alignItems: isMobile ? "flex-start" : "center", gap: isMobile ? 8 : 12 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.2em", opacity: 0.85 }}>UDFA WAR ROOM</div>
-            <div style={{ fontSize: isMobile ? 20 : 28, fontWeight: 900, lineHeight: 1.05, textTransform: "uppercase" }}>The {b.Team || team} staff&apos;s plan</div>
-            <div style={{ fontSize: isMobile ? 12 : 13, fontFamily: BODY, fontWeight: 700, marginTop: 4, opacity: 0.92, lineHeight: 1.35 }}>
+            <div style={{ fontSize: isMobile ? 10 : 11, fontWeight: 900, letterSpacing: "0.2em", opacity: 0.85 }}>UDFA WAR ROOM</div>
+            <div style={{ fontSize: isMobile ? 17 : 22, fontWeight: 900, lineHeight: 1.05, textTransform: "uppercase" }}>The {b.Team || team} staff&apos;s plan</div>
+            <div style={{ fontSize: isMobile ? 11.5 : 13, fontFamily: BODY, fontWeight: 700, marginTop: 3, opacity: 0.92, lineHeight: 1.3 }}>
               {MAX_SIGNINGS}-man class{signedN ? ` (${signedN} signed)` : ""}: {top.length} priority target{top.length === 1 ? "" : "s"}, then depth{spots.length ? ` at ${spots.join(", ")}` : ""} — {money(cost)} at what the staff would pay, inside the budget.
             </div>
           </div>
-          {unstarred.length > 0 && stars.size < BOARD_MAX && <button onClick={() => unstarred.forEach((e) => onStar(e.id))} style={{ flexShrink: 0, border: "none", borderRadius: 999, padding: isMobile ? "7px 10px" : "8px 14px", background: "rgba(0,0,0,0.35)", color: "#fff", fontFamily: "inherit", fontWeight: 900, fontSize: 11, letterSpacing: "0.06em", cursor: "pointer" }}>★ ADD ALL TO BOARD</button>}
+          {unstarred.length > 0 && stars.size < BOARD_MAX && <button onClick={() => unstarred.forEach((e) => onStar(e.id))} style={{ flexShrink: 0, border: "none", borderRadius: 999, padding: isMobile ? "6px 9px" : "8px 14px", background: "rgba(0,0,0,0.35)", color: "#fff", fontFamily: "inherit", fontWeight: 900, fontSize: isMobile ? 10 : 11, letterSpacing: "0.06em", whiteSpace: "nowrap", cursor: "pointer" }}>{isMobile ? "★ ADD ALL" : "★ ADD ALL TO BOARD"}</button>}
         </div>
       </div>
       {top.length > 0 && heading("PRIORITY TARGETS", "the bidding wars — go get them")}

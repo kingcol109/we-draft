@@ -90,7 +90,7 @@ export default function DraftOrderRail({ currentTeam, color1 = BLUE }) {
 
   return (
     <aside ref={asideRef} style={{
-      position: "sticky", top: STICKY_TOP, height: height ?? "calc(100vh / var(--pz, 1) - 32px)", maxHeight: MAX_H, display: "flex", flexDirection: "column",
+      position: "sticky", top: STICKY_TOP, height: height ?? "calc(100vh / var(--pz, 1) - 32px - var(--wd-anchor, 0px))", maxHeight: MAX_H, display: "flex", flexDirection: "column",
       background: "#fff", borderRadius: 14, boxShadow: "0 1px 3px rgba(0,0,0,0.07), 0 0 0 1px #e6ebf2", overflow: "hidden",
     }}>
       <div style={{ padding: "10px 12px 8px", borderBottom: "1px solid #edf0f5" }}>

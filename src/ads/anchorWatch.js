@@ -13,6 +13,8 @@
 // is any element the network adds outside our app (#root) that's fixed to
 // the bottom edge, wide, and short. Known selectors are checked first.
 
+import { getPageScale } from "../utils/pageZoom";
+
 const KNOWN = [
   ".adthrive-footer",                              // Raptive (confirm at onboarding)
   "ins.adsbygoogle[data-anchor-status='displayed']", // AdSense anchor
@@ -27,6 +29,7 @@ const KNOWN = [
 
 let started = false;
 let current = -1;
+let lastScale = 1;
 
 // insideFixed: a known unit that's pinned by a fixed ancestor, not itself.
 function visibleBottomHeight(el, insideFixed = false) {
@@ -63,10 +66,14 @@ function measure() {
     if (el.tagName !== "INS" && !el.querySelector("iframe, ins")) continue;
     h = Math.max(h, visibleBottomHeight(el));
   }
-  if (h !== current) {
+  const scale = getPageScale() || 1;
+  if (h !== current || scale !== lastScale) {
     current = h;
+    lastScale = scale;
     const html = document.documentElement;
-    html.style.setProperty("--wd-anchor", h + "px");
+    // CSS px: under the page zoom (utils/pageZoom.js) a px value in CSS renders
+    // zoom-times smaller than the screen px measured here.
+    html.style.setProperty("--wd-anchor", Math.ceil(h / scale) + "px");
     html.classList.toggle("wd-has-anchor", h > 0);
     window.dispatchEvent(new CustomEvent("wd-anchor", { detail: h }));
   }
@@ -85,6 +92,7 @@ export function startAnchorWatch() {
   mo.observe(document.body, { childList: true });
   mo.observe(document.documentElement, { childList: true });
   window.addEventListener("resize", schedule, { passive: true });
+  window.addEventListener("pagezoomchange", schedule);
   setInterval(() => { if (!document.hidden) measure(); }, 1500);
   measure();
 }

@@ -29,6 +29,11 @@ import { SLOT_SIZES, LABEL_H } from "./adConfig";
 import { cssRect, getPageScale } from "../utils/pageZoom";
 
 export const DOCK_NAMES = ["sim-desk", "sim-results"];
+// The Portal Sim reuses the Draft Sim's Desk container for the Wire's newest
+// ad post (user, 2026-12-22: "the same basically" — Mediavine already fills
+// wd-ad-sim-desk, so no new container to set up). PortalSim.jsx renders
+// <SimAdDock names={PORTAL_DOCK_NAMES} />.
+export const PORTAL_DOCK_NAMES = ["sim-desk"];
 
 // ── Which spot each container goes over (one at a time per name) ──
 const spots = {};
@@ -38,7 +43,7 @@ function setSpot(name, el) { spots[name] = el; emit(); }
 function clearSpot(name, el) { if (spots[name] === el) { spots[name] = null; emit(); } }
 const subscribe = (f) => { subs.add(f); return () => subs.delete(f); };
 const useSpot = (name) => useSyncExternalStore(subscribe, () => spots[name] || null, () => null);
-// Pages without the dock (Dynasty, the Portal Sim's Wire) get no spot at all.
+// Pages without the dock (Dynasty) get no spot at all.
 let docks = 0;
 const useDocked = () => useSyncExternalStore(subscribe, () => docks > 0, () => false);
 
@@ -158,7 +163,8 @@ function DockBox({ name, show, outline }) {
 }
 
 // At the top of the sim page, rendered on every load (not conditionally).
-export default function SimAdDock() {
+// names: the page's containers (the Draft Sim's two by default).
+export default function SimAdDock({ names = DOCK_NAMES }) {
   const { render, show } = useDockOn();
   const { containers } = useAdsState();
   useLayoutEffect(() => {
@@ -169,7 +175,7 @@ export default function SimAdDock() {
   if (!render) return null;
   return (
     <div style={{ position: "absolute", left: 0, top: 0, width: 0, height: 0 }}>
-      {DOCK_NAMES.map((n) => <DockBox key={n} name={n} show={show} outline={containers} />)}
+      {names.map((n) => <DockBox key={n} name={n} show={show} outline={containers} />)}
     </div>
   );
 }

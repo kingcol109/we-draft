@@ -72,7 +72,7 @@ const CSS = `
 @keyframes wdss-up{from{transform:translateY(100%)}}
 @media (max-width:640px){
   .wdss-back{align-items:flex-end;padding:0}
-  .wdss{max-width:none;border-radius:22px 22px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom));max-height:94vh;max-height:calc(100dvh - 12px);animation:wdss-up .24s cubic-bezier(.2,.9,.3,1)}
+  .wdss{max-width:none;border-radius:22px 22px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom));max-height:94vh;max-height:calc(100dvh - 12px - var(--wd-anchor,0px));animation:wdss-up .24s cubic-bezier(.2,.9,.3,1)}
   .wdss-grab{display:block}
 }`;
 

@@ -2109,7 +2109,7 @@ export default function TeamPage() {
                 />
               )}
             </div>
-            <div style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "20px" }}>
+            <div className="wd-sticky-fit" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "20px" }}>
               {!loading && (
                 <>
                   {!fcs && <TeamPortalPromo school={school || { School: canonicalSchool }} color1={color1} color2={color2} />}

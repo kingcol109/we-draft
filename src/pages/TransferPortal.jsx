@@ -1925,7 +1925,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
           {/* The left ad column goes once a network runs (Mediavine dual edge rails, user 2026-12-21: "we can go rail") — the open space either side is theirs. */}
           {!homageRetired() && <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>}
           {Main}
-          <div style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>{isTeam ? ConfCard : Sidebars}</div>
+          <div className="wd-sticky-fit" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>{isTeam ? ConfCard : Sidebars}</div>
         </div>
       )}
     </>

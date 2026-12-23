@@ -139,24 +139,35 @@ export default function Navbar() {
   ====================== */
   const [tucked, setTucked] = useState(false);
   const lastY = useRef(0);
+  // Tucked by a sim screen (below): the top of the page doesn't bring it back.
+  const forced = useRef(false);
   useEffect(() => {
     if (isMobile || siteFullscreen) { setTucked(false); return undefined; }
     lastY.current = window.scrollY;
     const onScroll = () => {
       const y = window.scrollY;
       const d = y - lastY.current;
-      if (y < 80) setTucked(false);
+      if (y < 80 && !forced.current) setTucked(false);
       else if (d > 8) setTucked(true);
-      else if (d < -8) setTucked(false);
+      else if (d < -8) { forced.current = false; setTucked(false); }
       if (Math.abs(d) > 8 || y < 80) lastY.current = y;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, [isMobile, siteFullscreen]);
-  useEffect(() => { setTucked(false); }, [location.pathname]);
+  useEffect(() => { forced.current = false; setTucked(false); }, [location.pathname]);
+  // A sim screen tucking it on purpose (utils/navTuck.js — the UDFA Frenzy,
+  // the Portal Sim run).
+  useEffect(() => {
+    if (isMobile || siteFullscreen) return undefined;
+    const on = (e) => { forced.current = !!e.detail; setTucked(!!e.detail); };
+    window.addEventListener("wd-nav-tuck", on);
+    return () => window.removeEventListener("wd-nav-tuck", on);
+  }, [isMobile, siteFullscreen]);
   useEffect(() => {
     const html = document.documentElement;
     html.classList.toggle("wd-nav-tucked", tucked && !isMobile);
+    window.dispatchEvent(new Event("wd-nav-change"));
     return () => html.classList.remove("wd-nav-tucked");
   }, [tucked, isMobile]);
   const showNavbar = true;
@@ -658,7 +669,7 @@ export default function Navbar() {
 
       {/* The tucked navbar's way back (desktop, not in site full screen). */}
       {tucked && !isMobile && !siteFullscreen && (
-        <button type="button" className="wd-fs-navtab" onClick={() => setTucked(false)}
+        <button type="button" className="wd-fs-navtab" onClick={() => { forced.current = false; setTucked(false); }}
           aria-label="Show the menu" title="Show the menu" style={{ top: 0 }}>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 7h16l-8 11z" /></svg>
         </button>

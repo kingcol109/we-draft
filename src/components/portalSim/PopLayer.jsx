@@ -10,7 +10,8 @@
 import { createPortal } from "react-dom";
 
 // The page's CSS zoom (utils/pageZoom.js) scales vh — divide it back out.
-export const popMaxHeight = (gap = 40) => `calc(100vh / var(--pz, 1) - ${gap}px)`;
+// Stops above a sticky footer ad (--wd-anchor, CSS px; ads/anchorWatch.js).
+export const popMaxHeight = (gap = 40) => `calc(100vh / var(--pz, 1) - var(--wd-anchor, 0px) - ${gap}px)`;
 
 export default function PopLayer({ children }) {
   if (typeof document === "undefined") return children;

@@ -92,7 +92,7 @@ export function MockPageShell({ width = 1000, year = "2027", rails: allowRails =
       <div ref={contentRef} className={adContent ? "wd-content" : undefined} style={{ position: "relative", maxWidth: rails ? width + SIDE : width, margin: "0 auto", padding: rails ? `0 0 0 ${SIDE}px` : 0, boxSizing: "border-box" }}>
         {rails && (
           <div style={{ position: "absolute", top: 24, bottom: 60, left: 0, width: RAIL_WIDTH }}>
-            <div style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease" }}><SimStatsRail year={year} /><RecentVideosRail playerIds={videoPlayerIds} /></div>
+            <div className="wd-sticky-fit" style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", "--sf-top": "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease" }}><SimStatsRail year={year} /><RecentVideosRail playerIds={videoPlayerIds} /></div>
           </div>
         )}
         <div style={{ maxWidth: width, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "16px 24px 60px", fontFamily: FONT }}>

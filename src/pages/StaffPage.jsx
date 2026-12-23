@@ -462,7 +462,7 @@ function StaffRail({ staff, teams, currentId, defaultRole, tab, color1 }) {
   rows.sort((a, b) => (NFL_TEAMS[a.team] || "").localeCompare(NFL_TEAMS[b.team] || ""));
 
   return (
-    <aside style={{ ...card, overflow: "hidden", position: "sticky", top: 16, maxHeight: "calc(100vh / var(--pz, 1) - 32px)", display: "flex", flexDirection: "column" }}>
+    <aside style={{ ...card, overflow: "hidden", position: "sticky", top: 16, maxHeight: "calc(100vh / var(--pz, 1) - 32px - var(--wd-anchor, 0px))", display: "flex", flexDirection: "column" }}>
       <div style={{ display: "flex", padding: 6, gap: 4, background: "#f6f7f9", borderBottom: "1px solid #eef1f5" }}>
         {[["hc", "Head Coaches"], ["gm", "GMs"]].map(([key, label]) => (
           <button

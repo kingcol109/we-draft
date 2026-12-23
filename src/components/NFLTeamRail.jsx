@@ -30,7 +30,7 @@ export default function NFLTeamRail({ currentTeam, tabSuffix = "", color1 }) {
 
   return (
     <aside style={{
-      position: "sticky", top: 16, maxHeight: "calc(100vh / var(--pz, 1) - 32px)", overflowY: "auto",
+      position: "sticky", top: 16, maxHeight: "calc(100vh / var(--pz, 1) - 32px - var(--wd-anchor, 0px))", overflowY: "auto",
       background: "#fff", borderRadius: 14, boxShadow: "0 1px 3px rgba(0,0,0,0.07), 0 0 0 1px #e6ebf2", padding: "6px 0",
     }}>
       {NFL_DIVISIONS.map(([division, abbrs]) => (

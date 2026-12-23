@@ -5937,7 +5937,7 @@ useEffect(() => {
             {DraftClassDropdown}
           </div>
         ) : (
-          <div className="wdm-col" style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease", display: "flex", flexDirection: "column", gap: "16px" }}>
+          <div className="wdm-col wd-sticky-fit" style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", "--sf-top": "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease", display: "flex", flexDirection: "column", gap: "16px" }}>
             {/* Quick facts where the Risers top 5 was (user, 2026-12-22). */}
             {quickFactsNarrow}
             {DraftClassList}
@@ -6469,7 +6469,7 @@ useEffect(() => {
             <PlayerStatsCard player={player} color1={SITE_BLUE} color2={SITE_GOLD} espnId={showStatsTab ? espnId : ""} />
           </div>
         ) : (
-          <div className="wdm-col" style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease", display: "flex", flexDirection: "column", gap: "18px" }}>
+          <div className="wdm-col wd-sticky-fit" style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", "--sf-top": "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease", display: "flex", flexDirection: "column", gap: "18px" }}>
             <PlayerLiveCard player={player} />
             <SimAdCard player={player} />
             {ownVideos && playerVideos.length > 0 && VideosSidebar}

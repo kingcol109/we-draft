@@ -306,7 +306,7 @@ function StateRankSide({ hub, metric, current }) {
   }, [current, rows.length]);
   return (
     <SideCard title="State Rankings" sub={metric === "cfb" ? "Current college players" : `NFL draft picks ${hub?.draftFrom || 2000}–${hub?.draftTo || ""}`}>
-      <div ref={listRef} style={{ maxHeight: "calc(100vh - 190px)", overflowY: "auto", position: "relative" }}>
+      <div ref={listRef} style={{ maxHeight: "calc(100vh - 190px - var(--wd-anchor, 0px))", overflowY: "auto", position: "relative" }}>
         <Link to={hubPath(null, metric)} style={{ display: "flex", alignItems: "center", gap: "10px", padding: "9px 14px", textDecoration: "none", borderBottom: `1px solid ${TRACK}`, background: !current ? "rgba(0,85,165,0.07)" : "#fff", boxShadow: !current ? `inset 3px 0 0 ${GOLD}` : "none" }}>
           <span style={{ fontSize: "12px", fontWeight: 900, color: BLUE }}>All states</span>
           <span style={{ marginLeft: "auto", fontSize: "11px", fontWeight: 900, color: FAINT }}>{fmt(rows.reduce((n, r) => n + r.v, 0))}</span>

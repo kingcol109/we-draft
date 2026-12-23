@@ -20,7 +20,7 @@ export default function CreatorSetupPrompt() {
   const hide = () => { try { sessionStorage.setItem(KEY, "1"); } catch { /* private */ } setLater(true); };
   return (
     <div role="dialog" aria-modal="true" aria-label="Set up your creator profile" style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 3000, background: "rgba(6,24,47,.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 14 }}>
-      <div style={{ width: "100%", maxWidth: 560, maxHeight: "92vh", overflowY: "auto", background: "#fff", borderRadius: 18, boxShadow: "0 24px 60px rgba(0,0,0,.35)" }}>
+      <div style={{ width: "100%", maxWidth: 560, maxHeight: "calc(92vh - var(--wd-anchor, 0px))", overflowY: "auto", background: "#fff", borderRadius: 18, boxShadow: "0 24px 60px rgba(0,0,0,.35)" }}>
         <div style={{ background: `linear-gradient(120deg, #06182f, ${NAVY})`, color: "#fff", padding: "18px 20px", borderRadius: "18px 18px 0 0" }}>
           <div style={{ fontFamily: "'Bebas Neue', 'Arial Black', Arial, sans-serif", color: GOLD, letterSpacing: ".2em", fontSize: 14 }}>We-Draft.com creator</div>
           <div style={{ fontFamily: "Arial, sans-serif", fontWeight: 900, fontSize: 20, marginTop: 2 }}>Set up your creator profile</div>

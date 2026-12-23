@@ -9,6 +9,22 @@
    while it's tucked away on scroll (Navbar.js) — for things that stick
    under it. */
 :root { --wd-nav-offset: 66px; }
+/* A sim screen that does not scroll (utils/navTuck.js pull, the UDFA Frenzy)
+   takes the navbar's room back while it is tucked. */
+html.wd-nav-tucked.wd-nav-pull body { padding-top: 0; }
+/* Draft Sim video stage (Creator Sim / Admin Draft): nothing from the ad
+   network over a recording (user, 2026-12-23; ads/bodyClasses.js). */
+body.wd-video-stage #fixed_container_bottom,
+body.wd-video-stage .ad_gutter,
+body.wd-video-stage [id^="adhesion_"] { display: none !important; }
+
+/* A sticky side column taller than the screen (PC): capped above the footer
+   ad and scrolled on its own, so its lower half is reachable without going
+   to the page end (user, 2026-12-23). --sf-top = the column's sticky top. */
+@media (min-width: 1024px) and (hover: hover) {
+  .wd-sticky-fit { max-height: calc(100vh / var(--pz, 1) - var(--sf-top, 20px) - var(--wd-anchor, 0px) - 12px); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+  .wd-sticky-fit > * { flex-shrink: 0; } /* flex columns: scroll, never squeeze the cards */
+}
 body { padding-top: 66px; }
 /* Phones (user, 2026-11-20 — 75% of traffic): the content starts just
    under the 66px navbar instead of ~40px further down. .wd-main is

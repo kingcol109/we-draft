@@ -25,6 +25,9 @@ export const NO_VIDEO_ROUTES = [/^\/draftsim(\/|$)/, /^\/portalsim(\/|$)/, /^\/d
 
 const CACHE = "wdAdFree";
 let adFreeNow = null; // null until auth resolves; then the member answer
+// A recording stage is up (Draft Sim Video Mode / Creator Sim): no ads, even
+// with ?ads=on (user, 2026-12-23). See setStageAdFree.
+let stageOn = false;
 
 export function cachedAdFree() {
   try { return localStorage.getItem(CACHE) === "1"; } catch { return false; }
@@ -36,10 +39,20 @@ export function setAdFree(v) {
   try { if (adFreeNow) localStorage.setItem(CACHE, "1"); else localStorage.removeItem(CACHE); } catch { /* private mode */ }
 }
 
+// The Draft Sim video stage (components/draftSim/VideoMode.jsx) mounts and
+// unmounts: no ads while it is up. A network unit already on the screen is
+// hidden by index.css (body.wd-video-stage) — the visitor is a member or
+// admin here, recording.
+export function setStageAdFree(on) {
+  stageOn = !!on;
+  applyBodyClasses();
+}
+
 export function bodyClassesFor(pathname) {
   const adFree = adFreeNow == null ? cachedAdFree() : adFreeNow;
   return {
-    "wd-no-ads": IS_BOT || adFree || !routeAllowsAds(pathname),
+    "wd-no-ads": IS_BOT || adFree || stageOn || !routeAllowsAds(pathname),
+    "wd-video-stage": stageOn,
     "wd-no-video": NO_VIDEO_ROUTES.some((re) => re.test(pathname || "/")),
   };
 }

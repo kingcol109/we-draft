@@ -188,7 +188,7 @@ function UserPickShot({ card, brand, year }) {
       </button>
       {big && (
         <div role="dialog" aria-label={`${card.first} ${card.last}, the pick`} onClick={() => setBig(false)} style={{ position: "fixed", inset: "0 0 var(--wd-anchor, 0px) 0", zIndex: 20000, background: "rgba(0,0,0,0.82)", display: "grid", placeItems: "center", padding: 16, cursor: "zoom-out" }}>
-          <img src={src} alt="" style={{ maxWidth: "min(540px, 100%)", maxHeight: "92vh", borderRadius: 12, display: "block", boxShadow: "0 20px 50px rgba(0,0,0,0.5)" }} />
+          <img src={src} alt="" style={{ maxWidth: "min(540px, 100%)", maxHeight: "calc(92vh - var(--wd-anchor, 0px))", borderRadius: 12, display: "block", boxShadow: "0 20px 50px rgba(0,0,0,0.5)" }} />
         </div>
       )}
     </>
@@ -238,6 +238,10 @@ export default function SimFeed({ feed, height, isMobile, branding = {}, filters
     ads.forEach((n) => { if (oldest.has(n)) after.set(oldest.get(n), n); });
     shown.forEach((p, i) => { flat.push({ p }); if (after.has(i)) flat.push({ ad: after.get(i) }); });
   } else shown.forEach((p) => flat.push({ p }));
+  // The Portal Wire: its one container (wd-ad-sim-desk, on the page from
+  // load — ads/SimAdDock.jsx) sits over the NEWEST ad post; older ones drop
+  // out of the feed, so the ad rides on top with each new cycle.
+  const newestAd = shown.reduce((m, p) => (p.ad != null && p.ad > m ? p.ad : m), -Infinity);
 
   const renderPost = (p) => (
           <article key={p.id} className="wd-sim-post" style={{
@@ -319,9 +323,8 @@ export default function SimFeed({ feed, height, isMobile, branding = {}, filters
           <div style={{ padding: 24, textAlign: "center", color: "#6f7f99", fontSize: 13, fontFamily: "Arial, sans-serif" }}>Nothing here yet.</div>
         )}
         {flat.map((it) => (it.ad != null ? <DeskAd key={`ad-${it.ad}`} />
-          // The Portal Wire's ad posts: off for now — Mediavine fills only
-          // containers on the page from load, and these arrive mid-run.
-          : it.p.ad != null ? null
+          // The Portal Wire's ad posts: the newest one is the spot (newestAd).
+          : it.p.ad != null ? (it.p.ad === newestAd ? <DockSpot key={`wire-ad-${it.p.ad}`} name={adName} style={{ padding: "12px 14px", borderBottom: "1px solid #18233a", boxSizing: "border-box" }} /> : null)
             : renderPost(it.p)))}
       </div>
     </div>

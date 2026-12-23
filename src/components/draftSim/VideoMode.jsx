@@ -38,6 +38,7 @@ import { VideoLogContext, logPicks, simEvents } from "../../utils/draftSim/video
 import { teamNamer } from "../../utils/draftSim/data";
 import { accentOf } from "../../utils/drafthouse/colors";
 import PickTakeover from "./PickTakeover";
+import { setStageAdFree } from "../../ads/bodyClasses";
 import WdLogo from "../../assets/Logo2.png";
 
 export const VIDEO_FRAME = { w: 1600, h: 900 };
@@ -118,6 +119,8 @@ function useFit() {
 // creator: Creator Sim (a creator, or an admin seeing it as one) — no REC, their @ in the band.
 export default function VideoStage({ log, s, data, team, year, onExit, creator = false, username = "", children }) {
   const z = useFit();
+  // No ads over a recording, Creator Sim included (user, 2026-12-23).
+  useEffect(() => { setStageAdFree(true); return () => setStageAdFree(false); }, []);
   const brand = data.branding?.[team] || {};
   const c1 = brand.Color1 || "#0b2a55";
   const c2 = accentOf({ c1, c2: brand.Color2 || GOLD }); // readable on the dark frame (utils/drafthouse/colors.js)
