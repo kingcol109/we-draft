@@ -261,10 +261,12 @@ function Stage({ children, isMobile, left, right }) {
     return <div style={{ maxWidth: "1240px", margin: "0 auto", padding: isMobile ? "8px 8px 50px" : "20px 24px 60px" }}>{stage}</div>;
   }
   if (wide) {
+    // wd-content on the whole three columns: Mediavine's dual edge side ads build
+    // outside it, and were landing on the state lists (user, 2026-12-23).
     return (
-      <div style={{ maxWidth: "1720px", margin: "0 auto", padding: "20px 24px 60px", display: "grid", gridTemplateColumns: "260px minmax(0, 1fr) 260px", gap: "20px", alignItems: "start" }}>
+      <div className="wd-content" style={{ maxWidth: "1720px", margin: "0 auto", padding: "20px 24px 60px", display: "grid", gridTemplateColumns: "260px minmax(0, 1fr) 260px", gap: "20px", alignItems: "start" }}>
         <div style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 18px)", transition: "top .25s ease" }}>{left}</div>
-        {stage}
+        <StagePanel isMobile={isMobile} content={false}>{children}</StagePanel>
         <div style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 18px)", transition: "top .25s ease" }}>{right}</div>
       </div>
     );
@@ -373,7 +375,8 @@ function TopSide({ doc, metric, scopeName }) {
   );
 }
 
-function StagePanel({ children, isMobile }) {
+// content=false: the page wraps its side columns in wd-content instead (Stage, wide).
+function StagePanel({ children, isMobile, content = true }) {
   return (
       <div style={{
         position: "relative", overflow: "hidden", borderRadius: isMobile ? "16px" : "24px", background: PAPER, color: TEXT, fontFamily: HEAD,
@@ -389,7 +392,7 @@ function StagePanel({ children, isMobile }) {
           background: "radial-gradient(900px 380px at 10% -10%, rgba(0,85,165,0.12), transparent 65%), radial-gradient(700px 340px at 105% 0%, rgba(246,162,29,0.12), transparent 60%)",
         }} />
         {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
-        <div className="wd-content" style={{ position: "relative" }}>{children}</div>
+        <div className={content ? "wd-content" : undefined} style={{ position: "relative" }}>{children}</div>
       </div>
   );
 }

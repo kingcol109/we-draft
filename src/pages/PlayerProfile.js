@@ -1299,7 +1299,7 @@ export function WatchFullscreenFeed({ initialClips, excludeVideoUrls, onClose, c
   // already gets this for free — .wd-watch-col itself is already capped to
   // `min(100%, calc(100dvh * 9/16))` — so this only branches for mobile.
   const mobileFrameStyle = isMobile
-    ? { position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", width: "min(100vw, calc(100dvh / var(--pz, 1) * 9 / 16))", height: "min(calc(100dvh / var(--pz, 1)), calc(100vw * 16 / 9))" }
+    ? { position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", width: "min(100vw, calc((100dvh / var(--pz, 1) - var(--wd-anchor, 0px)) * 9 / 16))", height: "min(calc(100dvh / var(--pz, 1) - var(--wd-anchor, 0px)), calc(100vw * 16 / 9))" }
     : { position: "absolute", inset: 0 };
 
   return (
@@ -1319,7 +1319,7 @@ export function WatchFullscreenFeed({ initialClips, excludeVideoUrls, onClose, c
           overrides that outright, so this forces it to fill the layer
           regardless of what YouTube decided on construction. */}
       <style>{`
-        .wd-watch-slide, .wd-watch-col { height: calc(100vh / var(--pz, 1)); height: calc(100dvh / var(--pz, 1)); }
+        .wd-watch-slide, .wd-watch-col { height: calc(100vh / var(--pz, 1) - var(--wd-anchor, 0px)); height: calc(100dvh / var(--pz, 1) - var(--wd-anchor, 0px)); } /* above a sticky footer ad (user, 2026-12-23) */
         .wd-watch-video-layer, .wd-watch-video-layer iframe {
           position: absolute; inset: 0; width: 100% !important; height: 100% !important; border: none;
         }
@@ -1553,7 +1553,7 @@ export function WatchFullscreenFeed({ initialClips, excludeVideoUrls, onClose, c
           capped to its own native 9:16 (never wider than the viewport is
           tall) on desktop, so the two side margins actually have room to
           exist instead of the video eating the whole monitor. */}
-      <div className="wd-watch-col" style={{ position: "relative", width: isMobile ? "100%" : "min(100%, calc(100dvh / var(--pz, 1) * 9 / 16))", flexShrink: 0, background: isMobile ? activeColor1 : "#000" }}>
+      <div className="wd-watch-col" style={{ position: "relative", width: isMobile ? "100%" : "min(100%, calc((100dvh / var(--pz, 1) - var(--wd-anchor, 0px)) * 9 / 16))", flexShrink: 0, background: isMobile ? activeColor1 : "#000" }}>
         {/* The single, fixed video layer — always covers exactly whichever
             slide is currently scrolled into view, since every slide is one
             full viewport tall (see .wd-watch-slide). Sits behind the

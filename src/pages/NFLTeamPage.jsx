@@ -750,7 +750,9 @@ export default function NFLTeamPage() {
           they sit outside the team rail. */}
       <MarginAds contentRef={contentRef} isMobile={isMobile} horizontalPadding={rail ? 0 : 24} preferTeam={teamKey} watch={[rail]} />
 
-      <div ref={contentRef} style={{ position: "relative", maxWidth: rail ? COLUMN_WIDTH + 2 * SIDE : COLUMN_WIDTH, margin: "0 auto", padding: rail ? `0 ${SIDE}px` : 0, boxSizing: "border-box" }}>
+      {/* wd-content on the whole footprint while the side columns show: Mediavine's dual
+          edge side ads build outside it, and were landing on the rails (user, 2026-12-23). */}
+      <div ref={contentRef} className={rail ? "wd-content" : undefined} style={{ position: "relative", maxWidth: rail ? COLUMN_WIDTH + 2 * SIDE : COLUMN_WIDTH, margin: "0 auto", padding: rail ? `0 ${SIDE}px` : 0, boxSizing: "border-box" }}>
       {/* A full-height strip in the left side column, so the rail's sticky
           positioning has the whole page to travel. */}
       {rail && (
@@ -767,7 +769,7 @@ export default function NFLTeamPage() {
         </div>
       )}
       {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
-      <div className="wd-content" style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
+      <div className={rail ? undefined : "wd-content"} style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
 
         {/* ===== HERO ===== */}
         {/* Same recipe/layout as TeamPage.js's college HeroCard: a

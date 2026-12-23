@@ -242,7 +242,7 @@ export default function Risers() {
       <MarginAds contentRef={contentRef} isMobile={isMobile} horizontalPadding={rails ? 0 : 24} watch={[rails]} />
 
       {/* (marginTop: pulls the page up under the navbar — the site's layout adds 25px above every page.) */}
-      <div ref={contentRef} style={{ position: "relative", maxWidth: rails ? COLUMN + 2 * SIDE : COLUMN, margin: `${isMobile ? -14 : -12}px auto 0`, padding: rails ? `0 ${SIDE}px` : 0, boxSizing: "border-box" }}>
+      <div ref={contentRef} className={rails ? "wd-content" : undefined /* the whole footprint while the rails show: Mediavine dual edge ads build outside it (user, 2026-12-23) */} style={{ position: "relative", maxWidth: rails ? COLUMN + 2 * SIDE : COLUMN, margin: `${isMobile ? -14 : -12}px auto 0`, padding: rails ? `0 ${SIDE}px` : 0, boxSizing: "border-box" }}>
         {rails && (
           <>
             <div style={{ position: "absolute", top: 10, bottom: 60, left: 0, width: RAIL_WIDTH }}>
@@ -254,7 +254,7 @@ export default function Risers() {
           </>
         )}
       {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
-      <div className="wd-content" style={{ maxWidth: COLUMN, margin: "0 auto", padding: isMobile ? "4px 10px 60px" : "10px 24px 60px", fontFamily: HEAD }}>
+      <div className={rails ? undefined : "wd-content"} style={{ maxWidth: COLUMN, margin: "0 auto", padding: isMobile ? "4px 10px 60px" : "10px 24px 60px", fontFamily: HEAD }}>
         <Hero year={year} isMobile={isMobile} updated={updated} />
         {edition && (
           <div style={{
