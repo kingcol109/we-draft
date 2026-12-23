@@ -2,6 +2,7 @@
   "hosting": {
     "public": "build",
     "cleanUrls": true,
+    "redirects": [{ "source": "/ads.txt", "destination": "https://adstxt.mediavine.com/sites/458c273c-614f-4422-b229-6cebdd41b977/ads.txt", "type": 301 }],
     "ignore": [
       "firebase.json",
       "**/.*",

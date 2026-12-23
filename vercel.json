@@ -47,6 +47,7 @@
     { "source": "/static/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
   ],
   "redirects": [
+    { "source": "/ads.txt", "destination": "https://adstxt.mediavine.com/sites/458c273c-614f-4422-b229-6cebdd41b977/ads.txt", "statusCode": 301 },
     { "source": "/portal/updates", "destination": "/portal/news/updates", "permanent": true }
   ]
 }

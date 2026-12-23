@@ -10,6 +10,8 @@
          before React mounts — a useEffect inside the app runs too late. -->
     <script>window.prerenderReady = false;</script>
     <meta charset="utf-8" />
+    <!-- Mediavine launch (2026-12-23): force every ad request onto https. -->
+    <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests; block-all-mixed-content" />
     <link rel="icon" href="%PUBLIC_URL%/wd-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0055a5" />
