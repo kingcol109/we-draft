@@ -15,6 +15,12 @@
 //   pages     top pages (sort, direction, limit, cursor; all=1 follows cursors)
 //   adunits   per ad unit · devices · countries · partners · sources (traffic)
 //   videos    top videos (sort, direction, limit, cursor; all=1)
+//   day       ?date=YYYY-MM-DD — that day's earnings row + every breakdown (pages,
+//             devices, adunits, sources, countries, partners) in one call
+//   page-history ?path=/x&start&end — one page's earnings per day (≤ 92 days)
+// day and page-history keep settled days in Firestore (adRevenue/day_{date}):
+// a day 3+ days old whose revenue is finalized never changes, so it's read
+// from there instead of asking Mediavine again (Admin → Money → Revenue).
 // site: Mediavine site id (default: the first site on the token).
 // Dates are US Eastern, inclusive; omitted = Mediavine's default (last 30 days).
 //
@@ -66,16 +72,86 @@ async function defaultSite() {
   return siteCache[0].id;
 }
 
+// ── Day breakdowns, cached once settled ──
+const BREAKDOWNS = ["devices", "adunits", "sources", "countries", "partners"];
+const todayEt = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+const addDays = (d, n) => { const t = new Date(d + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+// Settled: revenue finalized and GA pageviews in (they lag ~2 days).
+const settled = (date, earningsRow) => date <= addDays(todayEt(), -3) && earningsRow && earningsRow.finalized !== false;
+
+async function allPages(site, date) {
+  const q = { start_date: date, end_date: date, sort: "net_revenue", direction: "desc", limit: 1000 };
+  let page = await mv(`/site-reports/${site}/pages`, q);
+  const rows = [...(page.data || [])];
+  for (let i = 0; i < 9 && page.pagination?.has_more && page.pagination?.next_cursor; i++) {
+    page = await mv(`/site-reports/${site}/pages`, { ...q, cursor: page.pagination.next_cursor });
+    rows.push(...(page.data || []));
+  }
+  // Compact for the Firestore doc (1 MB cap): the fields the Admin tab shows.
+  return rows.map((r) => ({ path: r.path, net_revenue: r.net_revenue, pageviews: r.pageviews, monetizable_pageviews: r.monetizable_pageviews, cpm: r.cpm, pageviews_rpm: r.pageviews_rpm, viewability: r.viewability }));
+}
+
+async function dayReport(db, site, date, { pagesOnly = false } = {}) {
+  const ref = db.collection("adRevenue").doc(`day_${site}_${date}`);
+  const snap = await ref.get();
+  const saved = snap.exists ? snap.data() : null;
+  // A full copy, or a page-only copy (partial) when pages are all that's asked.
+  if (saved && (!saved.partial || pagesOnly)) return { ...saved, cached: true };
+  const one = { start_date: date, end_date: date };
+  const needBase = !saved;
+  const needRest = !pagesOnly;
+  const [earnings, pages, ...rest] = await Promise.all([
+    needBase ? mv(`/site-reports/${site}/earnings`, one) : null,
+    needBase ? allPages(site, date) : null,
+    ...(needRest ? BREAKDOWNS.map((k) => mv(`/site-reports/${site}/${k}`, one)) : []),
+  ]);
+  const row = saved ? saved.earnings : (earnings.data || [])[0] || null;
+  const out = { date, site, earnings: row, pages: saved ? saved.pages : pages };
+  if (needRest) BREAKDOWNS.forEach((k, i) => { out[k] = rest[i].data || []; });
+  if (settled(date, row)) {
+    try { await ref.set({ ...out, partial: !needRest, savedAt: Date.now() }); } catch (e) { console.error("mediavine: cache write", e.message); }
+  }
+  return { ...out, partial: !needRest, cached: false };
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") return res.status(405).json({ error: "GET only." });
   try {
-    if (!cronCaller(req)) await requireAdmin(req, getFirestore());
+    const db = getFirestore();
+    if (!cronCaller(req)) await requireAdmin(req, db);
     if (!apiKey()) return res.status(500).json({ error: "MEDIAVINE-API-KEY isn't set on this deployment." });
 
     const q = req.query || {};
     const report = String(q.report || "earnings");
     if (report === "me") return res.status(200).json(await mv("/me"));
+
+    if (report === "day") {
+      const date = String(q.date || "");
+      if (!DATE.test(date)) return res.status(400).json({ error: "date must be YYYY-MM-DD." });
+      const site = q.site ? Number(q.site) : await defaultSite();
+      return res.status(200).json(await dayReport(db, site, date));
+    }
+    if (report === "page-history") {
+      const path = String(q.path || "");
+      const start = String(q.start || ""), end = String(q.end || "");
+      if (!path.startsWith("/") || !DATE.test(start) || !DATE.test(end) || start > end) return res.status(400).json({ error: "path, start and end (YYYY-MM-DD) are required." });
+      const days = [];
+      for (let d = start; d <= end && days.length < 92; d = addDays(d, 1)) days.push(d);
+      const site = q.site ? Number(q.site) : await defaultSite();
+      const rows = new Array(days.length);
+      let next = 0;
+      // Four days at a time — Mediavine publishes no rate limit; mv() backs off on 429.
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        while (next < days.length) {
+          const i = next++;
+          const day = await dayReport(db, site, days[i], { pagesOnly: true }).catch(() => null);
+          const hit = day?.pages?.find((p) => p.path === path) || null;
+          rows[i] = { date_et: days[i], ...(hit || { net_revenue: 0, pageviews: 0 }), found: !!hit, missing: !day };
+        }
+      }));
+      return res.status(200).json({ site, path, data: rows });
+    }
     if (!REPORTS.includes(report)) return res.status(400).json({ error: `report must be one of: me, ${REPORTS.join(", ")}` });
 
     const site = q.site ? Number(q.site) : await defaultSite();

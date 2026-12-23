@@ -46,6 +46,7 @@ import AdminStreamManager from "../components/AdminStreamManager";
 import AdminYouTubeAnalytics from "../components/AdminYouTubeAnalytics";
 import AdminAdsManager from "../components/AdminAdsManager";
 import AdminShop from "../components/AdminShop";
+import AdminRevenue from "../components/AdminRevenue";
 import AdminPlus from "../components/AdminPlus";
 import AdminCreators from "../components/AdminCreators";
 // Print layouts — the printed evaluation page / draft-class magazine (components/AdminPrint.jsx).
@@ -491,6 +492,7 @@ const MOVED_SECTIONS = {
   // Shop moved under Money (2026-12-05); ?section=shop / plus still open them.
   shop: ["money", "shop"],
   plus: ["money", "plus"],
+  revenue: ["money", "revenue"],
   ...Object.fromEntries(CONTENT_SECTION_TABS.map((t) => [t.key, ["content", t.key]])),
   // A WX page's own key (?section=risers) opens Content → WX on it.
   ...Object.fromEntries(WX_TABS.map((t) => [t.key, ["content", t.key]])),
@@ -498,11 +500,12 @@ const MOVED_SECTIONS = {
 
 // Money section: its tabs.
 const MONEY_TABS = [
+  { key: "revenue", label: "Ad revenue" },
   { key: "shop", label: "Shop" },
   { key: "plus", label: "Plus" },
 ];
 function MoneySection({ initialTab }) {
-  const [tab, setTab] = useState(MONEY_TABS.some((t) => t.key === initialTab) ? initialTab : "shop");
+  const [tab, setTab] = useState(MONEY_TABS.some((t) => t.key === initialTab) ? initialTab : "revenue");
   return (
     <>
       <div style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap" }}>
@@ -524,6 +527,7 @@ function MoneySection({ initialTab }) {
       </div>
       {tab === "shop" && <AdminShop />}
       {tab === "plus" && <AdminPlus />}
+      {tab === "revenue" && <AdminRevenue />}
     </>
   );
 }
