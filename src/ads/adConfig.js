@@ -15,7 +15,9 @@
 // ?anchor=0 turn them off again. Both stick for the browser tab
 // (sessionStorage).
 
-export const AD_PROVIDER = (process.env.REACT_APP_AD_PROVIDER || "none").toLowerCase();
+// Mediavine LIVE (user, 2026-12-23 — Keyanna Mayfield, launch day). Set
+// REACT_APP_AD_PROVIDER=none to switch every network ad off again.
+export const AD_PROVIDER = (process.env.REACT_APP_AD_PROVIDER || "mediavine").toLowerCase();
 
 // AdSense: the publisher id (ca-pub-…) and one ad unit id per slot, from
 // AdSense → Ads → By ad unit. Auto ads stay OFF in the AdSense account (no
