@@ -94,6 +94,7 @@ import { canonicalEvalData } from "../utils/evaluationCopies";
 import { loadImageAsPngBlob } from "../utils/clipboardImage";
 import { FRESH_GRADE_CLASSES, gradeIsFresh } from "../utils/gradeWindow";
 import { labelCreator } from "../utils/creators";
+import { mediavineIdFrom } from "../utils/mediavineVideo";
 
 // Admin → Football Sim: playbook AI map + the admin's notes, general rules, Motion Lab (components/simAdmin/FootballSimAdmin.jsx).
 const FootballSimAdmin = lazy(() => import("../components/simAdmin/FootballSimAdmin"));
@@ -8586,6 +8587,7 @@ function VideosSection({ initialTab }) {
       GameSlug: v.GameSlug || "",
       GenTitle: v.GenTitle || "",
       GenThumb: v.GenThumb || "",
+      MediavineId: v.MediavineId || "",
       // Empty = public immediately (the normal case). A future PublishAt
       // hides this from every public read (see each page's own video-fetch
       // effect) until that moment passes — same idea as scheduling a
@@ -8625,6 +8627,7 @@ function VideosSection({ initialTab }) {
       GameSlug: "",
       GenTitle: "",
       GenThumb: "",
+      MediavineId: "",
       PublishAt: "",
       items: [{ ...BLANK_VIDEO_ITEM }, { ...BLANK_VIDEO_ITEM }, { ...BLANK_VIDEO_ITEM }],
     });
@@ -8656,6 +8659,7 @@ function VideosSection({ initialTab }) {
       GameSlug: "",
       GenTitle: title || "",
       GenThumb: "",
+      MediavineId: "",
       PublishAt: "",
       items: [{ ...BLANK_VIDEO_ITEM, playerId: player.id }, { ...BLANK_VIDEO_ITEM }, { ...BLANK_VIDEO_ITEM }],
     });
@@ -8677,6 +8681,7 @@ function VideosSection({ initialTab }) {
       GameSlug: "",
       GenTitle: title || "",
       GenThumb: "",
+      MediavineId: "",
       PublishAt: "",
       items: [0, 1, 2].map((i) => ({ ...BLANK_VIDEO_ITEM, playerId: ids[i] || "" })),
     });
@@ -8795,6 +8800,12 @@ function VideosSection({ initialTab }) {
         GameSlug: (formState.Tags || []).includes("CFB") ? (formState.GameSlug || "") : "",
         GenTitle: formState.GenTitle.trim(),
         GenThumb: formState.GenThumb.trim(),
+        // Mediavine's id for the same video, uploaded there by hand (their
+        // embed snippet's data-video-id). When set, the player page plays
+        // it through Mediavine's player — ads included — instead of linking
+        // out to YouTube (components/player/PlayerVideoPlayer.jsx). A pasted
+        // whole snippet is cut down to the id.
+        MediavineId: mediavineIdFrom(formState.MediavineId),
         // null (not "", which Firestore would store as a truthy string
         // every reader would then have to also treat as "no schedule") once
         // the admin clears the field — every public read treats "no
@@ -9191,6 +9202,12 @@ function VideosSection({ initialTab }) {
             <FieldGroup>
               <FieldRow label="Video URL">
                 <input value={formState.Video} onChange={(e) => handleFieldChange("Video", e.target.value)} placeholder="https://youtu.be/..." style={inputStyle} />
+              </FieldRow>
+              <FieldRow label="Mediavine ID">
+                <input value={formState.MediavineId || ""} onChange={(e) => handleFieldChange("MediavineId", e.target.value)} placeholder="Paste the Mediavine embed code or its video id" style={inputStyle} />
+                <div style={{ fontSize: "11px", color: "#999", marginTop: "4px" }}>
+                  Optional. After uploading this video to Mediavine, paste its embed code (or just the id) here — the player page then plays it with Mediavine's player and ads, with a Watch on YouTube button under it.
+                </div>
               </FieldRow>
               <FieldRow label="Date">
                 <input type="date" value={formState.Date} onChange={(e) => handleFieldChange("Date", e.target.value)} style={inputStyle} />

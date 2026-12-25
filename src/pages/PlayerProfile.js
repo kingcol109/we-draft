@@ -70,6 +70,8 @@ import { canonicalEvalData } from "../utils/evaluationCopies";
 import { isPlus } from "../utils/plus";
 import { buildPlayerMetaDescription } from "../utils/playerMetaDescription";
 import PlayerQuickFacts, { exactAge } from "../components/player/PlayerQuickFacts";
+import PlayerVideoPlayer from "../components/player/PlayerVideoPlayer";
+import { videoTestOn } from "../utils/mediavineVideo";
 import { classSnapshotRanks } from "../utils/classRanks";
 import { readableOn, textOn } from "../utils/teamColors";
 import { communityAverage, gradeCounts } from "../utils/gradeWindow";
@@ -2868,6 +2870,7 @@ export default function PlayerProfile() {
               // the first item on the video has an override set.
               title: matched?.title || first?.title || data.GenTitle || "",
               thumb: matched?.thumb || first?.thumb || data.GenThumb || "",
+              mediavineId: data.MediavineId || "",
               publishAt: data.PublishAt || null,
             };
           })
@@ -4272,6 +4275,14 @@ useEffect(() => {
   // ── Videos sidebar — only rendered at all when the player has at least one
   // attached video; each row shows that video's per-slug title/thumb as a
   // full-width card (thumbnail on top, title overlaid in a gradient scrim). ──
+  // The fixed video player (components/player/PlayerVideoPlayer.jsx — WIP,
+  // only with ?video=test, user 2026-12-25): his newest own video, played
+  // through Mediavine's player when it has a MediavineId. Replaces the
+  // Videos dropdown while the test is on; the right column widens to 320px.
+  const videoTest = videoTestOn();
+  const fixedVideo = videoTest && ownVideos && playerVideos.length > 0 ? playerVideos[0] : null;
+  const videoPlayer = fixedVideo && <PlayerVideoPlayer video={fixedVideo} color={SITE_BLUE} gold={SITE_GOLD} isMobile={isMobile} />;
+  const showVideosSidebar = !fixedVideo;
   const VideosSidebar = (
     <SidebarCard title="Videos" color1={SITE_BLUE} color2={SITE_GOLD} to="/videos">
       {playerVideos.slice(0, visibleVideoCount).map((v, i, arr) => (
@@ -5571,6 +5582,7 @@ useEffect(() => {
         </>}
         trendTags={mobileTrendTags.length ? mobileTrendTags : null}
       />
+      {videoPlayer && <div style={{ padding: "12px 12px 0" }}>{videoPlayer}</div>}
       <MobileSheet open={classSheet} onClose={() => setClassSheet(false)} title={`${draftClassLabel} Class`} color={siteC1}>
         {renderDraftClassListContent(true)}
       </MobileSheet>
@@ -5599,9 +5611,9 @@ useEffect(() => {
         <MobileSection color={siteC1}>{DraftClassDropdown}</MobileSection>
         {quickFacts}
         <SimAdCard player={player} />
-        {ownVideos && playerVideos.length > 0 && VideosSidebar}
+        {showVideosSidebar && ownVideos && playerVideos.length > 0 && VideosSidebar}
         {NewsSidebar}
-        {!ownVideos && playerVideos.length > 0 && VideosSidebar}
+        {showVideosSidebar && !ownVideos && playerVideos.length > 0 && VideosSidebar}
         <PlayerStatsCard player={player} color1={SITE_BLUE} color2={SITE_GOLD} espnId={showStatsTab ? espnId : ""} />
         <a href="?mobile=old" style={{ textAlign: "center", fontSize: 12, fontWeight: 800, color: "#9aa5b4", textDecoration: "underline" }}>
           Switch to the classic layout
@@ -5926,7 +5938,7 @@ useEffect(() => {
             // this pulled up -24px when that was 80 + 25). Side columns 220px
             // (were 260 — user, 2026-12-22: room either side for Mediavine's
             // rails, the layout otherwise as it was).
-            : { "--c1": siteC1, "--c2": siteC2, maxWidth: "1320px", margin: "6px auto 0", padding: "0 24px 160px", display: "grid", gridTemplateColumns: "220px minmax(0, 800px) 220px", gap: "16px", alignItems: "start", justifyContent: "center" }
+            : { "--c1": siteC1, "--c2": siteC2, maxWidth: "1320px", margin: "6px auto 0", padding: "0 24px 160px", display: "grid", gridTemplateColumns: `220px minmax(0, 800px) ${videoTest ? 320 : 220}px`, gap: "16px", alignItems: "start", justifyContent: "center", ...(videoTest ? { maxWidth: "1420px" } : null) }
         }
       >
 
@@ -6470,11 +6482,12 @@ useEffect(() => {
           </div>
         ) : (
           <div className="wdm-col wd-sticky-fit" style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", "--sf-top": "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease", display: "flex", flexDirection: "column", gap: "18px" }}>
+            {videoPlayer}
             <PlayerLiveCard player={player} />
             <SimAdCard player={player} />
-            {ownVideos && playerVideos.length > 0 && VideosSidebar}
+            {showVideosSidebar && ownVideos && playerVideos.length > 0 && VideosSidebar}
             {NewsSidebar}
-            {!ownVideos && playerVideos.length > 0 && VideosSidebar}
+            {showVideosSidebar && !ownVideos && playerVideos.length > 0 && VideosSidebar}
             <PlayerStatsCard player={player} color1={SITE_BLUE} color2={SITE_GOLD} espnId={showStatsTab ? espnId : ""} />
           </div>
         )}
