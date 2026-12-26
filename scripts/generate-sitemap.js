@@ -345,6 +345,9 @@ for (const doc of allTeams) {
     { path: "/boards", priority: 0.8, lastmod: today },
     { path: "/comparison", priority: 0.7, lastmod: today },
     { path: "/draftorder", priority: 0.8, lastmod: today },
+    // Past drafts, 2000–2026 (pages/DraftHistory.jsx).
+    { path: "/draft/history", priority: 0.7, lastmod: today },
+    ...Array.from({ length: 27 }, (_, i) => 2026 - i).map((y) => ({ path: `/draft/${y}`, priority: y >= 2017 ? 0.7 : 0.6, lastmod: today })),
     // Draft events: the calendar and each event's page (utils/events.js).
     { path: "/events", priority: 0.75, lastmod: today },
     ...["combine", "senior-bowl", "east-west-bowl", "pro-days"].flatMap((ev) => [
@@ -391,6 +394,7 @@ for (const doc of allTeams) {
     // Legal — low priority (utility pages, not content anyone searches for)
     // but still worth Google actually crawling/indexing, same reasoning as
     // every other static page here.
+    { path: "/about", priority: 0.5, lastmod: today },
     { path: "/terms", priority: 0.3, lastmod: today },
     { path: "/privacy", priority: 0.3, lastmod: today },
     { path: "/guidelines", priority: 0.3, lastmod: today },

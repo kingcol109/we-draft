@@ -556,6 +556,42 @@ service cloud.firestore {
         && request.resource.data.p.diff(resource.data.p).affectedKeys().size() <= 12
         && request.resource.data.p.size() <= resource.data.p.size() + 12;
     }
+    // Re-draft counters (src/utils/draftSim/redraftStats.js): the same
+    // shapes as the Draft Sim's (draftSimDaily / draftSimTeams /
+    // draftSimPicks above), kept apart so re-drafts never feed the weekly
+    // mock's fan data. Anyone bumps, admins read.
+    match /redraftDaily/{day} {
+      allow read: if isAdmin();
+      allow create, update: if day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.keys().hasOnly(['runs', 'completed', 'picks'])
+        && bumpedByOne('runs') && bumpedByOne('completed') && bumpedBy('picks', 12);
+    }
+    match /redraftTeams/{id} {
+      allow read: if isAdmin();
+      allow create: if request.resource.data.keys().hasOnly(['year', 'day', 't', 'b'])
+        && request.resource.data.day is string && request.resource.data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.year is string && id == request.resource.data.year + '_' + request.resource.data.day
+        && request.resource.data.t is map && request.resource.data.t.size() <= 33
+        && request.resource.data.get('b', {}) is map && request.resource.data.get('b', {}).size() <= 4;
+      allow update: if request.resource.data.keys().hasOnly(['year', 'day', 't', 'b'])
+        && request.resource.data.year == resource.data.year && request.resource.data.day == resource.data.day
+        && request.resource.data.t is map && request.resource.data.t.size() <= 33
+        && request.resource.data.get('b', {}) is map && request.resource.data.get('b', {}).size() <= 4;
+    }
+    match /redraftPicks/{id} {
+      allow read: if isAdmin();
+      allow create: if request.resource.data.keys().hasOnly(['year', 'team', 'day', 'p'])
+        && request.resource.data.day is string && request.resource.data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && id.matches('.*_' + request.resource.data.day)
+        && request.resource.data.p is map && request.resource.data.p.size() >= 1 && request.resource.data.p.size() <= 12;
+      allow update: if request.resource.data.keys().hasOnly(['year', 'team', 'day', 'p'])
+        && request.resource.data.year == resource.data.year && request.resource.data.team == resource.data.team
+        && request.resource.data.day == resource.data.day
+        && request.resource.data.p is map
+        && request.resource.data.p.diff(resource.data.p).affectedKeys().size() >= 1
+        && request.resource.data.p.diff(resource.data.p).affectedKeys().size() <= 12
+        && request.resource.data.p.size() <= resource.data.p.size() + 12;
+    }
     // User Drafts (utils/draftSim/publicSims.js), listed on /draftsim/recent:
     // every finished one-team sim, posted anonymously — signed in or not.
     // A post never carries a uid (users/{uid} is world-readable); who posted

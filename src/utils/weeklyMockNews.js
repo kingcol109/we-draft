@@ -51,6 +51,16 @@ export const weeklyYearHref = (year = MAIN_WEEKLY_YEAR) => `/mocks/${year}`;
 // api/recache-mocks.js build the same URLs from the summary's rounds.
 export const weeklyRoundHref = (year = MAIN_WEEKLY_YEAR, round = 1) =>
   (Number(round) > 1 ? `/mocks/${year}/round-${Number(round)}` : weeklyYearHref(year));
+// A week's own, unchanging address (user, 2026-12-26 — writers quoting a
+// pick need a link that won't move to next week's mock):
+// /mocks/{year}/{YYYY-MM-DD} (the day it was published, Eastern), its
+// rounds past the first as ?round=n. Noindexed (ViewMock weekDate).
+export const weekDateOf = (ts) => {
+  const d = ts?.toDate ? ts.toDate() : ts instanceof Date ? ts : ts ? new Date(ts) : null;
+  return d && !Number.isNaN(d.getTime()) ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d) : "";
+};
+export const isWeekDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
+export const weeklyWeekHref = (year, date, round = 1) => `/mocks/${year}/${date}${Number(round) > 1 ? `?round=${Number(round)}` : ""}`;
 // "round-3" → 3; anything else → 0.
 export const roundFromSlug = (slug) => {
   const m = /^round-([1-9])$/.exec(String(slug || ""));

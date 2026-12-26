@@ -25,7 +25,7 @@ import { isUnreleasedYear, isUnreleasedSlug, useIsAdmin } from "./utils/prospect
 import { classIntroPath } from "./utils/classIntro";
 import { EARLY_LOOK } from "./utils/earlyLook";
 import { PreviewContext, usePreviewLink } from "./utils/previewLinks";
-import { WEEKLY_YEARS, MAIN_WEEKLY_YEAR, weeklyMockHref, weeklyYearHref, hasTeamPages, roundFromSlug } from "./utils/weeklyMockNews";
+import { WEEKLY_YEARS, MAIN_WEEKLY_YEAR, weeklyMockHref, weeklyYearHref, hasTeamPages, roundFromSlug, isWeekDate } from "./utils/weeklyMockNews";
 import { hsPath } from "./utils/hsRanks";
 
 // A cold landing on /player/:slug starts its player query now, alongside
@@ -108,6 +108,7 @@ const MyMocksPage = lazy(() => import("./pages/MyMocksPage"));
 const CreateMock = lazy(() => import("./pages/CreateMock"));
 const ViewMock = lazy(() => import("./pages/ViewMock"));
 const WeeklyYearPage = lazy(() => import("./pages/ViewMock").then((m) => ({ default: m.WeeklyYearPage })));
+const WeeklyWeekPage = lazy(() => import("./pages/ViewMock").then((m) => ({ default: m.WeeklyWeekPage })));
 // /mocks/{team} — a team's picks in the weekly mock.
 const WeeklyTeamMock = lazy(() => import("./pages/WeeklyTeamMock"));
 // Draft Sim — /draftsim, /draftsim/{team} to start as that team, and
@@ -193,6 +194,13 @@ const MyDraftClass = lazy(() => import("./pages/MyDraftClass"));
 // Legal — standalone, static content pages, linked from Footer.js and the
 // signup/login modal (AuthModal.jsx).
 const TermsOfService = lazy(() => import("./pages/TermsOfService"));
+const AboutPage = lazy(() => import("./pages/AboutPage"));
+const DraftYearPage = lazy(() => import("./pages/DraftHistory").then((m) => ({ default: m.DraftYearPage })));
+const DraftHistoryHub = lazy(() => import("./pages/DraftHistory").then((m) => ({ default: m.DraftHistoryHub })));
+const PressIndex = lazy(() => import("./pages/PressKit").then((m) => ({ default: m.PressIndex })));
+const PressKit = lazy(() => import("./pages/PressKit").then((m) => ({ default: m.PressKit })));
+const PressPlayer = lazy(() => import("./pages/PressKit").then((m) => ({ default: m.PressPlayer })));
+const PressTrends = lazy(() => import("./pages/PressTrends"));
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
 const CommunityGuidelines = lazy(() => import("./pages/CommunityGuidelines"));
 const CookiePolicy = lazy(() => import("./pages/CookiePolicy"));
@@ -418,6 +426,13 @@ function MainLayout() {
             <Route path="/we-pick/standings/:week" element={<WePickRedirect tab="standings" />} />
             <Route path="/we-pick/stats" element={<WePickRedirect tab="stats" />} />
             <Route path="/we-pick/friends" element={<WePickRedirect tab="friends" />} />
+            <Route path="/about" element={<AboutPage />} />
+            <Route path="/draft/history" element={<DraftHistoryHub />} />
+            <Route path="/draft/:year" element={<DraftYearPage />} />
+            <Route path="/press" element={<PressIndex />} />
+            <Route path="/press/trends" element={<PressTrends />} />
+            <Route path="/press/:team" element={<PressKit />} />
+            <Route path="/press/player/:slug" element={<PressPlayer />} />
             <Route path="/terms" element={<TermsOfService />} />
             <Route path="/privacy" element={<PrivacyPolicy />} />
             <Route path="/guidelines" element={<CommunityGuidelines />} />
@@ -461,6 +476,8 @@ function MockOrTeam() {
   // /mocks/{year} and /mocks/{year}/round-{n} (both routes render this, so
   // switching rounds keeps the page — no reload): one round of the class's mock.
   if (WEEKLY_YEARS.includes(mockId)) {
+    // /mocks/{year}/{YYYY-MM-DD}: that week's mock, as it was published.
+    if (isWeekDate(year)) return <WeeklyWeekPage key={`${mockId}-${year}`} year={mockId} date={year} />;
     if (year !== undefined && roundFromSlug(year) < 2) return <Navigate to={weeklyYearHref(mockId)} replace />;
     return <WeeklyYearPage key={mockId} year={mockId} round={roundFromSlug(year) || 1} />;
   }

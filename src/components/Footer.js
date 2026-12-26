@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 // comment on why (this component previously wasn't imported anywhere at
 // all, so no page actually had a footer).
 const LEGAL_LINKS = [
+  { to: "/about", label: "About" },
   { to: "/terms", label: "Terms of Service" },
   { to: "/privacy", label: "Privacy Policy" },
   { to: "/guidelines", label: "Community Guidelines" },

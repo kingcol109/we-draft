@@ -34,7 +34,6 @@ test("a pick a Draft Sim trade moved says SIM TRADE; a real trade only VIA", () 
   const input = mockInput({ week });
   expect(input.picks[3]).toMatchObject({ via: "IND", simTrade: false });
   expect(input.picks[7]).toMatchObject({ via: "NO", simTrade: true });
-  expect(mockCaption(input)).toContain("8. NYJ (via NO, sim trade)");
   expect(mockCaption(input)).toContain("not a real one");
   const svg = mockSlides(input, env)[0].svg;
   expect(svg).toContain("VIA NO");
@@ -56,19 +55,17 @@ test("the Draft Sim ad comes after round 1, unless it's turned off", () => {
   expect(mockCaption(mockInput({ week: draft(2) }))).toContain("we-draft.com/draftsim");
   const without = mockSlides(mockInput({ week: draft(2), simAd: false }), env);
   expect(without.map((s) => s.name)).toEqual(["round-1-1", "round-1-2", "round-2"]);
-  expect(mockCaption(mockInput({ week: draft(2), simAd: false }))).not.toContain("draftsim");
+  // The caption promotes the sim either way (user, 2026-12-26: every caption ends on it).
+  expect(mockCaption(mockInput({ week: draft(2), simAd: false }))).toContain("draftsim");
 });
 
 test("the caption opens with the class, the week and how its pick order was set", () => {
   const cap = (week) => mockCaption(mockInput({ week, dated: "Nov 3, 2026" }));
-  const sim = "We used our We-Draft sim to drive team logic and Community Grades to set player values. Check out the results here:";
-  expect(cap(draft(7)).split("\n").slice(0, 4)).toEqual(["We-Draft.com's Weekly 2027 Mock Draft (Nov 3, 2026)", sim, "", "Round 1:"]);
-  expect(cap(draft(7))).toContain("1. NYJ: First Last1");
+  const sim = "Every team drafts through the We-Draft sim: Community Grades set each player's value, each front office leans on its own draft history and roster needs, and what fans picked for that team in the Draft Sim pulls on the board too.";
+  expect(cap(draft(7)).split("\n").slice(0, 3)).toEqual(["We-Draft.com's Weekly 2027 Mock Draft (Nov 3, 2026)", sim, ""]);
+  // No round 1 list (user, 2026-12-26).
+  expect(cap(draft(7))).not.toContain("1. NYJ: First Last1");
   expect(cap({ ...draft(3), year: "2028" }).split("\n")[1]).toBe(`The 2028 draft order is a year away, so we shuffled the projected order in tiers: picks 1–10, 11–20 and 21–32 are each drawn at random within their group. ${sim}`);
-  const y29 = cap({ ...draft(1), year: "2029" }).split("\n");
-  expect(y29[1]).toBe(`It's too early to project the 2029 order, so this one-round mock uses a random pick order. ${sim}`);
-  // One round: the picks follow straight on.
-  expect(y29[3]).toMatch(/^1\. /);
 });
 
 test("never more slides than Instagram takes", () => {
@@ -85,7 +82,6 @@ test("mockInput marks traded picks and picks dark logos on the dark look", () =>
   const light = mockInput({ week: draft(1), branding, theme: "light" });
   expect(light.picks[0].team.logo).toBe("light.png");
   expect(imageUrls(dark)).toEqual(expect.arrayContaining(["dark.png", "tx-dark.png"]));
-  expect(mockCaption(dark)).toContain("4. Jets (via IND): First Last4, QB, Texas");
 });
 
 test("slides are 1080×1350 SVG with every pick on them, text escaped", () => {
@@ -130,4 +126,23 @@ test("tag slides follow the carousel: round 1's two, the ad, then a round a slid
   // The same slides the carousel draws.
   const slides = mockSlides(mockInput({ week: d, simAd: true }), env);
   expect(slides[at("p33", withAd)].name).toBe("round-2");
+});
+
+test("the fans' week sits between picks 1–16 and 17–32, and the tags move with it", () => {
+  const d = draft(3);
+  const item = { key: "drafted", title: "MOST DRAFTED", item: { kind: "player", id: "p5", team: "NYJ", name: "First Last5", value: "263", unit: "TIMES DRAFTED", detail: "QB · TEXAS" } };
+  const stats = { from: "2026-12-15", to: "2026-12-21", totals: [{ value: 2251, unit: "SIMS RUN" }], items: [item] };
+  const slides = mockSlides(mockInput({ week: d, stats }), env);
+  expect(slides.map((s) => s.name)).toEqual(["round-1-1", "fans-week", "round-1-2", "draft-sim-ad", "round-2", "round-3"]);
+  expect(slides[1].svg).toContain("MOST DRAFTED");
+  expect(slides[1].svg).toContain("DEC 15–21");
+  expect(slides[1].svg).toContain("2,251");
+  const tags = mockTagSlides(d.picks, true, true);
+  const at = (id) => tags.find((t) => t.id === id).slide;
+  expect(slides[at("p20")].name).toBe("round-1-2");
+  expect(slides[at("p33")].name).toBe("round-2");
+  // Nothing to show: no slide.
+  expect(mockSlides(mockInput({ week: d, stats: { totals: [], items: [] } }), env).map((s) => s.name)).not.toContain("fans-week");
+  // The caption says the week's totals.
+  expect(mockCaption(mockInput({ week: d, stats })).split("\n")[0]).toBe("2,251 Draft Sims were run on We-Draft.com last week, and those picks helped build this mock.");
 });

@@ -5,7 +5,9 @@
 // bundled Bebas Neue — the path an API endpoint would take. Reads Firestore
 // with the Admin SDK, as the admin page reads it with the client SDK.
 //
-//   node scripts/renderInstagram.mjs mock 2027 [--theme light] [--shot 0] [--no-feature] [--out dir]
+//   node scripts/renderInstagram.mjs mock 2027 [--theme light] [--shot 0] [--no-feature] [--no-stats] [--stats drafted,team,…] [--out dir]
+//     (--stats: the fans' week slide's stats by key — fanStats.js; default
+//     its recommended ones; the keys on offer are printed)
 //   node scripts/renderInstagram.mjs mock --post <instagramPosts id> [--out dir]
 //     (a saved Weekly Mock post as saved: its week, look, featured picks and
 //     their photos' framing)
@@ -25,6 +27,7 @@ import { knockOut, hasBackdrop, opaqueBounds } from "../src/utils/instagram/knoc
 import { spotlightSlides, spotlightInput, spotlightCaption, spotlightImageUrls, scoutingReport, spotlightFrame, espnStats } from "../src/utils/instagram/spotlight.js";
 import { NFL_TEAMS } from "../src/utils/coachHistory.js";
 import { mockSlides, mockInput, mockCaption, playerPost, playerInput, playerCaption, imageUrls } from "../src/utils/instagram/posts.js";
+import { fanWindow, fanWeek, fanStatOptions, recommendStats, fanTotals } from "../src/utils/instagram/fanStats.js";
 import { shortInput, shortFrame, shortEnd, shortImageUrls } from "../src/utils/instagram/short.js";
 import { transferSlides, transferInput, transferCaption, transferImageUrls, transferFrame } from "../src/utils/instagram/transfer.js";
 
@@ -143,11 +146,26 @@ async function headshots(db, ids) {
   return out;
 }
 
-async function collegeLogos(db, year) {
+async function classRows(db, year) {
   const out = {};
   const snaps = await db.getAll(...CLASS_POSITIONS.map((p) => db.collection("compSnapshots").doc(`class_${year}_${p}`)));
-  snaps.forEach((s) => (s.exists ? s.data().rows || [] : []).forEach((r) => { out[r.i] = { lg: r.lg || "", ld: r.ld || "" }; }));
+  snaps.forEach((s) => (s.exists ? s.data().rows || [] : []).forEach((r) => { out[r.i] = { ...r, pos: s.id.split("_").pop() }; }));
   return out;
+}
+async function collegeLogos(db, year) {
+  const rows = await classRows(db, year);
+  return Object.fromEntries(Object.entries(rows).map(([i, r]) => [i, { lg: r.lg || "", ld: r.ld || "" }]));
+}
+
+// The fans' week (fanStats.js) from the Draft Sim's raw counters.
+async function fanWeekFor(db, week) {
+  const w = fanWindow(week.publishedAt?.toDate ? week.publishedAt.toDate() : new Date());
+  const range = (col, field, a, b) => (field ? db.collection(col).where(field, ">=", a).where(field, "<=", b) : db.collection(col).where("__name__", ">=", a).where("__name__", "<=", b)).get().then((q) => q.docs.map((d) => d.data()));
+  const [picks, prevPicks, teams, daily, prevDaily] = await Promise.all([
+    range("draftSimPicks", "day", w.from, w.to), range("draftSimPicks", "day", w.prevFrom, w.prevTo),
+    range("draftSimTeams", "day", w.from, w.to), range("draftSimDaily", "", w.from, w.to), range("draftSimDaily", "", w.prevFrom, w.prevTo),
+  ]);
+  return fanWeek({ year: String(week.year), picks, prevPicks, teams, daily, prevDaily, from: w.from, to: w.to });
 }
 
 async function branding(db) {
@@ -184,8 +202,19 @@ async function main() {
         if (shot) features[part] = { overall: hit.p.overall, photo: shot.url, focus: shot.orientation === "left" ? "right" : shot.orientation === "right" ? "left" : "center" };
       });
     }
-    const input = mockInput({ features,
-      week, branding: await branding(db), headshots: await headshots(db, r1), collegeLogos: await collegeLogos(db, year),
+    // The fans' week: a saved post's stats, else the recommended ones (--stats a,b,c to choose).
+    const teams = await branding(db);
+    let stats = null;
+    if (!args.includes("--no-stats") && st?.stats !== false) {
+      const fw = await fanWeekFor(db, week);
+      const options = fanStatOptions(fw, { mock: week.picks, people: await classRows(db, year), branding: teams });
+      console.log(`fans' week ${fw.from} → ${fw.to}; stats on offer:\n${options.map((o) => `  ${o.key.padEnd(10)} ${o.label}`).join("\n")}`);
+      const keys = (st?.statKeys || (flag("stats") ? flag("stats").split(",") : null) || recommendStats(options)).filter(Boolean);
+      stats = { from: fw.from, to: fw.to, totals: st?.statTotals === false ? [] : fanTotals(fw), items: keys.map((k) => options.find((o) => o.key === k)).filter(Boolean) };
+    }
+    const statIds = (stats?.items || []).filter((o) => o.item.kind === "player").map((o) => o.item.id);
+    const input = mockInput({ features, stats,
+      week, branding: teams, headshots: await headshots(db, [...new Set([...r1, ...statIds])]), collegeLogos: await collegeLogos(db, year),
       theme: st?.theme || flag("theme", "dark"), dated: st?.dated ?? dated(week.publishedAt), brandLogo: WD_LOGO,
       ...(st ? { kicker: st.kicker, title: st.title, simAd: st.simAd } : {}),
     });

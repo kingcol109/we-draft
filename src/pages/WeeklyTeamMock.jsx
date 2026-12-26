@@ -37,7 +37,7 @@ import {
 import { WEEKLY_ROUNDS_BY_YEAR } from "../utils/draftSim/weeklyMock";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { textOn } from "../utils/teamColors";
-import { PickRow, CardPickRow } from "./ViewMock";
+import { PickRow, CardPickRow, usePickHash, pickAnchor, pickLitStyle } from "./ViewMock";
 import { useFanPulse, FanPulseStats, FanPickPanel, fanLive, introLead, introPreview } from "../components/WeeklyFanPulse";
 import ShareLinkButton from "../components/ShareLinkButton";
 import MockPickVideo, { usePickVideo } from "../components/MockPickVideo";
@@ -229,6 +229,8 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
   const validTeam = NFL_TEAM_ABBRS.includes(team);
   // (And the First Pick check, so the snapshot has its image when there is one.)
   const settled = !validTeam || (weeks !== null && teams !== null && classes !== null && fpg.checked);
+  // A link to one pick (#pick-{n} — ViewMock.js usePickHash): scroll to it once the picks are in.
+  const litPick = usePickHash(settled && !!weeks?.length);
   useEffect(() => {
     window.prerenderReady = false;
     const t = setTimeout(() => { window.prerenderReady = true; }, 8000);
@@ -468,6 +470,7 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {roundItems(r).map((it) => (it.card ? <Fragment key={`trade-${it.n}`}>{it.card}</Fragment> : (
                     <Fragment key={it.pick.slot}>
+                    <div id={pickAnchor(it.pick.overall)} style={pickLitStyle(litPick === it.pick.overall)}>
                     {(() => {
                       const key = pickVoteKey(latest?.year, it.pick);
                       const actions = key && <PickVotes key={key} voteKey={key} year={latest.year} team={team} playerId={it.pick.player.id} counts={votes[key]} />;
@@ -476,12 +479,13 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
                       const card = cardSlots.get(it.pick.slot);
                       const fanPanel = fan ? <FanPickPanel pulse={pulse} pick={asPick} nick={nick(team)} color={c1} isMobile={isMobile} /> : null;
                       return card ? (
-                        <CardPickRow isMobile={isMobile} brand={brand} year={year} nick={nick(team)} teamPage collegeLogo={collegeLogo} sub={subOf(it.pick)} actions={actions}
+                        <CardPickRow pickHref={`https://we-draft.com${weeklyMockHref(team, year)}#${pickAnchor(it.pick.overall)}`} isMobile={isMobile} brand={brand} year={year} nick={nick(team)} teamPage collegeLogo={collegeLogo} sub={subOf(it.pick)} actions={actions}
                           notFirst={card.notFirst} eager={it.pick.slot === firstPick?.slot} back={backs[it.pick.player?.id]} headshot={headshots[it.pick.player?.id] || ""} week={weeks?.[0]?.id || ""} espnId={espnIds[it.pick.player?.id] || ""} pick={asPick} fan={fanPanel} />
                       ) : (
-                        <PickRow isMobile={isMobile} vertical={isMobile} brand={brand} sub={subOf(it.pick)} teamPage collegeLogo={collegeLogo} headshot={headshots[it.pick.player?.id] || ""} espnId={espnIds[it.pick.player?.id] || ""} actions={actions} pick={asPick} fan={fanPanel} />
+                        <PickRow pickHref={`https://we-draft.com${weeklyMockHref(team, year)}#${pickAnchor(it.pick.overall)}`} isMobile={isMobile} vertical={isMobile} brand={brand} sub={subOf(it.pick)} teamPage collegeLogo={collegeLogo} headshot={headshots[it.pick.player?.id] || ""} espnId={espnIds[it.pick.player?.id] || ""} actions={actions} pick={asPick} fan={fanPanel} />
                       );
                     })()}
+                    </div>
                     {/* The team's first pick's video (MockPickVideo — the next pick's when he has none), under his card when the side column isn't up. */}
                     {pickVid && !railsUp && it.pick.slot === firstPick?.slot && (
                       <MockPickVideo found={pickVid} color={heroTeam.c1} gold={heroTeam.accent || heroTeam.c2 || GOLD} ink={heroTeam.ink} isMobile={isMobile} />

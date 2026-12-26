@@ -60,7 +60,7 @@ export function useVideoUrls(videos, setMsg) {
  * "" generic), room (how many more slides fit), firstSlide (the slide number
  * of the first video), setMsg, setVideoUrls (from useVideoUrls)
  */
-export default function PostVideos({ player, videos, setVideos, win, frameSvg, brand = "", room, firstSlide = 2, setMsg, setVideoUrls, onBusy }) {
+export default function PostVideos({ player, videos, setVideos, win, frameSvg, brand = "", room, firstSlide = 2, setMsg, setVideoUrls, onBusy, title = "Videos · after the cover" }) {
   const [uploading, setUploading] = useState(null);
   const [film, setFilm] = useState(null); // null | { editing: path | null, items }
   useEffect(() => { onBusy?.(uploading ? "Wait for the video to finish uploading." : film?.rendering ? "Wait for the video to finish rendering." : ""); }, [uploading, film?.rendering]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -89,7 +89,7 @@ export default function PostVideos({ player, videos, setVideos, win, frameSvg, b
 
   return (
     <div>
-      <div style={label}>Videos · after the cover</div>
+      <div style={label}>{title}</div>
       {videos.map((v, k) => (
         <div key={v.path} style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 800, color: "#33415a", marginBottom: "4px" }}>
           <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={v.name}>

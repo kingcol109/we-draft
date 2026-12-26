@@ -20,7 +20,7 @@
 // rounder gets its own, by pick number), the pick on the right. Every other
 // pick keeps the plain row.
 import { Fragment, cloneElement, isValidElement, useEffect, useRef, useState } from "react";
-import { useParams, useNavigate, Link, Navigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation, Link, Navigate } from "react-router-dom";
 import { doc, getDoc, getDocs, collection, query, where, documentId } from "firebase/firestore";
 import { db } from "../firebase";
 import { Helmet } from "react-helmet-async";
@@ -32,6 +32,7 @@ import { fetchNflBranding } from "../utils/draftProfileData";
 import { textOn } from "../utils/teamColors";
 import {
   loadWeeklyMockSummary, weeklyMockDate, weeklyMockHref, weeklyYearHref, weeklyRoundHref, carriedTradeOf, WEEKLY_YEARS, MAIN_WEEKLY_YEAR, hasTeamPages,
+  weekDateOf, weeklyWeekHref,
 } from "../utils/weeklyMockNews";
 import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../utils/coachHistory";
 import {
@@ -78,7 +79,65 @@ const WEEKLY_HERO = { c1: "#00305c", c2: BLUE, ink: "#fff", accent: GOLD };
 // fanPreview: the fan-powered rebrand (user, 2026-12-21 — /mocks-preview/{year},
 // WeeklyYearPage): the header band and each pick's fan panel
 // (components/WeeklyFanPulse.jsx), round tabs on the preview's own URL, noindex.
-export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRound = 1, fanPreview = false }) {
+// ── A pick's own link (user, 2026-12-26: writers cite one pick) ──
+// Every pick on the Weekly Mock's pages is #pick-{n}; its number copies its
+// link (PickNumber). Arriving with #pick-{n}, the page scrolls to it under
+// the sticky bars and rings it for a moment (usePickHash).
+export const pickAnchor = (n) => `pick-${n}`;
+export function usePickHash(ready) {
+  const { hash } = useLocation();
+  const [lit, setLit] = useState(0);
+  useEffect(() => {
+    const m = /^#pick-(\d+)$/.exec(hash || "");
+    if (!ready || !m) return undefined;
+    let tries = 0;
+    let timer;
+    let settles = 0;
+    // Cards above it are still loading and push it down: aim again a few
+    // times — unless the reader has started scrolling.
+    let touched = false;
+    const stop = () => { touched = true; };
+    const evs = ["wheel", "touchstart", "keydown", "mousedown"];
+    evs.forEach((e) => window.addEventListener(e, stop, { passive: true }));
+    const aim = (el) => {
+      const off = el.getBoundingClientRect().top - (stickyTopPx() + 70);
+      if (Math.abs(off) > 30) window.scrollTo({ top: Math.max(0, window.scrollY + off), behavior: "auto" });
+    };
+    const go = () => {
+      const el = document.getElementById(pickAnchor(m[1]));
+      if (!el) { if (tries++ < 20) timer = setTimeout(go, 150); return; }
+      if (touched) return;
+      aim(el);
+      if (!settles) { setLit(Number(m[1])); setTimeout(() => setLit(0), 2600); }
+      if (settles++ < 6) timer = setTimeout(go, 400);
+    };
+    timer = setTimeout(go, 50);
+    return () => { clearTimeout(timer); evs.forEach((e) => window.removeEventListener(e, stop)); };
+  }, [ready, hash]);
+  return lit;
+}
+// The ring on the pick a link landed on.
+export const pickLitStyle = (on) => (on ? { borderRadius: 16, boxShadow: `0 0 0 3px ${GOLD}`, transition: "box-shadow .4s" } : { borderRadius: 16, transition: "box-shadow .8s" });
+
+// The pick number's block: with href (the pick's full link), a button that
+// copies it ("PICK" reads "COPIED" for a moment); without, as it was.
+function PickNumber({ href, style, children, label = "PICK", render }) {
+  const [copied, setCopied] = useState(false);
+  if (!href) return <span style={style}>{render(label)}</span>;
+  const copy = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    navigator.clipboard?.writeText(href).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+  };
+  return (
+    <button type="button" onClick={copy} title="Copy a link to this pick" aria-label="Copy a link to this pick"
+      style={{ ...style, border: "none", padding: 0, margin: 0, font: "inherit", cursor: "pointer", ...(style.borderRight ? { borderRight: style.borderRight } : {}) }}>
+      {render(copied ? "COPIED" : label)}
+    </button>
+  );
+}
+
+export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRound = 1, fanPreview = false, weekDate = "", weekPublishedAt = null }) {
   const params = useParams();
   const mockId = shownId || params.mockId;
   const navigate = useNavigate();
@@ -120,6 +179,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   }, []);
 
   useEffect(() => { fetchNflBranding().then(setTeams).catch(() => {}).finally(() => setBrandingDone(true)); }, []);
+  const litPick = usePickHash(!loading && !!mock);
   const weeklyClass = mock?.source === "weeklyMock" && mock?.official ? String(mock.draftClass || "") : "";
   useEffect(() => {
     if (loading) return;
@@ -251,7 +311,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   const year = mock.draftClass || "2027";
   // The current week is dated by when it was published, same as its team
   // pages and the sitemap; anything else by its last edit.
-  const dateTs = weekly && currentWeekly === mock.id && currentPublishedAt ? currentPublishedAt : mock.updatedAt;
+  const dateTs = weekDate && weekPublishedAt ? weekPublishedAt : weekly && currentWeekly === mock.id && currentPublishedAt ? currentPublishedAt : mock.updatedAt;
   const updated = weeklyMockDate(dateTs);
   const modifiedIso = weekly ? dateTs?.toDate?.()?.toISOString() || "" : "";
   // The current week's own URL is its class's page.
@@ -260,7 +320,11 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   if (yearPage && yearRound > 1 && !availableRounds.includes(yearRound)) return <Navigate to={weeklyYearHref(yearPage)} replace />;
   // A past week's Weekly Mock: still readable, not indexed.
   const pastWeek = weekly && !!currentWeekly && currentWeekly !== mock.id && !fanPreview;
-  const indexable = mock.visibility === "public" && !pastWeek && !fanPreview;
+  // A dated week (/mocks/{year}/{date}) is a copy of a week for citing; its
+  // canonical is the class page (user, 2026-12-26: writers' links should
+  // count for the main mock), so it carries no noindex of its own — the
+  // canonical alone says which page ranks.
+  const indexable = (mock.visibility === "public" && !pastWeek && !fanPreview) || !!weekDate;
   // A class with no team pages (2029's) isn't called weekly on the page.
   const mockLabel = hasTeamPages(year) ? "Weekly Mock Draft" : "Mock Draft";
   // A class page past Round 1 (/mocks/{year}/round-{n}) is its own page:
@@ -268,7 +332,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   const roundPage = yearPage && activeRound > 1 ? activeRound : 0;
   const crumbs = weekly ? [
     { name: "Home", href: "/" }, { name: "Mock Drafts", href: "/mocks" }, { name: `${year} ${mockLabel}`, href: weeklyYearHref(year) },
-    ...(pastWeek ? [{ name: mock.name || "Past week", href: `/mocks/${mockId}/view` }] : []),
+    ...(weekDate ? [{ name: `Week of ${weeklyMockDate(dateTs) || weekDate}`, href: weeklyWeekHref(year, weekDate) }] : pastWeek ? [{ name: mock.name || "Past week", href: `/mocks/${mockId}/view` }] : []),
     ...(roundPage ? [{ name: `Round ${roundPage}`, href: weeklyRoundHref(year, roundPage) }] : []),
   ] : null;
   const nick = (abbr) => teams[abbr]?.Team || (NFL_TEAMS[abbr] || abbr).split(" ").pop();
@@ -336,16 +400,23 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
     : intro
     ? intro.slice(0, 155) + (intro.length > 155 ? "…" : "")
     : `A ${mock.draftClass || ""} NFL mock draft${ownerLabel ? ` by ${ownerLabel}` : ""}${firstPick ? `, with ${firstPick.selection.First} ${firstPick.selection.Last} at No. ${firstPick.pickNumber}` : ""}.`;
-  const url = `https://we-draft.com${yearPage ? weeklyRoundHref(yearPage, activeRound) : `/mocks/${mockId}/view`}`;
-  // What Share sends: the class's page (Round 1), whatever round is open.
+  const url = `https://we-draft.com${weekDate ? weeklyWeekHref(year, weekDate, activeRound) : yearPage ? weeklyRoundHref(yearPage, activeRound) : `/mocks/${mockId}/view`}`;
+  // The address search engines credit: a dated week's is its class page.
+  const canonical = weekDate ? `https://we-draft.com${weeklyRoundHref(year, activeRound)}` : url;
+  // What Share sends: the class's page (Round 1), whatever round is open —
+  // and, for a writer, this week's own address (never changes).
   const shareUrl = yearPage ? `https://we-draft.com${weeklyYearHref(yearPage)}` : url;
+  const thisWeek = weekly ? weekDate || weekDateOf(dateTs) : "";
+  const weekShare = thisWeek ? { url: `https://we-draft.com${weeklyWeekHref(year, thisWeek, activeRound)}`, label: `This week's version (${weeklyMockDate(dateTs) || thisWeek}) · never changes` } : null;
+  // Each pick's link: this page's address (a dated week's when it's one) + #pick-{n}.
+  const pickHrefOf = (n) => (weekly ? `${url}#${pickAnchor(n)}` : "");
   // The Weekly Mock's link preview: its first picks, drawn by api/mock-og.js
   // (the week's id only keys the cache). A past week's has none — the image
   // is always the current week's.
   const ogImage = weekly && !pastWeek ? `https://we-draft.com/api/mock-og?year=${year}&v=${mock.id}` : "";
   const heroActions = (
     <>
-      {weekly && <ShareLinkButton url={shareUrl} title={`${year} NFL Mock Draft — We-Draft.com`} ink="#fff" bg={WEEKLY_HERO.c1} isMobile={isMobile} />}
+      {weekly && <ShareLinkButton url={shareUrl} title={`${year} NFL Mock Draft — We-Draft.com`} ink="#fff" bg={WEEKLY_HERO.c1} isMobile={isMobile} week={weekShare} />}
       {isOwner && !weekly && (
         <ShareMockButton
           mockName={mock.name}
@@ -361,7 +432,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
         />
       )}
       {isOwner && <button onClick={() => navigate(`/mocks/${mockId}`)} style={button("gold", isMobile)}>Edit</button>}
-      {weekly && !pastWeek && switchYears.length > 1
+      {weekly && !pastWeek && !weekDate && switchYears.length > 1
         ? <WeeklyYearSwitch years={switchYears} current={year} hrefOf={weeklyYearHref} ink="#fff" bg={WEEKLY_HERO.c1} isMobile={isMobile} />
         : <button onClick={() => navigate("/mocks")} style={button("ghost", isMobile)}>All Mocks</button>}
     </>
@@ -374,7 +445,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
       <Helmet>
         <title>{title}</title>
         <meta name="description" content={weeklyIntro ? introLead(weeklyIntro, year, description) : description} />
-        <link rel="canonical" href={url} />
+        <link rel="canonical" href={canonical} />
         <meta property="og:type" content="article" />
         <meta property="og:title" content={title} />
         <meta property="og:description" content={weeklyIntro ? introPreview(weeklyIntro, description) : description} />
@@ -404,9 +475,11 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
         {weekly ? (
           <>
             <Breadcrumbs items={crumbs} />
-            {pastWeek && (
+            {(pastWeek || weekDate) && (
               <div style={{ background: "#fff8e6", border: "1px solid #f6c56b", borderRadius: 12, padding: "10px 14px", marginBottom: 12, fontFamily: BODY_FONT, fontSize: 14, color: "#2a313d" }}>
-                This is a past week&apos;s mock. <Link to={weeklyYearHref(year)} style={{ color: BLUE, fontWeight: 800 }}>See this week&apos;s {mockLabel} →</Link>
+                {weekDate
+                  ? <>This is the {year} mock as published {weeklyMockDate(dateTs) || weekDate}; this page doesn&apos;t change. {pastWeek ? <Link to={weeklyYearHref(year)} style={{ color: BLUE, fontWeight: 800 }}>See this week&apos;s {mockLabel} →</Link> : <Link to={weeklyYearHref(year)} style={{ color: BLUE, fontWeight: 800 }}>It&apos;s also this week&apos;s {mockLabel} →</Link>}</>
+                  : <>This is a past week&apos;s mock. <Link to={weeklyYearHref(year)} style={{ color: BLUE, fontWeight: 800 }}>See this week&apos;s {mockLabel} →</Link></>}
               </div>
             )}
             <ArticleHero hero={WEEKLY_HERO} isMobile={isMobile} kicker={fan ? `${mockLabel} · ${year} · Fan-powered` : `${mockLabel} · ${year}`}
@@ -461,7 +534,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
               // A class page's tabs are links (each round its own URL, so
               // crawlers reach them); replace keeps Back and the scroll as
               // the old buttons left them.
-              <Link key={r} role="tab" aria-selected={r === activeRound} to={fanPreview ? `/mocks-preview/${yearPage}${r > 1 ? `?round=${r}` : ""}` : weeklyRoundHref(yearPage, r)} replace
+              <Link key={r} role="tab" aria-selected={r === activeRound} to={fanPreview ? `/mocks-preview/${yearPage}${r > 1 ? `?round=${r}` : ""}` : weekDate ? weeklyWeekHref(yearPage, weekDate, r) : weeklyRoundHref(yearPage, r)} replace
                 style={{ ...chip(r === activeRound, isMobile), borderRadius: 8, textDecoration: "none", display: "inline-block", lineHeight: "normal" }}>
                 {isMobile ? `R${r}` : `Round ${r}`}
               </Link>
@@ -478,9 +551,11 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
           {roundPicks.map((pick, i) => (
             <Fragment key={pick.pickNumber}>
               {tradeCards(pick)}
+              <div id={pickAnchor(pick.pickNumber)} style={pickLitStyle(litPick === pick.pickNumber)}>
               {cardPicks.has(pick.pickNumber)
-                ? <CardPickRow pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} year={year} teamMock={teamPages ? year : ""} nick={nick(pick.currentTeam)} eager={i < 2} notFirst={notFirstPicks.has(pick.pickNumber)} back={backs[pick.selection?.id]} headshot={headshots[pick.selection?.id] || ""} week={currentWeekId} espnId={espnIds[pick.selection?.id] || ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} picksHref={previewTeamHref(pick)} />
-                : <PickRow pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} teamMock={teamPages ? year : ""} vertical={weekly && isMobile} headshot={weekly ? headshots[pick.selection?.id] || "" : ""} espnId={weekly ? espnIds[pick.selection?.id] || "" : ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} teamHref={previewTeamHref(pick)} />}
+                ? <CardPickRow pickHref={pickHrefOf(pick.pickNumber)} pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} year={year} teamMock={teamPages ? year : ""} nick={nick(pick.currentTeam)} eager={i < 2} notFirst={notFirstPicks.has(pick.pickNumber)} back={backs[pick.selection?.id]} headshot={headshots[pick.selection?.id] || ""} week={currentWeekId} espnId={espnIds[pick.selection?.id] || ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} picksHref={previewTeamHref(pick)} />
+                : <PickRow pickHref={pickHrefOf(pick.pickNumber)} pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} teamMock={teamPages ? year : ""} vertical={weekly && isMobile} headshot={weekly ? headshots[pick.selection?.id] || "" : ""} espnId={weekly ? espnIds[pick.selection?.id] || "" : ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} teamHref={previewTeamHref(pick)} />}
+              </div>
               {weekly && i === Math.min(BANNER_AFTER, roundPicks.length) - 1 && <MakeYourOwnBanner c1={BLUE} c2={GOLD} ink="#fff" isMobile={isMobile} margin="4px 0" />}
               {i === Math.min(PHONE_AD_AFTER, roundPicks.length) - 1 && <PhoneAd isMobile={isMobile} preferTeam={roundPicks[0]?.currentTeam || ""} />}
               {homageRetired() && (i + 1) % (weekly ? WEEKLY_AD_EVERY : AD_EVERY) === 0 && i < roundPicks.length - 1 && <AdSlot name="mock-list" index={(i + 1) / (weekly ? WEEKLY_AD_EVERY : AD_EVERY) - 1} style={{ margin: "8px 0" }} />}
@@ -591,7 +666,7 @@ function TeamMockSelect({ year }) {
   );
 }
 
-export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, collegeLogo = "", headshot = "", teamMock = "", vertical = false, actions = null, espnId = "", fan = null, teamHref = "" }) {
+export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, collegeLogo = "", headshot = "", teamMock = "", vertical = false, actions = null, espnId = "", fan = null, teamHref = "", pickHref = "" }) {
   const player = pick.selection;
   const c1 = brand.Color1 || BLUE;
   const c2 = brand.Color2 || GOLD;
@@ -603,23 +678,21 @@ export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, c
 
   return (
     <div className="wd-mock-card" style={{ position: "relative", display: "flex", alignItems: "stretch", overflow: "hidden", borderRadius: 14, background: "#fff", boxShadow: CARD_SHADOW }}>
-      <span style={{
+      <PickNumber href={pickHref} style={{
         flexShrink: 0, width: vertical ? 34 : isMobile ? 54 : 80, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
         background: `linear-gradient(160deg, ${c1} 0%, ${c1} 70%, ${c2} 100%)`, color: ink, borderRight: `4px solid ${c2}`,
-      }}>
-        {vertical ? (
+      }} render={(lbl) => (vertical ? (
           // Turned 180°, so "PICK" placed above the number lands below it.
           <span style={{ position: "relative", writingMode: "vertical-rl", transform: "rotate(180deg)", fontSize: 22, fontWeight: 900, lineHeight: 1, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
             {pick.pickNumber}
-            <span style={{ position: "absolute", bottom: "100%", left: "50%", transform: "translateX(-50%)", marginBottom: 5, fontSize: 10, letterSpacing: "0.16em", opacity: 0.8 }}>PICK</span>
+            <span style={{ position: "absolute", bottom: "100%", left: "50%", transform: "translateX(-50%)", marginBottom: 5, fontSize: 10, letterSpacing: "0.16em", opacity: 0.8 }}>{lbl}</span>
           </span>
         ) : (
           <>
-            <span style={{ fontSize: 9, fontWeight: 900, letterSpacing: "0.14em", opacity: 0.8 }}>PICK</span>
+            <span style={{ fontSize: 9, fontWeight: 900, letterSpacing: "0.14em", opacity: 0.8 }}>{lbl}</span>
             <span style={{ fontSize: isMobile ? 22 : 34, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{pick.pickNumber}</span>
           </>
-        )}
-      </span>
+        ))} />
 
       <div style={{ position: "relative", flex: 1, minWidth: 0, padding: isMobile ? "10px 12px" : "14px 20px" }}>
         <span aria-hidden="true" style={{ position: "absolute", inset: 0, background: `linear-gradient(90deg, #fff 45%, ${c1}1a 100%)`, pointerEvents: "none" }} />
@@ -734,7 +807,7 @@ export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, c
 // back: the card's scouting report data (loadScoutBacks). A team's page
 // (WeeklyTeamMock.jsx) passes teamPage: his college's logo in place of the
 // team's, sub (last week), actions (its votes), and a View more to him.
-export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick = "", eager = false, notFirst = false, back = null, teamPage = false, collegeLogo = "", sub = null, actions = null, headshot = "", week = "", espnId = "", fan = null, picksHref = "" }) {
+export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick = "", eager = false, notFirst = false, back = null, teamPage = false, collegeLogo = "", sub = null, actions = null, headshot = "", week = "", espnId = "", fan = null, picksHref = "", pickHref = "" }) {
   const player = pick.selection;
   const c1 = brand.Color1 || BLUE;
   const c2 = brand.Color2 || GOLD;
@@ -782,13 +855,15 @@ export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick =
         }} />
       )}
       <div style={{ position: "relative", display: "flex", alignItems: "center", gap: isMobile ? 10 : 14 }}>
-        <span style={{
+        <PickNumber href={pickHref} style={{
           flexShrink: 0, width: isMobile ? 54 : 68, height: isMobile ? 54 : 68, borderRadius: 14, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
           background: `linear-gradient(160deg, ${c1} 0%, ${c1} 70%, ${c2} 100%)`, color: ink, boxShadow: `0 4px 12px ${c1}55`,
-        }}>
-          <span style={{ fontSize: 9, fontWeight: 900, letterSpacing: "0.14em", opacity: 0.8 }}>PICK</span>
-          <span style={{ fontSize: isMobile ? 22 : 30, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{pick.pickNumber}</span>
-        </span>
+        }} render={(lbl) => (
+          <>
+            <span style={{ fontSize: 9, fontWeight: 900, letterSpacing: "0.14em", opacity: 0.8 }}>{lbl}</span>
+            <span style={{ fontSize: isMobile ? 22 : 30, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{pick.pickNumber}</span>
+          </>
+        )} />
         {teamPage ? (
           collegeLogo && <img loading="lazy" src={collegeLogo} alt={player?.School || ""} style={{ flexShrink: 0, width: isMobile ? 40 : 52, height: isMobile ? 40 : 52, objectFit: "contain", filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.18))" }} />
         ) : (
@@ -868,6 +943,41 @@ export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick =
 // (the class's summary names it), shown as ViewMock shows it, at a URL that
 // stays put week to week. Nothing published yet: a note and a 404 status
 // for crawlers.
+// /mocks/{year}/{YYYY-MM-DD} — a week of the class's Weekly Mock by the day
+// it was published (Eastern; weeklyMockNews.js weeklyWeekHref), as it was
+// published: for writers, a link whose picks never change. Its rounds past
+// the first are ?round=n. Noindexed; not found when no week went up that day.
+export function WeeklyWeekPage({ year, date }) {
+  const { search } = useLocation();
+  const round = Number(new URLSearchParams(search).get("round")) || 1;
+  const [week, setWeek] = useState(undefined);
+  useEffect(() => {
+    let live = true;
+    getDocs(query(collection(db, "weeklyMocks"), where("year", "==", String(year))))
+      .then((snap) => {
+        const hit = snap.docs.map((d) => d.data()).filter((w) => w.publishedAt && w.mockId && weekDateOf(w.publishedAt) === date)
+          .sort((a, b) => b.publishedAt.toMillis() - a.publishedAt.toMillis())[0];
+        if (live) setWeek(hit || null);
+      })
+      .catch(() => live && setWeek(null));
+    return () => { live = false; };
+  }, [year, date]);
+  useEffect(() => { if (week === null) window.prerenderReady = true; }, [week]);
+  if (week === undefined) return <LoadingSpinner label="Loading" size={56} minHeight="calc(60vh / var(--pz, 1))" />;
+  if (week) return <ViewMock key={week.mockId} mockId={week.mockId} yearPage={year} yearRound={round} weekDate={date} weekPublishedAt={week.publishedAt} />;
+  return (
+    <div style={{ maxWidth: 600, margin: "80px auto", padding: "0 20px", textAlign: "center", fontFamily: BODY_FONT }}>
+      <Helmet>
+        <title>{`${year} Mock Draft | We-Draft`}</title>
+        <meta name="robots" content="noindex, follow" />
+        <meta name="prerender-status-code" content="404" />
+      </Helmet>
+      <div style={{ fontWeight: 900, fontSize: 18, color: BLUE, marginBottom: 16 }}>No {year} mock went up on that day.</div>
+      <Link to={weeklyYearHref(year)} style={{ color: BLUE, fontWeight: 800 }}>See this week&apos;s {year} mock →</Link>
+    </div>
+  );
+}
+
 export function WeeklyYearPage({ year, round = 1, fanPreview = false }) {
   const [summary, setSummary] = useState(undefined);
   useEffect(() => { loadWeeklyMockSummary(year).then(setSummary); }, [year]);

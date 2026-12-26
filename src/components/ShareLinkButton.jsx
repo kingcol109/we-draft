@@ -11,6 +11,12 @@
 import { useState } from "react";
 import ShareSheet, { shareActions } from "./ShareSheet";
 
+// Copies text; true for 1.5 s after.
+function useCopy() {
+  const [done, setDone] = useState(false);
+  return [done, (text) => navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); })];
+}
+
 const BLUE = "#0055a5";
 
 // A phone or tablet: its share sheet is the way to text a link.
@@ -19,9 +25,12 @@ const touchShare = () => typeof navigator !== "undefined" && !!navigator.share
 
 // url: the page's canonical address; title: what the dialog and the email
 // subject call it; ink / bg: the header's text and background colors (an
-// outline in ink).
-export default function ShareLinkButton({ url, title, ink = "#fff", bg = BLUE, isMobile }) {
+// outline in ink). week: { url, label } — a second link to copy, this
+// week's version, which never changes (for writers citing its picks); the
+// phones' system sheet sends only url.
+export default function ShareLinkButton({ url, title, ink = "#fff", bg = BLUE, isMobile, week = null }) {
   const [open, setOpen] = useState(false);
+  const [weekCopied, copyWeek] = useCopy();
 
   const onClick = async () => {
     if (touchShare()) {
@@ -45,6 +54,18 @@ export default function ShareLinkButton({ url, title, ink = "#fff", bg = BLUE, i
       </button>
 
       <ShareSheet open={open} onClose={() => setOpen(false)} title="Share mock draft" link={url}
+        subtitle={week ? "Always the latest mock" : undefined}
+        note={week ? (
+          <div>
+            <div style={{ fontWeight: 900, marginBottom: 4 }}>{week.label}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{week.url.replace(/^https?:\/\//, "")}</span>
+              <button onClick={() => copyWeek(week.url)} style={{ border: "none", borderRadius: 8, padding: "6px 12px", background: BLUE, color: "#fff", fontWeight: 900, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>
+                {weekCopied ? "Copied" : "Copy"}
+              </button>
+            </div>
+          </div>
+        ) : undefined}
         actions={[
           shareActions.text(url), shareActions.email(title, `${title}
 

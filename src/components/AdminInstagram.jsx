@@ -55,6 +55,7 @@ import { firstPickAdjust } from "../utils/instagram/firstPick";
 import { STATS_SEASON } from "../utils/risers";
 import { shortInput, shortFrame, shortEnd, shortImageUrls, shortDefaults, SHORT_TEXTS, SHORT_W, SHORT_H } from "../utils/instagram/short";
 import { igApi } from "../utils/instagram/api";
+import { fanWindow, fanWeek, fanStatOptions, recommendStats, fanTotals, STAT_SLOTS } from "../utils/instagram/fanStats";
 import { postToSite, siteTitle, siteShortTitle, siteSlug } from "../utils/instagram/sitePost";
 import { carouselOrder, videoMapOf, sendSlides, runUntilDone, svgThumb as thumbAt, plain, videoPathsOf } from "../utils/instagram/publishFlow";
 import PostVideos, { useVideoUrls } from "./instagram/FilmClips";
@@ -95,6 +96,18 @@ async function actionShotsFor(ids) {
   }
   return out;
 }
+// The fans' week before a Weekly Mock (fanStats.js) from the Draft Sim's
+// raw counters (admin-only reads): its 7 days and the 7 before.
+async function loadFanWeek(week) {
+  const w = fanWindow(week.publishedAt);
+  const byDay = (col, a, b) => getDocs(query(collection(db, col), where("day", ">=", a), where("day", "<=", b))).then((q) => q.docs.map((d) => d.data()));
+  const byId = (a, b) => getDocs(query(collection(db, "draftSimDaily"), where(documentId(), ">=", a), where(documentId(), "<=", b))).then((q) => q.docs.map((d) => d.data()));
+  const [picks, prevPicks, teams, daily, prevDaily] = await Promise.all([
+    byDay("draftSimPicks", w.from, w.to), byDay("draftSimPicks", w.prevFrom, w.prevTo), byDay("draftSimTeams", w.from, w.to), byId(w.from, w.to), byId(w.prevFrom, w.prevTo),
+  ]);
+  return fanWeek({ year: String(week.year), picks, prevPicks, teams, daily, prevDaily, from: w.from, to: w.to });
+}
+
 // ── Saved posts ──
 // instagramPosts/{id} (admin only — firestore.rules):
 //   { type: "custom" | "mock" | "spotlight" | "player" | "portal" | "transfer" | "short", name, status, state (the
@@ -813,6 +826,56 @@ function FeatureBox({ title, f, picks, shots }) {
   );
 }
 
+// The fans' week slide's stats: a menu a row (every stat fanStats offers,
+// grouped), starting on the recommended ones.
+function StatsBox({ on, setOn, options, keys, setKeys, totals, setTotals, loading }) {
+  const groups = useMemo(() => [...new Set(options.map((o) => o.group))], [options]);
+  const rec = useMemo(() => recommendStats(options, keys.length || STAT_SLOTS), [options, keys.length]);
+  const isRec = rec.length === keys.length && rec.every((k, i) => k === keys[i]);
+  const setAt = (i, k) => setKeys(keys.map((x, j) => (j === i ? k : x)));
+  return (
+    <div style={{ border: "1px solid #e3e8ef", borderRadius: "8px", padding: "8px 10px", background: "#f8fafc" }}>
+      <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "12px", fontWeight: 900, color: "#33415a" }}>
+        <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> The fans&apos; week (after picks 1–16)
+      </label>
+      {on && loading && <div style={{ fontSize: "11px", fontWeight: 700, color: "#8a97ab", marginTop: "4px" }}>Reading the Draft Sim&apos;s week…</div>}
+      {on && !loading && !options.length && <div style={{ fontSize: "11px", fontWeight: 700, color: "#8a97ab", marginTop: "4px" }}>No Draft Sim picks that week.</div>}
+      {on && options.length > 0 && (
+        <>
+          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", margin: "6px 0" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11px", fontWeight: 800, color: "#33415a" }}>
+              <input type="checkbox" checked={totals} onChange={(e) => setTotals(e.target.checked)} /> Totals band (sims run, picks made)
+            </label>
+          </div>
+          {keys.map((k, i) => (
+            <div key={i} style={{ display: "flex", gap: "4px", alignItems: "center", marginTop: "4px" }}>
+              <span style={{ fontSize: "11px", fontWeight: 900, color: "#8a97ab", width: "14px" }}>{i + 1}</span>
+              <select value={k} onChange={(e) => setAt(i, e.target.value)} style={{ ...field, fontSize: "12px" }}>
+                {!options.some((o) => o.key === k) && <option value={k}>(not this week)</option>}
+                {groups.map((g) => (
+                  <optgroup key={g} label={g}>
+                    {options.filter((o) => o.group === g).map((o) => <option key={o.key} value={o.key} disabled={o.key !== k && keys.includes(o.key)}>{o.label}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+              <button onClick={() => setKeys(keys.filter((_, j) => j !== i))} disabled={keys.length <= 1} title="Take this row out" style={{ ...linkBtn, padding: "0 4px", opacity: keys.length > 1 ? 1 : 0.3 }}>✕</button>
+            </div>
+          ))}
+          <div style={{ display: "flex", gap: "8px", alignItems: "center", marginTop: "6px", flexWrap: "wrap" }}>
+            {keys.length < STAT_SLOTS + 1 && (
+              <button onClick={() => setKeys([...keys, options.find((o) => !keys.includes(o.key))?.key].filter(Boolean))} style={{ ...btn(false), padding: "4px 10px" }}>+ Row</button>
+            )}
+            <button onClick={() => setKeys(recommendStats(options, STAT_SLOTS))} disabled={isRec && keys.length === STAT_SLOTS} style={{ ...btn(false), padding: "4px 10px", opacity: isRec && keys.length === STAT_SLOTS ? 0.5 : 1 }}>Recommended</button>
+            {isRec && <span style={{ fontSize: "11px", fontWeight: 800, color: "#15803d" }}>✓ Recommended</span>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+const END_VIDEOS_KEY = "wd-ig-mock-end-videos";
+
 function MockCarousel({ setMsg, saved, onSaved }) {
   // A saved post's settings, used up as what they need loads (its week, then its features).
   const restoring = useRef(saved?.state || null);
@@ -833,6 +896,26 @@ function MockCarousel({ setMsg, saved, onSaved }) {
   const [cutout, setCutout] = useState(st.cutout ?? true);
   // After round 1: the Draft Sim ad.
   const [simAd, setSimAd] = useState(st.simAd ?? true);
+  // After picks 1–16: the fans' week (fanStats.js) — its stats by key
+  // (null: the recommended ones, once the week's read), its totals band.
+  const [statsOn, setStatsOn] = useState(st.stats ?? true);
+  const [statKeys, setStatKeys] = useState(st.statKeys || null);
+  const [statTotals, setStatTotals] = useState(st.statTotals ?? true);
+  const [fan, setFan] = useState(null);
+  // The carousel's last slides: videos (the Draft Sim video ad —
+  // scripts/intro-video/sim-ad.mjs). A new post starts with the last ones
+  // used, so the weekly ad rides along without uploading it again.
+  const [endVideos, setEndVideos] = useState(() => {
+    if (Array.isArray(st.endVideos)) return st.endVideos.filter((v) => v?.path);
+    try { return (JSON.parse(localStorage.getItem(END_VIDEOS_KEY) || "[]") || []).filter((v) => v?.path); } catch { return []; }
+  });
+  const [vidHold, setVidHold] = useState("");
+  const { videoUrls, setVideoUrls } = useVideoUrls(endVideos, setMsg);
+  useEffect(() => {
+    try { localStorage.setItem(END_VIDEOS_KEY, JSON.stringify(endVideos.map(({ previewBlob, ...v }) => v))); } catch { /* private mode */ }
+  }, [endVideos]);
+  const [fanHeads, setFanHeads] = useState({});
+  const [fanBusy, setFanBusy] = useState(false);
 
   // The class's published weeks, newest first.
   useEffect(() => {
@@ -867,7 +950,7 @@ function MockCarousel({ setMsg, saved, onSaved }) {
     Promise.all([fetchNflBranding(), headshotsFor(r1), loadClassRows(week.year), actionShotsFor(r1)]).then(([branding, headshots, rows, action]) => {
       if (!live) return;
       const collegeLogos = Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, { lg: r.lg || "", ld: r.ld || "" }]));
-      setParts({ branding, headshots, collegeLogos });
+      setParts({ branding, headshots, collegeLogos, rows });
       setShots(action);
       // Each slide starts on the first of its picks with an action shot —
       // or, a saved post's week, as it was saved.
@@ -884,9 +967,40 @@ function MockCarousel({ setMsg, saved, onSaved }) {
     return () => { live = false; };
   }, [week, setMsg]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The fans' week: read once a week (and only while the slide's on).
+  useEffect(() => {
+    setFan(null);
+    if (!week || !statsOn) return undefined;
+    let live = true;
+    setFanBusy(true);
+    loadFanWeek(week).then((fw) => live && setFan(fw)).catch((e) => setMsg(`Couldn't read the Draft Sim's week: ${e.message}`)).finally(() => live && setFanBusy(false));
+    return () => { live = false; };
+  }, [week, statsOn, setMsg]);
+  const statOptions = useMemo(() => (fan && parts ? fanStatOptions(fan, { mock: week?.picks, people: parts.rows, branding: parts.branding }) : []), [fan, parts, week]);
+  // No keys yet: the recommended ones.
+  useEffect(() => { if (statOptions.length && !statKeys) setStatKeys(recommendStats(statOptions)); }, [statOptions, statKeys]);
+  // Headshots for every player a stat can show.
+  useEffect(() => {
+    const ids = [...new Set(statOptions.filter((o) => o.item.kind === "player").map((o) => o.item.id))];
+    if (!ids.length) return undefined;
+    let live = true;
+    headshotsFor(ids).then((h) => live && setFanHeads(h)).catch(() => {});
+    return () => { live = false; };
+  }, [statOptions]);
+  const stats = useMemo(() => {
+    if (!statsOn || !fan || !statKeys) return null;
+    const items = statKeys.map((k) => statOptions.find((o) => o.key === k)).filter(Boolean);
+    const totals = statTotals ? fanTotals(fan) || [] : [];
+    return items.length || totals.length ? { from: fan.from, to: fan.to, totals, items } : null;
+  }, [statsOn, fan, statKeys, statOptions, statTotals]);
+
   const features = useMemo(() => ({ 1: f1.feature, 2: f2.feature }), [f1.feature, f2.feature]);
-  const input = useMemo(() => (week && parts ? mockInput({ week, ...parts, theme, dated, brandLogo: WdLogo, kicker, title, features, simAd }) : null), [week, parts, theme, dated, kicker, title, features, simAd]);
-  const cap = useCaption(saved, useMemo(() => (input ? mockCaption(input) : ""), [input]));
+  const input = useMemo(() => (week && parts
+    ? mockInput({ week, ...parts, headshots: { ...fanHeads, ...parts.headshots }, theme, dated, brandLogo: WdLogo, kicker, title, features, simAd, stats })
+    : null), [week, parts, fanHeads, theme, dated, kicker, title, features, simAd, stats]);
+  // The caption Claude wrote for the week (scripts/weeklyMockCaption.mjs →
+  // weeklyMocks/{id}.igCaption), else the plain one drawn from the post.
+  const cap = useCaption(saved, useMemo(() => (input ? week?.igCaption || mockCaption(input) : ""), [input, week]));
 
   // Draw the slides (images load once; redraws are quick after).
   useEffect(() => {
@@ -954,15 +1068,24 @@ function MockCarousel({ setMsg, saved, onSaved }) {
           </label>
         )}
         {week && (
+          <StatsBox on={statsOn} setOn={setStatsOn} options={statOptions} keys={statKeys || []} setKeys={setStatKeys} loading={fanBusy}
+            totals={statTotals} setTotals={setStatTotals} />
+        )}
+        {week && (
           <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "12px", fontWeight: 800, color: "#33415a" }}>
             <input type="checkbox" checked={simAd} onChange={(e) => setSimAd(e.target.checked)} /> After round 1: Draft Sim ad (&ldquo;Don&apos;t like the picks? Make your own!&rdquo;)
           </label>
         )}
         {week && (
           <div style={{ fontSize: "12px", fontWeight: 700, color: "#5b6b84" }}>
-            {total + (simAd ? 1 : 0)} slides: round 1 on two (picks 1–16, 17–32){simAd ? ", then the Draft Sim ad" : ""}{week.rounds > 1 ? `, then rounds 2–${week.rounds}, one a slide` : ""}. Picks a Draft Sim trade moved say SIM TRADE.
+            {total + (simAd ? 1 : 0) + (stats ? 1 : 0) + endVideos.length} slides: picks 1–16{stats ? ", the fans' week" : ""}, picks 17–32{simAd ? ", the Draft Sim ad" : ""}{week.rounds > 1 ? `, then rounds 2–${week.rounds}, one a slide` : ""}{endVideos.length ? `, then ${endVideos.length === 1 ? "the video" : `${endVideos.length} videos`}` : ""}. Picks a Draft Sim trade moved say SIM TRADE. {week.igCaption ? "The caption is the one Claude wrote for this week." : "No caption written for this week yet — a plain one is drawn from the post."}
             {total > IG_MAX_SLIDES && <span style={{ color: "#a52a1e" }}> Instagram takes {IG_MAX_SLIDES}; the rest are left off.</span>}
           </div>
+        )}
+        {week && (
+          <PostVideos player={null} videos={endVideos} setVideos={setEndVideos} title="Videos · at the end (the Draft Sim video ad)"
+            room={IG_MAX_SLIDES - slides.length - endVideos.length} firstSlide={slides.length + 1}
+            setMsg={setMsg} setVideoUrls={setVideoUrls} onBusy={setVidHold} />
         )}
         <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
           <button onClick={() => downloadAll().catch((e) => { setBusy(""); setMsg(`Couldn't export: ${e.message}`); })} disabled={!slides.length || !!busy} style={{ ...btn(true), opacity: slides.length && !busy ? 1 : 0.5 }}>
@@ -973,8 +1096,9 @@ function MockCarousel({ setMsg, saved, onSaved }) {
         {input && (
           <SaveBar type="mock" defaultName={`${year} Mock · ${dated || "draft"}`} caption={cap.caption} svgs={svgs} post={post} setPost={setPost} onSaved={onSaved} setMsg={setMsg}
             playerIds={[1, 2].map((part) => (halves[part] || []).find((p) => p.overall === feats[part].feature?.overall)?.player?.id)} subject={{ kind: "mock", year: String(year), weekId }}
-            tagSpots={week ? mockTagSlides(week.picks, simAd) : null}
-            stateNow={() => ({ year, weekId, theme, kicker, title, dated, cutout, simAd, features: { 1: f1.feature, 2: f2.feature } })} />
+            tagSpots={week ? mockTagSlides(week.picks, simAd, !!stats) : null}
+            videos={endVideos.map((v, k) => ({ at: slides.length + k, path: v.path, cleanPath: v.cleanPath }))} hold={vidHold}
+            stateNow={() => ({ year, weekId, theme, kicker, title, dated, cutout, simAd, stats: statsOn, statKeys, statTotals, endVideos: endVideos.map(({ previewBlob, ...v }) => v), features: { 1: f1.feature, 2: f2.feature } })} />
         )}
         {input && <CaptionBox c={cap} />}
       </div>
@@ -991,10 +1115,18 @@ function MockCarousel({ setMsg, saved, onSaved }) {
                 <button key={s.name} onClick={() => { if (!(f && f.drag.swallowClick())) downloadSvg(s.svg, `${base}-${String(i + 1).padStart(2, "0")}-${s.name}`).catch((e) => setMsg(`Couldn't export: ${e.message}`)); }}
                   title={f ? "Drag to move his photo · click to download" : "Download this slide"} style={{ border: "1px solid #d5dce6", borderRadius: "8px", padding: 0, background: "#fff", cursor: "pointer", overflow: "hidden", textAlign: "left" }}>
                   {urls[i] && <img src={urls[i]} alt={`Slide ${i + 1}`} {...(f ? f.drag.handlers : {})} style={{ width: "100%", display: "block", aspectRatio: `${IG_W} / ${IG_H}`, ...(f ? f.drag.handlers.style : {}) }} />}
-                  <div style={{ fontSize: "11px", fontWeight: 900, color: "#5b6b84", padding: "5px 8px" }}>{i + 1} · {s.ad ? "Draft Sim ad" : `${s.part ? `Round 1 · part ${s.part}` : `Round ${s.round}`} · ${s.picks} picks`}</div>
+                  <div style={{ fontSize: "11px", fontWeight: 900, color: "#5b6b84", padding: "5px 8px" }}>{i + 1} · {s.ad ? "Draft Sim ad" : s.stats ? "The fans' week" : `${s.part ? `Round 1 · part ${s.part}` : `Round ${s.round}`} · ${s.picks} picks`}</div>
                 </button>
               );
             })()
+          ))}
+          {slides.length > 0 && endVideos.map((v, k) => (
+            <div key={v.path} style={{ border: "1px solid #d5dce6", borderRadius: "8px", background: "#fff", overflow: "hidden" }}>
+              {videoUrls[v.path]
+                ? <video src={videoUrls[v.path]} muted loop autoPlay playsInline style={{ width: "100%", display: "block", aspectRatio: `${IG_W} / ${IG_H}`, objectFit: "cover", background: "#000" }} />
+                : <div style={{ aspectRatio: `${IG_W} / ${IG_H}`, background: "#0b1426" }} />}
+              <div style={{ fontSize: "11px", fontWeight: 900, color: "#5b6b84", padding: "5px 8px" }}>{slides.length + k + 1} · Video · {v.name}</div>
+            </div>
           ))}
         </div>
       </div>

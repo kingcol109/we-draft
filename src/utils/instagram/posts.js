@@ -13,7 +13,10 @@
 //               two columns (down the left, then the right). A pick a Draft
 //               Sim trade moved says SIM TRADE (simTradeSlots). After round
 //               1, an ad for the Draft Sim: "Don't like the picks? Make your
-//               own!" (simAdSvg — input.simAd false leaves it out).
+//               own!" (simAdSvg — input.simAd false leaves it out). Between
+//               picks 1–16 and 17–32, the fans' week (statsSlideSvg, user
+//               2026-12-26): the Draft Sim's week before the mock — totals,
+//               then the stats the admin chose (fanStats.js). Order: mockOrder.
 //   playerPost  one player over an action shot (playerPhotos action[]):
 //               a kicker, his name, position · school and up to three chips
 //               on his school's color.
@@ -277,8 +280,13 @@ function featureSlideSvg(env, input, slide, i, total) {
     + `<linearGradient id="fadeR${i}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${NAVY}" stop-opacity="0"/><stop offset="0.7" stop-color="${NAVY}" stop-opacity="0"/><stop offset="1" stop-color="${NAVY}" stop-opacity="1"/></linearGradient>`
     + `<linearGradient id="fadeB${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${NAVY}" stop-opacity="0"/><stop offset="0.66" stop-color="${NAVY}" stop-opacity="0"/><stop offset="1" stop-color="${NAVY}" stop-opacity="0.97"/></linearGradient>`
     + `<clipPath id="feat${i}"><rect x="0" y="${top}" width="${PHOTO_COL}" height="${ph}"/></clipPath>`;
-  const par = `${FOCUS_X[f.focus] || "xMid"}YMax ${f.fit === "slice" ? "slice" : "meet"}`;
   const box = [-10, top + 16, PHOTO_COL + 20, ph - 16];
+  // He fills the column's height (user, 2026-12-26: a wide shot met to the
+  // column's width sat low, empty above him) — a photo wider than the
+  // column is cropped at its sides (focus keeps one), a narrower one met.
+  const im = env.images?.[f.photo];
+  const wide = im?.w && im?.h ? im.w / im.h > box[2] / box[3] : false;
+  const par = `${FOCUS_X[f.focus] || "xMid"}YMax ${(f.fit || (wide ? "slice" : "meet")) === "slice" ? "slice" : "meet"}`;
   let body = mockHeader(env, t, input, slide)
     + `<g clip-path="url(#feat${i})">`
     + `<rect x="-240" y="${top}" width="${PHOTO_COL + 480}" height="${ph}" fill="url(#glow${i})"/>`
@@ -393,28 +401,141 @@ function simAdSvg(env, input, i, total, next = null) {
   return svgDoc(env, defs, body, NAVY);
 }
 
-// The carousel → [{ name, round, part, svg }], at most IG_MAX_SLIDES: round
-// 1's slides, the Draft Sim ad (unless simAd is false), then the rest.
+// ── The fans' week ──
+// What Draft Sim users did the week before the mock (fanStats.js): a band
+// of the week's totals, then a stat a row (input.stats.items — the admin's
+// picks, fanStats recommendStats to start) — a player's headshot on his
+// team's color (or a team's logo), what the stat is, the number at the right.
+const hasStats = (input) => !!(input.stats && (input.stats.items?.length || input.stats.totals?.length));
+const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+// "2026-12-15" + "2026-12-21" → "DEC 15–21" ("DEC 29 – JAN 4" across months).
+export function windowText(from, to) {
+  const [, m1, d1] = String(from || "").split("-").map(Number);
+  const [, m2, d2] = String(to || "").split("-").map(Number);
+  if (!m1 || !m2) return "";
+  return m1 === m2 ? `${MONTHS[m1 - 1]} ${d1}–${d2}` : `${MONTHS[m1 - 1]} ${d1} – ${MONTHS[m2 - 1]} ${d2}`;
+}
+
+function statRow(env, t, s, x, y, w, h, id) {
+  const it = s.item;
+  const color = hex(it.teamColor) || BLUE;
+  const rad = 18;
+  const art = Math.round(h * 1.05);
+  const valS = fitSize(env, it.value, h * 0.5, 230, 30, 1);
+  const valW = widthOf(env, it.value, valS, 1);
+  const unitS = 22;
+  const unitW = widthOf(env, it.unit, unitS, 1.5);
+  const rightW = Math.max(valW, unitW);
+  const tx = x + art + 26;
+  const tw = x + w - 28 - rightW - 24 - tx;
+  const accent = t.accent;
+  let body = `<clipPath id="${id}"><rect x="${r1(x)}" y="${r1(y)}" width="${r1(w)}" height="${r1(h)}" rx="${rad}"/></clipPath>`
+    + `<g clip-path="url(#${id})"><rect x="${r1(x)}" y="${r1(y)}" width="${r1(w)}" height="${r1(h)}" fill="${t.panel}"/>`
+    + `<rect x="${r1(x)}" y="${r1(y)}" width="${art}" height="${r1(h)}" fill="${color}"/>`
+    + `<rect x="${r1(x)}" y="${r1(y)}" width="${art}" height="${r1(h)}" fill="url(#statShade)"/>`;
+  if (it.kind === "team") {
+    body += image(env, it.teamLogo, x + art * 0.14, y + h * 0.14, art * 0.72, h * 0.72);
+  } else {
+    // His headshot filling the box's height on its floor: a wide one
+    // cropped at the sides (headshots carry room there), a tall one met.
+    const hs = env.images?.[it.headshot];
+    const box = [x, y + h * 0.06, art, h * 0.94];
+    const fill = hs?.w && hs?.h && hs.w / hs.h > box[2] / box[3] ? "xMidYMax slice" : "xMidYMax meet";
+    body += hasImage(env, it.headshot) ? image(env, it.headshot, ...box, fill) : image(env, it.teamLogo, x + art * 0.18, y + h * 0.18, art * 0.64, h * 0.64);
+  }
+  body += "</g>";
+  // The team he went to most (Most drafted): its logo on a badge at the box's corner.
+  if (it.kind === "player" && it.teamLogo && hasImage(env, it.headshot)) {
+    const bd = h * 0.42;
+    const bx = x + art - bd - 8;
+    const by = y + h - bd - 8;
+    body += `<circle cx="${r1(bx + bd / 2)}" cy="${r1(by + bd / 2)}" r="${r1(bd / 2)}" fill="${color}" stroke="${t.panel}" stroke-width="5"/>`
+      + image(env, it.teamLogo, bx + bd * 0.17, by + bd * 0.17, bd * 0.66, bd * 0.66);
+  }
+  body += text(tx, y + h * 0.3, s.title, 26, accent, { spacing: 2 })
+    + fitLine(env, tx, y + h * 0.64, up(it.name), h * 0.36, tw, t.ink, { spacing: 0.5, min: 28 }).svg
+    + fitLine(env, tx, y + h * 0.86, up(it.detail || it.bio || ""), 26, tw, t.soft, { spacing: 0.5, min: 16 }).svg
+    + text(x + w - 28, y + h * 0.58, it.value, valS, t.ink, { anchor: "end", spacing: 1 })
+    + text(x + w - 28, y + h * 0.82, it.unit, unitS, t.soft, { anchor: "end", spacing: 1.5 });
+  return body;
+}
+
+function statsSlideSvg(env, input, i, total) {
+  const t = themeOf("dark");
+  const st = input.stats;
+  const W2 = IG_W - PAD * 2;
+  const defs = '<linearGradient id="statShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="1" stop-color="#000000" stop-opacity="0.28"/></linearGradient>'
+    + `<radialGradient id="statGlow" cx="0.85" cy="0.05" r="0.7"><stop offset="0" stop-color="${BLUE}" stop-opacity="0.45"/><stop offset="1" stop-color="${BLUE}" stop-opacity="0"/></radialGradient>`;
+  const when = windowText(st.from, st.to);
+  let body = `<rect width="${IG_W}" height="${IG_H}" fill="url(#statGlow)"/>`
+    + text(PAD, 88, up(input.statsKicker || "WE-DRAFT.COM DRAFT SIM"), 32, t.accent, { spacing: 3 })
+    + fitLine(env, PAD, 188, up(input.statsTitle || "THE FANS' WEEK"), 112, W2, t.ink, { spacing: 1, min: 60 }).svg
+    + fitLine(env, PAD, 236, `WHAT DRAFT SIM USERS DID${DOT}${input.year} CLASS`, 40, W2 - (when ? widthOf(env, when, 38, 1) + 30 : 0), t.soft, { spacing: 1 }).svg
+    + (when ? text(IG_W - PAD, 236, when, 38, t.soft, { anchor: "end", spacing: 1 }) : "");
+
+  // The totals: three numbers, each with its change from the week before.
+  let y = ROWS_TOP;
+  const totals = st.totals || [];
+  if (totals.length) {
+    const bandH = 132;
+    const cw = W2 / totals.length;
+    body += `<rect x="${PAD}" y="${y}" width="${W2}" height="${bandH}" rx="18" fill="${t.panel}"/>`
+      + `<rect x="${PAD}" y="${y}" width="${W2}" height="5" fill="${GOLD}"/>`;
+    totals.forEach((c, k) => {
+      const cx = PAD + cw * k + cw / 2;
+      if (k) body += `<rect x="${r1(PAD + cw * k)}" y="${y + 26}" width="2" height="${bandH - 52}" fill="#ffffff" fill-opacity="0.08"/>`;
+      const v = Number(c.value || 0).toLocaleString("en-US");
+      body += text(cx, y + 74, v, 64, GOLD, { anchor: "middle", spacing: 1 })
+        + fitLine(env, cx, y + 108, c.unit, 24, cw - 30, t.soft, { anchor: "middle", spacing: 1.5 }).svg;
+    });
+    y += bandH + 18;
+  }
+
+  // A stat a row.
+  const items = st.items || [];
+  if (items.length) {
+    const gap = 14;
+    const h = Math.min(170, (ROWS_BOTTOM - y - gap * (items.length - 1)) / items.length);
+    items.forEach((s, k) => { body += statRow(env, t, s, PAD, y + k * (h + gap), W2, h, `st${i}r${k}`); });
+  }
+  const more = i < total - 1;
+  body += footer(env, t, { logo: input.brandLogo, cta: more ? "SWIPE FOR PICKS 17–32" : (input.address || "WE-DRAFT.COM"), more });
+  return svgDoc(env, defs, body, NAVY);
+}
+
+// The carousel's order, at most IG_MAX_SLIDES: picks 1–16, the fans' week
+// (stats — statsSlideSvg), picks 17–32, the Draft Sim ad (ad), then a slide
+// a round. → the plan's slides with { stats: true } / { ad: true } between.
+export function mockOrder(picks, { ad = true, stats = false } = {}) {
+  const extra = (ad ? 1 : 0) + (stats ? 1 : 0);
+  const plan = mockSlidePlan(picks).slice(0, IG_MAX_SLIDES - extra);
+  if (!plan.length) return plan;
+  const order = [...plan];
+  const r1 = plan.filter((s) => s.round === 1).length || 1;
+  if (ad) order.splice(r1, 0, { ad: true });
+  if (stats) order.splice(Math.min(1, order.length), 0, { stats: true });
+  return order;
+}
+
+// The carousel → [{ name, round, part, svg }]: mockOrder's slides — the
+// fans' week only when input.stats has something to show.
 export function mockSlides(input, env) {
-  const ad = input.simAd !== false;
-  const plan = mockSlidePlan(input.picks).slice(0, IG_MAX_SLIDES - (ad ? 1 : 0));
-  const after = plan.filter((s) => s.round === 1).length || 1;
-  const order = ad && plan.length ? [...plan.slice(0, after), { ad: true }, ...plan.slice(after)] : plan;
+  const order = mockOrder(input.picks, { ad: input.simAd !== false, stats: hasStats(input) });
   return order.map((s, i) => (s.ad
     ? { name: "draft-sim-ad", ad: true, round: 0, part: 0, picks: 0, svg: simAdSvg(env, input, i, order.length, order[i + 1]) }
-    : {
-      name: s.part ? `round-1-${s.part}` : `round-${s.round}`, round: s.round, part: s.part, picks: s.picks.length,
-      svg: mockSlideSvg(env, input, s, i, order.length),
-    }));
+    : s.stats
+      ? { name: "fans-week", stats: true, round: 0, part: 0, picks: 0, svg: statsSlideSvg(env, input, i, order.length) }
+      : {
+        name: s.part ? `round-1-${s.part}` : `round-${s.round}`, round: s.round, part: s.part, picks: s.picks.length,
+        svg: mockSlideSvg(env, input, s, i, order.length),
+      }));
 }
 
 // Where each drafted player is in the carousel, for Instagram tags:
-// [{ id, slide }] in mockSlides' order (round 1's slides, the ad, the rest).
-export function mockTagSlides(picks, simAd = true) {
-  const plan = mockSlidePlan((picks || []).filter((p) => p.player)).slice(0, IG_MAX_SLIDES - (simAd ? 1 : 0));
-  const after = plan.filter((s) => s.round === 1).length || 1;
+// [{ id, slide }] in mockSlides' order (mockOrder).
+export function mockTagSlides(picks, simAd = true, stats = false) {
   const out = [];
-  plan.forEach((s, k) => s.picks.forEach((p) => p.player?.id && out.push({ id: p.player.id, slide: k + (simAd && k >= after ? 1 : 0) })));
+  mockOrder((picks || []).filter((p) => p.player), { ad: simAd, stats }).forEach((s, k) => (s.picks || []).forEach((p) => p.player?.id && out.push({ id: p.player.id, slide: k })));
   return out;
 }
 
@@ -439,7 +560,7 @@ export function simTradeSlots(week) {
 // abbr; headshots: { [playerId]: url }; collegeLogos: { [playerId]: { lg,
 // ld } } (the class snapshots'). A logo on the dark theme's panels is the
 // dark version (team or college), the light theme's the regular one.
-export function mockInput({ week, branding = {}, headshots = {}, collegeLogos = {}, theme = "dark", dated = "", brandLogo = "", address = "", kicker = "", title = "", features = {}, feature = null, simAd = true }) {
+export function mockInput({ week, branding = {}, headshots = {}, collegeLogos = {}, theme = "dark", dated = "", brandLogo = "", address = "", kicker = "", title = "", features = {}, feature = null, simAd = true, stats = null }) {
   const dark = themeOf(theme).dark;
   const sim = simTradeSlots(week);
   const pickLogo = (light, darkOne) => (dark ? darkOne || light : light || darkOne) || "";
@@ -461,6 +582,16 @@ export function mockInput({ week, branding = {}, headshots = {}, collegeLogos = 
     // scale } — see placed) }. (feature: part 1's, the older way to say it.)
     features: Object.fromEntries(Object.entries({ ...(feature ? { 1: feature } : {}), ...features }).filter(([, f]) => f?.photo)),
     address: address || `WE-DRAFT.COM/MOCKS/${week?.year || ""}`, picks,
+    // The fans' week (statsSlideSvg): { from, to, totals (fanStats
+    // fanTotals), items (fanStats options, the chosen ones) } — each item
+    // given its art: a team's color and (dark-panel) logo, a player's headshot.
+    stats: stats ? {
+      from: stats.from || "", to: stats.to || "", totals: stats.totals || [],
+      items: (stats.items || []).filter(Boolean).map((o) => {
+        const b = (o.item.team && branding[o.item.team]) || {};
+        return { ...o, item: { ...o.item, teamColor: o.item.team ? blockColor(IG_THEMES.dark, { color: b.Color1, color2: b.Color2 }) : BLUE, teamLogo: b.LogoDark || b.Logo1 || "", headshot: o.item.kind === "player" ? headshots[o.item.id] || "" : "" } };
+      }),
+    } : null,
   };
 }
 
@@ -477,26 +608,23 @@ function mockIntro(input) {
       : `It's too early to project the ${y} order, so this ${input.rounds === 1 ? "one-round " : ""}mock uses a random pick order. `;
   return [
     `We-Draft.com's Weekly ${y} Mock Draft${input.dated ? ` (${input.dated})` : ""}`,
-    `${order}We used our We-Draft sim to drive team logic and Community Grades to set player values. Check out the results here:`,
+    `${order}Every team drafts through the We-Draft sim: Community Grades set each player's value, each front office leans on its own draft history and roster needs, and what fans picked for that team in the Draft Sim pulls on the board too.`,
   ];
 }
 
-// Round 1's picks, a line each — the team by its nickname ("Chargers"), so
-// 32 of them and the opening fit Instagram's 2,200 characters
-// (server/instagram/publish.js refuses a longer caption).
+// The plain caption, for a week Claude hasn't written one for (user,
+// 2026-12-26: Claude writes each week's — scripts/weeklyMockCaption.mjs; no
+// round 1 list): last week's sims, how the mock works, the links. Under
+// Instagram's 2,200 characters (server/instagram/publish.js refuses longer).
 export function mockCaption(input) {
-  const first = input.picks.filter((p) => p.round === 1).sort((a, b) => a.overall - b.overall);
-  const trade = (p) => [p.via && `via ${p.via}`, p.simTrade && "sim trade"].filter(Boolean).join(", ");
-  const lines = first.map((p) => `${p.overall}. ${p.team.nickname || p.team.name || p.owner}${trade(p) ? ` (${trade(p)})` : ""}: ${p.player.First} ${p.player.Last}, ${p.player.Position}, ${p.player.School}`);
+  const sims = input.stats?.totals?.find((c) => c.unit === "SIMS RUN")?.value;
   return [
+    ...(sims ? [`${Number(sims).toLocaleString("en-US")} Draft Sims were run on We-Draft.com last week, and those picks helped build this mock.`, ""] : []),
     ...mockIntro(input),
-    "",
-    ...(input.rounds > 1 ? ["Round 1:"] : []),
-    ...lines,
     ...(input.picks.some((p) => p.simTrade) ? ["", "Sim trade: a trade the We-Draft.com Draft Sim made in this mock, not a real one."] : []),
     "",
-    `Every pick at ${input.address.toLowerCase()}`,
-    ...(input.simAd !== false ? ["Don't like the picks? Make your own: we-draft.com/draftsim"] : []),
+    `Every pick with notes: ${input.address.toLowerCase()}`,
+    "Don't like the picks? Make your own. Every sim you finish feeds next week's mock: we-draft.com/draftsim",
     "",
     `#NFLDraft #MockDraft #${input.year}NFLDraft #NFL #DraftTwitter`,
   ].join("\n");
@@ -599,6 +727,7 @@ export function playerCaption(input, extra = "") {
 export function imageUrls(input) {
   const urls = [input.brandLogo, input.photo, input.collegeLogo, ...Object.values(input.features || {}).map((f) => f.photo)];
   (input.picks || []).forEach((p) => urls.push(p.headshot, p.collegeLogo, p.team?.logo));
+  (input.stats?.items || []).forEach((s) => urls.push(s.item.headshot, s.item.teamLogo));
   return [...new Set(urls.filter(Boolean))];
 }
 

@@ -21,6 +21,8 @@ import { createRequire } from "module";
 import zlib from "zlib";
 import { knockOut, hasBackdrop, opaqueBounds, inkBounds } from "../src/utils/instagram/knockout.js";
 import { firstPickInput, firstPickSvg, firstPickImageUrls, lockedShot } from "../src/utils/instagram/firstPick.js";
+import { pickCardInput, pickCardSvg, pickCardImageUrls } from "../src/utils/instagram/pickCard.js";
+import { gradeLabel } from "../src/utils/gradeScale.js";
 
 const require = createRequire(import.meta.url);
 const { renderPng, measure, fetchLogo, pngSize } = require("./stream-manager/thumbnail");
@@ -139,9 +141,15 @@ export async function firstPickOf(db, team, year, overall = 0) {
 
 // → { png, pick, shot } or null. width: drawn this wide (the graphic is
 // 1080 × 1350; a smaller copy for the page's display, the same picture).
-export async function firstPickPng(db, team, year, { width = 1080, overall = 0 } = {}) {
+// style: "shot" (the default — the team pages': only with a placed shot),
+// "card" (the Pick Card, utils/instagram/pickCard.js: his headshot and
+// profile) or "auto" (the shot when he has one, else the
+// card — the writers' kits).
+export async function firstPickPng(db, team, year, { width = 1080, overall = 0, style = "shot" } = {}) {
   const { week, pick, shots } = await firstPickOf(db, team, year, overall);
-  if (!pick || !shots.length) return null;
+  if (!pick) return null;
+  if (style === "card" || (style === "auto" && !shots.length)) return pickCardPng(db, team, year, week, pick, width);
+  if (!shots.length) return null;
   // Locked for the week: the same shot every time it's drawn (lockedShot).
   const shot = lockedShot(shots, week?.id, team, pick.overall);
   const [pl, sch, nfl] = await Promise.all([
@@ -169,4 +177,45 @@ export async function firstPickPng(db, team, year, { width = 1080, overall = 0 }
   if (width !== 1080) svg = svg.replace('width="1080" height="1350"', `width="${width}" height="${Math.round((width * 1350) / 1080)}"`);
   const { png } = renderPng(svg);
   return { png, pick, shot };
+}
+
+// _grades rows' "a|b|c" trait lists.
+const traitList = (v) => (v ? String(v).split("|").filter(Boolean) : []);
+// The Pick Card: → { png, pick, shot: null } or null (no player doc).
+async function pickCardPng(db, team, year, week, pick, width) {
+  const [pl, sch, nfl, ph] = await Promise.all([
+    db.collection("players").doc(pick.player.id).get(),
+    pick.player.School ? db.collection("schools").where("School", "==", pick.player.School).limit(1).get() : null,
+    db.collection("nfl").doc(team).get(),
+    db.collection("playerPhotos").doc(pick.player.id).get(),
+  ]);
+  const player = { ...(pl.exists ? pl.data() : {}), ...pick.player };
+  // The community's grade and ranks (compSnapshots, as the site shows them).
+  const snap = (id) => db.collection("compSnapshots").doc(id).get().then((d) => (d.exists ? d.data() : null)).catch(() => null);
+  const [cls, grades] = await Promise.all([
+    player.Eligible && player.Position ? snap(`class_${player.Eligible}_${player.Position}`) : null,
+    snap("_grades"),
+  ]);
+  const rows = cls?.rows || [];
+  const at = rows.findIndex((r) => r.i === pick.player.id);
+  const g = grades?.rows?.[pick.player.id];
+  const label = Array.isArray(g) && g[0] ? gradeLabel(g[0]) : "";
+  const grade = { label: label || "", cr: at >= 0 ? rows[at].cr : null, posRank: at >= 0 ? at + 1 : null, posOf: at >= 0 ? rows.length : null, strengths: traitList(g?.[2]), weaknesses: traitList(g?.[3]) };
+  const school = sch?.docs[0]?.data() || (pick.player.logo ? { Logo1: pick.player.logo } : {});
+  const address = `we-draft.com/mocks/${year}`;
+  const input = pickCardInput({
+    player, school, team: nfl.exists ? nfl.data() : {}, abbr: team, pick: { overall: pick.overall, round: pick.round }, year,
+    headshot: ph.exists ? ph.data().headshot?.url || "" : "", grade, brandLogo: WD_LOGO, address,
+  });
+  const images = {};
+  const wd = fs.readFileSync(path.join(ROOT, "src", "assets", "Logo2.png"));
+  images[WD_LOGO] = { href: `data:image/png;base64,${wd.toString("base64")}`, ...pngSize(wd) };
+  await Promise.all(pickCardImageUrls(input).filter((u) => u !== WD_LOGO).map(async (u) => {
+    const im = u === input.wordmark ? await featureImage(u, { ink: true }) : await plainImage(u);
+    if (im) images[u] = im;
+  }));
+  let svg = pickCardSvg(input, { measure, images });
+  if (width !== 1080) svg = svg.replace('width="1080" height="1350"', `width="${width}" height="${Math.round((width * 1350) / 1080)}"`);
+  const { png } = renderPng(svg);
+  return { png, pick, shot: null };
 }

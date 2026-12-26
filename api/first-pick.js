@@ -6,6 +6,8 @@
 //
 //   GET ?team=nyj&year=2027   /mocks/nyj's
 //   GET ?team=nyj&year=2028   /mocks/nyj/2028's
+//   &style=card | auto        the Pick Card (no action shot needed) —
+//                             auto only when he has no placed shot
 //   &w=600                    a smaller copy (the page's srcset) — the
 //                             full 1080 × 1350 is the one to index
 //
@@ -42,7 +44,11 @@ module.exports = async function handler(req, res) {
     // &pick=23: that pick of the team's (one of its other first-rounders, for
     // the full mock's cards) — it has to be the team's, or there's no graphic.
     const overall = /^\d{1,3}$/.test(String(req.query?.pick || "")) ? Number(req.query.pick) : 0;
-    const out = await firstPickPng(getFirestore(), team, year, { width, overall });
+    // &style=card: the Pick Card (his headshot and profile —
+    // grade, ranks, fans' strengths and weaknesses); &style=auto: the action-shot graphic when he has a placed
+    // shot, else the card (the writers' kits, /press). Default: shot only.
+    const style = ["card", "auto"].includes(String(req.query?.style || "")) ? String(req.query.style) : "shot";
+    const out = await firstPickPng(getFirestore(), team, year, { width, overall, style });
     // None this week: checked again soon (a shot may be placed any time).
     if (!out) return notFound(res, "public, max-age=300, s-maxage=600");
     res.setHeader("Content-Type", "image/png");
