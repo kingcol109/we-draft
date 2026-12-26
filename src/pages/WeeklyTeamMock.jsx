@@ -40,6 +40,8 @@ import { textOn } from "../utils/teamColors";
 import { PickRow, CardPickRow } from "./ViewMock";
 import { useFanPulse, FanPulseStats, FanPickPanel, fanLive, introLead, introPreview } from "../components/WeeklyFanPulse";
 import ShareLinkButton from "../components/ShareLinkButton";
+import MockPickVideo, { usePickVideo } from "../components/MockPickVideo";
+import { videoTestOn } from "../utils/mediavineVideo";
 import PickVotes, { pickVoteKey, loadPickVotes } from "../components/PickVotes";
 import { useFirstPickGraphic } from "../components/FirstPickGraphic";
 import { FLIP_CSS, loadScoutBacks, teamTheme } from "../components/ScoutCard";
@@ -89,6 +91,8 @@ const PHONE_AD_ROUND = 3;
 export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false }) {
   const isMobile = useIsMobile();
   const [weeks, setWeeks] = useState(null);
+  // Whether the side column is up (MockPageShell onRails) — the pick video goes there, else under the first pick.
+  const [railsUp, setRailsUp] = useState(false);
   const [teams, setTeams] = useState(null);
   // Which classes have a published Weekly Mock, for the switch: { [year]: bool }.
   const [classes, setClasses] = useState(null);
@@ -207,6 +211,15 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
   // (cardSlots, below); here for the page's main image and the snapshot.
   const firstPick = useMemo(() => (weeks?.[0] ? teamWeek(weeks[0], null, team).picks.find((p) => p.player?.id) || null : null), [weeks, team]);
   const fpg = useFirstPickGraphic({ pick: firstPick, team, year, week: weeks?.[0]?.id || "" });
+  // The pick video (components/MockPickVideo.jsx): LIVE (user, 2026-12-26)
+  // when one of this week's picks has a Mediavine video; ?video=test also
+  // takes a YouTube-only one. Looked up before the page draws, so the side
+  // column only widens once there is one. In the side column above the Draft
+  // Sim card when it's up (the mock 10% narrower — MockPageShell railWide),
+  // else under the first pick.
+  const videoTest = videoTestOn();
+  const pickList = useMemo(() => (weeks?.[0] ? [...teamWeek(weeks[0], null, team).picks].sort((a, b) => a.overall - b.overall) : []), [weeks, team]);
+  const pickVid = usePickVideo(pickList, !videoTest);
 
   // Prerender.io (public/index.html, middleware.js) snapshots the page for
   // crawlers once prerenderReady is true: here when the weeks and team
@@ -384,6 +397,7 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
     return `Last week: No. ${p.prev.overall}${theirs} — ${playerText(p.prev.player)}`;
   };
 
+  const railVideo = pickVid ? <MockPickVideo rail found={pickVid} color={heroTeam.c1} gold={heroTeam.accent || heroTeam.c2 || GOLD} ink={heroTeam.ink} /> : null;
   return (
     <>
       <Helmet>
@@ -419,11 +433,12 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
       <style>{MOCK_CARD_CSS}</style>
       <style>{FLIP_CSS}</style>
 
-      <MockPageShell year={year} adContent isMobile={isMobile} adTeam={team} videoPlayerIds={picks.map((p) => p.player?.id).filter(Boolean)}>
+      <MockPageShell year={year} adContent isMobile={isMobile} adTeam={team} videoPlayerIds={picks.map((p) => p.player?.id).filter(Boolean)}
+        railTop={railVideo} railWide={!!railVideo} onRails={setRailsUp}>
         <Breadcrumbs items={crumbs} />
         <ArticleHero hero={heroTeam} isMobile={isMobile} kicker={fan ? `Weekly Mock Draft · ${year} · Fan-powered` : `Weekly Mock Draft · ${year}`}
           headline={headline} wideDek={!!latest?.teamIntros?.[team]} dek={latest?.teamIntros?.[team] || intro} date={updated ? <time dateTime={publishedIso}>Updated {updated}</time> : ""}
-          byline={latest && <WeeklyByline />} actions={switcher}
+          byline={latest && <WeeklyByline />} actions={switcher} bigTitle
           footer={fan && latest ? <FanPulseStats pulse={pulse} year={year} isMobile={isMobile} team={team} nick={nick(team)} accent={heroTeam.accent || GOLD} ink={heroTeam.ink || "#fff"} /> : null} />
         {/* Desktop: every team's mock behind a Teams menu (user, 2026-12-22 — was the left column). */}
         {!isMobile && <TeamMocksMenu current={team} year={year} teams={teams || {}} full={fullMock} style={{ margin: "4px 0 2px" }} />}
@@ -467,6 +482,10 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
                         <PickRow isMobile={isMobile} vertical={isMobile} brand={brand} sub={subOf(it.pick)} teamPage collegeLogo={collegeLogo} headshot={headshots[it.pick.player?.id] || ""} espnId={espnIds[it.pick.player?.id] || ""} actions={actions} pick={asPick} fan={fanPanel} />
                       );
                     })()}
+                    {/* The team's first pick's video (MockPickVideo — the next pick's when he has none), under his card when the side column isn't up. */}
+                    {pickVid && !railsUp && it.pick.slot === firstPick?.slot && (
+                      <MockPickVideo found={pickVid} color={heroTeam.c1} gold={heroTeam.accent || heroTeam.c2 || GOLD} ink={heroTeam.ink} isMobile={isMobile} />
+                    )}
                     </Fragment>
                   )))}
                 </div>

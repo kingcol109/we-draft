@@ -533,7 +533,7 @@ const teamNameToAbbr = {
 };
 
 // ── Shared sidebar shell ──
-// `to`: makes the header a link (Videos → /videos).
+// `to`: makes the header a link (Videos → /tv).
 function SidebarCard({ title, color1, color2, children, to }) {
   return (
     <div className="rounded-lg overflow-hidden" style={{ border: `2px solid ${color1}` }}>
@@ -4275,16 +4275,22 @@ useEffect(() => {
   // ── Videos sidebar — only rendered at all when the player has at least one
   // attached video; each row shows that video's per-slug title/thumb as a
   // full-width card (thumbnail on top, title overlaid in a gradient scrim). ──
-  // The fixed video player (components/player/PlayerVideoPlayer.jsx — WIP,
-  // only with ?video=test, user 2026-12-25): his newest own video, played
-  // through Mediavine's player when it has a MediavineId. Replaces the
-  // Videos dropdown while the test is on; the right column widens to 320px.
+  // The fixed video player (components/player/PlayerVideoPlayer.jsx): LIVE
+  // (user, 2026-12-26) for a player with a Mediavine video — his KC Video or
+  // Holder Video — replacing the Videos dropdown, the right column 320px.
+  // ?video=test also gives everyone else his newest YouTube video there.
   const videoTest = videoTestOn();
-  const fixedVideo = videoTest && ownVideos && playerVideos.length > 0 ? playerVideos[0] : null;
-  const videoPlayer = fixedVideo && <PlayerVideoPlayer video={fixedVideo} color={SITE_BLUE} gold={SITE_GOLD} isMobile={isMobile} />;
+  // Which video plays (user, 2026-12-25): his KC Video with a Mediavine id,
+  // else his Holder Video (generated — players.HolderVideo, Admin → Videos →
+  // Generate), else his newest video (YouTube).
+  const ownFirst = ownVideos && playerVideos.length > 0 ? playerVideos[0] : null;
+  const kcVideo = ownVideos ? playerVideos.find((v) => v.mediavineId) : null;
+  const holderVideo = player?.HolderVideo?.id ? { mediavineId: player.HolderVideo.id, title: `${player.First || ""} ${player.Last || ""} scouting report`.trim(), video: "" } : null;
+  const fixedVideo = kcVideo || holderVideo || (videoTest ? ownFirst : null);
+  const videoPlayer = fixedVideo && <PlayerVideoPlayer video={fixedVideo} fallback={fixedVideo === holderVideo ? ownFirst : null} color={SITE_BLUE} gold={SITE_GOLD} isMobile={isMobile} />;
   const showVideosSidebar = !fixedVideo;
   const VideosSidebar = (
-    <SidebarCard title="Videos" color1={SITE_BLUE} color2={SITE_GOLD} to="/videos">
+    <SidebarCard title="Videos" color1={SITE_BLUE} color2={SITE_GOLD} to="/tv">
       {playerVideos.slice(0, visibleVideoCount).map((v, i, arr) => (
         <a
           key={v.id}
@@ -5938,7 +5944,7 @@ useEffect(() => {
             // this pulled up -24px when that was 80 + 25). Side columns 220px
             // (were 260 — user, 2026-12-22: room either side for Mediavine's
             // rails, the layout otherwise as it was).
-            : { "--c1": siteC1, "--c2": siteC2, maxWidth: "1320px", margin: "6px auto 0", padding: "0 24px 160px", display: "grid", gridTemplateColumns: `220px minmax(0, 800px) ${videoTest ? 320 : 220}px`, gap: "16px", alignItems: "start", justifyContent: "center", ...(videoTest ? { maxWidth: "1420px" } : null) }
+            : { "--c1": siteC1, "--c2": siteC2, maxWidth: "1320px", margin: "6px auto 0", padding: "0 24px 160px", display: "grid", gridTemplateColumns: `220px minmax(0, 800px) ${fixedVideo ? 320 : 220}px`, gap: "16px", alignItems: "start", justifyContent: "center", ...(videoTest ? { maxWidth: "1420px" } : null) }
         }
       >
 

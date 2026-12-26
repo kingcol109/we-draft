@@ -622,7 +622,7 @@ export default function MarginSidebars({ contentRef, isMobile, horizontalPadding
               );
             })}
             <Link
-              to="/videos"
+              to="/tv"
               style={{
                 display: "block", textAlign: "center", background: BLUE, color: GOLD,
                 fontWeight: 900, fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.05em",

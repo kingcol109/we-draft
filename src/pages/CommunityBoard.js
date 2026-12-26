@@ -20,6 +20,8 @@ import { isSiteUpdate } from "../utils/siteUpdates";
 import { PROSPECT_YEARS, useVisibleProspectYears } from "../utils/prospectYears";
 import { readMobileV2 } from "../utils/mobileV2";
 import { BoardHero, BoardToolbar, BoardSubChips, BoardRow, BoardFilterSheet, sheetChip } from "../components/board/BoardMobile";
+import PlayerVideoPlayer from "../components/player/PlayerVideoPlayer";
+import { videoTestOn } from "../utils/mediavineVideo";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -407,7 +409,7 @@ function BoardDropdown({ dropdownRef, open, setOpen, isMobile, onNavigate, onMyB
 }
 
 // `to` makes the header title itself a link, underlined like the player
-// page's clickable sidebar headers (e.g. Videos -> /videos).
+// page's clickable sidebar headers (e.g. Videos -> /tv).
 function SidebarCard({ title, to, color1, color2, children }) {
   return (
     <div className="rounded-lg overflow-hidden wdb-side" style={{ border: "2px solid " + color1 }}>
@@ -549,6 +551,9 @@ function CommunityBoardPage() {
 
   const [sidebarNews, setSidebarNews] = useState([]);
   const [sidebarVideos, setSidebarVideos] = useState([]);
+  // The video player at the top of the right column (user, 2026-12-26): the
+  // newest video uploaded to Mediavine (a MediavineId), else the newest one.
+  const [boardVideo, setBoardVideo] = useState(null);
 
   useEffect(() => {
     const handler = () => setIsMobile(window.innerWidth < 768);
@@ -759,6 +764,8 @@ function CommunityBoardPage() {
               title: data.GenTitle || (first && first.title) || "",
               thumb: data.GenThumb || (first && first.thumb) || "",
               tags: Array.isArray(data.Tags) ? data.Tags : [],
+              mediavineId: data.MediavineId || "",
+              publishAt: data.PublishAt || null,
             };
           })
           // Recruiting-tagged videos don't belong on the (draft-class-
@@ -766,9 +773,14 @@ function CommunityBoardPage() {
           // set yet in AdminPanel.js's Videos tab) is never excluded here,
           // only an explicit Recruiting tag is.
           .filter(function (v) { return !!v.video && !v.short && !v.tags.includes("Recruiting"); })
-          .sort(function (a, b) { return toMs(b.date) - toMs(a.date); })
-          .slice(0, SIDEBAR_VIDEO_LIMIT);
-        setSidebarVideos(vids);
+          .sort(function (a, b) { return toMs(b.date) - toMs(a.date); });
+        const out = vids.filter(function (v) { return !v.publishAt || toMs(v.publishAt) <= Date.now(); });
+        const playing = out.find(function (v) { return v.mediavineId; }) || out[0] || null;
+        setBoardVideo(playing);
+        // The one in the player isn't listed again under it.
+        // (Live when it's a Mediavine video; ?video=test plays any.)
+        const skip = playing && (playing.mediavineId || videoTestOn()) ? playing.id : null;
+        setSidebarVideos(vids.filter(function (v) { return v.id !== skip; }).slice(0, SIDEBAR_VIDEO_LIMIT));
       } catch (e) {
         setSidebarVideos([]);
       }
@@ -1147,7 +1159,7 @@ function CommunityBoardPage() {
   );
 
   const VideosSidebar = (
-    <SidebarCard title="Videos" to="/videos" color1={BLUE} color2={GOLD}>
+    <SidebarCard title="Videos" to="/tv" color1={BLUE} color2={GOLD}>
       {sidebarVideos.length === 0 ? (
         <div style={{ padding: "16px", textAlign: "center", color: "#999", fontStyle: "italic", fontSize: "13px" }}>No videos yet.</div>
       ) : (
@@ -1803,6 +1815,10 @@ function CommunityBoardPage() {
   // old look for comparison.
   const modern = typeof window === "undefined" || new URLSearchParams(window.location.search).get("modern") !== "0";
 
+  // The video player tops the right column (behind ?video=test while it's tried out): the column
+  // goes 280 → 320 (the board column gives up the 40px — the frame, and the edge ads' room, stay put).
+  const boardVideoOn = !!boardVideo && (!!boardVideo.mediavineId || videoTestOn());
+  const rightCol = boardVideoOn ? 320 : 280;
   return (
     <>
       {SeoTags}
@@ -1844,7 +1860,7 @@ function CommunityBoardPage() {
       ) : (
         // wd-content on the whole frame once a network runs: Mediavine's dual edge
         // side ads build outside it, so they never land on the Videos column.
-        <div className={[modern ? "wdb" : "", homageRetired() ? "wd-content" : ""].filter(Boolean).join(" ") || undefined} style={{ maxWidth: homageRetired() ? (adColShown ? "1968px" : "1648px") : "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? (adColShown ? "300px minmax(0, 1300px) 280px" : "minmax(0, 1300px) 280px") : "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
+        <div className={[modern ? "wdb" : "", homageRetired() ? "wd-content" : ""].filter(Boolean).join(" ") || undefined} style={{ maxWidth: homageRetired() ? (adColShown ? "1968px" : "1648px") : "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? (adColShown ? `300px minmax(0, 1300px) ${rightCol}px` : `minmax(0, 1300px) ${rightCol}px`) : `280px minmax(0, 1300px) ${rightCol}px`, gap: "20px", alignItems: "start" }}>
           {/* Left column is the ad rail; News only shows in the mobile stack. */}
           {/* The left ad column goes once a network runs (Mediavine dual edge rails, user 2026-12-21: "we can go rail") — the open space either side is theirs. */}
           {!homageRetired() && <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>}
@@ -1855,6 +1871,7 @@ function CommunityBoardPage() {
           )}
           <div className={homageRetired() ? undefined : "wd-content"}>{MainContent}</div>
           <div className="wd-sticky-fit" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>
+            {boardVideoOn && <PlayerVideoPlayer video={boardVideo} color={BLUE} gold={GOLD} />}
             <SimAdCard year={eligibleYear} />
             {VideosSidebar}
           </div>

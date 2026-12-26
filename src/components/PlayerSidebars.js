@@ -262,7 +262,7 @@ export function usePlayerSidebarData(player) {
 
 // Same shell as PlayerProfile.js's sidebar cards: compact left-anchored
 // site-blue header, 1px hairline border.
-// `to`: makes the header a link (Videos → /videos), shown by an underline.
+// `to`: makes the header a link (Videos → /tv), shown by an underline.
 function SidebarCard({ title, children, to }) {
   return (
     <div style={{ border: "1px solid #e3e8ef", borderRadius: "14px", overflow: "hidden", background: "#fff" }}>
@@ -294,7 +294,7 @@ export function PlayerVideosCard({ videos, accentColor = SITE_BLUE, initialCount
   useEffect(() => { setVisibleCount(initialCount); }, [videos, initialCount]);
   if (!videos.length) return null;
   return (
-    <SidebarCard title="Videos" to="/videos">
+    <SidebarCard title="Videos" to="/tv">
       <style>{`
         .wd-video-card:hover .wd-video-thumb { transform: scale(1.08); }
         .wd-video-card:hover .wd-video-play { opacity: 1; transform: translate(-50%, -50%) scale(1); }

@@ -334,7 +334,7 @@ for (const doc of allTeams) {
   const staticPages = [
     { path: "/", priority: 1.0, lastmod: today },
     { path: "/news", priority: 0.8, lastmod: today },
-    { path: "/videos", priority: 0.8, lastmod: today },
+    { path: "/tv", priority: 0.8, lastmod: today },
     { path: "/cfb", priority: 0.7, lastmod: today },
     { path: "/cfb/schedule", priority: 0.65, lastmod: today },
     // Every /cfb/stats view — overview, player stat groups, leader

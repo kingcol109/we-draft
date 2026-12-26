@@ -147,7 +147,11 @@ export default function Navbar() {
     const onScroll = () => {
       const y = window.scrollY;
       const d = y - lastY.current;
-      if (y < 80 && !forced.current) setTucked(false);
+      // Tucked by a sim screen: scrolling doesn't bring it back (only the ▼
+      // tab does). The sim's own jump to the top on the way in read as a
+      // scroll up and untucked it whenever the setup page had been scrolled.
+      if (forced.current) { lastY.current = y; return; }
+      if (y < 80) setTucked(false);
       else if (d > 8) setTucked(true);
       else if (d < -8) { forced.current = false; setTucked(false); }
       if (Math.abs(d) > 8 || y < 80) lastY.current = y;

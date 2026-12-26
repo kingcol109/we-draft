@@ -156,7 +156,8 @@ const WeDraftU = lazy(() => import("./pages/WeDraftU"));
 
 // Articles
 const ArticlePage = lazy(() => import("./pages/ArticlePage"));
-const VideosPage = lazy(() => import("./pages/VideosPage"));
+// We-Draft TV (/tv) replaced the /videos grid (user, 2026-12-26); /videos sends there.
+const TvPage = lazy(() => import("./pages/TvPage"));
 const WatchPage = lazy(() => import("./pages/WatchPage"));
 const GamePage = lazy(() => import("./pages/GamePage"));
 // We-Draft Live — full-screen "second screen" scoreboard, standalone like
@@ -404,7 +405,9 @@ function MainLayout() {
             <Route path="/my-draft-class" element={<MyDraftClass />} />
             <Route path="/admin" element={<AdminRoute><AdminPanel /></AdminRoute>} />
             <Route path="/article/:slug" element={<ArticlePage />} />
-            <Route path="/videos" element={<VideosPage />} />
+            <Route path="/videos" element={<Navigate to="/tv" replace />} />
+            <Route path="/tv" element={<TvPage />} />
+            <Route path="/tv/:slug" element={<TvPage />} />
             <Route path="/watch" element={<WatchPage />} />
             <Route path="/game/:slug" element={<GamePage />} />
             {/* We-Pick lives in We-Draft Live now (/live/we-pick — see

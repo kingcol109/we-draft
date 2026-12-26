@@ -21,7 +21,8 @@
 // everyone else isn't held back waiting for auth.
 import { IS_BOT, routeAllowsAds } from "./adConfig";
 
-export const NO_VIDEO_ROUTES = [/^\/draftsim(\/|$)/, /^\/portalsim(\/|$)/, /^\/draft(\/|$)/];
+// /tv: We-Draft TV plays YouTube big — Mediavine's floating player would play over it (user, 2026-12-26).
+export const NO_VIDEO_ROUTES = [/^\/draftsim(\/|$)/, /^\/portalsim(\/|$)/, /^\/draft(\/|$)/, /^\/tv(\/|$)/];
 
 const CACHE = "wdAdFree";
 let adFreeNow = null; // null until auth resolves; then the member answer

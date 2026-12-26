@@ -49,7 +49,25 @@ function YouTubeLite({ url, thumb, title }) {
   );
 }
 
-export default function PlayerVideoPlayer({ video, color = "#0055a5", gold = "#f6a21d", isMobile = false }) {
+// fallback: a YouTube video to show when `video` has none of its own (a
+// Holder Video is Mediavine only — admin/HolderVideos.jsx) and Mediavine
+// doesn't play (members, ad blockers). Nothing at all when neither plays.
+// Mediavine's player ends in an "ad reporter" footer (its Report this ad
+// link, blank between ads) — kept (an ad-quality feature), but it
+// collapses to nothing between ads (the reporter is 0x0 then), so there's no
+// empty band. Mediavine's own small title strip is hidden: ours stays under
+// the video in the same style as before the player loads, so the card
+// doesn't jump when it fills (user, 2026-12-26).
+const MV_CSS = `.wd-player-video .mv-ad-reporter-footer { background: transparent !important; height: auto !important; min-height: 0 !important; padding: 0 8px !important; color: #4b5563 !important; }
+.wd-player-video .mv-ad-reporter-footer a, .wd-player-video .mv-ad-reporter-footer button { color: #4b5563 !important; }
+.wd-player-video .mv-title-container, .wd-player-video .mv-title-close-button { display: none !important; }
+.wd-player-video .mv-video-target > div:not(.mv-ad-reporter-footer) { height: auto !important; min-height: 0 !important; aspect-ratio: 16 / 9; }
+.wd-player-video .mv-component-container { height: auto !important; min-height: 0 !important; margin: 0 !important; }
+.wd-player-video .mv-video-container { margin: 0 !important; }
+.wd-player-video .mv-video-container, .wd-player-video .mv-video-container * { border-radius: 0 !important; }`;
+// ink: the header's text color (a light team color takes dark text).
+export default function PlayerVideoPlayer({ video: picked, fallback = null, color = "#0055a5", gold = "#f6a21d", ink = "#fff", isMobile = false }) {
+  const video = picked?.video ? picked : { ...picked, video: fallback?.video || "", thumb: fallback?.thumb || "", title: fallback?.title || picked?.title || "" };
   const { mount, live } = useAdsState();
   const mvId = video?.mediavineId || "";
   const useMv = !!mvId && mount;
@@ -65,7 +83,10 @@ export default function PlayerVideoPlayer({ video, color = "#0055a5", gold = "#f
     const iv = setInterval(() => {
       const el = targetRef.current;
       const filled = el && el.childElementCount > 0 && el.offsetHeight > 20;
-      if (filled) { setState("mv"); clearInterval(iv); }
+      if (filled) {
+        setState("mv");
+        clearInterval(iv);
+      }
       else if (Date.now() - started > FILL_WAIT_MS) { setState("yt"); clearInterval(iv); }
     }, 300);
     return () => clearInterval(iv);
@@ -73,10 +94,12 @@ export default function PlayerVideoPlayer({ video, color = "#0055a5", gold = "#f
 
   if (!video?.video && !mvId) return null;
   const showYt = state === "yt";
+  if (showYt && !video.video) return null;
 
   return (
     <div className="wd-player-video" style={{ background: "#fff", borderRadius: isMobile ? 12 : 10, overflow: "hidden", border: `2px solid ${color}`, boxShadow: "0 6px 18px rgba(0,0,0,.08)" }}>
-      <div style={{ background: color, color: "#fff", padding: "8px 12px", display: "flex", alignItems: "center", gap: 8 }}>
+      <style>{MV_CSS}</style>
+      <div style={{ background: color, color: ink, padding: "8px 12px", display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ width: 8, height: 8, borderRadius: "50%", background: gold, flex: "none" }} />
         <span style={{ fontWeight: 900, fontSize: 13, letterSpacing: ".08em", textTransform: "uppercase" }}>Watch</span>
       </div>
@@ -92,19 +115,21 @@ export default function PlayerVideoPlayer({ video, color = "#0055a5", gold = "#f
           <YouTubeLite url={video.video} thumb={video.thumb} title={video.title} />
         </div>
       )}
+      {(video.title || video.video) && (
       <div style={{ padding: "10px 12px 12px" }}>
-        {video.title && state !== "mv" && (
+        {video.title && (
           <div style={{ fontWeight: 900, fontSize: 13, lineHeight: 1.25, color: "#111827", textTransform: "uppercase", letterSpacing: ".02em" }}>{video.title}</div>
         )}
         {video.video && (
           <a href={video.video} target="_blank" rel="noopener noreferrer"
-            style={{ marginTop: state === "mv" ? 0 : 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "9px 12px", borderRadius: 8,
+            style={{ marginTop: video.title ? 10 : 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "9px 12px", borderRadius: 8,
               background: "#ff0033", color: "#fff", fontWeight: 900, fontSize: 12, letterSpacing: ".08em", textTransform: "uppercase", textDecoration: "none" }}>
             <svg width="18" height="13" viewBox="0 0 18 13" aria-hidden="true"><rect width="18" height="13" rx="3.5" fill="#fff" /><path d="M7 3.6v5.8L12 6.5z" fill="#ff0033" /></svg>
             Watch on YouTube
           </a>
         )}
       </div>
+      )}
     </div>
   );
 }

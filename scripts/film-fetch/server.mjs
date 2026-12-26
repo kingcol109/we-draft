@@ -23,6 +23,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import os from "node:os";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
@@ -53,6 +54,12 @@ const cfg = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")
 const FILM_ROOT = cfg.filmRoot || "C:\\KC Holdings\\KC Entertainment";
 const FFMPEG = cfg.ffmpeg && fs.existsSync(cfg.ffmpeg) ? cfg.ffmpeg : null;
 const TMP = path.join(FILM_ROOT, "_Film Fetch");
+// Mediavine prep (user, 2026-12-25): Admin → Videos → "Mediavine prep" sends
+// a YouTube link here; the MP4 (1080p H.264), its thumbnail and an
+// upload-info.txt land in Downloads\Mediavine\{name}\ — everything the
+// Mediavine "Create Video" form asks for.
+const MV_ROOT = path.join(os.homedir(), "Downloads", "Mediavine");
+const MV_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,80}$/;
 const LOG = path.join(TMP, "helper.log");
 function findYtDlp() {
   const tryRun = (c) => { const r = spawnSync(c, ["--version"], { encoding: "utf8" }); return r.status === 0 ? { cmd: c, version: r.stdout.trim() } : null; };
@@ -95,8 +102,10 @@ function run(j) {
   YT = YT || findYtDlp();
   if (!YT) { Object.assign(j, { state: "error", error: "yt-dlp isn't installed on this PC — run: winget install yt-dlp.yt-dlp" }); return; }
   fs.mkdirSync(TMP, { recursive: true });
-  const tmpFile = path.join(TMP, j.file);
-  const args = ["-o", tmpFile, "--no-playlist", "--merge-output-format", "mp4", "-S", "res:1080,vcodec:h264,acodec:m4a", "-N", "4",
+  const mv = j.kind === "mediavine";
+  if (mv) fs.mkdirSync(j.dir, { recursive: true });
+  const tmpFile = mv ? path.join(j.dir, "video.mp4") : path.join(TMP, j.file);
+  const args = [...(mv ? ["--write-thumbnail", "--convert-thumbnails", "jpg", "--write-info-json"] : []), "-o", tmpFile, "--no-playlist", "--merge-output-format", "mp4", "-S", "res:1080,vcodec:h264,acodec:m4a", "-N", "4",
     "--no-mtime", "--newline", "--no-warnings", "--no-part",
     "--progress-template", "download:WDP|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(info.vcodec)s"];
   if (FFMPEG) args.push("--ffmpeg-location", path.dirname(FFMPEG));
@@ -127,8 +136,11 @@ function run(j) {
     try {
       if (code !== 0) throw new Error((j.tail.filter((l) => /error/i.test(l)).pop() || j.tail.pop() || `yt-dlp exited with ${code}`).replace(/^ERROR:\s*/, ""));
       if (!fs.existsSync(tmpFile)) throw new Error("The download finished but the file isn't there.");
-      fs.mkdirSync(path.dirname(j.dest), { recursive: true });
-      fs.renameSync(tmpFile, j.dest);
+      if (mv) finishMediavine(j);
+      else {
+        fs.mkdirSync(path.dirname(j.dest), { recursive: true });
+        fs.renameSync(tmpFile, j.dest);
+      }
       Object.assign(j, { state: "done", pct: 100, bytes: fs.statSync(j.dest).size, doneAt: Date.now() });
       log(`done ${j.id} ${(j.bytes / 1e9).toFixed(2)} GB`);
     } catch (e) {
@@ -138,6 +150,32 @@ function run(j) {
     }
     startNext();
   });
+}
+
+// A finished Mediavine prep: thumbnail → thumbnail.jpg, the YouTube title +
+// description kept on the job (the page offers them for the form) and
+// written with the page's fields into upload-info.txt; info JSON removed.
+function finishMediavine(j) {
+  const dir = j.dir;
+  const thumb = ["video.jpg", "video.mp4.jpg"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+  if (thumb) fs.renameSync(thumb, path.join(dir, "thumbnail.jpg"));
+  const infoFile = ["video.info.json", "video.mp4.info.json"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+  let info = {};
+  if (infoFile) { try { info = JSON.parse(fs.readFileSync(infoFile, "utf8")); } catch { /* keep going */ } fs.rmSync(infoFile, { force: true }); }
+  j.youtube = { title: info.title || "", description: info.description || "", duration: info.duration || 0 };
+  const thumbPath = path.join(dir, "thumbnail.jpg");
+  j.thumbBytes = fs.existsSync(thumbPath) ? fs.statSync(thumbPath).size : 0;
+  const f = j.meta?.fields || {};
+  const lines = [
+    "MEDIAVINE — Create Video", "",
+    `Title: ${f.title || j.youtube.title}`, "",
+    "Description:", f.description || j.youtube.description, "",
+    `Permalink: ${f.permalink || ""}`, `Keywords: ${f.keywords || ""}`, "Up Next Order: Standard", "",
+    "Files: video.mp4 (drag into the upload box) · thumbnail.jpg (Thumbnail box)", "",
+    "After it's uploaded: copy the embed code and paste it into Admin → Videos → Mediavine prep.",
+  ];
+  fs.writeFileSync(path.join(dir, "upload-info.txt"), lines.join("\r\n"));
+  j.dest = path.join(dir, "video.mp4");
 }
 
 // ── HTTP ──
@@ -195,6 +233,33 @@ const server = http.createServer(async (req, res) => {
       jobs.set(id, j);
       startNext();
       return send(res, 200, { job: view(j) }, origin);
+    }
+    if (req.method === "POST" && url.pathname === "/mvprep") {
+      if (!/^application\/json/i.test(req.headers["content-type"] || "")) return send(res, 415, { error: "JSON only" }, origin);
+      const b = await readBody(req);
+      let link;
+      try { link = new URL(String(b.url || "").trim()); } catch { return send(res, 400, { error: "That isn't a link." }, origin); }
+      if (!/^https?:$/.test(link.protocol)) return send(res, 400, { error: "Links only (http / https)." }, origin);
+      const name = String(b.name || "").trim();
+      if (!MV_NAME.test(name) || name.includes("..")) return send(res, 400, { error: "Bad folder name." }, origin);
+      const dir = path.join(MV_ROOT, name);
+      const busy = [...jobs.values()].find((j) => j.dir === dir && ["queued", "downloading", "merging"].includes(j.state));
+      if (busy) return send(res, 200, { job: view(busy) }, origin);
+      const id = `m${Date.now().toString(36)}${(seq += 1)}`;
+      const j = { id, kind: "mediavine", url: link.href, dir, folder: "Mediavine", file: `${name}.mp4`, dest: path.join(dir, "video.mp4"), meta: { fields: b.fields || {} }, createdAt: Date.now(), state: "queued" };
+      jobs.set(id, j);
+      startNext();
+      return send(res, 200, { job: view(j) }, origin);
+    }
+    if (req.method === "POST" && url.pathname === "/reveal") {
+      // Opens a finished job's folder in Explorer (only paths this helper made).
+      if (!/^application\/json/i.test(req.headers["content-type"] || "")) return send(res, 415, { error: "JSON only" }, origin);
+      const b = await readBody(req);
+      const j = jobs.get(String(b.id || ""));
+      const target = j && (j.kind === "mediavine" ? j.dir : j.dest);
+      if (!target || !fs.existsSync(target)) return send(res, 404, { error: "Nothing to open yet." }, origin);
+      spawn("explorer.exe", [target], { detached: true, stdio: "ignore", windowsHide: false }).unref();
+      return send(res, 200, { ok: true }, origin);
     }
     const m = url.pathname.match(/^\/jobs\/([\w-]+)$/);
     if (req.method === "DELETE" && m) {

@@ -95,6 +95,8 @@ import { loadImageAsPngBlob } from "../utils/clipboardImage";
 import { FRESH_GRADE_CLASSES, gradeIsFresh } from "../utils/gradeWindow";
 import { labelCreator } from "../utils/creators";
 import { mediavineIdFrom } from "../utils/mediavineVideo";
+import MediavinePrep from "../components/admin/MediavinePrep";
+import HolderVideos from "../components/admin/HolderVideos";
 
 // Admin → Football Sim: playbook AI map + the admin's notes, general rules, Motion Lab (components/simAdmin/FootballSimAdmin.jsx).
 const FootballSimAdmin = lazy(() => import("../components/simAdmin/FootballSimAdmin"));
@@ -8428,6 +8430,8 @@ const VIDEO_TAGS = ["Draft", "Recruiting", "CFB"];
 // sub-tabs. A group without tabs is a single tab of its own.
 const VIDEO_GROUPS = [
   { key: "manage", label: "Video Management" },
+  // Holder Videos: generated player videos for Mediavine until a KC Video replaces them (user, 2026-12-25).
+  { key: "generate", label: "Generate" },
   { key: "youtube", label: "YouTube Analytics" },
   {
     key: "create", label: "Video Creation", tabs: [
@@ -8502,6 +8506,9 @@ function VideosSection({ initialTab }) {
   const [videoTab, setVideoTab] = useState(initialTab || "manage");
   // Wipe Live Drop (user, 2026-12-04): the checklist of every video in it.
   const [wipeOpen, setWipeOpen] = useState(false);
+  // Mediavine prep panel (components/admin/MediavinePrep.jsx), per open video.
+  const [mvPrepOpen, setMvPrepOpen] = useState(false);
+  useEffect(() => { setMvPrepOpen(false); }, [selectedVideo?.id]);
   // The workshop idea to open (just added from Suggest Video).
   const [workshopFocus, setWorkshopFocus] = useState(null);
 
@@ -8996,6 +9003,7 @@ function VideosSection({ initialTab }) {
     )}
     {videoTab === "workshop" && <VideoWorkshop players={allPlayers} focusId={workshopFocus} onCreateVideo={startSuggestedVideo} />}
     {videoTab === "concepts" && <VideoConcepts players={allPlayers} onCreateVideo={startConceptVideo} />}
+    {videoTab === "generate" && <HolderVideos />}
     {videoTab === "youtube" && <AdminYouTubeAnalytics />}
     {videoTab === "thumbnail" && <AdminYouTubeGraphics key="thumbnail" kind="thumbnail" />}
     {videoTab === "outline" && <AdminYouTubeGraphics key="outline" kind="outline" />}
@@ -9204,7 +9212,30 @@ function VideosSection({ initialTab }) {
                 <input value={formState.Video} onChange={(e) => handleFieldChange("Video", e.target.value)} placeholder="https://youtu.be/..." style={inputStyle} />
               </FieldRow>
               <FieldRow label="Mediavine ID">
-                <input value={formState.MediavineId || ""} onChange={(e) => handleFieldChange("MediavineId", e.target.value)} placeholder="Paste the Mediavine embed code or its video id" style={inputStyle} />
+                <div style={{ display: "flex", gap: "6px" }}>
+                  <input value={formState.MediavineId || ""} onChange={(e) => handleFieldChange("MediavineId", e.target.value)} placeholder="Paste the Mediavine embed code or its video id" style={inputStyle} />
+                  {!isNew && selectedVideo && (
+                    <button
+                      type="button"
+                      onClick={() => setMvPrepOpen((o) => !o)}
+                      title="Download the files for Mediavine, copy the form fields, paste the embed back"
+                      style={{ flexShrink: 0, border: "none", borderRadius: "6px", padding: "0 12px", background: mvPrepOpen ? "#333" : BLUE, color: "#fff", fontWeight: 900, fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.04em", cursor: "pointer", whiteSpace: "nowrap" }}
+                    >
+                      {mvPrepOpen ? "Close prep" : "Mediavine prep"}
+                    </button>
+                  )}
+                </div>
+                {mvPrepOpen && !isNew && selectedVideo && (
+                  <MediavinePrep
+                    video={selectedVideo}
+                    playersById={playersById}
+                    onSaved={(id) => {
+                      setFormState((f) => (f ? { ...f, MediavineId: id } : f));
+                      setSelectedVideo((v) => (v ? { ...v, MediavineId: id } : v));
+                      setVideos((prev) => prev.map((v) => (v.id === selectedVideo.id ? { ...v, MediavineId: id } : v)));
+                    }}
+                  />
+                )}
                 <div style={{ fontSize: "11px", color: "#999", marginTop: "4px" }}>
                   Optional. After uploading this video to Mediavine, paste its embed code (or just the id) here — the player page then plays it with Mediavine's player and ads, with a Watch on YouTube button under it.
                 </div>

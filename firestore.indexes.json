@@ -380,6 +380,20 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "analytics",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "type",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "pageViews.last7Days",
+          "order": "DESCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [

@@ -39,7 +39,6 @@ export const noteMaxFor = (uid) => (uid && UNLIMITED_UIDS.includes(uid) ? Infini
 
 const RAIL_WIDTH = 220;
 const RAIL_GAP = 16;
-const SIDE = RAIL_WIDTH + RAIL_GAP;
 
 export function useIsMobile() {
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth < 768);
@@ -70,7 +69,15 @@ export function useIsMobile() {
 // goes on the whole frame, side column included, and they never cover it).
 // On the weekly mocks (/mocks/2027, ViewMock) and team mocks (/mocks/nyj,
 // WeeklyTeamMock) only — the user, 2026-12-22.
-export function MockPageShell({ width = 1000, year = "2027", rails: allowRails = true, leftRail: _leftRail = null, videoPlayerIds = null, adTeam = "", adContent = false, isMobile, children }) {
+// railTop: drawn at the top of the side column (a team mock's pick video —
+// MockPickVideo). railWide: the column is RAIL_WIDE_EXTRA wider and the
+// content that much narrower, so the frame (and the margins the edge ads
+// build in) stays the same width (user, 2026-12-26: "shrink by 10%").
+const RAIL_WIDE_EXTRA = 100;
+export function MockPageShell({ width: baseWidth = 1000, year = "2027", rails: allowRails = true, leftRail: _leftRail = null, videoPlayerIds = null, adTeam = "", adContent = false, railTop = null, railWide = false, onRails = null, isMobile, children }) {
+  const extra = railWide ? RAIL_WIDE_EXTRA : 0;
+  const width = baseWidth - extra;
+  const SIDE = RAIL_WIDTH + extra + RAIL_GAP;
   const fits = () => typeof window !== "undefined" && viewportCssWidth() >= width + SIDE + 32;
   const [showRails, setShowRails] = useState(fits);
   const contentRef = useRef(null);
@@ -85,17 +92,19 @@ export function MockPageShell({ width = 1000, year = "2027", rails: allowRails =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width]);
   const rails = allowRails && showRails && !isMobile;
+  // Tells the page whether the side column is up (railTop shows only then).
+  useEffect(() => { onRails?.(rails); }, [rails, onRails]);
 
   return (
     <>
       <MarginAds contentRef={contentRef} isMobile={isMobile} horizontalPadding={rails ? 0 : 24} preferTeam={adTeam} watch={[rails]} />
-      <div ref={contentRef} className={adContent ? "wd-content" : undefined} style={{ position: "relative", maxWidth: rails ? width + SIDE : width, margin: "0 auto", padding: rails ? `0 0 0 ${SIDE}px` : 0, boxSizing: "border-box" }}>
+      <div ref={contentRef} className={adContent ? "wd-content" : undefined} style={{ position: "relative", maxWidth: rails ? width + SIDE : baseWidth, margin: "0 auto", padding: rails ? `0 0 0 ${SIDE}px` : 0, boxSizing: "border-box" }}>
         {rails && (
-          <div style={{ position: "absolute", top: 24, bottom: 60, left: 0, width: RAIL_WIDTH }}>
-            <div className="wd-sticky-fit" style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", "--sf-top": "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease" }}><SimStatsRail year={year} /><RecentVideosRail playerIds={videoPlayerIds} /></div>
+          <div style={{ position: "absolute", top: 24, bottom: 60, left: 0, width: RAIL_WIDTH + extra }}>
+            <div className="wd-sticky-fit" style={{ position: "sticky", top: "calc(var(--wd-nav-offset, 66px) + 14px)", "--sf-top": "calc(var(--wd-nav-offset, 66px) + 14px)", transition: "top .25s ease" }}>{railTop && <div style={{ marginBottom: 14 }}>{railTop}</div>}<SimStatsRail year={year} /><RecentVideosRail playerIds={videoPlayerIds} /></div>
           </div>
         )}
-        <div style={{ maxWidth: width, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "16px 24px 60px", fontFamily: FONT }}>
+        <div style={{ maxWidth: rails ? width : baseWidth, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "16px 24px 60px", fontFamily: FONT }}>
           {children}
         </div>
       </div>
@@ -145,8 +154,12 @@ export function MockHero({ eyebrow, title, actions, isMobile, watermark, childre
 // Draft Sim numbers — user, 2026-12-22: one header, not two).
 // wideDek: the dek runs the header's full width (the Weekly Mock's weekly
 // intro — user, 2026-12-22), not the 640px column.
-export function ArticleHero({ hero, isMobile, kicker, headline, dek, date, byline, actions, aside = null, footer = null, wideDek = false }) {
+// bigTitle (a team's Weekly Mock page — user, 2026-12-26: "the title doesn't
+// feel like a title"): the title wraps big instead of shrinking to one line,
+// and the actions move down beside the date.
+export function ArticleHero({ hero, isMobile, kicker, headline, dek, date, byline, actions, aside = null, footer = null, wideDek = false, bigTitle = false }) {
   const side = aside && !isMobile;
+  const big = bigTitle && !isMobile && !side;
   // Beside an aside the header is taller: a bigger logo, and the title wraps
   // big rather than shrinking to one line.
   const logoSize = isMobile ? 56 : side ? 104 : 88;
@@ -172,24 +185,26 @@ export function ArticleHero({ hero, isMobile, kicker, headline, dek, date, bylin
         )}
         <div style={{ flex: 1, minWidth: 0 }}>
           <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.14em", textTransform: "uppercase", ...(hero.accent ? { color: hero.accent } : { opacity: 0.8 }) }}>{kicker}</span>
-          <h1 style={{ margin: "6px 0 0", fontWeight: 900, lineHeight: side ? 1.1 : 1.15, letterSpacing: "-0.01em", ...(isMobile ? { fontSize: 22, overflowWrap: "anywhere" } : side ? { fontSize: 34, textWrap: "balance" } : {}) }}>
-            {isMobile ? headline : side ? keepHyphenated(headline) : <FitLine max={34} min={14}>{headline}</FitLine>}
+          <h1 style={{ margin: "6px 0 0", fontWeight: 900, lineHeight: side ? 1.1 : 1.15, letterSpacing: "-0.01em", ...(isMobile ? (bigTitle ? { fontSize: 26, textWrap: "balance" } : { fontSize: 22, overflowWrap: "anywhere" }) : side ? { fontSize: 34, textWrap: "balance" } : big ? { fontSize: 46, lineHeight: 1.05, textWrap: "balance", margin: "8px 0 0" } : {}) }}>
+            {isMobile ? (bigTitle ? keepHyphenated(headline) : headline) : side || big ? keepHyphenated(headline) : <FitLine max={34} min={14}>{headline}</FitLine>}
           </h1>
         </div>
-        {actions && !isMobile && !side && <div style={{ display: "flex", flexWrap: "wrap", gap: 8, flexShrink: 0, alignSelf: "flex-start" }}>{actions}</div>}
+        {actions && !isMobile && !side && !big && <div style={{ display: "flex", flexWrap: "wrap", gap: 8, flexShrink: 0, alignSelf: "flex-start" }}>{actions}</div>}
       </div>
       {/* Phones, and beside an aside (the title gets the row): the actions on a row of their own. */}
       {actions && (isMobile || side) && <div style={{ position: "relative", display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>{actions}</div>}
       {dek && <p style={{ position: "relative", margin: isMobile ? "12px 0 0" : side ? "16px 0 0" : "14px 0 0", maxWidth: side || wideDek ? "none" : 640, fontSize: isMobile ? 15 : 17, lineHeight: 1.5, fontFamily: "Georgia, 'Times New Roman', serif", opacity: 0.95 }}>{dek}</p>}
       {/* The date: under the dek, above the byline. */}
       {date && (
-        <div style={{ position: "relative", marginTop: 12 }}>
+        <div style={{ position: "relative", marginTop: 12, ...(big && actions ? { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" } : {}) }}>
           <span style={{
             display: "inline-block", borderRadius: 6, padding: isMobile ? "3px 8px" : "4px 10px", background: hero.accent || hero.ink, color: hero.c1,
             fontSize: isMobile ? 12 : 14, fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase", fontFamily: BODY_FONT,
           }}>{date}</span>
+          {big && actions && <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{actions}</div>}
         </div>
       )}
+      {big && actions && !date && <div style={{ position: "relative", display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>{actions}</div>}
       {byline && <div style={{ position: "relative", marginTop: 10, fontSize: 12, fontWeight: 700, fontFamily: BODY_FONT, opacity: 0.9 }}>{byline}</div>}
       </div>
       {side && <div style={{ position: "relative", width: 300, flexShrink: 0 }}>{aside}</div>}
@@ -503,15 +518,16 @@ export function SimIcon({ size = 16, color = "currentColor" }) {
   );
 }
 
-// Sim stats, above the videos in a mock page's right rail (user,
-// 2026-12-13; dark, led by a trending player — "make it show trending
-// player there and dark theme"): the class's top riser this week (headshot,
-// name to his page, how hot as a meter — no numbers, as on the sim's
-// Rising lists) and the next two, mock drafts this week and all time, and
-// a button into the sim. No risers yet: the fans' most common No. 1 pick
-// in their place. No snapshot: just the button.
+// The Draft Sim's card, above the videos in a mock page's side rail (user,
+// 2026-12-13: trending player, dark; overhauled 2026-12-24: "it isnt really
+// enticing right now"). Leads with the pitch (you're on the clock, a pick
+// clock ticking down), then the class's top riser this week (headshot, name
+// to his page — sized to fit the rail, never broken mid-name — how hot as a
+// meter, no numbers) and the next two, a glowing button into the sim, and
+// how many fans drafted this week. No risers yet: the fans' most common
+// No. 1 pick in their place. No snapshot: the pitch and the button.
 const fmtN = (n) => Number(n || 0).toLocaleString();
-const RAIL_BG = "linear-gradient(160deg, #0b1830 0%, #0a1222 60%, #10233f 100%)";
+const RAIL_BG = "radial-gradient(120% 70% at 100% 0%, rgba(0,85,165,0.55) 0%, rgba(0,85,165,0) 60%), linear-gradient(165deg, #0c1a33 0%, #0a1222 55%, #0e2240 100%)";
 function HeatMeter({ level = 1, size = 14 }) {
   return (
     <svg width={size} height={size * 1.07} viewBox="0 0 30 32" aria-label={["", "Rising", "Hot", "On fire"][level] || "Rising"} role="img" style={{ flexShrink: 0, overflow: "visible" }}>
@@ -522,6 +538,32 @@ function HeatMeter({ level = 1, size = 14 }) {
     </svg>
   );
 }
+// The card's pick clock: 0:30 down to 0:01, then again — its own component,
+// so only it re-renders each second.
+function PickClock() {
+  const [t, setT] = useState(30);
+  useEffect(() => {
+    const id = setInterval(() => setT((v) => (v <= 1 ? 30 : v - 1)), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <span className="wd-simcard-clock" style={{ color: t <= 10 ? "#ff5a66" : "#fff" }}>0:{String(t).padStart(2, "0")}</span>
+  );
+}
+// A last name sized to the rail's room (long ones step down, never break).
+const lastSize = (s = "") => (s.length > 11 ? 13 : s.length > 9 ? 14.5 : s.length > 7 ? 16 : 18);
+const SIM_CARD_CSS = `
+.wd-simcard-cta { position: relative; overflow: hidden; }
+.wd-simcard-cta::after { content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%;
+  background: linear-gradient(100deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.55) 50%, rgba(255,255,255,0) 100%);
+  transform: skewX(-18deg); animation: wdSimShine 3.6s ease-in-out infinite; }
+.wd-simcard-cta:hover { filter: brightness(1.06); transform: translateY(-1px); }
+.wd-simcard-clock { font-variant-numeric: tabular-nums; }
+.wd-simcard-dot { animation: wdSimPulse 1.2s ease-in-out infinite; }
+@keyframes wdSimShine { 0%, 55% { left: -60%; } 100% { left: 130%; } }
+@keyframes wdSimPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .wd-simcard-cta::after, .wd-simcard-dot { animation: none; } }
+`;
 export function SimStatsRail({ year = SIM_YEAR }) {
   const doc = useSimInsights();
   const [badImg, setBadImg] = useState(false);
@@ -539,65 +581,78 @@ export function SimStatsRail({ year = SIM_YEAR }) {
   const topPlayer = !lead && top?.id ? players[top.id] : null;
   const name = (p, children, style) => (p.sl
     ? <Link to={`/player/${p.sl}`} style={{ color: "inherit", textDecoration: "none", ...style }}>{children}</Link>
-    : <span style={style}>{children}</span>);
-  const stat = (n, label) => (
-    <div style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, padding: "8px 6px", textAlign: "center" }}>
-      <div style={{ fontSize: 17, fontWeight: 900, color: "#fff", lineHeight: 1 }}>{fmtN(n)}</div>
-      <div style={{ marginTop: 4, fontSize: 8.5, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(255,255,255,0.55)" }}>{label}</div>
-    </div>
-  );
+    : <span style={{ ...style }}>{children}</span>);
+  const kicker = { fontSize: 9, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: GOLD };
   return (
-    <div style={{ position: "relative", overflow: "hidden", background: RAIL_BG, borderRadius: 14, padding: 14, marginBottom: 14, fontFamily: FONT, color: "#fff", boxShadow: "0 8px 22px rgba(0,0,0,0.22), inset 0 0 0 1px rgba(255,255,255,0.07)" }}>
-      <div aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, right: 0, height: 3, background: GOLD }} />
-      <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-        <div style={{ width: 30, height: 30, borderRadius: 8, display: "grid", placeItems: "center", background: "rgba(246,162,29,0.14)", border: "1px solid rgba(246,162,29,0.4)" }}>
-          <SimIcon size={17} color={GOLD} />
+    <div style={{ position: "relative", overflow: "hidden", containerType: "inline-size", background: RAIL_BG, borderRadius: 16, padding: 14, marginBottom: 14, fontFamily: FONT, color: "#fff", boxShadow: "0 10px 26px rgba(0,0,0,0.25), inset 0 0 0 1px rgba(255,255,255,0.08)" }}>
+      <style>{SIM_CARD_CSS}</style>
+      <div aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, right: 0, height: 3, background: `linear-gradient(90deg, ${GOLD}, #ffd27a, ${GOLD})` }} />
+
+      {/* Header: the sim's mark, LIVE while fans are drafting this week. */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ width: 26, height: 26, borderRadius: 7, display: "grid", placeItems: "center", background: "rgba(246,162,29,0.14)", border: "1px solid rgba(246,162,29,0.4)" }}>
+          <SimIcon size={15} color={GOLD} />
         </div>
-        <div style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.06em" }}>Draft Sim</div>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.08em" }}>Draft Sim</div>
         {week > 0 && (
           <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 9, fontWeight: 900, letterSpacing: "0.14em", color: "#86efac" }}>
-            <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px rgba(34,197,94,0.9)" }} />LIVE
+            <span className="wd-simcard-dot" style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px rgba(34,197,94,0.9)" }} />LIVE
           </span>
         )}
       </div>
 
+      {/* The pitch, with the pick clock running (type sized to the card: cqi). */}
+      <div style={{ marginTop: 12, fontSize: "min(23px, 13.5cqi)", lineHeight: 0.98, textTransform: "uppercase", whiteSpace: "nowrap" }}>
+        You&apos;re on<br /><span style={{ color: GOLD }}>the clock</span>
+      </div>
+      <div style={{ marginTop: 8, display: "inline-flex", alignItems: "center", gap: 7, background: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 999, padding: "4px 10px" }}>
+        <span className="wd-simcard-dot" style={{ width: 6, height: 6, borderRadius: "50%", background: "#e11d2e", boxShadow: "0 0 6px rgba(225,29,46,0.8)" }} />
+        <span style={{ fontSize: 8.5, fontWeight: 900, letterSpacing: "0.14em", color: "rgba(255,255,255,0.6)" }}>PICK 1</span>
+        <span style={{ fontSize: 13, lineHeight: 1 }}><PickClock /></span>
+      </div>
+      <div style={{ marginTop: 8, fontSize: 11, lineHeight: 1.35, color: "rgba(255,255,255,0.72)", fontFamily: BODY_FONT }}>
+        Pick for any team, all 7 rounds. Make trades. Get graded.
+      </div>
+
       {lp && (
-        <>
-          <div style={{ marginTop: 12, fontSize: 9, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: GOLD }}>Trending this week</div>
+        <div style={{ marginTop: 12, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 12, padding: "10px 10px 4px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+            <span style={{ ...kicker, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Rising this week</span>
+            <HeatMeter level={lead.level} size={14} />
+          </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
-            <div style={{ position: "relative", width: 54, height: 54, flexShrink: 0, borderRadius: "50%", background: "rgba(255,255,255,0.08)", border: `2px solid ${GOLD}`, overflow: "hidden" }}>
+            <div style={{ width: 46, height: 46, flexShrink: 0, borderRadius: "50%", background: "rgba(255,255,255,0.08)", border: `2px solid ${GOLD}`, overflow: "hidden" }}>
               {lp.h && !badImg
                 ? <img loading="lazy" src={lp.h} alt="" onError={() => setBadImg(true)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
                 : lp.lg ? <img loading="lazy" src={lp.lg} alt="" style={{ width: "70%", height: "70%", margin: "15%", objectFit: "contain" }} /> : null}
             </div>
             <div style={{ minWidth: 0, flex: 1 }}>
               {name(lp, <>
-                <div style={{ fontSize: 11, fontWeight: 800, color: "rgba(255,255,255,0.75)", lineHeight: 1.1 }}>{lp.F}</div>
-                <div style={{ fontSize: 17, fontWeight: 900, lineHeight: 1.05, textTransform: "uppercase", overflowWrap: "anywhere" }}>{lp.L}</div>
+                <div style={{ fontSize: 10.5, fontWeight: 800, color: "rgba(255,255,255,0.75)", lineHeight: 1.1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lp.F}</div>
+                <div title={`${lp.F} ${lp.L}`} style={{ fontSize: lastSize(lp.L), fontWeight: 900, lineHeight: 1.1, textTransform: "uppercase", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lp.L}</div>
               </>, { display: "block" })}
               <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3, fontSize: 10, fontWeight: 800, color: "rgba(255,255,255,0.6)", fontFamily: BODY_FONT }}>
                 {lp.lg && <img loading="lazy" src={lp.lg} alt="" style={{ width: 14, height: 14, objectFit: "contain" }} />}
                 {lp.pos && <span>{lp.pos}</span>}
               </div>
             </div>
-            <HeatMeter level={lead.level} size={18} />
           </div>
           {risers.length > 1 && (
-            <div style={{ marginTop: 10, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+            <div style={{ marginTop: 8 }}>
               {risers.slice(1).map((r) => {
                 const p = players[r.id];
                 return (
-                  <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-                    {p.lg ? <img loading="lazy" src={p.lg} alt="" style={{ width: 18, height: 18, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 18 }} />}
-                    {name(p, `${p.F} ${p.L}`, { flex: 1, minWidth: 0, fontSize: 11.5, fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" })}
-                    <span style={{ fontSize: 9, fontWeight: 900, color: "rgba(255,255,255,0.5)" }}>{p.pos}</span>
-                    <HeatMeter level={r.level} size={12} />
+                  <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 0", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                    {p.lg ? <img loading="lazy" src={p.lg} alt="" style={{ width: 16, height: 16, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 16, flexShrink: 0 }} />}
+                    {name(p, `${p.F} ${p.L}`, { flex: 1, minWidth: 0, fontSize: 11, fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" })}
+                    <span style={{ fontSize: 9, fontWeight: 900, color: "rgba(255,255,255,0.5)", flexShrink: 0 }}>{p.pos}</span>
+                    <HeatMeter level={r.level} size={11} />
                   </div>
                 );
               })}
             </div>
           )}
-        </>
+        </div>
       )}
       {topPlayer && (
         <div style={{ marginTop: 12, fontSize: 11, color: "rgba(255,255,255,0.7)", fontFamily: BODY_FONT, lineHeight: 1.35 }}>
@@ -605,21 +660,20 @@ export function SimStatsRail({ year = SIM_YEAR }) {
         </div>
       )}
 
-      {all > 0 && (
-        <div style={{ display: "grid", gridTemplateColumns: week ? "1fr 1fr" : "1fr", gap: 6, marginTop: 12 }}>
-          {week > 0 && stat(week, "Mocks this week")}
-          {stat(all, "All time")}
+      <Link to={`/draftsim${y ? `/${y}` : ""}`} className="wd-simcard-cta" style={{
+        display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 12, padding: "11px 12px", borderRadius: 999,
+        background: `linear-gradient(180deg, #ffc25a 0%, ${GOLD} 60%, #dc8a0c 100%)`, color: "#1a1206", textDecoration: "none",
+        fontSize: "min(13px, 7.4cqi)", whiteSpace: "nowrap", fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", boxShadow: "0 6px 18px rgba(246,162,29,0.4)", transition: "transform .15s ease, filter .15s ease",
+      }}>
+        Start your mock
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z" /></svg>
+      </Link>
+      {(week > 0 || all > 0) && (
+        <div style={{ marginTop: 9, textAlign: "center", fontSize: 10.5, lineHeight: 1.4, color: "rgba(255,255,255,0.7)", fontFamily: BODY_FONT }}>
+          <b style={{ color: "#fff", fontFamily: FONT }}>{fmtN(week || all)}</b> {week > 0 ? "mocks drafted this week" : "mocks drafted"}
         </div>
       )}
-      <Link to={`/draftsim${y ? `/${y}` : ""}`} style={{
-        display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 12, padding: "10px 12px", borderRadius: 999,
-        background: `linear-gradient(180deg, #ffc25a 0%, ${GOLD} 60%, #dc8a0c 100%)`, color: "#1a1206", textDecoration: "none",
-        fontSize: 13, fontWeight: 900, letterSpacing: "0.1em", textTransform: "uppercase", boxShadow: "0 4px 14px rgba(246,162,29,0.35)",
-      }}>
-        <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#e11d2e", boxShadow: "0 0 6px rgba(225,29,46,0.8)" }} />
-        Run the sim
-      </Link>
-      <Link to="/draftsim/community" style={{ display: "block", marginTop: 8, textAlign: "center", fontSize: 10.5, fontWeight: 900, color: "rgba(255,255,255,0.7)", textDecoration: "none" }}>
+      <Link to="/draftsim/community" style={{ display: "block", marginTop: 4, textAlign: "center", fontSize: 10.5, fontWeight: 900, color: GOLD, textDecoration: "none" }}>
         See what fans draft →
       </Link>
     </div>
