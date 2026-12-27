@@ -57,6 +57,7 @@ import { SIM_YEARS } from "../utils/draftSim/years";
 import GoPosts from "./GoPosts";
 import GoEvents from "./GoEvents";
 import GoCreators from "./GoCreators";
+import { portalMovePages, recachePages } from "../utils/recachePage";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -293,6 +294,7 @@ function PortalTask({ players, update, flash }) {
       await updateDoc(doc(db, "players", p.id), move.write);
       update(p.id, (x) => applyMove(x, move));
       flash(`${nameOf(p)}: ${move.message}`);
+      recachePages(portalMovePages({ from: p.School, to: applyMove(p, move).School, pos: p.Position, news: true }));
     } catch (e) { flash(`Couldn't update: ${e.message}`); } finally { setBusy(""); }
   };
   const enter = (p) => { if (window.confirm(`Move ${nameOf(p)} (${p.School}) into the Transfer Portal?`)) run(p, enterPortal(p)); };
@@ -310,6 +312,7 @@ function PortalTask({ players, update, flash }) {
       await saveManual(key, entry);
       setManual((m) => ({ ...(m || {}), [key]: entry }));
       flash(`${entry.n}: ${what}`);
+      recachePages(portalMovePages({ from: entry.from, to: entry.st === "c" ? entry.to : "", pos: entry.pos, news: true }));
     } catch (e) { flash(`Couldn't save: ${e.message}`); } finally { setBusy(""); }
   };
   const enterPool = (x) => {

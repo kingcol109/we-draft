@@ -136,6 +136,13 @@ export function PressIndex() {
         </div>
         <span style={{ fontWeight: 900, color: BLUE }}>Open ›</span>
       </Link>
+      <Link to={`/press/portal${search}`} style={{ display: "flex", alignItems: "center", gap: 16, background: "#fff", borderRadius: 14, boxShadow: CARD_SHADOW, padding: "14px 18px", marginBottom: 18, textDecoration: "none", color: INK, borderLeft: `6px solid ${BLUE}` }}>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontWeight: 900, fontSize: 17 }}>College depth charts and the transfer portal</div>
+          <div style={{ fontSize: 13, color: MUTED, marginTop: 2 }}>Every FBS team&apos;s 2027 position rooms ranked in its conference and the country, portal gains and losses, quotes and graphics.</div>
+        </div>
+        <span style={{ fontWeight: 900, color: BLUE }}>Open ›</span>
+      </Link>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 4 : 8}, minmax(0, 1fr))`, gap: 8 }}>
         {[...NFL_TEAM_ABBRS].sort((a, b) => NFL_TEAMS[a].localeCompare(NFL_TEAMS[b])).map((t) => (
           <Link key={t} to={`/press/${t.toLowerCase()}${search}`} title={NFL_TEAMS[t]} style={{ display: "grid", placeItems: "center", gap: 4, padding: "12px 4px", background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, textDecoration: "none", color: INK }}>

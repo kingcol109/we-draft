@@ -201,6 +201,8 @@ const PressIndex = lazy(() => import("./pages/PressKit").then((m) => ({ default:
 const PressKit = lazy(() => import("./pages/PressKit").then((m) => ({ default: m.PressKit })));
 const PressPlayer = lazy(() => import("./pages/PressKit").then((m) => ({ default: m.PressPlayer })));
 const PressTrends = lazy(() => import("./pages/PressTrends"));
+const PressPortalIndex = lazy(() => import("./pages/PressPortal").then((m) => ({ default: m.PressPortalIndex })));
+const PressPortalTeam = lazy(() => import("./pages/PressPortal").then((m) => ({ default: m.PressPortalTeam })));
 const Market = lazy(() => import("./pages/Market"));
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
 const CommunityGuidelines = lazy(() => import("./pages/CommunityGuidelines"));
@@ -433,6 +435,8 @@ function MainLayout() {
             <Route path="/draft/:year" element={<DraftYearPage />} />
             <Route path="/press" element={<PressIndex />} />
             <Route path="/press/trends" element={<PressTrends />} />
+            <Route path="/press/portal" element={<PressPortalIndex />} />
+            <Route path="/press/portal/:slug" element={<PressPortalTeam />} />
             <Route path="/press/:team" element={<PressKit />} />
             <Route path="/press/player/:slug" element={<PressPlayer />} />
             <Route path="/terms" element={<TermsOfService />} />

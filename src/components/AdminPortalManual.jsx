@@ -34,6 +34,7 @@ import { enterPortal, resolvePortal, withdrawPortal } from "../utils/portalMoves
 import { fetchPortalBoard, lastNameOf, loadPortalPool, manualKey, starsWithLocks } from "../utils/portalData";
 import TransferStars from "./TransferStars";
 import { saveManual } from "../utils/portalManualStore";
+import { portalMovePages, recachePages } from "../utils/recachePage";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -153,6 +154,7 @@ export default function AdminPortalManual({ allPlayers = [] }) {
       if (entry) {
         try { const n = await syncPlayer(entry); if (n) setNote(n); }
         catch (err) { setError(`Saved, but his player page didn't update: ${err.message || err}`); }
+        recachePages(portalMovePages({ from: entry.from, to: entry.st === "c" ? entry.to : "", pos: entry.pos, news: true }));
       }
       return true;
     } catch (e) {

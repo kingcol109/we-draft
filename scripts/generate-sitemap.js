@@ -1,5 +1,7 @@
 // scripts/generate-sitemap.js
 import { NEWS_POSITIONS, newsPosGroup, newsPath, PORTAL_NEWS_DOC } from "../src/utils/portalNews.js";
+import { COMMITS_DOC, moveOfManual, moveOfPlayer } from "../src/utils/portalCommits.js";
+import { activePortalSeason } from "../src/utils/eligibility.js";
 import fs from "fs";
 import { initializeApp } from "firebase/app";
 import {
@@ -26,6 +28,9 @@ const firebaseConfig = {
 // --- Initialize Firebase ---
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
+
+// When the portal team pages last changed shape — the oldest date they carry.
+const PORTAL_REBUILT = "2026-12-27";
 
 // Unreleased draft classes — admin-only, kept out of the sitemap. Keep in sync
 // with src/utils/prospectYears.js UNRELEASED_YEARS.
@@ -579,6 +584,24 @@ for (const doc of allTeams) {
      dated to its last Save, and only the pages that have someone on them
      (an empty position page has nothing to rank, so it's left out here).
   ========================= */
+  // The portal's own records and moves: Portal News's sides, and each team
+  // page's real last-changed date (it used to say "today" for all of them,
+  // which Google learns to ignore).
+  const portalRecords = new Map();
+  const portalMoved = {}; // { [school]: ms }
+  {
+    const [inP, cyc, board, manual, commits] = await Promise.all([
+      getDocs(query(collection(db, "players"), where("InPortal", "==", true))),
+      getDocs(query(collection(db, "players"), where("PortalCycle", "==", String(activePortalSeason())))),
+      getDoc(doc(db, "compSnapshots", "_portal_board")), getDoc(doc(db, "config", "portalManual")), getDoc(doc(db, ...COMMITS_DOC)),
+    ]);
+    const mark = (school, ms) => { if (school && ms > (portalMoved[school] || 0)) portalMoved[school] = ms; };
+    [...inP.docs, ...cyc.docs].forEach((d) => portalRecords.set(d.id, d.data()));
+    const moves = [...[...portalRecords.values()].map((p) => moveOfPlayer(p)), ...Object.values(manual.data()?.entries || {}).map(moveOfManual),
+      ...(board.data()?.entries || []).filter((e) => !e.x).map((e) => ({ from: e.from, to: e.to, ms: e.d || 0 }))].filter(Boolean);
+    moves.forEach((m) => { mark(m.from, m.ms); mark(m.to, m.ms); });
+    Object.entries(commits.data()?.teams || {}).forEach(([slug, t]) => mark(`/${slug}`, t.at || 0));
+  }
   const portalNewsPages = [];
   {
     const snap = await getDoc(doc(db, ...PORTAL_NEWS_DOC)).catch(() => null);
@@ -586,12 +609,14 @@ for (const doc of allTeams) {
     const entries = data?.entries || [];
     if (entries.length) {
       const lastmod = data.updatedAt?.toDate?.()?.toLocaleDateString("en-CA", { timeZone: "America/New_York" }) || today;
-      const sideOf = (e) => (e.status === "committed" ? "out" : "in");
+      // His own record knows first (utils/portalCommits.js moveOfPlayer).
+      const sideOf = (e) => (e.status === "committed" || moveOfPlayer(portalRecords.get(e.id))?.status === "committed" ? "out" : "in");
       const has = (pos, side) => entries.some((e) => (!pos || newsPosGroup(e.pos) === pos) && (!side || sideOf(e) === side));
       for (const pos of ["", ...NEWS_POSITIONS]) {
-        for (const side of ["", "in", "out"]) {
+        // (The bare addresses show the IN list and name it as the original.)
+        for (const side of ["in", "out"]) {
           if (!has(pos, side)) continue;
-          portalNewsPages.push({ path: newsPath(pos, side), priority: !pos ? (side ? 0.7 : 0.75) : side ? 0.55 : 0.6, lastmod });
+          portalNewsPages.push({ path: newsPath(pos, side), priority: !pos ? 0.75 : 0.6, lastmod });
         }
       }
     }
@@ -667,14 +692,17 @@ for (const doc of allTeams) {
     { path: "/map/draft", priority: 0.7, lastmod: today },
   ];
   // Transfer Portal team pages (/portal/{slug}, utils/portalTeams.js) and their tabs.
-  const { buildPortalTeams } = await import("../src/utils/portalTeams.js");
+  const { buildPortalTeams, portalTeamSlug } = await import("../src/utils/portalTeams.js");
   const portalTeamSlugs = Object.keys(buildPortalTeams(allTeams.map((d) => d.data())));
   portalTeamSlugs.forEach((slug) => mapPages.push({ path: `/map/${slug}`, priority: 0.5, lastmod: today }));
+  const movedBySlug = {};
+  Object.entries(portalMoved).forEach(([k, ms]) => { const s = k.startsWith("/") ? k.slice(1) : portalTeamSlug(k); movedBySlug[s] = Math.max(movedBySlug[s] || 0, ms); });
+  const portalDay = (slug) => (movedBySlug[slug] ? new Date(movedBySlug[slug]).toLocaleDateString("en-CA", { timeZone: "America/New_York" }) : PORTAL_REBUILT);
   const portalPages = portalTeamSlugs.flatMap((slug) => [
-    { path: `/portal/${slug}`, priority: 0.6, lastmod: today },
-    { path: `/portal/${slug}/roster`, priority: 0.5, lastmod: today },
-    { path: `/portal/${slug}/needs`, priority: 0.45, lastmod: today },
-    { path: `/portal/${slug}/targets`, priority: 0.5, lastmod: today },
+    // The main page of the three since 2026-12-27 (Team Needs is on /targets).
+    { path: `/portal/${slug}`, priority: 0.7, lastmod: portalDay(slug) },
+    { path: `/portal/${slug}/roster`, priority: 0.6, lastmod: portalDay(slug) },
+    { path: `/portal/${slug}/targets`, priority: 0.6, lastmod: portalDay(slug) },
   ]);
   const allUrls = [...staticPages, ...communityBoardPages, ...teamPages, ...nflPages, ...portalSimPages, ...portalPages, ...hsPages, ...(MAPS_RELEASED ? mapPages : []), ...weeklyMockPages, ...riserPages, ...prospectPages, ...playerNewsPages, ...portalNewsPages, ...staffPages, ...playerPages, ...comparisonPages, ...newsPages, ...gamePages];
   const chunks = [];

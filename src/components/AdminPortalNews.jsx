@@ -3,9 +3,10 @@
 // Admin → Transfer Portal → WX Pages: the configurator for Portal News
 // (/portal/news — pages/PortalNews.jsx, utils/portalNews.js). Pick the
 // players the page features, write the editorial on each, and save:
-//   - Add players: suggested from the players in the portal (newest
-//     entries first) and the ones who've recently committed, or any player
-//     by search — or straight from the CFB Universe (every CFBD roster,
+//   - Add players: suggested from everyone in the portal who isn't on the
+//     page, most stars first (user, 2026-12-27) — We-Draft's own players and
+//     CFBD's (one who isn't on We-Draft is added there first, below) — and
+//     the ones who've recently committed, or any player by search — or straight from the CFB Universe (every CFBD roster,
 //     cfbRosters/*): a roster player already on We-Draft adds as himself; one
 //     who isn't is first added to We-Draft (CfbUniverseSearch.js
 //     addRosterPlayer, its defaults: mapped position, draft class, recruit
@@ -22,9 +23,14 @@
 //     its one order, labeled PROJECTED on the page; "Mark entered" flips the
 //     ones who've since gone in, "Remove projected" clears the rest at once
 //     when the real portal has filled up.
+// When the board opens, players who've committed since the last save are in
+// OUT already, and ones who withdrew are off it (utils/portalCommits.js
+// liveEntry — the public page does the same by itself); Save keeps that. A
+// committed player's write-up is kept in Commit Write-ups
+// (AdminPortalCommits.jsx), which wins over a note typed here.
 // Save writes portalNews/current { entries, updatedAt } — the page reads it
 // live (and stops showing the simulation once it has entries).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { db } from "../firebase";
 import { usePortalCover, placedShots } from "./PortalNewsGraphic";
@@ -32,6 +38,13 @@ import { TRANSFER_DESIGNS } from "../utils/instagram/transfer";
 import { STATS_SEASON, DEFAULT_STATS, statLabel, statValue, seasonKeys } from "../utils/risers";
 import { PORTAL_NEWS_DOC, PORTAL_NEWS_PATH, MAX_DESTINATIONS, NEWS_STATUS, NEWS_POSITIONS, isProjected, newsStatusOf, newsSection, newsPosGroup, projectedGraphicIds, inPortalCount, eligibilityText } from "../utils/portalNews";
 import { seasonsLeft } from "../utils/eligibility";
+import { COMMITS_DOC, commitNote, liveEntry, manualFor } from "../utils/portalCommits";
+import { fetchPortalBoard, fetchPortalLocks, starsWithLocks } from "../utils/portalData";
+import { loadManual } from "../utils/portalManualStore";
+import { newsPath } from "../utils/portalNews";
+import { recachePages } from "../utils/recachePage";
+import { newestVideo } from "./portal/PortalVideo";
+import TransferStars from "./TransferStars";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -150,9 +163,45 @@ export default function AdminPortalNews({ allPlayers = [], generateSlug = null, 
   const onBoard = useMemo(() => new Set((entries || []).map((e) => e.id)), [entries]);
   const dirty = entries !== null && JSON.stringify(entries) !== savedJson;
 
-  // ── Suggestions: in the portal (newest first), recently committed, or a search ──
-  const inPortal = useMemo(() => allPlayers.filter((p) => p.InPortal && !onBoard.has(p.id))
-    .sort((a, b) => toMs(b.PortalEnteredAt) - toMs(a.PortalEnteredAt)), [allPlayers, onBoard]);
+  // ── The portal as it stands: CFBD's board, the manual entries, the star locks, the commit write-ups ──
+  const [portal, setPortal] = useState(null);
+  useEffect(() => {
+    Promise.all([fetchPortalBoard().catch(() => null), fetchPortalLocks().catch(() => ({})), loadManual().catch(() => ({})),
+      getDoc(doc(db, ...COMMITS_DOC)).then((s) => (s.exists() ? s.data() : {})).catch(() => ({}))])
+      .then(([board, locks, manual, commits]) => setPortal({ board, locks, manual, commits }));
+  }, []);
+  // Commitments and withdrawals since the last save, once, on what was loaded.
+  const caughtUp = useRef(false);
+  useEffect(() => {
+    if (caughtUp.current || entries === null || !portal || !allPlayers.length) return;
+    caughtUp.current = true;
+    const out = []; const gone = []; const now = [];
+    entries.forEach((e) => {
+      // (CFBD's own word on him, when nobody here has logged his commitment.)
+      const cf = e.cfbdId && (portal.board?.entries || []).find((x) => String(x.id) === e.cfbdId && x.st === "c" && x.to && !x.x);
+      const hand = manualFor(portal.manual, { id: e.id, pid: e.cfbdId }) || (cf ? { st: "c", from: cf.from, to: cf.to, cd: cf.d || 0 } : null);
+      const x = liveEntry(e, byId.get(e.id), hand);
+      if (!x) gone.push(`${e.first} ${e.last}`);
+      else if (x.status === "committed" && e.status !== "committed") { out.push(`${e.first} ${e.last} (${x.to})`); now.push({ ...x, order: -1 }); }
+      else now.push(x);
+    });
+    if (!out.length && !gone.length) return;
+    setEntries(now);
+    setMsg([out.length && `Committed since your last save, moved to OUT: ${out.join(", ")}.`, gone.length && `Withdrew, taken off: ${gone.join(", ")}.`, "The public page already shows this. Save & publish to keep it."].filter(Boolean).join(" "));
+  }, [entries, portal, allPlayers, byId]);
+  const starsOf = (p) => { const [pid, built = null] = portal?.board?.stars?.[p.id] || []; return starsWithLocks(portal?.locks || {}, { id: pid, wdId: p.id, stars: built }) || 0; };
+
+  // ── Suggestions: in the portal (most stars first), recently committed, or a search ──
+  const inPortal = useMemo(() => {
+    const mine = allPlayers.filter((p) => p.InPortal);
+    const pids = new Set([...Object.values(portal?.board?.stars || {}).map((x) => String(x?.[0] || "")), ...(entries || []).map((e) => e.cfbdId), ...Object.values(portal?.manual || {}).map((m) => String(m.pid || ""))].filter(Boolean));
+    const names = new Set(mine.map((p) => norm(`${p.First} ${p.Last}|${p.PortalOriginalSchool || p.School}`)));
+    // CFBD's, not on We-Draft: { cfbd } marks them.
+    const theirs = (portal?.board?.entries || []).filter((e) => e.id && e.st !== "c" && e.st !== "w" && !e.x && !pids.has(String(e.id)) && !names.has(norm(`${e.n}|${e.from}`)))
+      .map((e) => ({ id: `cfbd-${e.id}`, cfbd: String(e.id), First: e.n, Last: "", Position: e.pos || "", School: e.from, InPortal: true, PortalEnteredAt: e.d || 0, stars: starsWithLocks(portal.locks, { id: e.id, stars: e.s }) || 0 }));
+    return [...mine.filter((p) => !onBoard.has(p.id)).map((p) => ({ ...p, stars: starsOf(p) })), ...theirs]
+      .sort((a, b) => b.stars - a.stars || toMs(b.PortalEnteredAt) - toMs(a.PortalEnteredAt));
+  }, [allPlayers, onBoard, portal]); // eslint-disable-line react-hooks/exhaustive-deps
   const committedRecent = useMemo(() => allPlayers.filter((p) => !p.InPortal && p.PriorSchool && p.PortalCommittedAt && !onBoard.has(p.id))
     .sort((a, b) => toMs(b.PortalCommittedAt) - toMs(a.PortalCommittedAt)), [allPlayers, onBoard]);
   const searched = useMemo(() => {
@@ -161,6 +210,25 @@ export default function AdminPortalNews({ allPlayers = [], generateSlug = null, 
     return allPlayers.filter((p) => !onBoard.has(p.id) && norm(`${p.First} ${p.Last}`).includes(t)).slice(0, 25);
   }, [allPlayers, q, onBoard]);
   const shown = q.trim().length >= 2 ? searched : (suggest === "entered" ? inPortal : committedRecent).slice(0, 40);
+
+  // Whether each suggestion has an action shot placed (the page's graphic).
+  const shownIds = shown.map((p) => p.id).filter((id) => !id.startsWith("cfbd-") && !(id in photos)).join(",");
+  useEffect(() => {
+    if (!shownIds || q.trim().length >= 2) return;
+    Promise.all(shownIds.split(",").map((id) => getDoc(doc(db, "playerPhotos", id)).then((s) => [id, s.exists() ? s.data() : null]).catch(() => [id, null])))
+      .then((pairs) => setPhotos((m) => ({ ...Object.fromEntries(pairs), ...m })));
+  }, [shownIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Each featured player's video: "mv" (plays on the page), "yt" (YouTube only), "" none.
+  const [videos, setVideos] = useState({});
+  useEffect(() => {
+    const want = ids.split(",").filter((id) => id && !(id in videos));
+    if (!want.length) return;
+    const parts = []; for (let i = 0; i < want.length; i += 30) parts.push(want.slice(i, i + 30));
+    Promise.all(parts.map((list) => getDocs(query(collection(db, "videos"), where("playerIds", "array-contains-any", list))).then((snap) => {
+      const docs = snap.docs.map((d) => d.data());
+      return list.map((id) => { const v = newestVideo(docs, [id]); return [id, v ? (v.video.mediavineId ? "mv" : "yt") : ""]; });
+    }).catch(() => []))).then((x) => setVideos((m) => ({ ...m, ...Object.fromEntries(x.flat()) })));
+  }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── CFB Universe: every CFBD roster (loaded the first time the tab opens) ──
   const [rosters, setRosters] = useState(null); // null: not loaded; [] : none / failed
@@ -181,10 +249,24 @@ export default function AdminPortalNews({ allPlayers = [], generateSlug = null, 
     if (suggest !== "universe" || t.length < 2) return [];
     return universe.filter((u) => u.key.includes(t) || norm(u.school).includes(t)).slice(0, 40);
   }, [universe, q, suggest]);
-  const addFromUniverse = async (u) => {
+  // A suggestion CFBD has and We-Draft doesn't: found on his roster, then
+  // added like any CFB Universe player — as in the portal, since he is.
+  const addFromPortal = async (p) => {
+    setAdding(p.id);
+    setMsg("");
+    try {
+      const list = rosters?.length ? rosters : (await getDocs(collection(db, "cfbRosters"))).docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (!rosters?.length) setRosters(list);
+      const r = list.find((x) => (x.players || []).some((y) => String(y.id) === p.cfbd));
+      if (!r) throw new Error(`${p.First} isn't on a CFBD roster. Add him in Player Data, then search him here.`);
+      const y = r.players.find((x) => String(x.id) === p.cfbd);
+      await addFromUniverse({ ...y, rosterId: r.id, school: r.school, team: r.team, teamId: r.teamId, key: norm(`${y.first} ${y.last}`) }, { rosters: list, entered: { from: p.School, ms: toMs(p.PortalEnteredAt) } });
+    } catch (err) { setMsg(`Couldn't add him: ${err.message}`); setAdding(""); }
+  };
+  const addFromUniverse = async (u, { rosters: list = rosters, entered = null } = {}) => {
     const have = wdOf(u);
-    if (have) { if (!onBoard.has(have.id)) await add(have, { cfbdId: String(u.id), season: u.s }); return; }
-    if (!generateSlug) { setMsg("Adding new players needs the Admin panel (generateSlug)."); return; }
+    if (have) { if (!onBoard.has(have.id)) await add(have, { cfbdId: String(u.id), season: u.s, entered }); else setAdding(""); return; }
+    if (!generateSlug) { setMsg("Adding new players needs the Admin panel (generateSlug)."); setAdding(""); return; }
     setAdding(`u${u.id}`);
     setMsg("");
     try {
@@ -196,12 +278,12 @@ export default function AdminPortalNews({ allPlayers = [], generateSlug = null, 
         recruitYear = (window.prompt(`CFBD has no recruit year for ${u.first} ${u.last}. His first college season (YYYY)?`) || "").trim();
         if (!/^\d{4}$/.test(recruitYear)) throw new Error("a recruit year is needed to add him");
       }
-      const roster = (rosters || []).find((r) => r.id === u.rosterId) || null;
+      const roster = (list || []).find((r) => r.id === u.rosterId) || null;
       const { player, rosterPlayers } = await cu.addRosterPlayer(u, roster, { pos, eligible: cu.eligibleFor(u), live: true, recruitYear }, { allPlayers, generateSlug, stateNames });
       if (rosterPlayers) setRosters((rs) => rs.map((r) => (r.id === u.rosterId ? { ...r, players: rosterPlayers } : r)));
       onPlayerAdded?.(player);
       setAdding("");
-      await add(player, { cfbdId: String(u.id), season: u.s });
+      await add(player, { cfbdId: String(u.id), season: u.s, entered });
       setMsg((m) => m || `${u.first} ${u.last} is new on We-Draft (${pos}, ${u.school}) — check his profile in Players.`);
     } catch (err) {
       setMsg(`Couldn't add him from the CFB Universe: ${err.message}`);
@@ -223,6 +305,7 @@ export default function AdminPortalNews({ allPlayers = [], generateSlug = null, 
       setPlayers((m) => ({ ...m, [p.id]: p }));
       const stats = cf.stats.length ? cf.stats : statsOfSeason(p.Position, from.season);
       const e = entryFor(p, ph, stats, cf.cfbdId || from.cfbdId);
+      if (from.entered && e.projected) Object.assign(e, { projected: false, from: from.entered.from || e.from, date: from.entered.ms ? isoOf(from.entered.ms) : e.date });
       setEntries((list) => {
         const n = list.filter((x) => x.status === e.status).length;
         return [...list, { ...e, order: n }];
@@ -313,6 +396,11 @@ export default function AdminPortalNews({ allPlayers = [], generateSlug = null, 
         prediction: (e.destinations || []).includes(e.prediction) ? e.prediction : "",
       })));
       await setDoc(doc(db, ...PORTAL_NEWS_DOC), { entries: out, updatedAt: serverTimestamp() });
+      // Google's copy of each list that changed (both sides: he may have switched).
+      const before = new Map(JSON.parse(savedJson || "[]").map((e) => [e.id, JSON.stringify(e)]));
+      const changed = new Set(out.filter((e) => before.get(e.id) !== JSON.stringify(e)).map((e) => newsPosGroup(e.pos)));
+      JSON.parse(savedJson || "[]").filter((e) => !out.some((x) => x.id === e.id)).forEach((e) => changed.add(newsPosGroup(e.pos)));
+      recachePages(["", ...NEWS_POSITIONS.filter((g) => changed.has(g))].flatMap((g) => [newsPath(g, "in"), newsPath(g, "out")]));
       setEntries(out);
       setSavedJson(JSON.stringify(out));
       setUpdatedAt(new Date());
@@ -323,10 +411,12 @@ export default function AdminPortalNews({ allPlayers = [], generateSlug = null, 
     setBusy(false);
   };
 
+  // A committed player's write-up from Commit Write-ups, which the page uses first.
+  const teamNoteOf = (e) => (e.status === "committed" ? commitNote(portal?.commits, { wd: e.id, pid: e.cfbdId }) : "");
   const problems = (entries || []).flatMap((e) => [
     !e.from && `${e.first} ${e.last}: the school he's leaving`,
     e.status === "committed" && !e.to && `${e.first} ${e.last}: the school he committed to`,
-    !String(e.note || "").trim() && `${e.first} ${e.last}: the write-up`,
+    !String(e.note || teamNoteOf(e)).trim() && `${e.first} ${e.last}: the write-up`,
   ].filter(Boolean));
 
   return (
@@ -390,16 +480,21 @@ export default function AdminPortalNews({ allPlayers = [], generateSlug = null, 
           {suggest !== "universe" && <div style={{ display: "grid", gap: "4px", maxHeight: "560px", overflowY: "auto", marginTop: q.trim().length >= 2 ? "8px" : 0 }}>
             {shown.length === 0 && <div style={{ fontSize: "12px", fontWeight: 700, color: "#8a97ab", padding: "8px 2px" }}>{q.trim().length >= 2 ? "No one by that name (or he's already on the page)." : "No one to suggest right now."}</div>}
             {q.trim().length < 2 && <div style={{ fontSize: "11px", fontWeight: 700, color: NEWS_STATUS.projected.ink, padding: "2px 2px 6px" }}>Search a player who isn't in the portal yet to add him as <b>Projected</b>.</div>}
+            {q.trim().length < 2 && suggest === "entered" && shown.length > 0 && <div style={{ ...label, margin: "2px 2px 4px" }}>Highest rated, not on the page</div>}
             {shown.map((p) => {
               const committed = !p.InPortal && p.PriorSchool && p.PortalCommittedAt;
               const when = committed ? toMs(p.PortalCommittedAt) : toMs(p.PortalEnteredAt);
               return (
-                <button key={p.id} type="button" onClick={() => add(p)} disabled={!!adding} style={{ display: "flex", alignItems: "center", gap: "8px", textAlign: "left", border: "1px solid #eef1f5", borderRadius: "8px", background: adding === p.id ? "#eef5ff" : "#fff", padding: "7px 9px", cursor: "pointer", fontFamily: "inherit" }}>
+                <button key={p.id} type="button" onClick={() => (p.cfbd ? addFromPortal(p) : add(p))} disabled={!!adding} style={{ display: "flex", alignItems: "center", gap: "8px", textAlign: "left", border: "1px solid #eef1f5", borderRadius: "8px", background: adding === p.id ? "#eef5ff" : "#fff", padding: "7px 9px", cursor: "pointer", fontFamily: "inherit" }}>
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: "block", fontWeight: 900, fontSize: "13px", color: INK }}>{p.First} {p.Last} <span style={{ color: "#8a97ab" }}>{p.Position}</span></span>
                     <span style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "#6b7a90", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {committed ? `${p.PriorSchool} → ${p.School}` : p.InPortal ? `${p.PortalOriginalSchool || p.School} · in portal` : `${p.School || ""} · adds as projected`}{when ? ` · ${fmt(when)}` : ""}
                     </span>
+                    {q.trim().length < 2 && <span style={{ display: "flex", gap: "6px", alignItems: "center", marginTop: "2px", fontSize: "10px", fontWeight: 900, color: "#8a97ab" }}>
+                      {p.stars ? <TransferStars stars={p.stars} size="sm" /> : null}
+                      {p.cfbd ? "Not on We-Draft yet" : photos[p.id] === undefined ? "" : placedShots(photos[p.id]).length ? <span style={{ color: GREEN }}>Action shot ✓</span> : "No action shot"}
+                    </span>}
                   </span>
                   <span style={{ ...btn(BLUE), padding: "3px 8px" }}>{adding === p.id ? "…" : "+ Add"}</span>
                 </button>
@@ -463,7 +558,7 @@ export default function AdminPortalNews({ allPlayers = [], generateSlug = null, 
                         )}
                         {!sec.length && <div style={{ padding: "14px 12px", fontSize: "12px", fontWeight: 700, color: "#8a97ab" }}>{orderPos ? `No ${orderPos}s here.` : "No one yet — this section is hidden on the page."}</div>}
                         {sec.map((e, i) => (
-                          <OrderRow key={e.id} e={e} graphic={!isProjected(e) || graphicIds.has(e.id)} nowIn={isProjected(e) && !!byId.get(e.id)?.InPortal} first={i === 0} last={i === sec.length - 1} photos={photos[e.id]} schools={schools}
+                          <OrderRow key={e.id} e={e} graphic={!isProjected(e) || graphicIds.has(e.id)} nowIn={isProjected(e) && !!byId.get(e.id)?.InPortal} first={i === 0} last={i === sec.length - 1} photos={photos[e.id]} schools={schools} teamNote={teamNoteOf(e)} video={videos[e.id]}
                             selected={selId === e.id} dragging={dragId === e.id} over={overId === e.id && dragId && dragId !== e.id}
                             onSelect={() => setSelId(e.id)} move={(d) => move(e.id, d)}
                             onDragStart={() => setDragId(e.id)} onDragEnd={() => { setDragId(""); setOverId(""); }}
@@ -478,7 +573,7 @@ export default function AdminPortalNews({ allPlayers = [], generateSlug = null, 
                   const e = entries.find((x) => x.id === selId);
                   if (!e) return <div style={{ border: "2px dashed #e2e7ef", borderRadius: "12px", padding: "18px", textAlign: "center", fontSize: "13px", fontWeight: 700, color: "#8a97ab" }}>Click a player above to edit him.</div>;
                   return (
-                    <EntryEditor key={e.id} e={e} noGraphic={isProjected(e) && !graphicIds.has(e.id)} player={byId.get(e.id)} photos={photos[e.id]} schools={schools}
+                    <EntryEditor key={e.id} e={e} noGraphic={isProjected(e) && !graphicIds.has(e.id)} player={byId.get(e.id)} photos={photos[e.id]} schools={schools} teamNote={teamNoteOf(e)}
                       patch={(f) => patch(e.id, f)} remove={() => remove(e.id)} close={() => setSelId("")} refreshStats={() => refreshStats(e)} />
                   );
                 })()}
@@ -492,12 +587,12 @@ export default function AdminPortalNews({ allPlayers = [], generateSlug = null, 
 
 // One player in his list: drag him (anywhere on the row) or nudge him ↑ ↓;
 // click to edit. What's still missing shows at a glance.
-function OrderRow({ e, graphic = true, nowIn = false, first, last, photos, schools, selected, dragging, over, onSelect, move, onDragStart, onDragEnd, onDragOver, onDrop }) {
+function OrderRow({ e, teamNote = "", video, graphic = true, nowIn = false, first, last, photos, schools, selected, dragging, over, onSelect, move, onDragStart, onDragEnd, onDragOver, onDrop }) {
   const committed = e.status === "committed";
   // Ours, else ESPN's by his CFBD id (a player new from the CFB Universe).
   const head = photos?.headshot?.url || (e.cfbdId ? `https://a.espncdn.com/i/headshots/college-football/players/full/${e.cfbdId}.png` : "");
   const logo = (n) => schools?.[n]?.Logo1 || schools?.[n]?.LogoDark || "";
-  const needs = [!String(e.note || "").trim() && "write-up", photos !== undefined && !placedShots(photos).length && "placed shot", committed && !e.to && "new school"].filter(Boolean);
+  const needs = [!String(e.note || teamNote).trim() && "write-up", photos !== undefined && !placedShots(photos).length && "placed shot", committed && !e.to && "new school", video === "" && "video", video === "yt" && "video on Mediavine"].filter(Boolean);
   const arrow = (d, label, off) => (
     <button type="button" title={d < 0 ? "Up one" : "Down one"} disabled={off} onClick={(ev) => { ev.stopPropagation(); move(d); }}
       style={{ width: "24px", height: "22px", padding: 0, border: "1px solid #dde3ec", borderRadius: "6px", background: "#fff", color: "#5b6b84", fontWeight: 900, fontSize: "12px", cursor: off ? "default" : "pointer", opacity: off ? 0.3 : 1 }}>{label}</button>
@@ -539,7 +634,7 @@ function OrderRow({ e, graphic = true, nowIn = false, first, last, photos, schoo
 }
 
 // One player: his graphic (live), then everything about him on the page.
-function EntryEditor({ e, noGraphic = false, player, photos, schools, patch, remove, close, refreshStats }) {
+function EntryEditor({ e, teamNote = "", noGraphic = false, player, photos, schools, patch, remove, close, refreshStats }) {
   const committed = e.status === "committed";
   const fromDoc = schools === undefined ? undefined : schools[e.from] || null;
   const toDoc = schools === undefined ? undefined : committed ? schools[e.to] || null : null;
@@ -622,9 +717,9 @@ function EntryEditor({ e, noGraphic = false, player, photos, schools, patch, rem
 
         <div>
           <div style={label}>Editorial · a blank line starts a new paragraph</div>
-          <textarea value={e.note || ""} onChange={(x) => patch({ note: x.target.value })} rows={5}
+          {teamNote ? <div style={{ ...input, fontWeight: 600, lineHeight: 1.5, background: "#f6f8fb", whiteSpace: "pre-wrap" }}>{teamNote}<div style={{ marginTop: "8px", fontSize: "11px", fontWeight: 800, color: "#6b7a90" }}>Edit this in Commit Write-ups. It runs in full on {e.to}&apos;s portal page.</div></div> : <textarea value={e.note || ""} onChange={(x) => patch({ note: x.target.value })} rows={5}
             placeholder={committed ? `What ${e.to || "his new school"} is getting, and what it means…` : "Why he matters, and where he could land…"}
-            style={{ ...input, fontWeight: 600, lineHeight: 1.5, resize: "vertical" }} />
+            style={{ ...input, fontWeight: 600, lineHeight: 1.5, resize: "vertical" }} />}
         </div>
 
         {committed ? (

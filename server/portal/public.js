@@ -29,6 +29,9 @@
 //                           live portal row can show them }, chunked as
 //                           _portal_board, _portal_board_1… when
 //                           big (parts)
+//   compSnapshots/_portal_press  every team's position-room ratings, portal
+//                           counts and class makeup, for the writers' kits
+//                           (utils/portalPress.js)
 //   compSnapshots/_portal_stats  { season (the stats' season), rows: { [poolId]:
 //                           packed season stats } } for every player in the
 //                           portal — the board's position Stats view
@@ -331,7 +334,7 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
     id: p.id, n: p.name, pos: p.pos, sub: p.sub || "", s: p.stars || null, e: p.elig ?? null, role: p.role, ht: p.ht || null, wt: p.wt || null,
     // Home state: a We-Draft player's own record wins over CFBD's.
     st: (p.wdId && wd.get(p.wdId)?.State && (STATE_ABBR[wd.get(p.wdId).State] || wd.get(p.wdId).State)) || p.state || "",
-    slug: slugOfWd(p.wdId), ...(p.wdId ? { wd: p.wdId } : {}), f: fate, ...(other ? { o: other } : {}), ...(ms ? { d: ms } : {}),
+    slug: slugOfWd(p.wdId), ...(p.wdId ? { wd: p.wdId } : {}), ...(p.eligFound ? { fs: 1 } : {}), f: fate, ...(other ? { o: other } : {}), ...(ms ? { d: ms } : {}),
     ...cardOf(p),
   });
   // A We-Draft mover with no pool row (FCS, no CFBD link): what We-Draft has.
@@ -497,7 +500,10 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
   // The sim's suggestions, projected entrants included: admin only
   // (offseason is admin-read — the Targets tab reads it).
   await db.collection("offseason").doc("portalSimTargets").set({ season, builtAt: FieldValue.serverTimestamp(), teams: simTargets, drops });
-  const writes = [...teamDocs.map((t) => [`_portal_${t.slug}`, t.data]), ...boardDocs.map((b) => [b.id, b.data]), ...statDocs.map((b) => [b.id, b.data])];
+  // The writers' kits' ranks (/press/portal), from the same rows.
+  const { buildPortalPress, PRESS_DOC } = await load("portalPress.js");
+  const press = { ...buildPortalPress(teamDocs.map((t) => t.data), boardEntries, manualSnap.data()?.entries), builtAt: FieldValue.serverTimestamp() };
+  const writes = [[PRESS_DOC, press], ...teamDocs.map((t) => [`_portal_${t.slug}`, t.data]), ...boardDocs.map((b) => [b.id, b.data]), ...statDocs.map((b) => [b.id, b.data])];
   for (let i = 0; i < writes.length; i += 100) {
     const batch = db.batch();
     writes.slice(i, i + 100).forEach(([id, data]) => batch.set(db.collection("compSnapshots").doc(id), data));

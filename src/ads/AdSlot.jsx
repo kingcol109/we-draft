@@ -22,6 +22,9 @@
 // size: key of SLOT_SIZES — "rect" (300×250), "banner", "sidebar", "sidebarSm".
 // sticky: desktop sidebar unit that stays in view (vertical only, one per
 //         screen — AdSense and Raptive rules); `top` is its offset.
+// quiet: a spot the network hasn't been asked to fill yet (or may not on
+//         every page): it takes no room, label included, until an ad is
+//         really in it — no empty "Advertisement" boxes down a list.
 import { useEffect, useRef, useState } from "react";
 import { useAdsState, ensureAdScript, sampleOn } from "./adRuntime";
 import SampleAd from "./SampleAd";
@@ -31,6 +34,25 @@ const LABEL_STYLE = {
   height: LABEL_H, lineHeight: `${LABEL_H}px`, fontSize: 10, fontWeight: 700, letterSpacing: ".08em",
   textTransform: "uppercase", color: "#9aa3b2", fontFamily: "Arial, sans-serif", textAlign: "center",
 };
+
+// Is there an ad in the box yet? (quiet spots only)
+function useFilled(on, pathname) {
+  const ref = useRef(null);
+  const [filled, setFilled] = useState(false);
+  useEffect(() => {
+    setFilled(false);
+    const el = ref.current?.querySelector(".wd-ad");
+    if (!on || !el || typeof MutationObserver === "undefined") return undefined;
+    const check = () => setFilled(el.childElementCount > 0 && el.scrollHeight > 20);
+    const mo = new MutationObserver(check);
+    mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    check();
+    return () => { mo.disconnect(); ro?.disconnect(); };
+  }, [on, pathname]);
+  return [ref, filled];
+}
 
 function useNearView(ref, margin = "600px 0px") {
   const [near, setNear] = useState(false);
@@ -78,7 +100,7 @@ function AdSenseUnit({ name, w, h, onUnfilled }) {
   );
 }
 
-export default function AdSlot({ name, size = "rect", index, sticky = false, top = 86, style, className }) {
+export default function AdSlot({ name, size = "rect", index, sticky = false, top = 86, quiet = false, style, className }) {
   const { live, mount, hold, preview, containers, provider, pathname } = useAdsState();
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => { setCollapsed(false); }, [pathname]);
@@ -86,18 +108,22 @@ export default function AdSlot({ name, size = "rect", index, sticky = false, top
   // (useAdsState mount) — before auth resolves, and for members too, where
   // it's hidden (display:none, still on the page) and wd-no-ads keeps it empty.
   const held = hold && !preview;
+  const quietly = quiet && !preview && !containers;
+  const [quietRef, filled] = useFilled(quietly && (live || mount), pathname);
+  const bare = quietly && !filled;
   if ((!live && !preview && !mount) || collapsed) return null;
 
   const { w, h } = SLOT_SIZES[size] || SLOT_SIZES.rect;
   const outer = {
-    width: "100%", minHeight: h + LABEL_H, display: "flex", flexDirection: "column", alignItems: "center",
+    width: "100%", minHeight: quietly ? 0 : h + LABEL_H, display: "flex", flexDirection: "column", alignItems: "center",
     ...(sticky ? { position: "sticky", top } : null),
     ...style,
+    ...(bare ? { margin: 0 } : null),
     ...(held ? { display: "none" } : null),
   };
   // The network's container: never a fixed size — min-height only, the full
   // width it's given (Mediavine, 2026-12-21: "they grow slightly to fit our ads").
-  const box = { width: "100%", minHeight: h };
+  const box = { width: "100%", minHeight: quietly ? 0 : h };
 
   let body;
   const container = <div key={pathname} className={`wd-ad wd-ad-${name}`} data-wd-ad={name} data-wd-ad-index={index} style={box} />;
@@ -124,8 +150,8 @@ export default function AdSlot({ name, size = "rect", index, sticky = false, top
   }
 
   return (
-    <div className={className} style={outer} aria-label="Advertisement" role="complementary">
-      <div style={LABEL_STYLE}>Advertisement</div>
+    <div ref={quietRef} className={className} style={outer} aria-label={bare ? undefined : "Advertisement"} aria-hidden={bare || undefined} role={bare ? undefined : "complementary"}>
+      {!bare && <div style={LABEL_STYLE}>Advertisement</div>}
       {body}
     </div>
   );

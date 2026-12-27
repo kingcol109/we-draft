@@ -32,6 +32,8 @@ import AdminPortalTargets from "../components/AdminPortalTargets";
 import AdminPortalPages from "../components/AdminPortalPages";
 import AdminPortalManual from "../components/AdminPortalManual";
 import AdminPortalNews from "../components/AdminPortalNews";
+import AdminPortalCommits from "../components/AdminPortalCommits";
+import { portalMovePages, recachePages } from "../utils/recachePage";
 import AdminEligibility from "../components/AdminEligibility";
 import AdminBoardManager from "../components/AdminBoardManager";
 import { sendVerifiedMessage, VERIFIED_MESSAGE } from "../utils/userMessages";
@@ -394,6 +396,8 @@ const PLAYER_GROUPS = [
       { key: "portalSimStats", label: "Portal Sim Stats" },
       // WX Pages: the portal's editorial pages — Portal News (/portal/news, AdminPortalNews.jsx).
       { key: "portalNews", label: "WX Pages" },
+      // Write-ups as players commit, and each school's intro (AdminPortalCommits.jsx).
+      { key: "portalCommits", label: "Commit Write-ups" },
     ],
   },
   {
@@ -1556,6 +1560,7 @@ function PlayerDataSection() {
       setFormState((prev) => (prev ? { ...prev, School: newSchool, Eligible: move.eligible } : prev));
       setPortalNewSchool("");
       setSaveMessage(move.message);
+      recachePages(portalMovePages({ from: selectedPlayer.School, to: newSchool, pos: selectedPlayer.Position, news: true }));
     } catch (e) {
       console.error("Admin resolve-portal error:", e);
       setSaveMessage("Failed to update — check console.");
@@ -1658,6 +1663,8 @@ function PlayerDataSection() {
         <AdminPortalPages />
       ) : playerDataTab === "portalManual" ? (
         <AdminPortalManual allPlayers={allPlayers} />
+      ) : playerDataTab === "portalCommits" ? (
+        <AdminPortalCommits allPlayers={allPlayers} />
       ) : playerDataTab === "portalNews" ? (
         <AdminPortalNews allPlayers={allPlayers} generateSlug={generateSlug} stateNames={STATE_NAME_BY_ABBR}
           onPlayerAdded={(p) => setAllPlayers((prev) => [...prev, p].sort((a, b) => (a.Last || "").localeCompare(b.Last || "")))} />

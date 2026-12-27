@@ -83,6 +83,8 @@ import { MobileHero, MobileStatStrip, MobileTabBar, SwipePanel, MobileScouting, 
 import { readMobileV2 } from "../utils/mobileV2";
 import { usePreviewMode } from "../utils/previewLinks";
 import { PUBLIC_PROSPECT_YEARS } from "../utils/prospectYears";
+import { FBS_CONFERENCES, portalTeamSlug } from "../utils/portalTeams";
+import { moveOfPlayer } from "../utils/portalCommits";
 import { PITCH_STRENGTHS } from "../components/PitchGraphic";
 import { lateGamesFor } from "../utils/postseasonGames";
 
@@ -3033,7 +3035,7 @@ export default function PlayerProfile() {
           // in the app already uses (see AdminPanel.js's team preview).
           cfbLogoRef.current = b.LogoDark || b.Logo1 || "";
           schoolSlugRef.current = b.Slug || "";
-          setBranding({ color1:b.Color1||SITE_BLUE, color2:b.Color2||SITE_GOLD, logo1:b.Logo1||"", logoDark:b.LogoDark||"", wordmark:b.Wordmark||"", wordmarkDark:b.WordmarkDark||"", slug:b.Slug||"", nflAffiliate:b.NFL||"", school:b.School||"", mascot:b.Mascot||"" });
+          setBranding({ color1:b.Color1||SITE_BLUE, color2:b.Color2||SITE_GOLD, logo1:b.Logo1||"", logoDark:b.LogoDark||"", wordmark:b.Wordmark||"", wordmarkDark:b.WordmarkDark||"", slug:b.Slug||"", conference:b.Conference||"", nflAffiliate:b.NFL||"", school:b.School||"", mascot:b.Mascot||"" });
         } else { setBranding(null); }
       } catch(e) { setBranding(null); }
       finally {
@@ -3067,6 +3069,9 @@ export default function PlayerProfile() {
   const siteC1 = modern ? SITE_BLUE : color1;
   const siteC2 = modern ? SITE_GOLD : color2;
   const teamSlug = branding?.slug || toTeamSlug(player?.School);
+  // This cycle's portal commitment: his spot on his new school's portal page.
+  const portalClassPath = !draftedBy && FBS_CONFERENCES.includes(branding?.conference) && moveOfPlayer(player)?.status === "committed"
+    ? `/portal/${portalTeamSlug(player.School)}#${player.Slug || ""}` : "";
   // In the Transfer Portal (user, 2026-12-01): the hero leaves his old
   // school's colors for the portal's site blue/gold (the /portal popups'
   // look), his old logo fades, the school line reads "Minnesota → ?" with
@@ -5583,6 +5588,7 @@ useEffect(() => {
           {!player.InPortal && player.PriorSchool && (
             <div style={{ marginTop: 6, color: "rgba(255,255,255,0.75)", fontWeight: 700, fontSize: 12 }}>
               Transferred from {player.PriorSchool}{player.PriorSchoolYear ? ` (${player.PriorSchoolYear})` : ""}
+              {portalClassPath && <> · <a href={portalClassPath} style={{ color: "inherit", textDecoration: "underline", pointerEvents: "auto", position: "relative", zIndex: 2 }}>{player.School} transfer portal</a></>}
             </div>
           )}
           {draftedBy && draftInfo && (
@@ -6415,6 +6421,7 @@ useEffect(() => {
               {!player.InPortal && player.PriorSchool && (
                 <div className="mt-1" style={{ color:"rgba(255,255,255,0.65)", fontWeight:700, fontSize:isMobile?"11px":"13px" }}>
                   Transferred from {player.PriorSchool}{player.PriorSchoolYear ? ` (${player.PriorSchoolYear})` : ""}
+              {portalClassPath && <> · <a href={portalClassPath} style={{ color: "inherit", textDecoration: "underline", pointerEvents: "auto", position: "relative", zIndex: 2 }}>{player.School} transfer portal</a></>}
                 </div>
               )}
               {/* Drafted players: one pill in the team colors reading

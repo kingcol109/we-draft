@@ -39,6 +39,8 @@
 // No doc yet (the admin hasn't published one): on localhost, or with
 // ?sim=1, the page shows the simulation (utils/portalNewsSim.js) under a
 // SIMULATED banner, so the design can be seen; on the live site, nothing.
+import { portalTeamSlug } from "./portalTeams.js";
+
 export const PORTAL_NEWS_PATH = "/portal/news";
 export const PORTAL_NEWS_DOC = ["portalNews", "current"];
 export const MAX_DESTINATIONS = 3;
@@ -172,7 +174,10 @@ export const loadPortalNewsBoard = () => { if (!boardOnce) boardOnce = loadPorta
 export async function portalNewsItem(player) {
   if (!player?.id) return null;
   const board = await loadPortalNewsBoard();
-  const e = (board.entries || []).find((x) => x.id === player.id);
+  const saved = (board.entries || []).find((x) => x.id === player.id);
+  // His own record is on the page already: his move, live.
+  const { liveEntry } = await import("./portalCommits.js");
+  const e = saved && (board.simulated ? saved : liveEntry(saved, player));
   if (!e) return null;
   const last = player.Last || e.last;
   const g = newsPosGroup(e.pos);
@@ -190,7 +195,8 @@ export async function portalNewsItem(player) {
     id: `portalNews-${e.id}`, type: "portal", aboutPlayer: true,
     // (Shaped like a Firestore timestamp: the page reads toDate / toMillis.)
     publishedAt: when ? { toDate: () => when, toMillis: () => when.getTime() } : null,
-    href: newsPath(pos), title,
+    // Committed: his new team's portal page, where his write-up is.
+    href: committed && e.to ? `/portal/${portalTeamSlug(e.to)}` : newsPath(pos, "in"), title,
   };
 }
 
@@ -198,8 +204,8 @@ export async function portalNewsItem(player) {
 // One permanent URL per player, at a descriptive filename, like the Draft
 // Risers': /api/portal-news/colin-simmons-2027-edge-transfer-portal.webp.
 // small: the 600px copy; fmt: "webp" (the page) or "png" (social previews,
-// structured data); v: the board's last save (ms) — the same image until the
-// admin saves again, so the CDN keeps it.
+// structured data); v: his graphic's stamp (utils/portalCommits.js
+// graphicStamp) — the same image until something on it changes.
 const SITE_URL = "https://we-draft.com";
 export const portalImageUrl = (slug, small = false, v = "", fmt = "png") =>
   `${SITE_URL}/api/portal-news/${encodeURIComponent(slug)}-transfer-portal${small ? "-600" : ""}.${fmt === "webp" ? "webp" : "png"}${v ? `?v=${v}` : ""}`;

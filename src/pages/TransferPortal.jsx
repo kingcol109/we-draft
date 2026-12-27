@@ -11,17 +11,23 @@
 // withdrew (view="updates"; same data, no extra reads).
 //
 // /portal/:team(/:tab) — every FBS team (utils/portalTeams.js, slug from the
-// school name: /portal/ohio-state), three tabs (user, 2026-11-17):
-//   Movement (default)  its comings and goings — the moves feed, All /
-//                       Coming In / Going Out (?dir=in|out)
+// school name: /portal/ohio-state), three tabs. A WX page with reference tabs
+// behind it, in the mock pages' frame (user, 2026-12-27 —
+// components/portal/PortalShell.jsx):
+//   Transfers (default) the class so far in a few sentences plus the admin's
+//                       own (portalNews/commits teams), then every incoming
+//                       transfer as a WX row (components/portal/TeamIncoming.jsx:
+//                       action shots first, then headshots, each by stars, an
+//                       ad every 5), where the new players fit on the depth chart, and who's leaving at
+//                       the bottom. Localhost ?demo=1 fills it with a class.
 //   /roster             the projected 2027 roster, position by position
 //                       (like the NFL team pages): returning players,
 //                       portal additions and the 2027 high school class,
 //                       departures at the bottom — still in the portal,
 //                       transferred, NFL, out of eligibility
-//   /needs              the sim's team needs, position by position
-//   /targets            "Transfer Portal Targets and Projections": the
-//                       admin's recommended targets
+//   /targets            "Transfer Portal Targets and Team Needs": the
+//                       admin's recommended targets, then the sim's needs by
+//                       position (was its own tab, /needs — redirects here)
 //                       (config/portalTargets — by stars, then the admin's
 //                       order, then last name) and the sim's suggestions
 // Roster and Targets come from compSnapshots/_portal_{slug}
@@ -76,16 +82,27 @@ import StateShape from "../components/StateShape";
 import { FBS_CONFERENCES, buildPortalTeams, portalTeamSlug } from "../utils/portalTeams";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { STAT_COLUMNS } from "../utils/portalStats";
+import PortalShell, { usePortalRail } from "../components/portal/PortalShell";
+import PortalVideo, { usePortalVideo } from "../components/portal/PortalVideo";
+import TeamIncoming, { leadGraphic, useIncoming } from "../components/portal/TeamIncoming";
+import { COMMITS_DOC, commitNoteAt, joinNames, teamPortalSummary } from "../utils/portalCommits";
+import { classOf } from "../utils/portalPress";
+import PortalDirectory from "../components/portal/PortalDirectory";
+import { loadPortalNewsBoard } from "../utils/portalNews";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
 const INK = "#0f1b2d";
 const SEASON = activePortalSeason();
 // Localhost-only preview of the Targets tab with 3 sample targets (?demo=1).
+// The same switch fills the Transfers tab with a made-up class (below, all).
+// Localhost ?demo=1: a school whose sample class is these players only (user,
+// 2026-12-27, to see the layout). In memory; they haven't committed anywhere.
+const DEMO_CLASS = { "florida-state": ["marcus-stokes-2027-qb", "jett-jefferson-2027-db"] };
 const DEMO_TARGETS = typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname) && new URLSearchParams(window.location.search).has("demo");
-// When the real portal officially opens (user, 2026-11-18) — until then an
-// empty team Movement section points to the Portal Sim.
-const PORTAL_OPENS = Date.UTC(2027, 0, 4, 5); // Jan 4, 2027, midnight Eastern
+// The board shows this many at first, the rest behind "Show all" (user,
+// 2026-12-27: the whole portal was a 4.5 MB page for Google to read).
+const BOARD_FIRST = 200;
 
 const POSITIONS = ["QB", "RB", "WR", "TE", "OL", "EDGE", "DL", "LB", "DB", "K", "P"];
 const POSITION_PLURAL = {
@@ -255,14 +272,14 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   useEffect(() => {
     if ((teamSlug && teams && !teams[teamSlug]) || (position && tabParam)) navigate("/portal", { replace: true });
   }, [teamSlug, teams, position, tabParam, navigate]);
-  const TEAM_TABS = [["", "Movement"], ["targets", "Targets"], ["roster", "2027 Roster"], ["needs", "Team Needs"]];
+  const TEAM_TABS = [["", "Transfers"], ["targets", "Targets"], ["roster", "Depth Chart"]];
   const teamTab = TEAM_TABS.some(([k]) => k && k === tabParam) ? tabParam : "";
   const isTeam = !!teamSlug;
-  // An old team tab (activity / additions / losses) → Movement.
+  // An old team tab: Team Needs is part of Targets now (user, 2026-12-27);
+  // activity / additions / losses → Transfers.
   useEffect(() => {
     if (teamSlug && tabParam && !TEAM_TABS.some(([k]) => k === tabParam)) {
-      const dir = tabParam === "additions" ? "?dir=in" : tabParam === "losses" ? "?dir=out" : "";
-      navigate(`/portal/${teamSlug}${dir}`, { replace: true });
+      navigate(`/portal/${teamSlug}${tabParam === "needs" ? "/targets" : ""}`, { replace: true });
     }
   }, [teamSlug, tabParam, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -334,6 +351,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const [starPicks, setStarPicks] = useState([]);
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState("Stars");
+  const [showAll, setShowAll] = useState(false); // past the board's first BOARD_FIRST
   const [showUnrated, setShowUnrated] = useState(false); // the board's "Show more" (unrated FCS players)
   const [sortOrder, setSortOrder] = useState("desc");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -371,10 +389,10 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   }, []);
 
   // A team's own snapshot (roster, signees, needs, sim targets) and the
-  // admin's recommendations — the Roster / Targets tabs only.
+  // admin's recommendations (not on the depth chart).
   const [teamPage, setTeamPage] = useState(undefined); // undefined = loading, null = not built
   const [recs, setRecs] = useState(null);
-  const needsTeamPage = !!teamSlug && ["roster", "needs", "targets"].includes(teamTab);
+  const needsTeamPage = !!teamSlug;
   useEffect(() => {
     if (!needsTeamPage) return undefined;
     let c = false;
@@ -383,7 +401,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     return () => { c = true; };
   }, [needsTeamPage, teamSlug]);
   useEffect(() => {
-    if (!teamSlug || teamTab !== "targets") return undefined;
+    if (!teamSlug || teamTab === "roster") return undefined;
     let c = false;
     fetchPortalTargets().then(async (d) => {
       // Localhost preview (?demo=1, user 2026-11-21): the sim's top 3 for
@@ -449,7 +467,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
         State: m.state || "", Weight: m.wt || "", HeightInches: m.ht || null,
         status, committed: status === "committed", withdrawn: status === "withdrawn", from: m.from || "", to: m.st === "u" ? "" : m.to || "",
         committedMs: m.st === "c" ? m.cd || 0 : 0, withdrawnMs: m.st === "w" ? m.cd || 0 : 0, enteredMs: m.d || 0,
-        elig: m.e ?? null, eligEst: false, stars: starsWithLocks(locks, { id: m.pid, wdId: m.wd, stars: m.s }), poolId: m.pid || null,
+        elig: m.e ?? null, eligEst: false, stars: starsWithLocks(locks, { id: m.pid, wdId: m.wd, stars: m.s }), poolId: m.pid || null, wd: m.wd || "",
       };
     });
     // Everyone else in the CFBD portal (server/portal/public.js _portal_board).
@@ -468,8 +486,17 @@ export default function TransferPortal({ view = "board", embedded = false }) {
         unrated: !!e.x,
       };
     });
-    return [...mine, ...entered, ...theirs];
-  }, [real, board, locks, isAdmin, manualEff]);
+    const list = [...mine, ...entered, ...theirs];
+    if (DEMO_TARGETS && team) {
+      // Localhost ?demo=1: a class for this team, in memory only — We-Draft
+      // players in the portal, plus a few who aren't on We-Draft.
+      const open = list.filter((p) => p.status === "uncommitted" && p.from !== team.School);
+      const named = DEMO_CLASS[teamSlug];
+      const pick = new Set(named ? open.filter((p) => named.includes(p.Slug)) : [...open.filter((p) => p.Eligible).sort((a, b) => (b.stars || 0) - (a.stars || 0)).slice(0, 14), ...open.filter((p) => !p.Eligible && !p.unrated && p.stars >= 3).slice(0, 3)]);
+      return list.map((p) => (pick.has(p) ? { ...p, status: "committed", committed: true, to: team.School, committedMs: Date.now() } : p));
+    }
+    return list;
+  }, [real, board, locks, isAdmin, manualEff, team, teamSlug]);
 
   // Previous and new schools: logos and conferences.
   const schools = useSchools(all.flatMap((p) => [p.from, p.to]));
@@ -569,7 +596,8 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   // it were dropped — the status pills and the side rail already say them.
   // to: the team page — the logo and the big name link there (user,
   // 2026-11-18: they replace the old Team Page button).
-  const heroShell = ({ c1, c2, mark, watermark, kicker, title: h, sub, links, buttons, to, toLabel }) => (
+  // titleTag: the depth chart tab's h1 is its own heading (below), so its hero name is a div.
+  const heroShell = ({ c1, c2, mark, watermark, kicker, title: h, sub, links, buttons, to, toLabel, titleTag: TitleTag = "h1" }) => (
     <div style={{
       position: "relative", overflow: "hidden", borderRadius: "14px", border: `2px solid ${c2}`, marginBottom: isMobile ? "10px" : "14px",
       boxShadow: "0 10px 28px rgba(0,0,0,0.22)", padding: isMobile ? "18px 14px" : "26px 30px",
@@ -585,9 +613,9 @@ export default function TransferPortal({ view = "board", embedded = false }) {
         })()}
         <div style={{ flex: 1, minWidth: 0 }}>
           {kicker && <div style={{ fontSize: isMobile ? "10px" : "12px", fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: "rgba(255,255,255,0.82)", marginBottom: "2px" }}>{kicker}</div>}
-          <h1 style={{ margin: 0, fontWeight: 900, color: "#fff", lineHeight: 1.05, letterSpacing: "0.02em", textTransform: "uppercase", textShadow: "0 2px 8px rgba(0,0,0,0.4)", fontSize: isMobile ? "24px" : "clamp(28px, 3.2vw, 48px)", overflowWrap: "break-word" }}>
+          <TitleTag style={{ margin: 0, fontWeight: 900, color: "#fff", lineHeight: 1.05, letterSpacing: "0.02em", textTransform: "uppercase", textShadow: "0 2px 8px rgba(0,0,0,0.4)", fontSize: isMobile ? "24px" : "clamp(28px, 3.2vw, 48px)", overflowWrap: "break-word" }}>
             {to ? <Link to={to} className="tp-hero-home" title={toLabel} style={{ color: "inherit", textDecoration: "none" }}>{h}</Link> : h}
-          </h1>
+          </TitleTag>
           {sub && <div style={{ marginTop: "2px", fontWeight: 900, color: "rgba(255,255,255,0.88)", lineHeight: 1.1, letterSpacing: "0.02em", textTransform: "uppercase", textShadow: "0 2px 8px rgba(0,0,0,0.4)", fontSize: isMobile ? "15px" : "clamp(16px, 1.8vw, 26px)" }}>{sub}</div>}
           {links && <div style={{ marginTop: "8px", display: "flex", gap: "14px", flexWrap: "wrap", fontSize: "12px", fontWeight: 800 }}>{links}</div>}
         </div>
@@ -731,12 +759,18 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     doc: p.Eligible && p.id && !String(p.id).includes(":") ? p : null,
     wd: p.Eligible && p.id && !String(p.id).includes(":") ? p.id : row?.wd || "",
   });
-  const NameLink = ({ p, style, hover = true }) => (
-    <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); openCard(p); }}
-      style={{ ...style, background: "none", border: "none", padding: 0, margin: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left", textDecoration: "none" }}
-      onMouseEnter={hover ? (e) => { e.currentTarget.style.textDecoration = "underline"; } : undefined}
-      onMouseLeave={hover ? (e) => { e.currentTarget.style.textDecoration = "none"; } : undefined}>{fullName(p)}</button>
-  );
+  // With a page of his own it's a real link to it (Google follows those,
+  // and so do ctrl / middle clicks) that a plain click still opens as the card.
+  const NameLink = ({ p, style, hover = true }) => {
+    const page = pageOf(p);
+    const props = {
+      onClick: (e) => { if (page && (e.metaKey || e.ctrlKey || e.shiftKey)) return; e.preventDefault(); e.stopPropagation(); openCard(p); },
+      style: { ...style, background: "none", border: "none", padding: 0, margin: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left", textDecoration: "none" },
+      onMouseEnter: hover ? (e) => { e.currentTarget.style.textDecoration = "underline"; } : undefined,
+      onMouseLeave: hover ? (e) => { e.currentTarget.style.textDecoration = "none"; } : undefined,
+    };
+    return page ? <a href={page} {...props}>{fullName(p)}</a> : <button type="button" {...props}>{fullName(p)}</button>;
+  };
 
   // ── Rows ──
   const EligChip = ({ p, small }) => {
@@ -826,7 +860,8 @@ export default function TransferPortal({ view = "board", embedded = false }) {
 
   // A column header that doesn't sort (From, To, State — user, 2026-11-17).
   const ColLabel = ({ label, width, title: t }) => (
-    <div title={t} style={{ width, flexShrink: 0, textAlign: "center", color: "#fff", fontWeight: 900, fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.08em", opacity: 0.72, whiteSpace: "nowrap" }}>{label}</div>
+    // (A <span>-less div keeps its own color: the light header row — wdb-colhead — only recolors buttons.)
+    <div title={t} style={{ width, flexShrink: 0, textAlign: "center", color: "#5b6b84", fontWeight: 900, fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.08em", whiteSpace: "nowrap" }}>{label}</div>
   );
   const SortLabel = ({ k, label, width, align = "center", title: t }) => {
     const active = sortKey === k;
@@ -858,13 +893,15 @@ export default function TransferPortal({ view = "board", embedded = false }) {
 
   // A player table (the board's): rows, its title, and which date shows in
   // the last column.
-  const renderTable = (rows, { title: tt = title, emptyNode = empty, more = null } = {}) => (
+  const renderTable = (every, { title: tt = title, emptyNode = empty, more = null } = {}) => {
+    const rows = showAll ? every : every.slice(0, BOARD_FIRST);
+    return (
     <div className="wdb-card" style={{ borderRadius: "14px", overflow: "hidden", background: "#fff" }}>
       <div className="wdb-cardhead" style={{ background: BLUE, padding: "10px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
         <div style={{ color: GOLD, fontWeight: 900, fontSize: "12px", letterSpacing: "0.1em", textTransform: "uppercase" }}>{tt}</div>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           <div style={{ color: "rgba(255,255,255,0.75)", fontSize: "11px", fontWeight: 700, whiteSpace: "nowrap" }}>
-            {loading ? "" : `${rows.length} player${rows.length === 1 ? "" : "s"}`}
+            {loading ? "" : `${rows.length < every.length ? `Top ${rows.length} of ` : ""}${every.length} player${every.length === 1 ? "" : "s"}`}
           </div>
           {!loading && more}
         </div>
@@ -918,15 +955,23 @@ export default function TransferPortal({ view = "board", embedded = false }) {
           })}
         </div>
       )}
+      {/* The whole portal is one tap away (user, 2026-12-27). */}
+      {!loading && every.length > BOARD_FIRST && (
+        <button type="button" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll} style={{
+          display: "block", width: "100%", padding: "13px 16px", border: "none", borderTop: "1px solid #e3e8ef", background: "#f7f9fc", color: BLUE, cursor: "pointer",
+          fontFamily: "inherit", fontWeight: 900, fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.06em",
+        }}>{showAll ? `Show the top ${BOARD_FIRST} ▴` : `Show all ${every.length.toLocaleString("en-US")} players ▾`}</button>
+      )}
     </div>
-  );
+    );
+  };
   // In the board's header bar, small like the Community Board's "View All".
   const ShowMore = (unratedHidden > 0 || showUnrated) && (
     <button type="button" onClick={() => setShowUnrated((v) => !v)} style={{
       background: "none", border: "none", cursor: "pointer", padding: 0, fontFamily: "inherit",
       color: showUnrated ? GOLD : "rgba(255,255,255,0.55)", fontSize: "10px", fontWeight: 800,
       textTransform: "uppercase", letterSpacing: "0.05em", textDecoration: "underline", whiteSpace: "nowrap",
-    }}>{showUnrated ? "Show less" : `Show more (+${unratedHidden})`}</button>
+    }}>{showUnrated ? "Hide unrated FCS" : `+ ${unratedHidden} unrated FCS`}</button>
   );
   const List = renderTable(shown, { more: ShowMore });
 
@@ -1153,7 +1198,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     return (
     <div className="wdb-card" style={{ borderRadius: "14px", overflow: "hidden", background: "#fff" }}>
       <div className="wdb-cardhead" style={{ background: BLUE, padding: "10px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
-        <div style={{ color: GOLD, fontWeight: 900, fontSize: "12px", letterSpacing: "0.1em", textTransform: "uppercase" }}>{tt}</div>
+        <h2 style={{ margin: 0, color: GOLD, fontWeight: 900, fontSize: "12px", letterSpacing: "0.1em", textTransform: "uppercase" }}>{tt}</h2>
         <div style={{ color: "rgba(255,255,255,0.75)", fontSize: "11px", fontWeight: 700, whiteSpace: "nowrap" }}>
           {loading ? "" : `${list.length} move${list.length === 1 ? "" : "s"}`}
         </div>
@@ -1221,40 +1266,65 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const isIn = (m) => m.kind === "committed" && m.p.to === T;
   const isOut = (m) => (m.kind === "entered" && m.p.from === T) || (m.kind === "committed" && m.p.from === T && m.p.to !== T);
   const teamMoves = !team ? [] : moves.filter((m) => isIn(m) || isOut(m) || (m.kind === "withdrew" && m.p.to === T));
-  const dir = ["in", "out"].includes(params.get("dir")) ? params.get("dir") : "";
-  const dirMoves = teamMoves.filter((m) => (dir === "in" ? isIn(m) : dir === "out" ? isOut(m) : true));
+  const outMoves = teamMoves.filter((m) => !isIn(m)); // leaving, and the ones who withdrew
+  const incomingRows = useMemo(() => (loading || !T ? undefined : all.filter((p) => p.committed && p.to === T && p.from !== T)), [loading, all, T]);
+  const leavingRows = !T ? [] : all.filter((p) => p.from === T && p.to !== T && !p.withdrawn && !p.unrated);
+  // The Portal News board (his photo pick, design, stats) and the write-ups.
+  const [news, setNews] = useState(undefined);
+  const [commits, setCommits] = useState(undefined);
+  useEffect(() => {
+    if (!teamSlug || teamTab) return undefined;
+    let c = false;
+    loadPortalNewsBoard().then((n) => { if (!c) setNews(n?.simulated ? { entries: [] } : n); });
+    // (Localhost ?demo=1: every write-up is this sample, to see the layout.)
+    if (DEMO_TARGETS) {
+      const sample = { note: "Sample write-up. This is where the editorial on what he brings goes: the kind of player he is, how he won at his last stop, and what the staff saw in him.\n\nA second paragraph covers the fit: who he's replacing, who he's competing with, and how soon he should be on the field.", at: Date.now() };
+      setCommits({ notes: new Proxy({}, { get: (_t, k) => (DEMO_CLASS[teamSlug] || String(k).length % 2 ? sample : undefined) }), teams: { [teamSlug]: { note: "Sample team intro: how this class is shaping up so far.", at: Date.now() } } });
+    } else getDoc(doc(db, ...COMMITS_DOC)).then((s) => { if (!c) setCommits(s.exists() ? s.data() : {}); }).catch(() => { if (!c) setCommits({}); });
+    return () => { c = true; };
+  }, [teamSlug, teamTab]);
+  const incoming = useIncoming({ rows: teamTab ? null : incomingRows, news, commits, teamRows: teamPage === undefined ? undefined : teamPage?.roster || [] });
+  // The newest video of an incoming transfer: top of the side column, or
+  // under the first player when there's no column.
+  const rail = usePortalRail(isMobile);
+  const incomingIds = useMemo(() => incomingRows?.map((r) => r.wd || r.id), [incomingRows]);
+  const teamVideo = usePortalVideo(isTeam ? incomingIds : []);
+  // Prerender.io: a team page is ready once its class and data are in (10s cap).
+  const teamReady = !isTeam || (!loading && teamPage !== undefined && (!!teamTab || incoming !== undefined));
+  useEffect(() => {
+    if (!isTeam) return undefined;
+    window.prerenderReady = false;
+    const t = setTimeout(() => { window.prerenderReady = true; }, 10000);
+    return () => clearTimeout(t);
+  }, [isTeam, teamSlug, teamTab]);
+  useEffect(() => {
+    if (!isTeam || !teamReady) return undefined;
+    const f = requestAnimationFrame(() => { window.prerenderReady = true; });
+    return () => cancelAnimationFrame(f);
+  }, [isTeam, teamReady, teamSlug, teamTab]);
   const tc1 = team?.Color1 || BLUE;
   const tc2 = team?.Color2 || GOLD;
 
-  const KICKER = { "": "Transfer Portal Tracker", roster: `Projected ${SEASON} Roster`, needs: "Team Needs", targets: "Transfer Portal Targets and Projections" };
+  // The page's own name, under the school's: together, its h1 ("Ohio State
+  // Transfer Portal 2027") — the depth chart's h1 is its own heading, below.
+  const PAGE_NAME = { "": `Transfer Portal ${SEASON}`, roster: `Projected ${SEASON} Roster & Depth Chart`, targets: `Transfer Portal Targets ${SEASON}` };
   // The team's header: the CFB team page's hero in its colors — its logo and
   // name go to the team page — and its Portal Sim (the sim started as this
   // team; PortalSimButton, the portal's "on the clock").
   const TeamHero = team && heroShell({
     c1: tc1, c2: tc2, mark: team.LogoDark || team.Logo1, watermark: team.WordmarkDark || team.Wordmark || "",
-    kicker: `${KICKER[teamTab]}${team.Conference ? ` · ${team.Conference}` : ""}`,
-    title: T, sub: team.Mascot || "",
+    kicker: [team.Mascot, team.Conference].filter(Boolean).join(" · "),
+    title: <>{T} <span style={{ display: "block", fontSize: isMobile ? "0.6em" : "0.52em", color: "rgba(255,255,255,0.9)", marginTop: 2 }}>{PAGE_NAME[teamTab]}</span></>, sub: "", titleTag: teamTab === "roster" ? "div" : "h1",
     links: [heroLink("/portal", "← Full portal")],
     to: team.teamSlug ? `/team/${team.teamSlug}` : null, toLabel: `${T} team page`,
     buttons: <PortalSimButton team={teamSlug} school={T} c1={tc1} c2={tc2} isMobile={isMobile} wide={isMobile} />,
   });
-  // Before the portal opens (user, 2026-11-18): an empty Movement says when
-  // it opens and points to the Portal Sim — a small ad in the school's colors.
-  const daysToOpen = Math.max(0, Math.ceil((PORTAL_OPENS - Date.now()) / 86400000));
-  const PreOpen = team && (
-    <div style={{ padding: isMobile ? "20px 14px 22px" : "34px 32px 36px", textAlign: "center" }}>
-      {/* When it opens, with a countdown. */}
-      <div style={{ display: "inline-flex", alignItems: "center", gap: isMobile ? "10px" : "16px", padding: isMobile ? "8px 14px" : "10px 20px", borderRadius: "999px", background: "#f2f6fb", border: "1px solid #dfe7f1" }}>
-        <span style={{ fontWeight: 900, fontSize: isMobile ? "24px" : "34px", color: BLUE, lineHeight: 1 }}>{daysToOpen}</span>
-        <span style={{ textAlign: "left", fontWeight: 900, fontSize: isMobile ? "10px" : "12px", letterSpacing: "0.12em", color: "#5b6b84", textTransform: "uppercase", lineHeight: 1.3 }}>day{daysToOpen === 1 ? "" : "s"} until<br />the portal opens</span>
-      </div>
-      <div style={{ color: "#33415c", fontWeight: 800, fontSize: isMobile ? "14px" : "18px", lineHeight: 1.5, maxWidth: "640px", margin: isMobile ? "12px auto 0" : "16px auto 0" }}>
-        The transfer portal officially opens on <b style={{ color: BLUE }}>January 4, 2027</b>. Check out our portal sim in the meantime.
-      </div>
-      {/* The Portal Sim, in the school's colors. */}
+  // The Portal Sim, in the school's colors (the window bar up top has the dates).
+  const SimPromo = team && (
+    <div>
       <Link to={`/portalsim/${teamSlug}`} className="tp-sim-ad" style={{
         position: "relative", overflow: "hidden", display: "flex", alignItems: "center", gap: isMobile ? "14px" : "28px",
-        margin: isMobile ? "16px 0 0" : "26px 0 0", padding: isMobile ? "14px" : "28px 32px",
+        margin: "0 0 14px", padding: isMobile ? "14px" : "28px 32px",
         borderRadius: "16px", textDecoration: "none", textAlign: "left", color: "#fff", border: `2px solid ${tc2}`, boxShadow: "0 10px 28px rgba(0,0,0,0.2)",
         background: `linear-gradient(115deg, ${tc1} 0%, ${tc1} 55%, color-mix(in srgb, ${tc2} 55%, ${tc1}) 100%)`,
       }}>
@@ -1281,13 +1351,13 @@ export default function TransferPortal({ view = "board", embedded = false }) {
       </Link>
     </div>
   );
-  const teamCounts = { "": teamMoves.length };
+  const teamCounts = { "": incomingRows?.length || 0 };
   // Phones (user, 2026-11-20 — 75% of traffic): one segmented control that
   // fits the width with short labels, instead of a row that ran off screen
   // and hid Targets.
-  const TAB_SHORT = { "": "Moves", roster: "Roster", needs: "Needs", targets: "Targets" };
+  const TAB_SHORT = { "": "Transfers", roster: "Depth Chart", targets: "Targets" };
   const TeamTabs = team && (isMobile ? (
-    <div role="tablist" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 3, padding: 3, marginBottom: 12, borderRadius: 12, background: "#fff", border: `1.5px solid ${tc1}` }}>
+    <div role="tablist" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 3, padding: 3, marginBottom: 12, borderRadius: 12, background: "#fff", border: `1.5px solid ${tc1}` }}>
       {TEAM_TABS.map(([k]) => {
         const on = teamTab === k;
         return (
@@ -1296,7 +1366,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
             background: on ? tc1 : "transparent", color: on ? "#fff" : tc1,
             fontWeight: 900, fontSize: 12, textTransform: "uppercase", letterSpacing: "0.03em", whiteSpace: "nowrap",
           }}>
-            {TAB_SHORT[k]}{!loading && teamCounts[k] != null && <span style={{ fontSize: 10, opacity: 0.75 }}>{teamCounts[k]}</span>}
+            {TAB_SHORT[k]}{!loading && teamCounts[k] > 0 && <span style={{ fontSize: 10, opacity: 0.75 }}>{teamCounts[k]}</span>}
           </Link>
         );
       })}
@@ -1311,41 +1381,23 @@ export default function TransferPortal({ view = "board", embedded = false }) {
             border: `2px solid ${tc1}`, background: on ? tc1 : "#fff", color: on ? "#fff" : tc1,
             fontWeight: 900, fontSize: "14px", textTransform: "uppercase", letterSpacing: "0.05em", whiteSpace: "nowrap",
           }}>
-            {label}{!loading && teamCounts[k] != null && <span style={{ fontSize: "11px", opacity: 0.75 }}>{teamCounts[k]}</span>}
+            {label}{!loading && teamCounts[k] > 0 && <span style={{ fontSize: "11px", opacity: 0.75 }}>{teamCounts[k]}</span>}
           </Link>
         );
       })}
     </div>
   ));
   const teamEmpty = (text) => <div style={{ padding: "44px 20px", textAlign: "center", color: "#999", fontStyle: "italic", fontSize: "14px", background: "#fff" }}>{text}</div>;
-  const teamCard = (title, right, children, { head = tc1 } = {}) => (
+  const teamCard = (title, right, children, { head = tc1, tag: Tag = "h2" } = {}) => (
     <div className="wdb-card" style={{ borderRadius: "14px", overflow: "hidden", background: "#fff", marginBottom: "14px" }}>
       <div className="wdb-cardhead" style={{ background: head, padding: "10px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
-        <h2 style={{ margin: 0, color: "#fff", fontWeight: 900, fontSize: "12px", letterSpacing: "0.1em", textTransform: "uppercase" }}>{title}</h2>
+        <Tag style={{ margin: 0, color: "#fff", fontWeight: 900, fontSize: "12px", letterSpacing: "0.1em", textTransform: "uppercase" }}>{title}</Tag>
         {right != null && <div style={{ color: "rgba(255,255,255,0.8)", fontSize: "11px", fontWeight: 700, whiteSpace: "nowrap" }}>{right}</div>}
       </div>
       {children}
     </div>
   );
   const notBuilt = teamEmpty(`${T}'s projections haven't been built yet.`);
-
-  // ── Movement: the team's moves, All / Coming In / Going Out ──
-  const DirBar = team && (
-    <div role="tablist" aria-label="Direction" style={{ display: "flex", justifyContent: "center", marginBottom: "12px" }}>
-      <div style={{ display: "inline-flex", padding: "3px", borderRadius: "999px", background: "#fff", border: "1px solid #e3e8ef", gap: "2px" }}>
-        {[["", "All", teamMoves.length], ["in", "Coming In", teamMoves.filter(isIn).length], ["out", "Going Out", teamMoves.filter(isOut).length]].map(([k, label, n]) => {
-          const on = dir === k;
-          return (
-            <button key={k || "all"} type="button" role="tab" aria-selected={on} onClick={() => setParam("dir", k)} style={{
-              padding: isMobile ? "6px 12px" : "7px 18px", borderRadius: "999px", border: "none", cursor: "pointer", fontFamily: "inherit",
-              background: on ? tc1 : "transparent", color: on ? "#fff" : tc1, fontWeight: 900, fontSize: isMobile ? "12px" : "13px",
-              textTransform: "uppercase", letterSpacing: "0.05em", whiteSpace: "nowrap",
-            }}>{label}{!loading && <span style={{ marginLeft: "6px", opacity: 0.7, fontSize: "11px" }}>{n}</span>}</button>
-          );
-        })}
-      </div>
-    </div>
-  );
 
   // ── Roster: the projected 2027 roster, position by position ──
   // The built roster, with the admin's manual moves laid over it live (they
@@ -1367,7 +1419,24 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     if (!m.pid && m.from === T && m.st !== "w") return [manualRow(m, m.st === "c" ? "t" : "p", m.st === "c" ? m.to : "")];
     return [];
   });
-  const rosterRows = [...builtRows, ...manualAdds].map((r) => ({ ...r, s: starsWithLocks(locks, { id: r.id, stars: r.s }) }));
+  // The portal's live moves over all of it: a commitment or an exit shows on
+  // the depth chart at once, before the next rebuild (user, 2026-12-27).
+  const liveOf = new Map(!team ? [] : all.filter((x) => x.poolId && (x.from === T || x.to === T)).map((x) => [String(x.poolId), x]));
+  const known = new Set();
+  const withLive = [...builtRows, ...manualAdds].flatMap((r) => {
+    known.add(String(r.id));
+    const x = liveOf.get(String(r.id));
+    if (!x) return [r];
+    if (r.f === "a") return x.committed && x.to === T ? [r] : [];
+    if (x.from !== T) return [r];
+    if (x.status === "uncommitted") return [{ ...r, f: "p" }];
+    if (x.committed && x.to !== T) return [{ ...r, f: "t", o: x.to }];
+    return [r];
+  });
+  const liveAdds = [...liveOf.values()].filter((x) => x.committed && x.to === T && x.from !== T && !known.has(String(x.poolId))).map((x) => ({
+    id: x.poolId, n: fullName(x), pos: x.Position, sub: typeof x.SubPosition === "string" ? x.SubPosition : "", s: x.stars, e: x.elig, role: "", ht: x.HeightInches, wt: x.Weight, st: stateCode(x), slug: x.Slug || "", f: "a", o: x.from,
+  }));
+  const rosterRows = [...withLive, ...liveAdds].map((r) => ({ ...r, s: starsWithLocks(locks, { id: r.id, stars: r.s }) }));
   const staying = rosterRows.filter((r) => r.f === "r" || r.f === "a");
   const departing = rosterRows.filter((r) => !(r.f === "r" || r.f === "a"));
   const signees = teamPage?.signees || [];
@@ -1387,12 +1456,12 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     const portal = gone && r.f === "p";
     const viaPortal = !hs && ["p", "t", "a"].includes(r.f);
     // (Out of eligibility: no "0 YRS" — the section says it.)
-    const tags = [r.pos && (r.sub || r.pos), noYears ? "" : hs ? `'${String(SEASON).slice(2)} HS` : r.e != null && r.f !== "x" ? `${r.e} ${r.e === 1 ? "YR" : "YRS"}` : ""].filter(Boolean);
+    const tags = [r.pos && (r.sub || r.pos), noYears ? "" : hs ? `'${String(SEASON).slice(2)} HS` : classOf(r) != null && r.f !== "x" ? `${r.e} ${r.e === 1 ? "YR" : "YRS"}` : ""].filter(Boolean);
     const other = r.o;
     const asPlayer = () => {
       const [fn, ...ln] = String(r.n || "").split(" ");
       return {
-        First: fn, Last: ln.join(" "), Position: r.pos, SubPosition: r.sub, poolId: hs ? null : r.id || null, stars: hs ? null : r.s, elig: hs ? null : r.e, HeightInches: r.ht, Weight: r.wt, State: r.st, Slug: r.slug,
+        First: fn, Last: ln.join(" "), Position: r.pos, SubPosition: r.sub, poolId: hs ? null : r.id || null, stars: hs ? null : r.s, elig: hs ? null : classOf(r), HeightInches: r.ht, Weight: r.wt, State: r.st, Slug: r.slug,
         from: r.f === "a" ? other : hs ? "" : T, to: r.f === "a" || hs ? T : r.f === "t" ? other : "", status: r.f === "p" ? "uncommitted" : r.f === "a" || r.f === "t" ? "committed" : "",
       };
     };
@@ -1409,7 +1478,10 @@ export default function TransferPortal({ view = "board", embedded = false }) {
         <RosterFace id={hs ? "" : r.id} name={r.n} size={isMobile ? 38 : 44} color={tc1} logo={team?.Logo1 || ""} muted={gone && !portal} dashed={portal} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: isMobile ? 9 : 10, fontWeight: 700, color: "#6b7685", textTransform: "uppercase", letterSpacing: "0.05em", lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{first}</div>
-          <div style={{ fontSize: isMobile ? 13 : 15, fontWeight: 900, color: gone && !portal ? "#6b7685" : INK, textTransform: "uppercase", letterSpacing: "0.02em", lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{last}</div>
+          <div style={{ fontSize: isMobile ? 13 : 15, fontWeight: 900, color: gone && !portal ? "#6b7685" : INK, textTransform: "uppercase", letterSpacing: "0.02em", lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {/* A real link for Google; a tap still opens his card (the chip's own click). */}
+            {pageOf({ Slug: r.slug }) ? <a href={pageOf({ Slug: r.slug })} aria-label={r.n} tabIndex={-1} onClick={(ev) => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey) ev.stopPropagation(); else ev.preventDefault(); }} style={{ color: "inherit", textDecoration: "none" }}>{last}</a> : last}
+          </div>
           <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3, minWidth: 0 }}>
             {tags.map((x, i) => (
               <span key={x} style={{ flexShrink: 0, fontSize: 9, fontWeight: 900, letterSpacing: "0.05em", borderRadius: 4, padding: "1px 5px", whiteSpace: "nowrap", ...(i === 0 ? { color: "#fff", background: gone && !portal ? "#aab3bf" : tc1 } : { color: "#5b6b84", background: "#eef1f5" }) }}>{x}</span>
@@ -1483,19 +1555,38 @@ export default function TransferPortal({ view = "board", embedded = false }) {
       </div>
     );
   });
+  const rosterSummary = (() => {
+    if (!team || !teamPage) return "";
+    const n = (k) => departing.filter((r) => r.f === k).length;
+    const plural = (c, one, many = `${one}s`) => `${c} ${c === 1 ? one : many}`;
+    const returning = staying.length - added;
+    // (Players whose first season isn't on file are left out: their count is a guess.)
+    const lastYear = staying.filter((r) => classOf(r) === 1).length;
+    const parts = [
+      `${T}'s projected ${SEASON} roster has ${plural(staying.length + signees.length, "player")}: ${returning} returning, ${plural(added, "transfer portal addition")} and ${plural(signees.length, "signee")} in the ${SEASON} class.`,
+      departing.length ? `${plural(departing.length, "player is", "players are")} leaving: ${[
+        n("n") && `${n("n")} to the NFL Draft`, (n("p") + n("t")) && `${n("p") + n("t")} to the transfer portal`, n("x") && `${n("x")} out of eligibility`,
+      ].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1")}.` : `No departures so far.`,
+      lastYear ? `${plural(lastYear, "player is", "players are")} in ${lastYear === 1 ? "his" : "their"} final season of eligibility.` : "",
+    ];
+    return parts.filter(Boolean).join(" ");
+  })();
   const RosterView = team && (teamPage === undefined ? <LoadingSpinner label="Loading roster" size={32} minHeight="240px" /> : !teamPage ? notBuilt : (
     <>
-      {teamCard(`${T} Projected ${SEASON} Roster`, `${staying.length + signees.length} players`, (
+      {teamCard(`${T} Football Roster & Depth Chart ${SEASON}`, `${staying.length + signees.length} players`, (
         <div style={{ padding: isMobile ? "10px 12px" : "12px 18px", display: "flex", flexWrap: "wrap", gap: isMobile ? "6px 14px" : "8px 22px", fontSize: isMobile ? "12px" : "13px", fontWeight: 800, color: "#5b6b84" }}>
           <span><b style={{ color: INK }}>{staying.length - added}</b> returning</span>
           <span><b style={{ color: "#2e7d32" }}>{added}</b> portal additions</span>
           <span><b style={{ color: tc1 }}>{signees.length}</b> {SEASON} signees</span>
           <span><b style={{ color: "#c0392b" }}>{departing.length}</b> departures</span>
+          {/* The depth chart in a sentence or two — numbers only, no names
+              (user, 2026-12-21): crawlable, quotable, unique to each school. */}
+          <p style={{ flexBasis: "100%", margin: "4px 0 0", fontSize: isMobile ? "13px" : "14px", fontWeight: 600, lineHeight: 1.55, color: "#3d4b63", fontFamily: "Arial, sans-serif" }}>{rosterSummary}</p>
           <span style={{ flexBasis: "100%", fontSize: "11px", fontWeight: 700, color: "#8a97ab" }}>
             Ordered by our transfer grades; stars show for players who came through the portal. Eligibility counts the {SEASON} season. Tap a player for his career path.
           </span>
         </div>
-      ))}
+      ), { tag: "h1" })}
       {PosTabs}
       {rosterPos ? (() => {
         // A position (user, 2026-11-17): returning players and transfers by
@@ -1508,27 +1599,29 @@ export default function TransferPortal({ view = "board", embedded = false }) {
         // 1 Super Senior, 2 Senior, 3 Junior, 4 Sophomore; the incoming
         // class is the Freshman section below.
         const CLASS = { 1: "Super Senior", 2: "Senior", 3: "Junior", 4: "Sophomore" };
-        const classLabel = (y) => (y === 99 ? "Eligibility Unknown" : `${CLASS[y] || "Freshman"} (${y} ${y === 1 ? "Year" : "Years"} Remaining)`);
-        const years = [...new Set(g.players.map((r) => r.e ?? 99))].sort((a, b) => a - b);
+        const classLabel = (y) => (y === 99 ? "Class Not on File" : `${CLASS[y] || "Freshman"} (${y} ${y === 1 ? "Year" : "Years"} Remaining)`);
+        // Every class has its heading, empty or not (user, 2026-12-27). A
+        // player whose first season isn't on file goes in none of them.
+        const yearOf = (r) => classOf(r) ?? 99;
+        const years = [...new Set([...(rosterPos === "ATH" ? [] : [1, 2, 3, 4]), ...g.players.map(yearOf)])].sort((a, b) => a - b);
         const none = (text) => <div style={{ padding: "10px 14px", borderRadius: 12, background: "#fff", boxShadow: "0 0 0 1px #e6ebf2", fontSize: "13px", fontWeight: 800, color: "#8a97ab" }}>{text}</div>;
         // ATH is a recruiting label (user, 2026-11-18): just the commits —
         // no "No returning players.", and departures only if there are any.
         const ath = rosterPos === "ATH";
         return (
           <>
-            {g.players.length === 0 && !ath && <>{groupTitle(POSITION_PLURAL[rosterPos] || rosterPos, 0)}{none("No returning players.")}</>}
             {years.map((y) => {
-              const list = g.players.filter((r) => (r.e ?? 99) === y).sort(byDepth);
+              const list = g.players.filter((r) => yearOf(r) === y).sort(byDepth);
               return (
                 <div key={y}>
                   {groupTitle(classLabel(y), list.length)}
-                  {chipGrid(list.map((r) => rosterChip(r, undefined, { noYears: true })))}
+                  {list.length ? chipGrid(list.map((r) => rosterChip(r, undefined, { noYears: true }))) : <div aria-hidden="true" style={{ height: isMobile ? 30 : 38 }} />}
                 </div>
               );
             })}
             <div style={{ marginTop: ath && !g.players.length ? 0 : "22px" }}>
               {groupTitle(ath ? `${SEASON} Commits` : `Freshman (${SEASON} Commits)`, g.hs.length)}
-              {g.hs.length ? chipGrid(g.hs.map((r) => rosterChip(r, "hs", { noYears: true }))) : none(`No ${SEASON} commits at ${rosterPos}.`)}
+              {g.hs.length ? chipGrid(g.hs.map((r) => rosterChip(r, "hs", { noYears: true }))) : <div aria-hidden="true" style={{ height: isMobile ? 30 : 38 }} />}
             </div>
             {!(ath && !shownDeparting.length) && <div id="departures" style={{ marginTop: "28px" }}>
               {teamCard(`${rosterPos} Departures`, `${shownDeparting.length} player${shownDeparting.length === 1 ? "" : "s"}`, null, { head: "#5b6b84" })}
@@ -1558,7 +1651,8 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   // over the build's runs): Needs Upgrade (red), Needs Talent (orange),
   // Needs Depth (yellow), Set (green).
   const needLevel = (v) => (v >= 2.5 ? ["Needs Upgrade", "#c0392b"] : v >= 1.5 ? ["Needs Talent", "#e67e22"] : v >= 0.5 ? ["Needs Depth", "#d4a017"] : ["Set", "#2e7d32"]);
-  const needs = Object.entries(teamPage?.needs || {}).sort((a, b) => b[1] - a[1]);
+  // (No kickers or punters: user, 2026-12-27.)
+  const needs = Object.entries(teamPage?.needs || {}).filter(([pos]) => pos !== "K" && pos !== "P").sort((a, b) => b[1] - a[1]);
   const wantsAt = (pos) => (teamPage?.wants || []).filter((w) => w.pos === pos);
   const NeedsCard = teamCard(`${T} Team Needs`, "Portal Sim projection", (
     <div style={{ padding: isMobile ? "8px 12px 12px" : "10px 18px 14px" }}>
@@ -1651,37 +1745,92 @@ export default function TransferPortal({ view = "board", embedded = false }) {
           ? teamEmpty(isAdmin ? "No recommendations yet. Add them in Admin → Players → Transfer Portal → Targets; the sim's picks join as they enter the portal." : `No recommended targets for ${T} yet.`)
           : <div>{recList.map((t, i) => <TargetRow key={t.id} t={t} rank={i + 1} chips={recChips(t)} />)}</div>
       ))}
+      <div id="needs" style={{ scrollMarginTop: 90 }}>{NeedsCard}</div>
     </>
   ));
 
-  const NeedsView = team && (teamPage === undefined ? <LoadingSpinner label="Loading" size={32} minHeight="240px" /> : !teamPage ? notBuilt : NeedsCard);
+  // ── Transfers: the page itself (user, 2026-12-27) ──
+  // (The needs are as of the last rebuild: a position someone has since
+  // committed at isn't called one until the next.)
+  const filled = new Set((incomingRows || []).map((r) => r.Position));
+  const topNeeds = needs.filter(([pos, v]) => v >= 1.5 && !filled.has(pos)).slice(0, 3).map(([pos]) => POSITION_PLURAL[pos]?.toLowerCase() || pos);
+  const teamNote = commits?.teams?.[teamSlug]?.note || "";
+  const teamUpdated = Math.max(0, ...teamMoves.map((m) => m.ms), toMs(commits?.teams?.[teamSlug]?.at), ...(incomingRows || []).map((r) => toMs(commitNoteAt(commits, { wd: r.wd || r.id, pid: r.poolId }))));
+  const summary = team && incomingRows ? teamPortalSummary({ school: T, season: SEASON, incoming: incomingRows, leaving: leavingRows, needs: topNeeds }) : "";
+  const videoRow = teamVideo && incomingRows?.find((r) => (r.wd || r.id) === teamVideo.pid);
+  const teamInk = inkOn(tc1);
+  const VideoInline = !rail && !teamTab && teamVideo ? (
+    <PortalVideo found={teamVideo} isMobile={isMobile} color={tc1} gold={tc2} ink={teamInk}
+      player={videoRow && { name: fullName(videoRow), slug: pageOf(videoRow) ? videoRow.Slug : "", line: `${videoRow.Position}, ${videoRow.from} to ${T}` }} />
+  ) : null;
+  // Where the newcomers fit: each one's position, top of the depth chart
+  // down; nobody yet — the spots with the biggest needs.
+  const newAt = groups.filter((g) => g.players.some((r) => r.f === "a")).map((g) => g.pos);
+  const previewPos = (newAt.length ? newAt : needs.slice(0, 3).map(([pos]) => pos)).slice(0, 5);
+  const DepthPreview = team && teamPage && previewPos.length > 0 && (
+    <section style={{ marginBottom: 14 }}>
+      {teamCard(newAt.length ? "Where the New Players Fit" : "Depth Chart: The Biggest Needs", null, null)}
+      {previewPos.map((pos) => {
+        const g = groups.find((x) => x.pos === pos);
+        if (!g) return null;
+        const top = g.players.filter((r, i) => i < 4 || r.f === "a").slice(0, 8);
+        return <div key={pos}>{groupTitle(g.label, g.players.length + g.hs.length)}{chipGrid(top.map((r) => rosterChip(r)))}</div>;
+      })}
+      <div style={{ textAlign: "center", padding: "14px 0 4px" }}>
+        <Link to={`/portal/${teamSlug}/roster`} style={{ color: tc1, fontWeight: 900, fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.05em", textDecoration: "none" }}>Full {T} depth chart →</Link>
+      </div>
+    </section>
+  );
+  const TransfersView = team && (
+    <>
+      <section style={{ background: "#fff", borderRadius: 14, borderLeft: `6px solid ${tc1}`, boxShadow: "0 1px 3px rgba(0,0,0,0.07), 0 0 0 1px #e6ebf2", padding: isMobile ? "14px 14px" : "18px 22px", marginBottom: 14, fontFamily: "Arial, sans-serif" }}>
+        {teamUpdated > 0 && <time dateTime={new Date(teamUpdated).toISOString()} style={{ display: "block", fontSize: 11, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", color: "#7a8597", marginBottom: 6 }}>Updated {new Date(teamUpdated).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" })}</time>}
+        {teamNote.split(/\n{2,}/).filter((x) => x.trim()).map((x, i) => <p key={i} style={{ margin: "0 0 10px", fontSize: isMobile ? 16 : 17, lineHeight: 1.6, fontWeight: 600, color: INK }}>{x}</p>)}
+        <p style={{ margin: 0, fontSize: isMobile ? 14 : 15, lineHeight: 1.6, fontWeight: 600, color: "#3a4352", minHeight: "1.6em" }}>{summary}</p>
+      </section>
+      {VideoInline && !incomingRows?.length ? null : !isMobile && VideoInline}
+      {incomingRows === undefined || (incomingRows.length > 0 && incoming === undefined) ? <LoadingSpinner label="Loading" size={32} minHeight="240px" /> : incoming?.length > 0 ? (
+        <section id="incoming" style={{ marginBottom: isMobile ? 18 : 22 }}>
+          <h2 style={{ margin: isMobile ? "4px 4px 12px" : "4px 0 12px", fontSize: isMobile ? 20 : 28, fontWeight: 900, color: INK, textTransform: "uppercase", letterSpacing: "-0.01em", lineHeight: 1 }}>
+            Incoming Transfers <span style={{ color: tc1 }}>({incoming.length})</span>
+          </h2>
+          <TeamIncoming list={incoming} schools={schools} isMobile={isMobile} afterFirst={isMobile ? VideoInline : null} />
+        </section>
+      ) : null}
+      {DepthPreview}
+      {!incoming?.length && SimPromo}
+      <div id="leaving">{renderFeed(outMoves, { title: `Leaving ${T}`, emptyText: `No ${T} players in the ${SEASON} portal yet.` })}</div>
+    </>
+  );
 
   const TeamBody = team && (
     teamTab === "roster" ? RosterView
-      : teamTab === "needs" ? NeedsView
       : teamTab === "targets" ? TargetsView
-        : <>{DirBar}{renderFeed(dirMoves, { title: `${T} Portal Movement`, emptyText: !dir && Date.now() < PORTAL_OPENS ? PreOpen : dir === "in" ? `No commitments to ${T} yet.` : dir === "out" ? `No ${T} players in the ${SEASON} portal yet.` : `No ${T} portal moves yet.` })}</>
+        : TransfersView
   );
-  // Right rail on a team page: its conference, each school's net.
+  // The bottom of a team page: its conference, each school's net (it was the
+  // right rail until 2026-12-27 — that side is Mediavine's now).
   const confRows = team ? teamRows(Object.entries(teams || {}).filter(([, t]) => t.Conference === team.Conference)) : [];
   const ConfCard = team && (
-    <div className="wdb-side" style={{ borderRadius: "14px", overflow: "hidden", background: "#fff" }}>
+    <div className="wdb-side" style={{ borderRadius: "14px", overflow: "hidden", background: "#fff", marginTop: 18 }}>
       <div className="wdb-sidehead" style={{ background: BLUE, padding: "12px 16px" }}>
-        <div style={{ color: "#fff", fontWeight: 900, fontSize: "13px", letterSpacing: "0.14em", textTransform: "uppercase" }}>{team.Conference} Portal</div>
+        <h2 style={{ margin: 0, color: "#fff", fontWeight: 900, fontSize: "13px", letterSpacing: "0.14em", textTransform: "uppercase" }}>{team.Conference} Transfer Portal</h2>
       </div>
       <TeamTable rows={confRows} here={teamSlug} tint={tc1} />
     </div>
   );
 
   const Main = isTeam ? (
-    // wd-content: Mediavine's in-content ads on the team roster (Ben, 2026-12-21: "portal team rosters").
-    <div className={teamTab === "roster" ? "wd-content" : undefined} style={{ fontFamily: "'Arial Black', Arial, sans-serif" }}>
+    // (PortalShell, around this, is wd-content on every tab: Mediavine's in-content ads.)
+    <div style={{ fontFamily: "'Arial Black', Arial, sans-serif" }}>
       {!team ? <LoadingSpinner label="Loading" size={40} minHeight="300px" /> : (
         <>
           {TeamHero}
           <PortalWindowBar isMobile={isMobile} />
           {TeamTabs}
           {TeamBody}
+          {!loading && ConfCard}
+          <PortalDirectory teams={teams} current={teamSlug} mine={team.Conference} tab={teamTab} color={tc1} isMobile={isMobile} />
         </>
       )}
     </div>
@@ -1850,20 +1999,23 @@ export default function TransferPortal({ view = "board", embedded = false }) {
       const name = T || teamSlug.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
       const url = `${base}/${teamSlug}${teamTab ? `/${teamTab}` : ""}`;
       if (teamTab === "targets") return {
-        url, title: `${name} Transfer Portal Targets and Projections | We-Draft.com`,
-        description: `${name} transfer portal targets and projections for ${SEASON}: recommended targets and the players most likely to fit, with transfer star ratings.`,
-      };
-      if (teamTab === "needs") return {
-        url, title: `${name} ${SEASON} Team Needs: Transfer Portal Projections | We-Draft.com`,
-        description: `${name}'s ${SEASON} team needs by position from the We-Draft.com Portal Sim: starting spots to fill, starters to upgrade and depth to add after the NFL Draft and the transfer portal.`,
+        url, title: `${name} Transfer Portal Targets ${SEASON} and Team Needs | We-Draft.com`,
+        description: `${name} transfer portal targets for ${SEASON}: ${recList.length ? `${joinNames([...recList.slice(0, 3).map((t) => t.n), ...(recList.length > 3 ? ["more"] : [])])}, with` : "recommended targets with"} transfer star ratings, plus the team needs they would fill, position by position.`,
       };
       if (teamTab === "roster") return {
-        url, title: `${name} ${SEASON} Projected Roster: Transfers, Signees and Departures | We-Draft.com`,
-        description: `${name}'s projected ${SEASON} football roster, position by position: returning players, transfer portal additions and the ${SEASON} signing class, plus every departure to the portal, the NFL Draft and graduation.`,
+        // "{team} football roster" leads, "depth chart" second (user,
+        // 2026-12-21; Ahrefs: roster out-searches depth chart for every team,
+        // both easy — and school sites don't post the new roster until spring
+        // or add transfers until they're official). Year-free phrases are what
+        // people search; "football" keeps Utah/Jazz-style names apart.
+        url, title: `${name} Football Roster & Depth Chart ${SEASON}: Projected Transfers & Signees | We-Draft.com`,
+        description: `${name}'s projected ${SEASON} football roster and depth chart, position by position: returning players, transfer portal additions and the ${SEASON} signing class, plus every departure to the portal, the NFL Draft and graduation.`,
       };
       return {
-        url, title: `${name} Transfer Portal Tracker: ${SEASON} Commits, Entries and Departures | We-Draft.com`,
-        description: `Every ${name} transfer portal move for ${SEASON}: players coming in, players entering the portal and where they commit, with transfer star ratings and seasons of eligibility left.`,
+        url, title: `${name} Transfer Portal ${SEASON}: Commits, Departures & Depth Chart | We-Draft.com`,
+        description: incomingRows?.length
+          ? `${name} has ${incomingRows.length} transfer portal commitment${incomingRows.length === 1 ? "" : "s"} for ${SEASON}: ${joinNames([...[...incomingRows].sort((a, b) => (b.stars || 0) - (a.stars || 0)).slice(0, 3).map(fullName), ...(incomingRows.length > 3 ? ["more"] : [])])}. Star ratings, write-ups, who's leaving and the updated depth chart.`
+          : `${name}'s ${SEASON} transfer portal tracker: every commitment as it happens with transfer star ratings, who's leaving and the updated depth chart.`,
       };
     }
     if (isUpdates) return {
@@ -1876,6 +2028,26 @@ export default function TransferPortal({ view = "board", embedded = false }) {
       title: `${SEASON} College Football ${what}Transfer Portal Tracker${statusLabel && status ? ` · ${statusLabel}` : ""} | We-Draft.com`,
       description: `Every ${what ? what.toLowerCase() : "college football player "}in the ${SEASON} transfer portal: transfer star ratings, seasons of eligibility left, previous school, commitments and home state.`,
     };
+  })();
+
+  // A team page's structured data: the page and when it last changed, its
+  // class (or its targets, on that tab) as a list, and where it sits.
+  const teamImage = isTeam && !teamTab ? leadGraphic(incoming) : null;
+  const teamLd = !isTeam || !team ? null : (() => {
+    const site = "https://we-draft.com";
+    const list = teamTab === "targets" ? recList.slice(0, 20).map((t) => ({ name: t.n, slug: t.slug, description: `${t.sub || t.pos}, from ${t.from}` }))
+      : teamTab ? [] : (incoming || []).map((x) => ({ name: fullName(x), slug: x.entry.slug, description: `${x.Position}, ${x.from} to ${T}` }));
+    return { "@context": "https://schema.org", "@graph": [
+      { "@type": "CollectionPage", "@id": `${seo.url}#webpage`, url: seo.url, name: seo.title.replace(/ \| We-Draft\.com$/, ""), description: seo.description, inLanguage: "en-US",
+        isPartOf: { "@type": "WebSite", "@id": `${site}/#website`, url: `${site}/`, name: "We-Draft.com" }, breadcrumb: { "@id": `${seo.url}#breadcrumb` },
+        about: { "@type": "SportsTeam", name: `${T} ${team.Mascot || ""}`.trim(), sport: "American Football" },
+        ...(teamUpdated ? { dateModified: new Date(teamUpdated).toISOString() } : {}), ...(list.length ? { mainEntity: { "@id": `${seo.url}#list` } } : {}),
+        ...(teamImage ? { primaryImageOfPage: { "@type": "ImageObject", url: teamImage.url, width: 1080, height: 1350 } } : {}) },
+      ...(list.length ? [{ "@type": "ItemList", "@id": `${seo.url}#list`, name: teamTab ? `${T} transfer portal targets` : `${T} incoming transfers`, numberOfItems: list.length,
+        itemListElement: list.map((x, i) => ({ "@type": "ListItem", position: i + 1, name: x.name, description: x.description, ...(pageOf({ Slug: x.slug }) ? { url: `${site}/player/${x.slug}` } : {}) })) }] : []),
+      { "@type": "BreadcrumbList", "@id": `${seo.url}#breadcrumb`, itemListElement: [["Home", "/"], ["Transfer Portal", "/portal"], [T, `/portal/${teamSlug}`], ...(teamTab ? [[teamTab === "targets" ? "Targets" : "Depth Chart", `/portal/${teamSlug}/${teamTab}`]] : [])]
+        .map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: `${site}${path}` })) },
+    ] };
   })();
 
   if (embedded && isUpdates) {
@@ -1898,7 +2070,14 @@ export default function TransferPortal({ view = "board", embedded = false }) {
         <meta property="og:description" content={seo.description} />
         <meta property="og:url" content={seo.url} />
         <meta property="og:site_name" content="We-Draft.com" />
-        <meta name="twitter:card" content="summary" />
+        {teamImage && <meta property="og:image" content={teamImage.url} />}
+        {teamImage && <meta property="og:image:width" content="1080" />}
+        {teamImage && <meta property="og:image:height" content="1350" />}
+        {teamImage && <meta property="og:image:alt" content={teamImage.alt} />}
+        {teamImage && <meta name="twitter:image" content={teamImage.url} />}
+        {teamImage && <meta name="robots" content="max-image-preview:large" />}
+        <meta name="twitter:card" content={teamImage ? "summary_large_image" : "summary"} />
+        {teamLd && <script type="application/ld+json">{JSON.stringify(teamLd)}</script>}
         <meta name="twitter:title" content={seo.title} />
         <meta name="twitter:description" content={seo.description} />
       </Helmet>
@@ -1915,17 +2094,21 @@ export default function TransferPortal({ view = "board", embedded = false }) {
           pills scroll inside their own strips instead. */}
       {isMobile && <style>{"html, body { overflow-x: clip; }"}</style>}
       {isMobile && <style>{".wd-mobile-filter-grid button { width: 100%; box-sizing: border-box; text-align: center; } .wd-mobile-filter-grid > *:last-child:nth-child(odd) { grid-column: 1 / -1; }"}</style>}
-      {isMobile ? (
+      {isTeam ? (
+        <PortalShell rail={rail} isMobile={isMobile} video={rail && teamVideo ? <PortalVideo rail found={teamVideo} color={tc1} gold={tc2} ink={teamInk} /> : null}>
+          <div className="wdb">{Main}</div>
+        </PortalShell>
+      ) : isMobile ? (
         <div className="wdb" style={{ padding: "4px 10px 60px", display: "flex", flexDirection: "column", gap: "20px" }}>
           {Main}
-          {isTeam ? ConfCard : Sidebars && <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>{Sidebars}</div>}
+          {Sidebars && <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>{Sidebars}</div>}
         </div>
       ) : (
         <div className="wdb" style={{ maxWidth: homageRetired() ? "1648px" : "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? "minmax(0, 1300px) 280px" : "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
           {/* The left ad column goes once a network runs (Mediavine dual edge rails, user 2026-12-21: "we can go rail") — the open space either side is theirs. */}
           {!homageRetired() && <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>}
           {Main}
-          <div className="wd-sticky-fit" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>{isTeam ? ConfCard : Sidebars}</div>
+          <div className="wd-sticky-fit" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>{Sidebars}</div>
         </div>
       )}
     </>

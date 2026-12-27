@@ -27,6 +27,7 @@ export function expandPool(teamsDoc, chunks) {
       // No idea how many seasons he has left (no recruit year, recruiting
       // class, class year or draft class): never sent into the portal.
       eligUnknown: String(flags || "").includes("u"),
+      eligFound: String(flags || "").includes("c"), // class worked out (utils/firstSeason.js)
       likely: likely ?? null,
       // Info / Stats views: height (in), weight, recruiting stars, home state, last season.
       ht: ht || null, wt: wt || null, rStars: rStars || null, state: state || "", stats: unpackStats(stats),

@@ -88,7 +88,7 @@ function dedupeRoster(list, weight) {
   return { list: out, merged };
 }
 
-async function buildPortalSimPool(db, { dry = false } = {}) {
+async function buildPortalSimPool(db, { dry = false, firstSeasons = null } = {}) {
   const { solidStats, eligLeft, decodeGrade } = await import("../../src/utils/portalStars.mjs");
   const { packStats } = await import("../../src/utils/portalSim/stats.mjs");
   const [teamsSnap, schoolsSnap, rosterSnap, starsSnap, pffSnap, linkSnap, wdSnap, gradesSnap, posSnap] = await Promise.all([
@@ -102,6 +102,9 @@ async function buildPortalSimPool(db, { dry = false } = {}) {
     db.collection("config").doc("portalGrades").get(),
     db.collection("config").doc("portalPositions").get(),
   ]);
+  // First seasons worked out for players CFBD has no class for
+  // (scripts/buildFirstSeasons.js → offseason/firstSeasons), the sure ones.
+  const found = firstSeasons || (await db.collection("offseason").doc("firstSeasons").get()).data()?.rows || {};
   // The admin's position fixes by CFBD id ({ rows: { id: "EDGE" } }) — CFBD
   // lumps ends and tackles into DL, and PFF doesn't cover everyone.
   const posFix = posSnap.data()?.rows || {};
@@ -192,13 +195,16 @@ async function buildPortalSimPool(db, { dry = false } = {}) {
       // (depth), flagged "u" — the sim never puts him in the portal (user,
       // 2026-11-25: only players with at least one more season go in), unless
       // he's really in it.
+      // A worked-out first season gives him his real seasons left (flag "c"),
+      // but he keeps "u": the sim still never puts him in the portal.
       const known = eligOf(p, t.season);
-      const elig = known ?? 1;
+      const first = known == null ? Number(found[id]) || 0 : 0;
+      const elig = known ?? (first ? eligLeft({ rc: first }, t.season) : 1);
       const st = String(p.home || "").split(",").pop().trim().toUpperCase();
       const home = Array.isArray(p.hl) ? p.hl : STATE_CENTER[st] || [null, null];
       const wdId = wdOf.get(id) || "";
       const w = wdId ? wd.get(wdId) : null;
-      const flags = `${w?.Declared ? "d" : ""}${w?.InPortal ? "l" : ""}${known == null ? "u" : ""}`;
+      const flags = `${w?.Declared ? "d" : ""}${w?.InPortal ? "l" : ""}${known == null ? "u" : ""}${first ? "c" : ""}`;
       const lock = decodeGrade(locks[id] || (wdId && locks[`wd:${wdId}`]));
       // Stars: the AUTO grade — the admin's locks are applied when a sim
       // loads (utils/portalSim/data.js attachLocks), so a lock or unlock

@@ -7,12 +7,13 @@
 //   GET ?player={slug}
 //   &w=600     a smaller copy (the page's srcset)
 //   &fmt=webp  WebP instead of PNG (the page's images; PNG for social previews)
-//   &v=…       the board's last save (ms) — the page always sends it, and a
-//              versioned image is cached for good (a new save is a new v)
+//   &v=…       his graphic's stamp (src/utils/portalCommits.js graphicStamp) —
+//              the page always sends it, and a versioned image is cached for
+//              good (a new team, photo or design is a new v)
 // The page asks for it by a descriptive filename (api/portal-news/[file].js:
 // /api/portal-news/colin-simmons-2027-edge-transfer-portal.webp), which lands here.
 //
-// Not on the board, or no placed action shot: a 404 marked noindex, so an
+// Not in the portal, or no placed action shot: a 404 marked noindex, so an
 // old graphic can't linger in search.
 
 function notFound(res, cache) {

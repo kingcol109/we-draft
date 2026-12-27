@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import WdLogo from "../assets/Logo2.png";
 import { statsTitleOf, isProjected, PORTAL_NEWS_PATH, portalImageUrl } from "../utils/portalNews";
+import { graphicStamp } from "../utils/portalCommits";
 
 export const LOCAL = typeof window !== "undefined" && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
 
@@ -42,8 +43,10 @@ export async function drawPortalCover({ entry, player, from, to, shot }) {
 // preview, it's drawn here the way the server draws it.
 // photos: his playerPhotos doc (undefined while loading); player: his
 // players doc; from / to: the schools docs (undefined while loading);
-// version: the board's last save (ms) — the image URL changes only then.
-export function usePortalCover({ entry, photos, player, from, to, served = false, version = "" }) {
+// The image URL carries his graphic's own stamp (utils/portalCommits.js
+// graphicStamp): it changes only when his picture would — a commitment is a
+// new image at once, on Portal News and his new team's page alike.
+export function usePortalCover({ entry, photos, player, from, to, served = false }) {
   const remote = served && !LOCAL;
   const shot = newsShot(entry, placedShots(photos));
   const [src, setSrc] = useState("");
@@ -64,7 +67,8 @@ export function usePortalCover({ entry, photos, player, from, to, served = false
     return () => { live = false; if (made) URL.revokeObjectURL(made); };
   }, [key, remote]); // eslint-disable-line react-hooks/exhaustive-deps
   if (remote) {
-    const has = photos !== undefined && !!shot && !failed;
+    const has = photos !== undefined && !!shot && !failed && !!entry.slug;
+    const version = has ? graphicStamp(entry, shot) : "";
     const u = (small, fmt) => portalImageUrl(entry.slug, small, version, fmt);
     return {
       src: has ? u(false, "png") : "",
