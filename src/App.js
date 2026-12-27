@@ -201,6 +201,7 @@ const PressIndex = lazy(() => import("./pages/PressKit").then((m) => ({ default:
 const PressKit = lazy(() => import("./pages/PressKit").then((m) => ({ default: m.PressKit })));
 const PressPlayer = lazy(() => import("./pages/PressKit").then((m) => ({ default: m.PressPlayer })));
 const PressTrends = lazy(() => import("./pages/PressTrends"));
+const Market = lazy(() => import("./pages/Market"));
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
 const CommunityGuidelines = lazy(() => import("./pages/CommunityGuidelines"));
 const CookiePolicy = lazy(() => import("./pages/CookiePolicy"));
@@ -301,6 +302,7 @@ function MainLayout() {
             {/* Voice: ask by voice or typing — General / Admin (data entry); admin-only for now. */}
             <Route path="/voice" element={<AdminRoute><VoicePage /></AdminRoute>} />
             <Route path="/voice/admin" element={<AdminRoute><VoicePage /></AdminRoute>} />
+            <Route path="/market" element={<AdminRoute><Market /></AdminRoute>} />
             <Route path="/map" element={<AdminRoute><MapPage /></AdminRoute>} />
             <Route path="/map/:team" element={<AdminRoute><MapPage /></AdminRoute>} />
             <Route path="/calendar" element={<Navigate to="/events" replace />} />

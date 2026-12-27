@@ -1,7 +1,7 @@
 // src/components/AdminX.jsx
 //
 // Admin → Content → X Posts: write a post for X, attach images, save it and
-// put it on the Content Calendar. Modeled on Admin → Content → Instagram (the
+// put it on the Calendar. Modeled on Admin → Content → Instagram (the
 // saved posts along the top, a post type, the maker on the left, the preview
 // on the right), sharing its drawing tools (SocialMakerKit.jsx). Post types
 // (POST_TYPES; a saved post's type opens it in its own maker):
@@ -152,7 +152,7 @@ export default function AdminX({ open = null }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
       <div style={{ border: "1px solid #f3d9a4", background: "#fff8ea", borderRadius: "8px", padding: "8px 12px", fontSize: "12px", fontWeight: 800, color: "#8a5a00" }}>
-        X isn&apos;t connected yet: nothing posts from here on its own. Scheduling puts a post on the Content Calendar; when its time comes, copy it to X and mark it posted.
+        X isn&apos;t connected yet: nothing posts from here on its own. Scheduling puts a post on the Calendar; when its time comes, copy it to X and mark it posted.
       </div>
       <SavedXPosts version={version} onOpen={start} setMsg={setMsg} />
       <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>

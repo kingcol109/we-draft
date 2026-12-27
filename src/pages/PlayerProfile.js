@@ -71,6 +71,7 @@ import { isPlus } from "../utils/plus";
 import { buildPlayerMetaDescription } from "../utils/playerMetaDescription";
 import PlayerQuickFacts, { exactAge } from "../components/player/PlayerQuickFacts";
 import PlayerVideoPlayer from "../components/player/PlayerVideoPlayer";
+import { useClassVideo } from "../utils/video/classVideosData";
 import { videoTestOn } from "../utils/mediavineVideo";
 import { classSnapshotRanks } from "../utils/classRanks";
 import { readableOn, textOn } from "../utils/teamColors";
@@ -2277,6 +2278,13 @@ export default function PlayerProfile() {
   // Whether playerVideos are his own (tagged to him) — not teammates' or
   // the site's newest — which decides where In The News sits beside them.
   const [ownVideos, setOwnVideos] = useState(false);
+  // The player whose videos have finished loading (the class video waits for it).
+  const [videosFor, setVideosFor] = useState("");
+  // A current-class player with no Mediavine video of his own plays a
+  // classmate's (utils/video/classVideos.js — user, 2026-12-27), so
+  // Mediavine doesn't fill the page with any class's clip. Waits for his own
+  // videos (a player never swaps one Mediavine target for another). Read once a session.
+  const classVideo = useClassVideo(player?.Eligible, { skip: player?.id || "", on: !!player && videosFor === player.id && !player.HolderVideo?.id && !(ownVideos && playerVideos.some((v) => v.mediavineId)) });
   // Videos sidebar shows one video until "Show More Videos" (then +3 a click).
   const [visibleVideoCount, setVisibleVideoCount] = useState(1);
   // ── Measurement pill percentiles — same hover treatment as the
@@ -2993,6 +3001,7 @@ export default function PlayerProfile() {
         setOwnVideos(false);
         setVisibleVideoCount(1);
       } catch(e) { setPlayerVideos([]); setOwnVideos(false); setWatchClips([]); }
+      finally { setVideosFor(player.id); }
     };
     fetch();
   }, [player?.id, player?.School]);
@@ -4286,9 +4295,9 @@ useEffect(() => {
   const ownFirst = ownVideos && playerVideos.length > 0 ? playerVideos[0] : null;
   const kcVideo = ownVideos ? playerVideos.find((v) => v.mediavineId) : null;
   const holderVideo = player?.HolderVideo?.id ? { mediavineId: player.HolderVideo.id, title: `${player.First || ""} ${player.Last || ""} scouting report`.trim(), video: "" } : null;
-  const fixedVideo = kcVideo || holderVideo || (videoTest ? ownFirst : null);
-  const videoPlayer = fixedVideo && <PlayerVideoPlayer video={fixedVideo} fallback={fixedVideo === holderVideo ? ownFirst : null} color={SITE_BLUE} gold={SITE_GOLD} isMobile={isMobile} />;
-  const showVideosSidebar = !fixedVideo;
+  const fixedVideo = kcVideo || holderVideo || (videoTest ? ownFirst : null) || classVideo || null;
+  const videoPlayer = fixedVideo && <PlayerVideoPlayer video={fixedVideo} fallback={fixedVideo === holderVideo ? ownFirst : null} color={SITE_BLUE} gold={SITE_GOLD} isMobile={isMobile} label={fixedVideo === classVideo ? `${player.Eligible} class film` : "Watch"} />;
+  const showVideosSidebar = !fixedVideo || fixedVideo === classVideo;
   const VideosSidebar = (
     <SidebarCard title="Videos" color1={SITE_BLUE} color2={SITE_GOLD} to="/tv">
       {playerVideos.slice(0, visibleVideoCount).map((v, i, arr) => (

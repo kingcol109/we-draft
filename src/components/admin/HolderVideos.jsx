@@ -17,6 +17,7 @@ import { collection, deleteField, doc, getDoc, getDocs, query, serverTimestamp, 
 import { db } from "../../firebase";
 import { CopyRow } from "./MediavinePrep";
 import { mediavineIdFrom } from "../../utils/mediavineVideo";
+import { rebuildClassVideos } from "../../utils/video/classVideosData";
 import { DEFAULT_POS, H, THUMB_AT, W, drawHolder, ensureHolderFonts, holderFields, holderImages, lengthOf, loadHolder, monthKey, monthLabel, scenesOf } from "../../utils/video/holderVideo";
 import { canvasToMp4, downloadBlob } from "../../utils/video/canvasMp4";
 
@@ -246,6 +247,7 @@ export function HolderEditor({ player, settings, onBack, onSettings, onHolder })
     try {
       const value = parsedId ? { id: parsedId, month: settings.month || monthKey(), at: serverTimestamp() } : deleteField();
       await updateDoc(doc(db, "players", player.id), { HolderVideo: value });
+      rebuildClassVideos().catch((e) => console.error("class videos rebuild:", e));
       await saveSettings({ mvId: parsedId || "" });
       onHolder(parsedId ? { id: parsedId, month: settings.month || monthKey() } : null);
       setMsg(parsedId ? `Saved — ${name}'s page now plays this Holder Video (until a KC Video with a Mediavine id replaces it).` : "Removed.");

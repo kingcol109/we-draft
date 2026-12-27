@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { db } from "../../firebase";
 import { HELPER, HELPER_START, helperStatus, ACTIVE, jobLine } from "../../utils/film/tvCopy";
+import { rebuildClassVideos } from "../../utils/video/classVideosData";
 import { mediavineIdFrom } from "../../utils/mediavineVideo";
 import { downloadBlob } from "../../utils/video/canvasMp4";
 
@@ -160,6 +161,7 @@ export default function MediavinePrep({ video, playersById, onSaved }) {
     setSaving(true); setSaveMsg("");
     try {
       await updateDoc(doc(db, "videos", video.id), { MediavineId: parsedId, updatedAt: serverTimestamp() });
+      rebuildClassVideos().catch((e) => console.error("class videos rebuild:", e));
       onSaved(parsedId);
       setSaveMsg(parsedId ? "Saved — this video now plays through Mediavine." : "Cleared.");
     } catch (e) {

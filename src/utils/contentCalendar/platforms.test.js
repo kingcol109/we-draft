@@ -1,4 +1,4 @@
-import { dateKeyET, moveToDay, instagramEntry, xEntry, sortDay, linksOf, matchesFilter, platformOfType, msOf, timeET } from "./platforms";
+import { dateKeyET, moveToDay, instagramEntry, xEntry, sortDay, linksOf, matchesFilter, platformOfType, msOf, etAt, timeET } from "./platforms";
 
 const at = (iso) => new Date(iso).getTime();
 
@@ -77,4 +77,11 @@ test("msOf reads every stored shape", () => {
   expect(msOf("2026-11-03T21:32:00+0000")).toBe(at("2026-11-03T21:32:00Z"));
   expect(msOf(null)).toBeNull();
   expect(msOf("nope")).toBeNull();
+});
+
+test("a clock time on a day is Eastern, either side of a daylight-saving change", () => {
+  expect(etAt("2026-12-27", "09:30")).toBe(at("2026-12-27T14:30:00Z"));
+  expect(etAt("2026-07-04", "09:30")).toBe(at("2026-07-04T13:30:00Z"));
+  expect(etAt("2027-03-14", "20:00")).toBe(at("2027-03-15T00:00:00Z"));
+  expect(etAt("2026-12-27", "")).toBeNull();
 });

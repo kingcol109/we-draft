@@ -69,6 +69,13 @@ export function moveToDay(ms, dateKey) {
   return wall - etOffset(once);
 }
 
+// An Eastern clock time ("HH:MM") on a day ("YYYY-MM-DD") → its instant.
+export function etAt(dateKey, time) {
+  const wall = Date.parse(`${dateKey}T${time}:00Z`);
+  if (Number.isNaN(wall)) return null;
+  return wall - etOffset(wall - etOffset(wall));
+}
+
 const IG_TYPE_LABELS = { custom: "Post", mock: "Weekly Mock", spotlight: "Spotlight", player: "Player post", portal: "Portal: entered", transfer: "Portal: transferred", short: "Short" };
 const IG_STATUS = {
   scheduled: "Scheduled", publishing: "Publishing", published: "Published", posted: "Published (by hand)", failed: "Failed",

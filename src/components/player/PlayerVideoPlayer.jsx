@@ -66,7 +66,9 @@ const MV_CSS = `.wd-player-video .mv-ad-reporter-footer { background: transparen
 .wd-player-video .mv-video-container { margin: 0 !important; }
 .wd-player-video .mv-video-container, .wd-player-video .mv-video-container * { border-radius: 0 !important; }`;
 // ink: the header's text color (a light team color takes dark text).
-export default function PlayerVideoPlayer({ video: picked, fallback = null, color = "#0055a5", gold = "#f6a21d", ink = "#fff", isMobile = false }) {
+// label: the header (a class video on a page with none of its own reads
+// "2027 class film" — utils/video/classVideos.js).
+export default function PlayerVideoPlayer({ video: picked, fallback = null, color = "#0055a5", gold = "#f6a21d", ink = "#fff", isMobile = false, label = "Watch" }) {
   const video = picked?.video ? picked : { ...picked, video: fallback?.video || "", thumb: fallback?.thumb || "", title: fallback?.title || picked?.title || "" };
   const { mount, live } = useAdsState();
   const mvId = video?.mediavineId || "";
@@ -101,7 +103,7 @@ export default function PlayerVideoPlayer({ video: picked, fallback = null, colo
       <style>{MV_CSS}</style>
       <div style={{ background: color, color: ink, padding: "8px 12px", display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ width: 8, height: 8, borderRadius: "50%", background: gold, flex: "none" }} />
-        <span style={{ fontWeight: 900, fontSize: 13, letterSpacing: ".08em", textTransform: "uppercase" }}>Watch</span>
+        <span style={{ fontWeight: 900, fontSize: 13, letterSpacing: ".08em", textTransform: "uppercase" }}>{label}</span>
       </div>
       {useMv && (
         // Mediavine's own target — always here once mounted; hidden (not

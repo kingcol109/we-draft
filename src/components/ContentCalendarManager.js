@@ -1,49 +1,23 @@
 // src/components/ContentCalendarManager.js
 //
-// Admin Panel "Content Calendar" section — a month grid for planning
-// upcoming videos, articles, and posts. Each entry is scoped to a subject
-// (a player, recruit, or team) whose name is the entry's own display text
-// on the chip itself ("the subject will be the text" was the original
-// spec); the entry's content type (video/article/post) drives how it's
-// styled (color + icon). An optional free-text Note can be added on top of
-// that — an angle to take, who's involved, anything the subject name alone
-// doesn't capture — shown via the chip's own tooltip and a small 📝 marker,
-// never inline on the chip itself (there's no room, and the whole point of
-// the subject-as-title design is staying scannable at a glance).
+// Admin → Content → Calendar: the admin's own calendar for anything to do
+// with the site, plus what the site already has dated (user, 2026-12-27:
+// "a generic calendar for me", with a full-screen option). Three things on it:
+//   - Your items (`contentCalendar` docs, filled chips): a title, a type
+//     (to-do, event, deadline, video…), a date, and optionally a time (ET), a
+//     last day, notes, and a linked player/recruit/team. To-dos and deadlines
+//     check off. Click to edit, drag to another day.
+//   - Videos, articles and dated video concepts (white chips): read from
+//     their own collections on every load, edited in their own tabs. Concepts
+//     drag; the rest don't.
+//   - Instagram and X posts, at their own Eastern time (drafts have none, so
+//     they aren't on it). A chip opens CalendarPostPanel, which manages the
+//     post; one still waiting can be dragged.
 //
-// Two kinds of entries share this same grid, visually distinguished (solid
-// border vs. dashed + a small 🔗 marker — see the legend above the grid and
-// the chip styling in the render below):
-//   - Manual plans (this component's own `contentCalendar` docs, solid
-//     border) — an idea not created yet, just a subject/type/date/note.
-//     Draggable to a different day (see handleDropOnDate) — that's the
-//     whole point of planning here.
-//   - Pulled-in real content (dashed border) — every existing video
-//     (`videos`) and article (`articles`) doc, placed on its own Date/
-//     publishedAt, standing in for the player it's tagged to (or a generic
-//     name — see videoEntries/articleEntries below — when it's tagged to
-//     more than one). These aren't separately stored anywhere; they're derived every
-//     render from the videos/articles collections themselves, and are
-//     read-only/not draggable/no note here — moving when a video or
-//     article actually goes live (or annotating it) is the Videos/Articles
-//     tabs' own job, not this calendar's.
-//   - Video concepts (Videos → Video Creation → Concepts, VideoConcepts.js)
-//     with a date — dotted border + 💡. Draggable like manual plans (a drop
-//     rewrites that videoConcepts doc's own `date`); editing anything else
-//     about them is the Concepts tab's job.
-//
-// It's also the publishing schedule for all three platforms. Every entry has
-// a platform (utils/contentCalendar/platforms.js) — shown by the color at the
-// chip's edge, filtered by the bar above the grid:
-//   - YouTube: videos and video concepts (and plans typed Video or Short). A
-//     video with a PublishAt sits on that day, showing its time.
-//   - Instagram and X: read from instagramPosts and xPosts on load, not copied
-//     here — scheduled, published or posted, at their own time in Eastern
-//     (drafts have no time, so they aren't on it). A chip opens
-//     CalendarPostPanel, which shows the post and what it goes with, and
-//     manages it; a post still waiting can be dragged to another day.
-//   - Other: articles, and plans typed Post, which aren't tied to one of them.
-import { useEffect, useMemo, useRef, useState } from "react";
+// Month or week, in the page or full screen (Esc leaves). Adding and editing
+// is a popup, so the grid never gives up width to a side panel.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   collection,
   getDocs,
@@ -61,27 +35,36 @@ import CalendarPostPanel from "./CalendarPostPanel";
 import { igApi } from "../utils/instagram/api";
 import { scheduleXPost } from "../utils/x/store";
 import {
-  PLATFORMS, PLATFORM_FILTERS, platformOfType, matchesFilter, instagramEntry, xEntry, sortDay, linksOf, msOf, dateKeyET, timeET, moveToDay, fmtET,
+  PLATFORMS, platformOfType, matchesFilter, instagramEntry, xEntry, sortDay, linksOf, msOf, dateKeyET, timeET, moveToDay, fmtET, etAt,
 } from "../utils/contentCalendar/platforms";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
 
-// Content type -> display styling. Distinct from the site's own BLUE/GOLD
-// brand pair so a chip's color alone tells you what kind of content it is
-// at a glance, scanning the whole month.
+// What an item is → its label and color. The general ones first; video, short
+// and article are also what the site's own entries use.
 const CONTENT_TYPES = [
-  { key: "video", label: "Video", icon: "▶", color: "#b45309" },
-  // Pulled-in entries split video/short below by that video doc's own
-  // Short flag (AdminPanel.js VideosSection) rather than needing its own
-  // separate fetch — same data, just a different color so the two read
-  // apart at a glance scanning the month. Also pickable here manually, for
-  // planning a Short that doesn't exist yet.
-  { key: "short", label: "Short", icon: "🎬", color: "#ec4899" },
-  { key: "article", label: "Article", icon: "📰", color: "#0055a5" },
-  { key: "post", label: "Post", icon: "📣", color: "#7c3aed" },
+  { key: "todo", label: "To-do", color: "#0055a5" },
+  { key: "event", label: "Event", color: "#15803d" },
+  { key: "deadline", label: "Deadline", color: "#c0392b" },
+  { key: "video", label: "Video", color: "#b45309" },
+  { key: "short", label: "Short", color: "#be2f78" },
+  { key: "article", label: "Article", color: "#0e7490" },
+  { key: "post", label: "Post", color: "#7c3aed" },
+  { key: "other", label: "Other", color: "#566379" },
 ];
+const CHECKABLE = new Set(["todo", "deadline"]);
 const CONTENT_TYPE_BY_KEY = Object.fromEntries(CONTENT_TYPES.map((t) => [t.key, t]));
+
+const FILTERS = [
+  { key: "all", label: "Everything" },
+  { key: "mine", label: "My items" },
+  { key: "youtube", label: "YouTube" },
+  { key: "instagram", label: "Instagram" },
+  { key: "x", label: "X" },
+  { key: "article", label: "Articles" },
+];
+const inFilter = (e, f) => (f === "mine" ? e.source === "manual" : f === "article" ? e.type === "article" : matchesFilter(e, f));
 
 // Same three Flag values AdminPanel.js's Player Data section colors a
 // player with (see that file's own FLAG_COLORS) — the Player Bank below
@@ -102,11 +85,6 @@ const SUBJECT_TYPES = [
   { key: "player", label: "Player" },
   { key: "recruit", label: "Recruit" },
   { key: "team", label: "Team" },
-  // Not every planned entry has one clean player/recruit/team it's about —
-  // this skips SubjectCombobox for a plain text field instead, so
-  // subjectLabel (the chip's own display text) can just be typed directly.
-  // subjectId stays empty for these; nothing looks it up by id.
-  { key: "custom", label: "Custom" },
 ];
 
 const inputStyle = {
@@ -114,6 +92,8 @@ const inputStyle = {
   padding: "8px 10px", fontWeight: 700, fontSize: "13px",
   outline: "none", boxSizing: "border-box", fontFamily: "inherit",
 };
+
+const fieldLabel = { display: "block", fontSize: "12px", fontWeight: 800, color: "#5b6b84", marginBottom: "4px" };
 
 const pad2 = (n) => String(n).padStart(2, "0");
 // Plain "YYYY-MM-DD" formatter — this component's own contentCalendar.date
@@ -140,35 +120,21 @@ const dateKeyFromArticleTimestamp = (ts) => {
 };
 const MONTH_LABEL_FMT = { month: "long", year: "numeric", timeZone: "UTC" };
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-// Every day cell is exactly this tall, full stop — a fixed size instead of
-// min-height, so no cell (and no row, since CSS grid rows share the height
-// of their tallest member) is ever "warped" taller than the rest by a
-// Saturday with a dozen pulled-in videos/articles. Overflow past this
-// scrolls inside the cell instead (see the chip-list div in the grid render
-// below), rather than growing it — that only actually holds if the cell
-// itself also sets overflow:hidden (see its own style comment); height
-// alone doesn't stop a grid item's automatic minimum size from winning.
-const CELL_HEIGHT = "96px";
-// Calendar chips are narrow — a long subject name doesn't just get clipped
-// by CSS overflow, it's hard-cut to a fixed length so every chip reads as
-// roughly the same width regardless of font/browser rounding.
-const MAX_LABEL_CHARS = 16;
-const truncateLabel = (label) => {
-  if (!label) return "";
-  return label.length > MAX_LABEL_CHARS ? `${label.slice(0, MAX_LABEL_CHARS)}...` : label;
-};
+// A day's height in the page's month grid; a busy one scrolls inside.
+const CELL_HEIGHT = "124px";
+const DAY_MS = 86400000;
+const dayMs = (key) => Date.parse(`${key}T00:00:00Z`);
+const shiftDay = (key, n) => new Date(dayMs(key) + n * DAY_MS).toISOString().slice(0, 10);
 
 // A chip's time, in as little room as it'll take: "9:30p".
 const chipTime = (ms) => timeET(ms).replace(":00", "").replace(/\s?([AP])M$/, (_, x) => x.toLowerCase());
 
-// A manual plan's name: its subject or typed title, else the first line of
-// its note, else what kind of content it is.
-const planLabel = (e) => e.subjectLabel || (e.note || "").trim().split("\n")[0] || CONTENT_TYPE_BY_KEY[e.type]?.label || "Untitled";
+// An item's name: its title, else who it's about, else the first line of its
+// notes, else what kind of thing it is.
+const planLabel = (e) => e.title || e.subjectLabel || (e.note || "").trim().split("\n")[0] || CONTENT_TYPE_BY_KEY[e.type]?.label || "Untitled";
 
-const BLANK_FORM = { date: "", type: "video", subjectType: "player", subjectId: "", subjectLabel: "", note: "" };
+const BLANK_FORM = { title: "", date: "", time: "", endDate: "", done: false, type: "todo", subjectType: "player", subjectId: "", subjectLabel: "", note: "" };
 
-// Text typed without picking a match (and nothing picked already) is kept as
-// the entry's title, so it isn't lost on save.
 // Search-input + dropdown-of-matches combobox for picking this entry's
 // subject — same pattern as ArticlesManager.js's own VideoLookupCombobox,
 // just swapping its option source (players/recruits/teams) based on
@@ -197,7 +163,7 @@ function SubjectCombobox({ subjectType, subjectId, subjectLabel, players, recrui
       <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
         <input
           value={displayValue}
-          onChange={(e) => { setQuery(e.target.value); setOpen(true); if (!subjectId) onChange("", e.target.value); }}
+          onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
           onFocus={() => { setQuery(""); setOpen(true); }}
           placeholder={`Search ${subjectType === "team" ? "teams" : subjectType + "s"}...`}
           autoComplete="off"
@@ -244,7 +210,6 @@ function SubjectCombobox({ subjectType, subjectId, subjectLabel, players, recrui
 
 export default function ContentCalendarManager({ onOpenPost = null }) {
   const { user } = useAuth();
-  const today = new Date();
 
   const [players, setPlayers] = useState([]);
   const [recruits, setRecruits] = useState([]);
@@ -266,15 +231,22 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
   const [loading, setLoading] = useState(true);
   const [dragMessage, setDragMessage] = useState("");
 
-  // {year, month} — month is 0-indexed, same as Date's own getMonth().
-  const [viewYear, setViewYear] = useState(today.getUTCFullYear());
-  const [viewMonth, setViewMonth] = useState(today.getUTCMonth());
+  // The month or week on show is the one with this day in it ("YYYY-MM-DD").
+  const todayKey = dateKeyET(Date.now());
+  const [anchor, setAnchor] = useState(todayKey);
+  const [view, setView] = useState("month"); // or "week"
+  const [full, setFull] = useState(false);
+  const roomy = full || view === "week"; // space for whole titles on the chips
+  const [bankOpen, setBankOpen] = useState(false);
 
   const [selectedEntry, setSelectedEntry] = useState(null); // { id, isNew } | null
   const [formState, setFormState] = useState(null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
+  const [linkOpen, setLinkOpen] = useState(false);
+  const formStart = useRef(""); // the form as it opened, to tell if it's been changed
+  const keysRef = useRef({});
 
   // Player Bank (below the grid) — which Flag group is currently shown.
   // Defaults to the first group rather than nothing selected, since an
@@ -414,10 +386,13 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
   // below doesn't need to special-case where an entry came from. `raw`
   // (manual only) is the original contentCalendar doc, for the edit form.
   const displayEntries = useMemo(() => {
-    const manual = entries.map((e) => ({
-      id: `manual:${e.id}`, refId: e.id, source: "manual", platform: platformOfType(e.type), type: e.type,
-      subjectLabel: planLabel(e), dateKey: dateKeyFromTimestamp(e.date), raw: e,
-    }));
+    const manual = entries.map((e) => {
+      const dateKey = dateKeyFromTimestamp(e.date);
+      return {
+        id: `manual:${e.id}`, refId: e.id, source: "manual", platform: platformOfType(e.type), type: e.type, done: !!e.done,
+        subjectLabel: planLabel(e), dateKey, endKey: dateKeyFromTimestamp(e.endDate), whenMs: e.time && dateKey ? etAt(dateKey, e.time) : null, raw: e,
+      };
+    });
     const posts = [...igPosts.map((p) => instagramEntry(p)), ...xPosts.map((p) => xEntry(p))].filter(Boolean);
     return [...manual, ...posts, ...conceptEntries, ...videoEntries, ...articleEntries];
   }, [entries, igPosts, xPosts, conceptEntries, videoEntries, articleEntries]);
@@ -427,19 +402,36 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
   const entriesByDate = useMemo(() => {
     const map = {};
     displayEntries.forEach((e) => {
-      if (!e.dateKey || !matchesFilter(e, platformFilter)) return;
-      (map[e.dateKey] = map[e.dateKey] || []).push(e);
+      if (!e.dateKey || !inFilter(e, platformFilter)) return;
+      // An item with a last day is on every day through it (a year at most).
+      const days = e.endKey > e.dateKey ? Math.min(366, Math.round((dayMs(e.endKey) - dayMs(e.dateKey)) / DAY_MS)) : 0;
+      for (let i = 0; i <= days; i++) {
+        const k = i ? shiftDay(e.dateKey, i) : e.dateKey;
+        (map[k] = map[k] || []).push(e);
+      }
     });
     Object.keys(map).forEach((k) => { map[k] = sortDay(map[k]); });
     return map;
   }, [displayEntries, platformFilter]);
-  // The filter bar's counts: what's in the month on show.
-  const monthCounts = useMemo(() => {
-    const prefix = `${viewYear}-${pad2(viewMonth + 1)}-`;
-    const counts = { all: 0, youtube: 0, instagram: 0, x: 0, other: 0 };
-    displayEntries.forEach((e) => { if (e.dateKey?.startsWith(prefix)) { counts.all++; counts[e.platform]++; } });
-    return counts;
-  }, [displayEntries, viewYear, viewMonth]);
+  // The days on show: the month's whole weeks, or the one week.
+  const gridCells = useMemo(() => {
+    const [y, m] = anchor.split("-").map(Number);
+    const from = view === "week" ? anchor : `${y}-${pad2(m)}-01`;
+    const start = shiftDay(from, -new Date(dayMs(from)).getUTCDay());
+    const lead = Math.round((dayMs(from) - dayMs(start)) / DAY_MS);
+    const n = view === "week" ? 7 : Math.ceil((lead + new Date(Date.UTC(y, m, 0)).getUTCDate()) / 7) * 7;
+    return Array.from({ length: n }, (_, i) => {
+      const key = shiftDay(start, i);
+      return { key, dayOfMonth: Number(key.slice(8)), inMonth: view === "week" || key.startsWith(anchor.slice(0, 7)), cellDate: new Date(dayMs(key)) };
+    });
+  }, [anchor, view]);
+  // The filter bar's counts: what's in the month or week on show.
+  const viewCounts = useMemo(() => {
+    const days = gridCells.filter((c) => c.inMonth);
+    const from = days[0].key, to = days[days.length - 1].key;
+    const shown = displayEntries.filter((e) => e.dateKey && e.dateKey <= to && (e.endKey > e.dateKey ? e.endKey : e.dateKey) >= from);
+    return Object.fromEntries(FILTERS.map((f) => [f.key, shown.filter((e) => inFilter(e, f.key)).length]));
+  }, [displayEntries, gridCells]);
   const openEntry = useMemo(() => displayEntries.find((e) => e.id === openEntryId) || null, [displayEntries, openEntryId]);
   const openLinks = useMemo(() => linksOf(openEntry, displayEntries), [openEntry, displayEntries]);
   const showEntry = (entry) => {
@@ -447,8 +439,7 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
     setFormState(null);
     setOpenEntryId(entry.id);
     // A linked post may be in another month.
-    const [y, m] = (entry.dateKey || "").split("-").map(Number);
-    if (y && m) { setViewYear(y); setViewMonth(m - 1); }
+    if (entry.dateKey && !gridCells.some((c) => c.key === entry.dateKey)) setAnchor(entry.dateKey);
   };
 
   // Drag-and-drop reschedule — manual plans only (see the header comment's
@@ -482,8 +473,13 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
         await updateDoc(doc(db, "videoConcepts", refId), { date: newDate, updatedAt: serverTimestamp() });
         setConcepts((prev) => prev.map((c) => (c.id === refId ? { ...c, date: newDate } : c)));
       } else {
-        await updateDoc(doc(db, "contentCalendar", refId), { date: newDate });
-        setEntries((prev) => prev.map((e) => (e.id === refId ? { ...e, date: newDate } : e)));
+        // Moved by as many days as it was dragged, its last day with it.
+        const item = entries.find((e) => e.id === refId);
+        const by = Math.round((dayMs(targetKey) - dayMs(currentKey)) / DAY_MS);
+        const end = dateKeyFromTimestamp(item?.endDate);
+        const patch = { date: new Date(dayMs(shiftDay(dateKeyFromTimestamp(item.date), by))), ...(end ? { endDate: new Date(dayMs(shiftDay(end, by))) } : {}) };
+        await updateDoc(doc(db, "contentCalendar", refId), patch);
+        setEntries((prev) => prev.map((e) => (e.id === refId ? { ...e, ...patch } : e)));
       }
       setDragMessage("Moved.");
     } catch (e) {
@@ -494,59 +490,68 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
     }
   };
 
-  const monthLabel = new Date(Date.UTC(viewYear, viewMonth, 1)).toLocaleDateString(undefined, MONTH_LABEL_FMT);
-  const todayKey = dateKeyUTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const viewLabel = view === "month"
+    ? new Date(dayMs(anchor)).toLocaleDateString("en-US", MONTH_LABEL_FMT)
+    : `${new Date(dayMs(gridCells[0].key)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })} – ${new Date(dayMs(gridCells[6].key)).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}`;
 
-  // Always a full 6x7 grid (42 cells) — leading/trailing days from the
-  // adjacent months fill it out, dimmed, so the grid never reflows height
-  // between a 4-week and 6-week month.
-  const gridCells = useMemo(() => {
-    const firstOfMonth = new Date(Date.UTC(viewYear, viewMonth, 1));
-    const startOffset = firstOfMonth.getUTCDay();
-    const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
-    const cells = [];
-    for (let i = 0; i < 42; i++) {
-      const dayNum = i - startOffset + 1;
-      const cellDate = new Date(Date.UTC(viewYear, viewMonth, dayNum));
-      cells.push({
-        key: dateKeyUTC(cellDate.getUTCFullYear(), cellDate.getUTCMonth(), cellDate.getUTCDate()),
-        dayOfMonth: cellDate.getUTCDate(),
-        inMonth: dayNum >= 1 && dayNum <= daysInMonth,
-        cellDate,
-      });
-    }
-    return cells;
-  }, [viewYear, viewMonth]);
+  const go = (delta) => setAnchor((a) => {
+    if (view === "week") return shiftDay(a, delta * 7);
+    const [y, m] = a.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 10);
+  });
+  const goToday = () => setAnchor(dateKeyET(Date.now()));
 
-  const goMonth = (delta) => {
-    let m = viewMonth + delta, y = viewYear;
-    if (m < 0) { m = 11; y -= 1; }
-    else if (m > 11) { m = 0; y += 1; }
-    setViewMonth(m); setViewYear(y);
-  };
+  // Full screen: the page behind doesn't scroll, and the keyboard works — N
+  // new, T today, ← → to move. Esc closes the popup first, then full screen.
+  useEffect(() => {
+    if (!full) return undefined;
+    const was = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = was; };
+  }, [full]);
+  useEffect(() => {
+    const onKey = (e) => {
+      const k = keysRef.current;
+      if (e.key === "Escape") {
+        if (k.popupOpen) k.dismissPopup(); else if (full) setFull(false);
+        return;
+      }
+      if (!full || k.popupOpen || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "")) return;
+      if (e.key === "ArrowLeft") k.go(-1);
+      else if (e.key === "ArrowRight") k.go(1);
+      else if (e.key === "t" || e.key === "T") k.goToday();
+      else if (e.key === "n" || e.key === "N") { e.preventDefault(); k.startNewEntry(null); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [full]);
+
+  const openForm = useCallback((entry, form) => {
+    setOpenEntryId("");
+    setSelectedEntry(entry);
+    setFormState(form);
+    formStart.current = JSON.stringify(form);
+    setLinkOpen(!!form.subjectId || !!form.subjectLabel);
+    setSaveMessage("");
+  }, []);
 
   const startNewEntry = (cellDate) => {
-    setOpenEntryId("");
-    setSelectedEntry({ id: null, isNew: true });
-    setFormState({ ...BLANK_FORM, date: cellDate ? cellDate.toISOString().slice(0, 10) : "" });
-    setSaveMessage("");
+    openForm({ id: null, isNew: true }, { ...BLANK_FORM, date: cellDate ? cellDate.toISOString().slice(0, 10) : dateKeyET(Date.now()) });
   };
 
   // Player Bank chip clicked — opens the same "new entry" form startNewEntry
   // does, just pre-filled with that player as the subject and the group's
-  // own defaultType (see FLAG_GROUPS) instead of blank. Date is left empty
-  // (no day was clicked) for the admin to pick.
+  // own defaultType (see FLAG_GROUPS) instead of blank. The date starts
+  // as today.
   const startEntryForBankPlayer = (player, defaultType) => {
-    setOpenEntryId("");
-    setSelectedEntry({ id: null, isNew: true });
-    setFormState({
+    openForm({ id: null, isNew: true }, {
       ...BLANK_FORM,
+      date: dateKeyET(Date.now()),
       type: defaultType,
       subjectType: "player",
       subjectId: player.id,
       subjectLabel: `${player.First || ""} ${player.Last || ""}`.trim(),
     });
-    setSaveMessage("");
   };
 
   // Reassign (or clear, newFlag === "") a player's own Flag straight from
@@ -565,17 +570,35 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
   };
 
   const selectEntry = (entry) => {
-    setOpenEntryId("");
-    setSelectedEntry(entry);
-    setFormState({
+    // Older ones kept a typed title as a "custom" subject, with no id.
+    const typed = !entry.title && !entry.subjectId;
+    openForm(entry, {
+      title: entry.title || (typed ? entry.subjectLabel || "" : ""),
       date: dateKeyFromTimestamp(entry.date),
-      type: entry.type || "video",
-      subjectType: entry.subjectType || "player",
+      time: entry.time || "",
+      endDate: dateKeyFromTimestamp(entry.endDate),
+      done: !!entry.done,
+      type: entry.type || "other",
+      subjectType: SUBJECT_TYPES.some((s) => s.key === entry.subjectType) ? entry.subjectType : "player",
       subjectId: entry.subjectId || "",
-      subjectLabel: entry.subjectLabel || "",
+      subjectLabel: typed ? "" : entry.subjectLabel || "",
       note: entry.note || "",
     });
-    setSaveMessage("");
+  };
+
+  // The checkbox on a to-do or deadline.
+  const toggleDone = async (item) => {
+    const done = !item.done;
+    const put = (v) => setEntries((prev) => prev.map((e) => (e.id === item.id ? { ...e, done: v } : e)));
+    put(done);
+    try {
+      await updateDoc(doc(db, "contentCalendar", item.id), { done });
+    } catch (e) {
+      console.error("Calendar done error:", e);
+      put(!done);
+      setDragMessage("Failed to save that.");
+      setTimeout(() => setDragMessage(""), 2500);
+    }
   };
 
   const isNew = selectedEntry?.isNew === true;
@@ -583,14 +606,17 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
   const handleSave = async () => {
     if (!formState) return;
     if (!formState.date) { setSaveMessage("Failed: pick a date."); return; }
-    // The subject is optional (user, 2026-12-27) — a plan with none shows
-    // its note, or just its type (planLabel).
+    if (formState.endDate && formState.endDate < formState.date) { setSaveMessage("Failed: the last day is before the date."); return; }
     setSaving(true);
     setSaveMessage("");
     try {
       const [y, m, d] = formState.date.split("-").map(Number);
       const payload = {
         date: new Date(Date.UTC(y, m - 1, d)),
+        endDate: formState.endDate && formState.endDate > formState.date ? new Date(dayMs(formState.endDate)) : null,
+        time: formState.time || "",
+        title: formState.title.trim(),
+        done: CHECKABLE.has(formState.type) && !!formState.done,
         type: formState.type,
         subjectType: formState.subjectType,
         subjectId: formState.subjectId,
@@ -603,16 +629,17 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
         const ref = await addDoc(collection(db, "contentCalendar"), payload);
         const newEntry = { id: ref.id, ...payload };
         setEntries((prev) => [...prev, newEntry]);
-        setSelectedEntry(newEntry);
-        setSaveMessage("Added to calendar.");
+        setDragMessage("Added.");
       } else {
         await updateDoc(doc(db, "contentCalendar", selectedEntry.id), payload);
         setEntries((prev) => prev.map((e) => (e.id === selectedEntry.id ? { ...e, ...payload } : e)));
-        setSaveMessage("Saved.");
+        setDragMessage("Saved.");
       }
+      closePopup();
+      setTimeout(() => setDragMessage(""), 2500);
     } catch (e) {
       console.error("Content calendar save error:", e);
-      setSaveMessage("Failed to save — check console.");
+      setSaveMessage(`Failed to save${e?.message ? `: ${e.message}` : "."}`);
     } finally {
       setSaving(false);
     }
@@ -620,257 +647,183 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
 
   const handleDelete = async () => {
     if (!selectedEntry || isNew) return;
-    if (!window.confirm("Remove this from the content calendar?")) return;
+    if (!window.confirm("Delete this from the calendar?")) return;
     setRemoving(true);
     try {
       await deleteDoc(doc(db, "contentCalendar", selectedEntry.id));
       setEntries((prev) => prev.filter((e) => e.id !== selectedEntry.id));
-      setSelectedEntry(null);
-      setFormState(null);
+      closePopup();
     } catch (e) {
       console.error("Content calendar delete error:", e);
-      setSaveMessage("Failed to remove — check console.");
+      setSaveMessage(`Failed to delete${e?.message ? `: ${e.message}` : "."}`);
     } finally {
       setRemoving(false);
     }
   };
 
+  const closePopup = () => { setSelectedEntry(null); setFormState(null); setSaveMessage(""); setOpenEntryId(""); };
+  // Clicking away or Esc: ask first if something's been typed.
+  const dismissPopup = () => {
+    if (formState && JSON.stringify(formState) !== formStart.current && !window.confirm("Close without saving?")) return;
+    closePopup();
+  };
+  const popupOpen = !!openEntry || !!(selectedEntry && formState);
+  keysRef.current = { popupOpen, dismissPopup, go, goToday, startNewEntry };
+
   if (loading) return <LoadingSpinner label="Loading" size={28} minHeight="200px" />;
 
-  return (
-    <>
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 230px", gap: "14px", alignItems: "start" }}>
-      {/* ===== Left: month grid ===== */}
-      <div style={{ border: "2px solid " + BLUE, borderRadius: "10px", overflow: "hidden" }}>
-        <div style={{ background: BLUE, padding: "10px 16px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <button
-            onClick={() => goMonth(-1)}
-            style={{ background: "none", border: "none", color: "#fff", fontSize: "18px", fontWeight: 900, cursor: "pointer", padding: "0 8px" }}
-          >
-            ‹
-          </button>
-          <div style={{ color: GOLD, fontWeight: 900, fontSize: "14px", textTransform: "uppercase", letterSpacing: "0.08em" }}>
-            {monthLabel}
-          </div>
-          <button
-            onClick={() => goMonth(1)}
-            style={{ background: "none", border: "none", color: "#fff", fontSize: "18px", fontWeight: 900, cursor: "pointer", padding: "0 8px" }}
-          >
-            ›
-          </button>
-        </div>
+  const setField = (patch) => setFormState((p) => ({ ...p, ...patch }));
+  const navBtn = { background: "rgba(255,255,255,0.14)", border: "none", color: "#fff", borderRadius: "6px", fontWeight: 900, fontSize: "13px", cursor: "pointer", padding: "7px 12px", fontFamily: "inherit" };
+  const linkBtn = { background: "none", border: "none", padding: 0, color: BLUE, fontWeight: 900, fontSize: "12px", cursor: "pointer", fontFamily: "inherit" };
 
-        {/* Which platforms are showing, and how many of each this month. */}
-        <div data-calendar-filter style={{ display: "flex", alignItems: "center", gap: "6px", padding: "8px 14px", borderBottom: "1px solid #eee", flexWrap: "wrap" }}>
-          {PLATFORM_FILTERS.map((f) => {
-            const p = PLATFORMS[f.key];
-            const on = platformFilter === f.key;
-            const color = p?.color || BLUE;
-            return (
-              <button key={f.key} type="button" data-filter={f.key} onClick={() => setPlatformFilter(f.key)} style={{
-                display: "flex", alignItems: "center", gap: "5px", padding: "4px 12px", borderRadius: "999px", cursor: "pointer",
-                border: `2px solid ${color}`, background: on ? (p?.fill || color) : "#fff", color: on ? "#fff" : color,
-                fontWeight: 900, fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.04em",
-              }}>
-                {f.label} <span style={{ opacity: 0.75 }}>{monthCounts[f.key]}</span>
-              </button>
-            );
-          })}
-        </div>
+  const chip = (entry, cell) => {
+    const style = CONTENT_TYPE_BY_KEY[entry.type] || CONTENT_TYPE_BY_KEY.other;
+    const isManual = entry.source === "manual";
+    const isConcept = entry.source === "concept";
+    const isSocial = entry.source === "instagram" || entry.source === "x";
+    const platform = PLATFORMS[entry.platform] || PLATFORMS.other;
+    const draggable = isManual || isConcept || !!entry.movable;
+    const color = isSocial ? platform.color : style.color;
+    const note = isManual ? entry.raw?.note : isConcept ? entry.raw?.notes : "";
+    const tooltip = [`${isSocial ? platform.label : style.label}: ${entry.fullLabel || entry.subjectLabel}`];
+    if (isManual && entry.raw?.title && entry.raw?.subjectLabel) tooltip.push(entry.raw.subjectLabel);
+    if (entry.statusLabel) tooltip.push(entry.statusLabel);
+    if (entry.whenMs != null) tooltip.push(fmtET(entry.whenMs));
+    if (note) tooltip.push(note);
+    const first = cell.key === entry.dateKey;
+    return (
+      <div
+        key={entry.id}
+        draggable={draggable}
+        onDragStart={draggable ? (e) => {
+          e.stopPropagation();
+          e.dataTransfer.effectAllowed = "move";
+          // The day it was picked up from: an item over several days can be
+          // grabbed by any of them.
+          e.dataTransfer.setData("text/plain", JSON.stringify({ refId: entry.refId, dateKey: cell.key, source: entry.source, whenMs: entry.whenMs }));
+        } : undefined}
+        data-chip={entry.id}
+        data-platform={entry.platform}
+        onClick={(e) => { e.stopPropagation(); if (isManual) selectEntry(entry.raw); else showEntry(entry); }}
+        title={tooltip.join("\n")}
+        style={{
+          display: "flex", alignItems: "flex-start", gap: "5px", flexShrink: 0, width: "100%", minWidth: 0, boxSizing: "border-box",
+          borderRadius: "5px", padding: roomy ? "4px 7px" : "2px 5px", fontSize: roomy ? "13px" : "11px", lineHeight: 1.3, fontWeight: 700,
+          cursor: draggable ? "grab" : "pointer",
+          // Yours: filled. The site's own (videos, articles, posts): white with a colored edge.
+          background: isManual ? color : "#fff", color: isManual ? "#fff" : "#33415a",
+          border: isManual ? `1px solid ${color}` : `1px ${isConcept ? "dashed" : "solid"} #d8dfe9`, borderLeft: `4px solid ${color}`,
+          outline: openEntryId === entry.id ? `2px solid ${GOLD}` : entry.due || entry.problem ? "2px solid #f59e0b" : "none", outlineOffset: "-1px",
+          opacity: entry.done ? 0.5 : 1,
+        }}
+      >
+        {isManual && CHECKABLE.has(entry.type) && (
+          <input type="checkbox" checked={!!entry.done} aria-label={`Done: ${entry.subjectLabel}`}
+            onClick={(e) => e.stopPropagation()} onChange={() => toggleDone(entry.raw)}
+            style={{ margin: roomy ? "2px 0 0" : "1px 0 0", width: roomy ? 14 : 11, height: roomy ? 14 : 11, flexShrink: 0, cursor: "pointer", accentColor: "#fff" }} />
+        )}
+        {isSocial && <span style={{ flexShrink: 0, fontWeight: 900, color }}>{platform.tag}</span>}
+        {entry.whenMs != null && first && <span style={{ flexShrink: 0, fontWeight: 900 }}>{chipTime(entry.whenMs)}</span>}
+        <span style={{
+          flex: 1, minWidth: 0, overflow: "hidden", textDecoration: entry.done ? "line-through" : "none", overflowWrap: "anywhere",
+          ...(roomy ? { display: "-webkit-box", WebkitLineClamp: view === "week" ? 6 : 2, WebkitBoxOrient: "vertical" } : { textOverflow: "ellipsis", whiteSpace: "nowrap" }),
+        }}>{first ? "" : "… "}{entry.subjectLabel}</span>
+        {(entry.due || entry.problem) && <span style={{ flexShrink: 0 }} title={entry.problem || "Due: post by hand"}>⚠</span>}
+      </div>
+    );
+  };
 
-        {/* Legend */}
-        <div style={{ display: "flex", alignItems: "center", gap: "14px", padding: "8px 14px", borderBottom: "1px solid #eee", background: "#fafbfc", flexWrap: "wrap" }}>
-          {CONTENT_TYPES.map((t) => (
-            <div key={t.key} style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-              <span style={{ width: "9px", height: "9px", borderRadius: "3px", background: t.color, display: "inline-block" }} />
-              <span style={{ fontSize: "10px", fontWeight: 900, color: "#888", textTransform: "uppercase", letterSpacing: "0.04em" }}>{t.label}</span>
-            </div>
-          ))}
-          <div style={{ width: "1px", height: "14px", background: "#ddd" }} />
-          {/* Same solid-vs-dashed distinction the chips themselves use (see
-              the grid render below) — added manually vs. pulled in from the
-              Videos/Articles feed on its own. */}
-          <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-            <span style={{ width: "9px", height: "9px", borderRadius: "3px", background: "#888", border: "1px solid #666", display: "inline-block" }} />
-            <span style={{ fontSize: "10px", fontWeight: 700, color: "#888" }}>Added</span>
+  const calendar = (
+    <div data-calendar-frame style={full
+      ? { display: "flex", flexDirection: "column", height: "100%", background: "#fff" }
+      : { border: "2px solid " + BLUE, borderRadius: "10px", overflow: "hidden", background: "#fff" }}>
+      <div style={{ background: BLUE, padding: full ? "12px 20px" : "10px 14px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", flexShrink: 0 }}>
+        <button type="button" onClick={goToday} style={navBtn}>Today</button>
+        <button type="button" onClick={() => go(-1)} aria-label={`Previous ${view}`} style={navBtn}>‹</button>
+        <button type="button" onClick={() => go(1)} aria-label={`Next ${view}`} style={navBtn}>›</button>
+        <div data-calendar-title style={{ color: "#fff", fontWeight: 900, fontSize: full ? "24px" : "18px", margin: "0 8px" }}>{viewLabel}</div>
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <div role="group" aria-label="View" style={{ display: "inline-flex", background: "rgba(0,0,0,0.2)", borderRadius: "6px" }}>
+            {["month", "week"].map((v) => (
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} style={{ ...navBtn, textTransform: "capitalize", background: view === v ? "#fff" : "transparent", color: view === v ? BLUE : "#fff" }}>{v}</button>
+            ))}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-            <span style={{ width: "9px", height: "9px", borderRadius: "3px", background: "#888", border: "1px dashed #666", display: "inline-block" }} />
-            <span style={{ fontSize: "10px", fontWeight: 700, color: "#888" }}>🔗 Pulled from feed</span>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-            <span style={{ width: "9px", height: "9px", borderRadius: "3px", background: "#888", border: "1px dotted #666", display: "inline-block" }} />
-            <span style={{ fontSize: "10px", fontWeight: 700, color: "#888" }}>💡 Video concept</span>
-          </div>
-          <span style={{ fontSize: "10px", fontWeight: 700, color: "#bbb", fontStyle: "italic", marginLeft: "auto" }}>
-            Drag a planned entry or waiting post to a different day to reschedule it
-          </span>
-          {dragMessage && (
-            <span style={{ fontSize: "10px", fontWeight: 900, color: dragMessage.startsWith("Failed") ? "#c0392b" : "#2e7d32" }}>
-              {dragMessage}
-            </span>
-          )}
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
-          {WEEKDAY_LABELS.map((w) => (
-            <div key={w} style={{ padding: "6px 4px", textAlign: "center", fontSize: "10px", fontWeight: 900, color: "#999", textTransform: "uppercase", letterSpacing: "0.04em", borderBottom: "2px solid #eee" }}>
-              {w}
-            </div>
-          ))}
-          {gridCells.map((cell) => {
-            const dayEntries = entriesByDate[cell.key] || [];
-            const isToday = cell.key === todayKey;
-            return (
-              <div
-                key={cell.key}
-                data-day={cell.key}
-                onClick={() => startNewEntry(cell.cellDate)}
-                onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const raw = e.dataTransfer.getData("text/plain");
-                  if (!raw) return;
-                  try {
-                    const { refId, dateKey, source, whenMs } = JSON.parse(raw);
-                    handleDropOnDate(refId, cell.cellDate, dateKey, source, whenMs);
-                  } catch { /* malformed payload — ignore */ }
-                }}
-                style={{
-                  // Fixed, not min — every cell (and every row) stays the
-                  // exact same size regardless of how many entries a given
-                  // day has; a busy Saturday scrolls internally (see the
-                  // chip-list div below) instead of stretching its whole row
-                  // taller than the rest of the grid. height alone isn't
-                  // enough here: this cell is itself a CSS grid item, and a
-                  // grid item's automatic minimum size defaults to its
-                  // content's min-content — which can still win over an
-                  // explicit height and stretch the row anyway — UNLESS the
-                  // item's own overflow is something other than visible.
-                  // The inner chip-list div's own overflowY:auto further
-                  // down doesn't count for this; it has to be set here too,
-                  // on the cell itself, which is what was actually letting
-                  // a busy day (and everything below it that month) push
-                  // past the grid and get clipped/hidden by whatever
-                  // contains the whole calendar.
-                  height: CELL_HEIGHT, minHeight: CELL_HEIGHT, maxHeight: CELL_HEIGHT, overflow: "hidden",
-                  padding: "6px", borderRight: "1px solid #f0f0f0", borderBottom: "1px solid #f0f0f0",
-                  background: cell.inMonth ? "#fff" : "#fafbfc", cursor: "pointer",
-                  display: "flex", flexDirection: "column", gap: "3px", boxSizing: "border-box",
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.background = cell.inMonth ? "#f7f9fc" : "#f2f3f5"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = cell.inMonth ? "#fff" : "#fafbfc"; }}
-                title="Click to add an entry for this day, or drop a dragged chip here"
-              >
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
-                  <div style={{
-                    fontSize: "11px", fontWeight: 900,
-                    color: isToday ? "#fff" : cell.inMonth ? "#999" : "#ccc",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    width: "20px", height: "20px", borderRadius: "50%",
-                    background: isToday ? BLUE : "transparent",
-                  }}>
-                    {cell.dayOfMonth}
-                  </div>
-                  {dayEntries.length > 0 && (
-                    <span style={{ fontSize: "9px", fontWeight: 900, color: "#bbb" }}>{dayEntries.length}</span>
-                  )}
-                </div>
-                {/* The one part of the cell allowed to overflow — flex:1 +
-                    minHeight:0 is what lets a flex child actually scroll
-                    instead of just pushing the (fixed-height) cell taller. */}
-                <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: "3px" }}>
-                  {dayEntries.map((entry) => {
-                    const style = CONTENT_TYPE_BY_KEY[entry.type] || CONTENT_TYPES[0];
-                    const isManual = entry.source === "manual";
-                    const isConcept = entry.source === "concept";
-                    const isSocial = entry.source === "instagram" || entry.source === "x";
-                    const platform = PLATFORMS[entry.platform] || PLATFORMS.other;
-                    const draggable = isManual || isConcept || !!entry.movable;
-                    const note = isManual ? entry.raw?.note : isConcept ? entry.raw?.notes : "";
-                    const tooltip = isSocial
-                      ? [`${platform.label} — ${entry.subjectLabel}`, entry.statusLabel, fmtET(entry.whenMs)]
-                      : [`${style.label} — ${entry.subjectLabel}`, isManual ? "Added manually" : isConcept ? "Video concept (edit in Videos → Concepts)" : "Pulled from its own feed"];
-                    if (note) tooltip.push(note);
-                    if (entry.whenMs != null && !isSocial) tooltip.push(fmtET(entry.whenMs));
-                    return (
-                      <div
-                        key={entry.id}
-                        draggable={draggable}
-                        onDragStart={draggable ? (e) => {
-                          e.stopPropagation();
-                          e.dataTransfer.effectAllowed = "move";
-                          e.dataTransfer.setData("text/plain", JSON.stringify({ refId: entry.refId, dateKey: entry.dateKey, source: entry.source, whenMs: entry.whenMs }));
-                        } : undefined}
-                        data-chip={entry.id}
-                        data-platform={entry.platform}
-                        onClick={(e) => { e.stopPropagation(); if (isManual) selectEntry(entry.raw); else showEntry(entry); }}
-                        title={tooltip.join(" — ")}
-                        style={{
-                          display: "flex", alignItems: "center", gap: "4px", flexShrink: 0,
-                          width: "100%", minWidth: 0, boxSizing: "border-box",
-                          background: isSocial ? (platform.fill || platform.color) : style.color, color: "#fff", borderRadius: "4px",
-                          padding: "2px 6px", fontSize: "10px", fontWeight: 800,
-                          cursor: draggable ? "grab" : "pointer",
-                          // The platform at a glance: its color down the chip's edge.
-                          borderLeft: `4px solid ${platform.color}`,
-                          // The selected chip, and one that needs someone: due or failed.
-                          outline: openEntryId === entry.id ? `2px solid ${GOLD}` : entry.due || entry.problem ? "2px solid #f59e0b" : "none",
-                          outlineOffset: "-1px",
-                          // Solid border = added manually here; dashed,
-                          // slightly faded = pulled in from the Videos/
-                          // Articles feed on its own — see the legend above.
-                          ...(isSocial
-                            ? { borderTop: "1px solid rgba(255,255,255,0.4)", borderRight: "1px solid rgba(255,255,255,0.4)", borderBottom: "1px solid rgba(255,255,255,0.4)" }
-                            : {
-                              borderTop: isManual ? "1px solid rgba(255,255,255,0.4)" : isConcept ? "1px dotted rgba(255,255,255,0.9)" : "1px dashed rgba(255,255,255,0.55)",
-                              borderRight: isManual ? "1px solid rgba(255,255,255,0.4)" : isConcept ? "1px dotted rgba(255,255,255,0.9)" : "1px dashed rgba(255,255,255,0.55)",
-                              borderBottom: isManual ? "1px solid rgba(255,255,255,0.4)" : isConcept ? "1px dotted rgba(255,255,255,0.9)" : "1px dashed rgba(255,255,255,0.55)",
-                            }),
-                          opacity: draggable || isSocial ? 1 : 0.82,
-                        }}
-                      >
-                        <span style={{ flexShrink: 0, fontWeight: 900 }}>{isSocial ? platform.tag : style.icon}</span>
-                        {entry.whenMs != null && <span style={{ flexShrink: 0, fontWeight: 900, opacity: 0.92 }}>{chipTime(entry.whenMs)}</span>}
-                        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {truncateLabel(entry.subjectLabel)}
-                        </span>
-                        {note && <span style={{ flexShrink: 0 }} title="Has a note">📝</span>}
-                        {isConcept && <span style={{ flexShrink: 0 }} title="Video concept">💡</span>}
-                        {!isManual && !isConcept && !isSocial && <span style={{ flexShrink: 0, opacity: 0.85 }} title="Pulled from its own feed">🔗</span>}
-                        {entry.due && <span style={{ flexShrink: 0 }} title="Due: post by hand">⏰</span>}
-                        {entry.problem && <span style={{ flexShrink: 0 }} title={entry.problem}>⚠</span>}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+          <button type="button" onClick={() => setFull(!full)} style={navBtn}>{full ? "✕ Exit full screen" : "⛶ Full screen"}</button>
+          <button type="button" onClick={() => startNewEntry(null)} style={{ ...navBtn, background: GOLD }}>+ New</button>
         </div>
       </div>
 
-      {/* ===== Right: add/edit form ===== */}
-      <div style={{ border: "2px solid " + GOLD, borderRadius: "10px", overflow: "hidden", position: "sticky", top: "20px" }}>
-        <div style={{ background: GOLD, padding: "10px 16px", display: "flex", alignItems: "center", gap: "10px" }}>
-          <div style={{ color: "#fff", fontWeight: 900, fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.08em" }}>
-            {openEntry ? "Details" : isNew ? "New Entry" : selectedEntry ? "Edit Entry" : "Content Calendar"}
-          </div>
-          {!selectedEntry && !openEntry && (
-            <button
-              onClick={() => startNewEntry(null)}
+      <div data-calendar-filter style={{ display: "flex", alignItems: "center", gap: "6px", padding: full ? "8px 20px" : "8px 14px", borderBottom: "1px solid #e6ebf2", flexWrap: "wrap", flexShrink: 0 }}>
+        {FILTERS.map((f) => {
+          const on = platformFilter === f.key;
+          return (
+            <button key={f.key} type="button" data-filter={f.key} aria-pressed={on} onClick={() => setPlatformFilter(f.key)} style={{
+              padding: "5px 12px", borderRadius: "999px", cursor: "pointer", fontFamily: "inherit", fontWeight: 800, fontSize: "12px",
+              border: `1px solid ${on ? BLUE : "#d8dfe9"}`, background: on ? BLUE : "#fff", color: on ? "#fff" : "#5b6b84",
+            }}>{f.label} <span style={{ opacity: 0.7 }}>{viewCounts[f.key]}</span></button>
+          );
+        })}
+        <span style={{ marginLeft: "auto", fontSize: "12px", fontWeight: 700, color: dragMessage ? (dragMessage.startsWith("Failed") ? "#c0392b" : "#2e7d32") : "#8a97ab" }}>
+          {dragMessage || "Click a day to add. Drag to move. Filled items are yours, white ones come from the site."}
+        </span>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", flexShrink: 0 }}>
+        {WEEKDAY_LABELS.map((w) => (
+          <div key={w} style={{ padding: "6px 4px", textAlign: "center", fontSize: "11px", fontWeight: 900, color: "#8a97ab", borderBottom: "1px solid #e6ebf2" }}>{w}</div>
+        ))}
+      </div>
+      <div style={{
+        display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+        ...(full ? { flex: 1, minHeight: 0, gridTemplateRows: `repeat(${gridCells.length / 7}, minmax(0, 1fr))` } : { gridAutoRows: view === "week" ? "420px" : CELL_HEIGHT }),
+      }}>
+        {gridCells.map((cell) => {
+          const dayEntries = entriesByDate[cell.key] || [];
+          const isToday = cell.key === todayKey;
+          return (
+            <div
+              key={cell.key}
+              data-day={cell.key}
+              onClick={() => startNewEntry(cell.cellDate)}
+              onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const raw = e.dataTransfer.getData("text/plain");
+                if (!raw) return;
+                try {
+                  const { refId, dateKey, source, whenMs } = JSON.parse(raw);
+                  handleDropOnDate(refId, cell.cellDate, dateKey, source, whenMs);
+                } catch { /* malformed payload — ignore */ }
+              }}
               style={{
-                marginLeft: "auto", background: "rgba(255,255,255,0.25)", color: "#fff", border: "none",
-                borderRadius: "6px", padding: "5px 10px", fontWeight: 900, fontSize: "11px",
-                textTransform: "uppercase", letterSpacing: "0.04em", cursor: "pointer",
+                // A busy day scrolls inside its cell; overflow hidden keeps
+                // the grid's rows equal.
+                minHeight: 0, minWidth: 0, overflow: "hidden", padding: roomy ? "6px 8px" : "5px", boxSizing: "border-box",
+                borderRight: "1px solid #e6ebf2", borderBottom: "1px solid #e6ebf2",
+                background: isToday ? "#fff8ec" : cell.inMonth ? "#fff" : "#f6f8fb", cursor: "pointer", display: "flex", flexDirection: "column", gap: "4px",
               }}
             >
-              + New
-            </button>
-          )}
-        </div>
+              <div style={{
+                alignSelf: "flex-start", minWidth: "24px", height: "24px", padding: "0 4px", boxSizing: "border-box", borderRadius: "999px", flexShrink: 0,
+                display: "flex", alignItems: "center", justifyContent: "center", fontSize: roomy ? "14px" : "12px", fontWeight: 900,
+                color: isToday ? "#fff" : cell.inMonth ? "#33415a" : "#b3bdcb", background: isToday ? GOLD : "transparent",
+              }}>{cell.dayOfMonth}</div>
+              <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: "3px" }}>
+                {dayEntries.map((entry) => chip(entry, cell))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 
+  const popup = popupOpen && (
+    <div role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) dismissPopup(); }}
+      style={{ position: "fixed", inset: 0, zIndex: 10030, background: "rgba(10,20,40,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}>
+      <div role="dialog" aria-modal="true" aria-label={openEntry ? "Details" : isNew ? "New item" : "Edit item"} data-calendar-popup
+        style={{ width: "100%", maxWidth: openEntry ? "380px" : "480px", maxHeight: "100%", overflowY: "auto", background: "#fff", borderRadius: "12px", boxShadow: "0 18px 50px rgba(0,0,0,0.35)" }}>
         {openEntry ? (
           <CalendarPostPanel
             key={openEntry.id}
@@ -881,83 +834,63 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
             onChanged={fetchPosts}
             onClose={() => setOpenEntryId("")}
           />
-        ) : !selectedEntry || !formState ? (
-          <div style={{ padding: "24px 18px", textAlign: "center", color: "#999", fontWeight: 700, fontSize: "13px" }}>
-            Click a day on the calendar (or "+ New") to plan a video, article, or post.
-            {onOpenPost && (
-              <div style={{ marginTop: "12px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                <button type="button" data-new-x onClick={() => onOpenPost("x", { date: "" })} style={{ background: PLATFORMS.x.color, color: "#fff", border: "none", borderRadius: "6px", padding: "7px", fontWeight: 900, fontSize: "11px", textTransform: "uppercase", cursor: "pointer" }}>Write an X post</button>
-                <button type="button" onClick={() => onOpenPost("instagram", {})} style={{ background: PLATFORMS.instagram.fill, color: "#fff", border: "none", borderRadius: "6px", padding: "7px", fontWeight: 900, fontSize: "11px", textTransform: "uppercase", cursor: "pointer" }}>Make an Instagram post</button>
-              </div>
-            )}
-          </div>
         ) : (
-          <div style={{ padding: "16px" }}>
-            <div style={{ marginBottom: "12px" }}>
-              <div style={{ fontSize: "10px", fontWeight: 900, color: "#888", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "4px" }}>Date</div>
-              <input type="date" value={formState.date} onChange={(e) => setFormState((p) => ({ ...p, date: e.target.value }))} style={inputStyle} />
+          <form onSubmit={(e) => { e.preventDefault(); handleSave(); }} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
+            <input
+              autoFocus
+              value={formState.title}
+              onChange={(e) => setField({ title: e.target.value })}
+              placeholder={formState.subjectLabel || "What is it?"}
+              aria-label="Title"
+              style={{ ...inputStyle, fontSize: "18px", padding: "11px 12px" }}
+            />
+
+            <div role="group" aria-label="Type" style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+              {CONTENT_TYPES.map((t) => {
+                const on = formState.type === t.key;
+                return (
+                  <button key={t.key} type="button" aria-pressed={on} onClick={() => setField({ type: t.key })} style={{
+                    padding: "6px 12px", borderRadius: "999px", cursor: "pointer", fontFamily: "inherit", fontWeight: 800, fontSize: "12px",
+                    border: `2px solid ${t.color}`, background: on ? t.color : "#fff", color: on ? "#fff" : t.color,
+                  }}>{t.label}</button>
+                );
+              })}
             </div>
 
-            {isNew && onOpenPost && (
-              <div style={{ marginBottom: "12px", fontSize: "11px", fontWeight: 700, color: "#888" }}>
-                A real post rather than a plan?{" "}
-                <button type="button" data-new-x-day onClick={() => onOpenPost("x", { date: formState.date })} style={{ background: "none", border: "none", padding: 0, color: BLUE, fontWeight: 900, fontSize: "11px", cursor: "pointer" }}>Write an X post for this day</button>
-              </div>
-            )}
-
-            <div style={{ marginBottom: "12px" }}>
-              <div style={{ fontSize: "10px", fontWeight: 900, color: "#888", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "4px" }}>Content Type</div>
-              <div style={{ display: "flex", gap: "6px" }}>
-                {CONTENT_TYPES.map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => setFormState((p) => ({ ...p, type: t.key }))}
-                    style={{
-                      flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: "5px",
-                      padding: "8px 6px", borderRadius: "6px", cursor: "pointer",
-                      border: `2px solid ${t.color}`,
-                      background: formState.type === t.key ? t.color : "#fff",
-                      color: formState.type === t.key ? "#fff" : t.color,
-                      fontWeight: 900, fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.03em",
-                    }}
-                  >
-                    <span>{t.icon}</span> {t.label}
-                  </button>
-                ))}
-              </div>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <label style={{ flex: "1 1 140px" }}>
+                <span style={fieldLabel}>Date</span>
+                <input type="date" value={formState.date} onChange={(e) => setField({ date: e.target.value })} style={inputStyle} />
+              </label>
+              <label style={{ flex: "1 1 110px" }}>
+                <span style={fieldLabel}>Time (ET)</span>
+                <input type="time" value={formState.time} onChange={(e) => setField({ time: e.target.value })} style={inputStyle} />
+              </label>
+              <label style={{ flex: "1 1 140px" }}>
+                <span style={fieldLabel}>Last day</span>
+                <input type="date" value={formState.endDate} min={formState.date || undefined} onChange={(e) => setField({ endDate: e.target.value })} style={inputStyle} />
+              </label>
             </div>
 
-            <div style={{ marginBottom: "12px" }}>
-              <div style={{ fontSize: "10px", fontWeight: 900, color: "#888", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "4px" }}>
-                Subject <span style={{ textTransform: "none", fontWeight: 700, color: "#bbb" }}>(optional)</span>
-              </div>
-              <div style={{ display: "flex", gap: "6px", marginBottom: "8px" }}>
-                {SUBJECT_TYPES.map((s) => (
-                  <button
-                    key={s.key}
-                    type="button"
-                    onClick={() => setFormState((p) => ({ ...p, subjectType: s.key, subjectId: "", subjectLabel: "" }))}
-                    style={{
-                      flex: 1, padding: "6px", borderRadius: "6px", cursor: "pointer",
-                      border: "2px solid " + BLUE,
-                      background: formState.subjectType === s.key ? BLUE : "#fff",
-                      color: formState.subjectType === s.key ? "#fff" : BLUE,
-                      fontWeight: 900, fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.03em",
-                    }}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-              {formState.subjectType === "custom" ? (
-                <input
-                  value={formState.subjectLabel}
-                  onChange={(e) => setFormState((p) => ({ ...p, subjectLabel: e.target.value }))}
-                  placeholder="Type whatever this entry is about..."
-                  style={inputStyle}
-                />
-              ) : (
+            <label>
+              <span style={fieldLabel}>Notes (optional)</span>
+              <textarea value={formState.note} onChange={(e) => setField({ note: e.target.value })} rows={3} style={{ ...inputStyle, resize: "vertical", fontWeight: 500 }} />
+            </label>
+
+            {linkOpen ? (
+              <div>
+                <span style={fieldLabel}>Player, recruit or team (optional)</span>
+                <div style={{ display: "flex", gap: "6px", marginBottom: "6px" }}>
+                  {SUBJECT_TYPES.map((s) => {
+                    const on = formState.subjectType === s.key;
+                    return (
+                      <button key={s.key} type="button" aria-pressed={on} onClick={() => setField({ subjectType: s.key, subjectId: "", subjectLabel: "" })} style={{
+                        padding: "5px 12px", borderRadius: "999px", cursor: "pointer", fontFamily: "inherit", fontWeight: 800, fontSize: "12px",
+                        border: `1px solid ${BLUE}`, background: on ? BLUE : "#fff", color: on ? "#fff" : BLUE,
+                      }}>{s.label}</button>
+                    );
+                  })}
+                </div>
                 <SubjectCombobox
                   subjectType={formState.subjectType}
                   subjectId={formState.subjectId}
@@ -965,73 +898,46 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
                   players={players}
                   recruits={recruits}
                   teams={teams}
-                  onChange={(id, label) => setFormState((p) => ({ ...p, subjectId: id, subjectLabel: label }))}
+                  onChange={(id, label) => setField({ subjectId: id, subjectLabel: label })}
                 />
-              )}
-            </div>
-
-            <div style={{ marginBottom: "12px" }}>
-              <div style={{ fontSize: "10px", fontWeight: 900, color: "#888", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "4px" }}>
-                Note <span style={{ textTransform: "none", fontWeight: 700, color: "#bbb" }}>(optional)</span>
               </div>
-              <textarea
-                value={formState.note}
-                onChange={(e) => setFormState((p) => ({ ...p, note: e.target.value }))}
-                placeholder="What this is about, an angle to take, who's involved..."
-                rows={3}
-                style={{ ...inputStyle, resize: "vertical", fontFamily: "inherit", fontWeight: 500 }}
-              />
-            </div>
+            ) : (
+              <button type="button" onClick={() => setLinkOpen(true)} style={{ ...linkBtn, alignSelf: "flex-start" }}>+ Link a player, recruit or team</button>
+            )}
 
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              style={{
-                width: "100%", background: BLUE, color: "#fff", border: "2px solid " + GOLD,
-                borderRadius: "8px", padding: "11px", fontWeight: 900, fontSize: "13px",
-                textTransform: "uppercase", letterSpacing: "0.06em", cursor: saving ? "default" : "pointer",
-                opacity: saving ? 0.6 : 1,
-              }}
-            >
-              {saving ? "Saving..." : isNew ? "Add to Calendar" : "Save Changes"}
-            </button>
+            {!isNew && CHECKABLE.has(formState.type) && (
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 800, fontSize: "14px", color: "#33415a", cursor: "pointer" }}>
+                <input type="checkbox" checked={formState.done} onChange={(e) => setField({ done: e.target.checked })} style={{ width: 17, height: 17 }} /> Done
+              </label>
+            )}
 
-            {!isNew && (
-              <button
-                onClick={handleDelete}
-                disabled={removing}
-                style={{
-                  width: "100%", marginTop: "8px",
-                  background: "#fff", color: "#c0392b", border: "2px solid #c0392b",
-                  borderRadius: "8px", padding: "9px", fontWeight: 900, fontSize: "12px",
-                  textTransform: "uppercase", letterSpacing: "0.06em", cursor: removing ? "default" : "pointer",
-                  opacity: removing ? 0.6 : 1,
-                }}
-              >
-                {removing ? "Removing..." : "Remove"}
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <button type="submit" disabled={saving} style={{ flex: 1, background: BLUE, color: "#fff", border: "none", borderRadius: "8px", padding: "12px", fontWeight: 900, fontSize: "14px", cursor: saving ? "default" : "pointer", opacity: saving ? 0.6 : 1, fontFamily: "inherit" }}>
+                {saving ? "Saving..." : isNew ? "Add" : "Save"}
               </button>
-            )}
+              {!isNew && <button type="button" onClick={handleDelete} disabled={removing} style={{ background: "#fff", color: "#c0392b", border: "1px solid #c0392b", borderRadius: "8px", padding: "11px 16px", fontWeight: 900, fontSize: "14px", cursor: "pointer", fontFamily: "inherit" }}>{removing ? "Removing..." : "Delete"}</button>}
+              <button type="button" onClick={closePopup} style={{ background: "none", color: "#5b6b84", border: "none", padding: "11px 8px", fontWeight: 800, fontSize: "14px", cursor: "pointer", fontFamily: "inherit" }}>Cancel</button>
+            </div>
+            {saveMessage && <div role="alert" style={{ fontSize: "13px", fontWeight: 800, color: "#c0392b" }}>{saveMessage}</div>}
 
-            <button
-              onClick={() => { setSelectedEntry(null); setFormState(null); setSaveMessage(""); }}
-              style={{
-                width: "100%", marginTop: "8px", background: "none", border: "none",
-                color: "#999", fontWeight: 900, fontSize: "11px", textTransform: "uppercase",
-                letterSpacing: "0.04em", cursor: "pointer", padding: "4px",
-              }}
-            >
-              Close
-            </button>
-
-            {saveMessage && (
-              <div style={{ marginTop: "10px", textAlign: "center", fontSize: "12px", fontWeight: 800, color: saveMessage.startsWith("Failed") ? "#c0392b" : "#2e7d32" }}>
-                {saveMessage}
+            {isNew && onOpenPost && (
+              <div style={{ display: "flex", gap: "16px", flexWrap: "wrap", borderTop: "1px solid #e6ebf2", paddingTop: "12px" }}>
+                <button type="button" data-new-x onClick={() => onOpenPost("x", { date: formState.date })} style={linkBtn}>Write an X post instead</button>
+                <button type="button" onClick={() => onOpenPost("instagram", {})} style={linkBtn}>Make an Instagram post instead</button>
               </div>
             )}
-          </div>
+          </form>
         )}
       </div>
     </div>
+  );
+
+  return (
+    <>
+    {full
+      ? createPortal(<div data-calendar-full style={{ position: "fixed", inset: 0, zIndex: 10020, background: "#fff", fontFamily: "Arial, sans-serif" }}>{calendar}</div>, document.body)
+      : calendar}
+    {popup && createPortal(<div style={{ fontFamily: "Arial, sans-serif" }}>{popup}</div>, document.body)}
 
     {/* ===== Player Bank ===== */}
     {/* Every player currently Flagged (AdminPanel.js's Player Data → Flag)
@@ -1045,10 +951,10 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
         group the same way. */}
     <div style={{ marginTop: "14px", border: "2px solid " + BLUE, borderRadius: "10px", overflow: "hidden" }}>
       <div style={{ background: BLUE, padding: "10px 16px", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-        <div style={{ color: GOLD, fontWeight: 900, fontSize: "14px", textTransform: "uppercase", letterSpacing: "0.08em" }}>
-          Player Bank
-        </div>
-        <div style={{ display: "flex", gap: "6px", marginLeft: "auto" }}>
+        <button type="button" aria-expanded={bankOpen} onClick={() => setBankOpen(!bankOpen)} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", color: "#fff", fontWeight: 900, fontSize: "14px" }}>
+          Player Bank <span aria-hidden="true" style={{ fontSize: "10px" }}>{bankOpen ? "▲" : "▼"}</span>
+        </button>
+        {bankOpen && <div style={{ display: "flex", gap: "6px", marginLeft: "auto" }}>
           {FLAG_GROUPS.map((g) => {
             const active = selectedBankGroup === g.key;
             const count = players.filter((p) => p.Flag === g.key).length;
@@ -1071,8 +977,9 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
               </button>
             );
           })}
-        </div>
+        </div>}
       </div>
+      {bankOpen && <>
       <div style={{ height: "3px", background: GOLD }} />
 
       {/* Add a player straight into the currently-selected group. */}
@@ -1163,6 +1070,7 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
           })
         )}
       </div>
+      </>}
     </div>
     </>
   );

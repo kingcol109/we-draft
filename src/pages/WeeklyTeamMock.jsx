@@ -41,6 +41,8 @@ import { PickRow, CardPickRow, usePickHash, pickAnchor, pickLitStyle } from "./V
 import { useFanPulse, FanPulseStats, FanPickPanel, fanLive, introLead, introPreview } from "../components/WeeklyFanPulse";
 import ShareLinkButton from "../components/ShareLinkButton";
 import MockPickVideo, { usePickVideo } from "../components/MockPickVideo";
+import PlayerVideoPlayer from "../components/player/PlayerVideoPlayer";
+import { useClassVideo } from "../utils/video/classVideosData";
 import { videoTestOn } from "../utils/mediavineVideo";
 import PickVotes, { pickVoteKey, loadPickVotes } from "../components/PickVotes";
 import { useFirstPickGraphic } from "../components/FirstPickGraphic";
@@ -220,6 +222,9 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
   const videoTest = videoTestOn();
   const pickList = useMemo(() => (weeks?.[0] ? [...teamWeek(weeks[0], null, team).picks].sort((a, b) => a.overall - b.overall) : []), [weeks, team]);
   const pickVid = usePickVideo(pickList, !videoTest);
+  // None of the picks has one: a current-class prospect's video, rotating
+  // among the newest (utils/video/classVideos.js — user, 2026-12-27).
+  const classVid = useClassVideo(year, { on: pickVid === null });
 
   // Prerender.io (public/index.html, middleware.js) snapshots the page for
   // crawlers once prerenderReady is true: here when the weeks and team
@@ -399,7 +404,8 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
     return `Last week: No. ${p.prev.overall}${theirs} — ${playerText(p.prev.player)}`;
   };
 
-  const railVideo = pickVid ? <MockPickVideo rail found={pickVid} color={heroTeam.c1} gold={heroTeam.accent || heroTeam.c2 || GOLD} ink={heroTeam.ink} /> : null;
+  const classPlayer = !pickVid && classVid ? <PlayerVideoPlayer video={classVid} color={heroTeam.c1} gold={heroTeam.accent || heroTeam.c2 || GOLD} ink={heroTeam.ink} isMobile={isMobile} label={`${year} class film`} /> : null;
+  const railVideo = pickVid ? <MockPickVideo rail found={pickVid} color={heroTeam.c1} gold={heroTeam.accent || heroTeam.c2 || GOLD} ink={heroTeam.ink} /> : classPlayer;
   return (
     <>
       <Helmet>
@@ -490,6 +496,7 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
                     {pickVid && !railsUp && it.pick.slot === firstPick?.slot && (
                       <MockPickVideo found={pickVid} color={heroTeam.c1} gold={heroTeam.accent || heroTeam.c2 || GOLD} ink={heroTeam.ink} isMobile={isMobile} />
                     )}
+                    {classPlayer && !railsUp && it.pick.slot === firstPick?.slot && <div style={{ margin: "10px 0 4px", maxWidth: 600 }}>{classPlayer}</div>}
                     </Fragment>
                   )))}
                 </div>

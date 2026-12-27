@@ -96,6 +96,7 @@ import { loadImageAsPngBlob } from "../utils/clipboardImage";
 import { FRESH_GRADE_CLASSES, gradeIsFresh } from "../utils/gradeWindow";
 import { labelCreator } from "../utils/creators";
 import { mediavineIdFrom } from "../utils/mediavineVideo";
+import { rebuildClassVideos } from "../utils/video/classVideosData";
 import MediavinePrep from "../components/admin/MediavinePrep";
 import HolderVideos from "../components/admin/HolderVideos";
 
@@ -452,7 +453,7 @@ const CONTENT_SECTION_TABS = [
   { key: "mockdraft", label: "Mock Draft" },
   { key: "articles", label: "Articles" },
   { key: "branding", label: "Branding" },
-  { key: "calendar", label: "Content Calendar" },
+  { key: "calendar", label: "Calendar" },
   { key: "photos", label: "Photos" },
   // WX content, all in one tab (user, 2026-11-21) — new WX pages go in
   // WX_TABS below, not here. Mock Draft and the rest stay as they are.
@@ -8853,6 +8854,8 @@ function VideosSection({ initialTab }) {
         );
         setSaveMessage("Saved.");
       }
+      // Each class's newest Mediavine videos (utils/video/classVideos.js).
+      if (payload.MediavineId || selectedVideo?.MediavineId) rebuildClassVideos().catch((e) => console.error("class videos rebuild:", e));
     } catch (e) {
       console.error("Admin video save error:", e);
       setSaveMessage("Failed to save — check console.");
@@ -8868,6 +8871,7 @@ function VideosSection({ initialTab }) {
     setSaveMessage("");
     try {
       await deleteDoc(doc(db, "videos", selectedVideo.id));
+      if (selectedVideo.MediavineId) rebuildClassVideos().catch((e) => console.error("class videos rebuild:", e));
       setVideos((prev) => prev.filter((v) => v.id !== selectedVideo.id));
       setSelectedVideo(null);
       setFormState(null);

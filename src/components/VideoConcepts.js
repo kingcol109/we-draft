@@ -3,7 +3,7 @@
 // Admin → Videos → Video Creation → Concepts: planning video concepts and
 // the series they belong to, before anything is filmed. Two lists:
 //   - Videos — one concept each: title, notes, tagged players, an optional
-//     Date (a dated concept shows on the Content Calendar, see
+//     Date (a dated concept shows on the Calendar, see
 //     ContentCalendarManager.js's conceptEntries), and an optional Series.
 //     Picking a series can just tag it, or "Prefill from series" copies the
 //     series' notes and players onto the concept.
@@ -193,7 +193,7 @@ export default function VideoConcepts({ players, onCreateVideo }) {
         ) : (
           <div style={{ border: "2px dashed #dde3ea", borderRadius: "10px", padding: "48px 24px", textAlign: "center", color: "#7a8597", fontWeight: 700, fontSize: "13px" }}>
             {view === "video"
-              ? "Pick a video concept on the left, or hit + New. Give it a date to put it on the Content Calendar."
+              ? "Pick a video concept on the left, or hit + New. Give it a date to put it on the Calendar."
               : "Pick a series on the left, or hit + New. Video concepts can be tagged to a series or prefilled from it."}
           </div>
         )}
@@ -338,7 +338,7 @@ function ConceptEditor({ concept, isNew, players, playersById, series, seriesByI
         )}
         {isVideo && (
           <div style={{ alignSelf: "end", fontSize: "11px", fontWeight: 700, color: "#7a8597", paddingBottom: "8px" }}>
-            {form.date ? "📅 Shows on the Content Calendar" : "No date — not on the calendar"}
+            {form.date ? "📅 Shows on the Calendar" : "No date — not on the calendar"}
           </div>
         )}
 

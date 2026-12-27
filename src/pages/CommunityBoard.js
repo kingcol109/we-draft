@@ -21,6 +21,8 @@ import { PROSPECT_YEARS, useVisibleProspectYears } from "../utils/prospectYears"
 import { readMobileV2 } from "../utils/mobileV2";
 import { BoardHero, BoardToolbar, BoardSubChips, BoardRow, BoardFilterSheet, sheetChip } from "../components/board/BoardMobile";
 import PlayerVideoPlayer from "../components/player/PlayerVideoPlayer";
+import { useClassVideo } from "../utils/video/classVideosData";
+import { CLASS_VIDEO_YEARS } from "../utils/video/classVideos";
 import { videoTestOn } from "../utils/mediavineVideo";
 
 const BLUE = "#0055a5";
@@ -452,6 +454,10 @@ function CommunityBoardPage() {
   const { year, position, round } = useParams();
 
   const eligibleYear = year || "2027";
+  // The current class's board plays one of its own prospects' videos, rotating
+  // among the newest (utils/video/classVideos.js — user, 2026-12-27); other
+  // classes keep the site's newest Mediavine video (boardVideo).
+  const classBoardVideo = useClassVideo(eligibleYear);
   // Year tabs: a new class appears once it has players (or when it's the one open).
   const visibleYears = useVisibleProspectYears();
   const yearTabs = ACTIVE_YEARS.filter((y) => visibleYears.includes(y) || y === eligibleYear);
@@ -1817,7 +1823,8 @@ function CommunityBoardPage() {
 
   // The video player tops the right column (behind ?video=test while it's tried out): the column
   // goes 280 → 320 (the board column gives up the 40px — the frame, and the edge ads' room, stay put).
-  const boardVideoOn = !!boardVideo && (!!boardVideo.mediavineId || videoTestOn());
+  const shownVideo = CLASS_VIDEO_YEARS.includes(eligibleYear) ? classBoardVideo || null : boardVideo;
+  const boardVideoOn = !!shownVideo && (!!shownVideo.mediavineId || videoTestOn());
   const rightCol = boardVideoOn ? 320 : 280;
   return (
     <>
@@ -1871,7 +1878,7 @@ function CommunityBoardPage() {
           )}
           <div className={homageRetired() ? undefined : "wd-content"}>{MainContent}</div>
           <div className="wd-sticky-fit" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>
-            {boardVideoOn && <PlayerVideoPlayer video={boardVideo} color={BLUE} gold={GOLD} />}
+            {boardVideoOn && <PlayerVideoPlayer video={shownVideo} color={BLUE} gold={GOLD} label={shownVideo === classBoardVideo ? `${eligibleYear} class film` : "Watch"} />}
             <SimAdCard year={eligibleYear} />
             {VideosSidebar}
           </div>

@@ -21,6 +21,8 @@
 // pick keeps the plain row.
 import { Fragment, cloneElement, isValidElement, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation, Link, Navigate } from "react-router-dom";
+import PlayerVideoPlayer from "../components/player/PlayerVideoPlayer";
+import { useClassVideo } from "../utils/video/classVideosData";
 import { doc, getDoc, getDocs, collection, query, where, documentId } from "firebase/firestore";
 import { db } from "../firebase";
 import { Helmet } from "react-helmet-async";
@@ -181,6 +183,11 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   useEffect(() => { fetchNflBranding().then(setTeams).catch(() => {}).finally(() => setBrandingDone(true)); }, []);
   const litPick = usePickHash(!loading && !!mock);
   const weeklyClass = mock?.source === "weeklyMock" && mock?.official ? String(mock.draftClass || "") : "";
+  // The current class's Weekly Mock plays one of its prospects' videos,
+  // rotating among the newest (utils/video/classVideos.js — user, 2026-12-27):
+  // top of the side column when it's up, else under the first pick.
+  const classVid = useClassVideo(weeklyClass, { on: !!weeklyClass });
+  const [railsUp, setRailsUp] = useState(false);
   useEffect(() => {
     if (loading) return;
     if (!weeklyClass) { setCurrentWeekly(null); return; }
@@ -438,6 +445,8 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
     </>
   );
 
+  // The class video's player (classVid, above).
+  const classPlayer = classVid ? <PlayerVideoPlayer video={classVid} color={BLUE} gold={GOLD} isMobile={isMobile} label={`${year} class film`} /> : null;
   // Desktop, the weekly mock: the Teams menu in the round bar.
   const teamsMenu = weekly && !isMobile;
   return (
@@ -471,7 +480,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
       <style>{MOCK_CARD_CSS}</style>
       <style>{FLIP_CSS}</style>
 
-      <MockPageShell year={mock.draftClass || "2027"} adContent isMobile={isMobile}>
+      <MockPageShell year={mock.draftClass || "2027"} adContent isMobile={isMobile} railTop={classPlayer} railWide={!!classPlayer} onRails={setRailsUp}>
         {weekly ? (
           <>
             <Breadcrumbs items={crumbs} />
@@ -556,6 +565,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
                 ? <CardPickRow pickHref={pickHrefOf(pick.pickNumber)} pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} year={year} teamMock={teamPages ? year : ""} nick={nick(pick.currentTeam)} eager={i < 2} notFirst={notFirstPicks.has(pick.pickNumber)} back={backs[pick.selection?.id]} headshot={headshots[pick.selection?.id] || ""} week={currentWeekId} espnId={espnIds[pick.selection?.id] || ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} picksHref={previewTeamHref(pick)} />
                 : <PickRow pickHref={pickHrefOf(pick.pickNumber)} pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} teamMock={teamPages ? year : ""} vertical={weekly && isMobile} headshot={weekly ? headshots[pick.selection?.id] || "" : ""} espnId={weekly ? espnIds[pick.selection?.id] || "" : ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} teamHref={previewTeamHref(pick)} />}
               </div>
+              {classPlayer && !railsUp && i === 0 && <div style={{ margin: "4px 0", maxWidth: 600 }}>{classPlayer}</div>}
               {weekly && i === Math.min(BANNER_AFTER, roundPicks.length) - 1 && <MakeYourOwnBanner c1={BLUE} c2={GOLD} ink="#fff" isMobile={isMobile} margin="4px 0" />}
               {i === Math.min(PHONE_AD_AFTER, roundPicks.length) - 1 && <PhoneAd isMobile={isMobile} preferTeam={roundPicks[0]?.currentTeam || ""} />}
               {homageRetired() && (i + 1) % (weekly ? WEEKLY_AD_EVERY : AD_EVERY) === 0 && i < roundPicks.length - 1 && <AdSlot name="mock-list" index={(i + 1) / (weekly ? WEEKLY_AD_EVERY : AD_EVERY) - 1} style={{ margin: "8px 0" }} />}
