@@ -2442,14 +2442,16 @@ function TradesTab({ s, data, isMobile, seed = null }) {
 const labelSm = { color: "#fff", fontWeight: 900, fontSize: 12, letterSpacing: "0.12em", textTransform: "uppercase" };
 const selectStyle = { background: "#121c2f", color: "#fff", border: "1px solid #24324d", borderRadius: 999, padding: "7px 12px", fontSize: 13, fontFamily: BODY, outline: "none" };
 
-function Tabs({ tabs, active, onChange }) {
+// call: a tab to light up gold — the Draft Board, when they're on the clock
+// with The Desk open (phones), so it's plain where to make the pick.
+function Tabs({ tabs, active, onChange, call = null }) {
   return (
     <div role="tablist" className="wd-sim-scroll" style={{ display: "flex", gap: 4, padding: 6, borderBottom: "1px solid #1f2b42", background: "#0b1322", overflowX: "auto" }}>
       {tabs.map(([k, label, badge]) => (
         <button key={k} role="tab" aria-selected={active === k} onClick={() => onChange(k)} style={{
           display: "inline-flex", alignItems: "center", gap: 6,
           border: "none", borderRadius: 8, padding: "7px 12px", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 900, letterSpacing: "0.06em", whiteSpace: "nowrap",
-          background: active === k ? "#1f2b42" : "transparent", color: active === k ? "#fff" : "#8b9bb4",
+          background: active === k ? "#1f2b42" : call === k ? GOLD : "transparent", color: active === k || call === k ? "#fff" : "#8b9bb4",
         }}>
           {label.toUpperCase()}
           {badge > 0 && (
@@ -2509,10 +2511,23 @@ function Console({ s, data, isMobile, fill = false, compact = false, onCompact =
     setTab("trades");
   };
   // Simming: watch the picks fill in. On the clock: the board, to draft.
+  const toDesk = useRef(false);
+  const scroller = useRef(null);
   useEffect(() => {
     if (game) return;
-    if (s.phase === "simming") setTab("draft");
-    if (s.phase === "user") setTab("board");
+    if (s.phase === "simming") {
+      // Phones, Skip To → My Next Pick: The Desk, and it stays up once
+      // they're on the clock, so the Desk's ad is seen (user, 2026-12-27).
+      // Dynasty has no ads, so it keeps going to the board.
+      toDesk.current = isMobile && !data.dynasty && s.skipToUser;
+      setTab(toDesk.current ? "desk" : "draft");
+    }
+    if (s.phase === "user") {
+      setTab(toDesk.current ? "desk" : "board");
+      // Already on The Desk and scrolled down: back up to the top.
+      if (toDesk.current && scroller.current) scroller.current.scrollTop = 0;
+      toDesk.current = false;
+    }
   }, [s.phase]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabs = [
     ...(game ? [[game.key, game.label, game.badge]] : []),
@@ -2581,9 +2596,9 @@ function Console({ s, data, isMobile, fill = false, compact = false, onCompact =
     return (
       <div style={{ ...PANEL, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", ...(isMobile ? {} : { marginTop: 12 }) }}>
         <div style={isMobile ? foldStyle(compact, 80) : undefined}>
-          <Tabs tabs={tabs} active={tab} onChange={(k) => { setTradeSeed(null); setTab(k); }} />
+          <Tabs tabs={tabs} active={tab} call={isMobile && s.phase === "user" && tab === "desk" ? "board" : null} onChange={(k) => { setTradeSeed(null); setTab(k); }} />
         </div>
-        <div key={tab} className="wd-sim-scroll" onScroll={isMobile ? onFoldScroll : undefined} style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>{reaction || (back ? <div className="wd-sim-back" style={{ height: "100%" }}>{body}</div> : body)}</div>
+        <div key={tab} ref={scroller} className="wd-sim-scroll" onScroll={isMobile ? onFoldScroll : undefined} style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>{reaction || (back ? <div className="wd-sim-back" style={{ height: "100%" }}>{body}</div> : body)}</div>
       </div>
     );
   }

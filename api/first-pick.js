@@ -8,6 +8,8 @@
 //   GET ?team=nyj&year=2028   /mocks/nyj/2028's
 //   &style=card | auto        the Pick Card (no action shot needed) —
 //                             auto only when he has no placed shot
+//   GET ?player={playerId}    his own card: We-Draft's branding, no team
+//                             (/press/player/{slug})
 //   &w=600                    a smaller copy (the page's srcset) — the
 //                             full 1080 × 1350 is the one to index
 //
@@ -36,10 +38,11 @@ function notFound(res, cache) {
 module.exports = async function handler(req, res) {
   const team = String(req.query?.team || "").toUpperCase();
   const year = String(req.query?.year || TEAM_PAGE_YEARS[0]);
-  if (!TEAMS.has(team) || !TEAM_PAGE_YEARS.includes(year)) return notFound(res, "public, max-age=86400");
+  const player = /^[A-Za-z0-9_-]{1,64}$/.test(String(req.query?.player || "")) ? String(req.query.player) : "";
+  if (!player && (!TEAMS.has(team) || !TEAM_PAGE_YEARS.includes(year))) return notFound(res, "public, max-age=86400");
   try {
     const { getFirestore } = require("../scripts/firebaseAdmin");
-    const { firstPickPng } = await import("../server/firstPickImage.mjs");
+    const { firstPickPng, playerCardPng } = await import("../server/firstPickImage.mjs");
     const width = String(req.query?.w || "") === "600" ? 600 : 1080;
     // &pick=23: that pick of the team's (one of its other first-rounders, for
     // the full mock's cards) — it has to be the team's, or there's no graphic.
@@ -48,7 +51,9 @@ module.exports = async function handler(req, res) {
     // grade, ranks, fans' strengths and weaknesses); &style=auto: the action-shot graphic when he has a placed
     // shot, else the card (the writers' kits, /press). Default: shot only.
     const style = ["card", "auto"].includes(String(req.query?.style || "")) ? String(req.query.style) : "shot";
-    const out = await firstPickPng(getFirestore(), team, year, { width, overall, style });
+    const out = player
+      ? await playerCardPng(getFirestore(), player, { width })
+      : await firstPickPng(getFirestore(), team, year, { width, overall, style });
     // None this week: checked again soon (a shot may be placed any time).
     if (!out) return notFound(res, "public, max-age=300, s-maxage=600");
     res.setHeader("Content-Type", "image/png");

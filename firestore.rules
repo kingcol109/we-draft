@@ -423,6 +423,13 @@ service cloud.firestore {
         && bumpedByOne('sims') && bumpedByOne('completed') && bumpedBy('picks', 12)
         && bumpedByOne('combos') && bumpedByOne('combosDone') && bumpedByOne('udfa');
     }
+    // Writers' outreach (Admin → Content → Press, components/AdminPress.jsx):
+    // who's been written to, the message templates, and the questions sent
+    // from /press — created only by the server (api/press-request.js). All of
+    // it is people's contact details: admins only.
+    match /pressWriters/{id} { allow read, write: if isAdmin(); }
+    match /pressSettings/{id} { allow read, write: if isAdmin(); }
+    match /pressRequests/{id} { allow read, update, delete: if isAdmin(); }
     // Instagram posts saved from Admin → Content → Instagram
     // (src/components/AdminInstagram.jsx): admins only. Publishing is the
     // server's (api/instagram.js, server/instagram/publish.js): only it

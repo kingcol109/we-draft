@@ -13,7 +13,7 @@
 import { NFL_TEAMS } from "./coachHistory";
 import {
   SITE, YEAR, mockUrl, pickUrl, fmt, nick, windowOf, weekDate, weekPublished,
-  quoteParts, teamPicks, teamQuotes, trendsOf, trendQuotes,
+  quoteParts, teamPicks, teamQuotes, teamChanges, trendsOf, trendQuotes,
 } from "./pressData";
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -41,6 +41,7 @@ export function writerEmail(state, { team = "", note = "", firstPickImage = null
   const tq = trendQuotes(state, t);
   const name = team ? NFL_TEAMS[team] : "";
   const picks = team ? teamPicks(week, team) : [];
+  const changes = team ? teamChanges(state, team).slice(0, 3) : [];
 
   const subject = team
     ? `${nick(team)} in this week's ${YEAR} mock draft: ${picks[0] ? `${picks[0].player.First} ${picks[0].player.Last} at No. ${picks[0].overall}` : "your kit"}`
@@ -77,6 +78,7 @@ export function writerEmail(state, { team = "", note = "", firstPickImage = null
     if (firstPickImage && picks[0]) rows.push(`<tr><td style="padding:0 28px 12px"><a href="${esc(tag(pickUrl(picks[0].round, picks[0].overall, date)))}"><img src="${esc(firstPickImage)}" width="300" alt="${esc(`${picks[0].player.First} ${picks[0].player.Last} to the ${name} at No. ${picks[0].overall}`)}" style="display:block;width:300px;max-width:100%;border-radius:10px;border:0"></a></td></tr>`);
     rows.push(pickRows(picks, false));
     rows.push(button(pressUrl(`/press/${team.toLowerCase()}`), `Open the ${nick(team)} kit`));
+    if (changes.length) { rows.push(h2("What changed this week")); changes.forEach((x) => rows.push(quote(x))); }
     const q = teamQuotes(state, team);
     if (q.length) { rows.push(h2("Ready to quote")); q.slice(0, 3).forEach((x) => rows.push(quote(x))); }
   } else {
@@ -103,6 +105,7 @@ export function writerEmail(state, { team = "", note = "", firstPickImage = null
   const pickLine = (p) => `${p.overall}. ${team ? `Rd ${p.round}` : nick(p.owner)}: ${p.player.First} ${p.player.Last}, ${p.player.Position}, ${p.player.School}`;
   if (team) {
     lines.push(`THE ${possessive(nick(team)).toUpperCase()} PICKS`, ...picks.map(pickLine), "", `Kit: ${pressUrl(`/press/${team.toLowerCase()}`)}`, "");
+    if (changes.length) { lines.push("WHAT CHANGED THIS WEEK"); changes.forEach((x) => lines.push(quoteParts(x[1], x[2]).plain, "")); }
     teamQuotes(state, team).slice(0, 3).forEach((x) => lines.push(quoteParts(x[1], x[2]).plain, ""));
   } else {
     lines.push("THE TOP 10", ...(week.picks || []).filter((p) => p.player).sort((a, b) => a.overall - b.overall).slice(0, 10).map(pickLine), "", `Full mock: ${tag(mockUrl(date))}`, "");

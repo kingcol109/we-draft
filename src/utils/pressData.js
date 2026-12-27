@@ -23,6 +23,8 @@ export const mockUrl = (date, round = 1) => `${SITE}${date ? weeklyWeekHref(YEAR
 export const pickUrl = (round, overall, date) => `${mockUrl(date, round)}#pick-${overall}`;
 export const fmt = (n) => Number(n || 0).toLocaleString("en-US");
 export const pct = (n, of) => (of ? Math.round((n / of) * 100) : 0);
+// A share as text; a small one is never "0%".
+export const share = (n, of) => (n > 0 && of && n / of < 0.01 ? "<1%" : `${pct(n, of)}%`);
 export const ordinal = (n) => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 export const shortDay = (day) => (day ? new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "");
 export const nick = (t) => (NFL_TEAMS[t] || t).split(" ").pop();
@@ -61,6 +63,16 @@ export function creditOf(week) {
   const shown = weekPublished(week);
   const label = `We-Draft.com ${YEAR} NFL mock draft${shown ? `, ${shown}` : ""}`;
   return { plain: `Source: ${label} (${mockUrl(date)})`, html: `Source: <a href="${esc(mockUrl(date))}">${esc(label)}</a>` };
+}
+
+// A prospect's own card (no team): its caption and alt text, to his page.
+export function playerCaptionOf(p) {
+  const url = `${SITE}/player/${p.Slug}`;
+  return {
+    plain: `Graphic: We-Draft.com (${url})`,
+    html: `Graphic: <a href="${esc(url)}">We-Draft.com</a>`,
+    alt: `${p.First} ${p.Last}, ${p.Position}, ${p.School}: ${p.Eligible} NFL Draft prospect profile from We-Draft.com`,
+  };
 }
 
 // A graphic's caption and alt text.
@@ -111,13 +123,14 @@ export async function loadPressWeek(db) {
   const summary = await loadWeeklyMockSummary(YEAR);
   if (!summary?.weekId) return { summary: null, week: null };
   const get = (id) => (id ? getDoc(doc(db, ...id)).then((x) => (x.exists() ? x.data() : null)).catch(() => null) : null);
-  const [week, prevWeek, pulse, prevPulse] = await Promise.all([
+  const [week, prevWeek, pulse, prevPulse, trend] = await Promise.all([
     get(["weeklyMocks", summary.weekId]),
     summary.prevWeekId ? get(["weeklyMocks", summary.prevWeekId]) : null,
     get(["compSnapshots", `weeklyFanPulse_${summary.weekId}`]),
     summary.prevWeekId ? get(["compSnapshots", `weeklyFanPulse_${summary.prevWeekId}`]) : null,
+    get(["compSnapshots", `pressTrend_${YEAR}`]),
   ]);
-  return { summary, week, prevWeek, pulse, prevPulse };
+  return { summary, week, prevWeek, pulse, prevPulse, trend };
 }
 
 // ── A team's kit ──
@@ -137,13 +150,14 @@ export function teamQuotes({ week, pulse, prevPulse }, team) {
   const win = windowOf(pulse);
   const src = ` (Source: We-Draft.com, whose weekly mock draft is built from fans' Draft Sim picks: ${mockUrl(date)})`;
   const first = teamPicks(week, team)[0];
-  if (first) out.push(["mock", `We-Draft.com's ${YEAR} NFL mock draft${published ? ` (${published})` : ""} has the ${name} taking ${first.player.First} ${first.player.Last} (${first.player.Position}, ${first.player.School}) at No. ${first.overall}.`, pickUrl(first.round, first.overall, date)]);
+  if (first) out.push(["mock", `We-Draft.com's fan-driven ${YEAR} NFL mock draft${published ? ` (${published})` : ""} has the ${name} taking ${first.player.First} ${first.player.Last} (${first.player.Position}, ${first.player.School}) at No. ${first.overall}.`, pickUrl(first.round, first.overall, date)]);
   if (tp?.sims) {
     const prev = prevPulse?.teams?.[team]?.sims;
     const ch = prev ? (tp.sims > prev ? `, up from ${fmt(prev)} the week before` : tp.sims < prev ? `, down from ${fmt(prev)} the week before` : "") : "";
     out.push(["sims", `${nick(team)} fans ran ${fmt(tp.sims)} mock drafts in We-Draft.com's Draft Sim the week of ${win}${tp.rank ? `, the ${ordinal(tp.rank)}-most of any NFL team` : ""}${ch}.${src}`]);
   }
-  if (tp?.top && who(tp.top[0])) out.push(["top", `${label(tp.top[0])} was the player ${nick(team)} fans drafted most in We-Draft.com's Draft Sim the week of ${win}, ${fmt(tp.top[1])} times.${src}`]);
+  // Shares, not counts (user, 2026-12-27): of the mocks fans ran as the team.
+  if (tp?.top && tp.sims && who(tp.top[0])) out.push(["top", `${label(tp.top[0])} was the player ${nick(team)} fans drafted most in We-Draft.com's Draft Sim the week of ${win}, in ${share(tp.top[1], tp.sims)} of the mocks they ran.${src}`]);
   if (tp?.r1?.of >= 20 && tp.r1.top?.length) {
     const [a, ...rest] = tp.r1.top.filter(([id]) => who(id));
     if (a) out.push(["r1", `In the first round, ${nick(team)} fans took ${who(a[0]).name} most often (${pct(a[1], tp.r1.of)}% of their first-round picks)${rest.length ? `, ahead of ${rest.map(([id]) => who(id).name).join(" and ")}` : ""}.${src}`]);
@@ -153,6 +167,168 @@ export function teamQuotes({ week, pulse, prevPulse }, team) {
     if (pos) out.push(["pos", `${pct(n, tp.picks)}% of the picks ${nick(team)} fans made in We-Draft.com's Draft Sim the week of ${win} were ${POS_NAMES[pos]}, more than any other position.${src}`]);
   }
   return out;
+}
+
+// ── A team, week to week (compSnapshots/pressTrend_2027, scripts/buildPressTrend.js) ──
+
+// Fan shares are compared only when fans ran this many mocks as the team both weeks.
+const CHANGE_MIN_SIMS = 30;
+const CHANGE_MIN_PTS = 3;
+// …and a player leads or moves only with this many mocks behind him.
+const CHANGE_MIN_N = 10;
+const CHANGE_ROUNDS = 3;
+
+// The team's weeks, oldest first, this week's picks as the mock has them now:
+// [{ date, fan, picks: [{ o, r, id }], sims, rank, fans: [{ id, n }] }].
+function teamWeeks({ summary, week, trend }, team) {
+  const list = (trend?.weeks || []).map((w) => ({ weekId: w.weekId, date: w.date, from: w.from, to: w.to, fan: w.fan, ...(w.teams?.[team] || {}), picks: w.teams?.[team]?.p || [], fans: w.teams?.[team]?.fans || [] }));
+  const cur = list[list.length - 1];
+  if (!cur || !summary || cur.weekId !== summary.weekId) return [];
+  cur.picks = teamPicks(week, team).map((p) => ({ o: p.overall, r: p.round, id: p.player.id }));
+  return list;
+}
+const trendPlayers = ({ week, trend }) => ({
+  ...(trend?.players || {}),
+  ...Object.fromEntries((week?.picks || []).filter((p) => p.player?.id).map((p) => [p.player.id, { name: `${p.player.First} ${p.player.Last}`, pos: p.player.Position, school: p.player.School, slug: p.player.Slug, logo: p.player.logo }])),
+});
+
+// The team week by week, newest first: [{ date, fan, pick: { o, r, ...player }, fav: { share, ...player } }].
+export function teamTimeline(state, team) {
+  const pl = trendPlayers(state);
+  return teamWeeks(state, team).map((w) => ({
+    date: w.date, fan: w.fan, sims: w.sims || 0,
+    pick: w.picks[0] && pl[w.picks[0].id] ? { ...pl[w.picks[0].id], ...w.picks[0] } : null,
+    fav: w.fans[0] && w.sims >= CHANGE_MIN_SIMS && pl[w.fans[0].id] ? { ...pl[w.fans[0].id], share: share(w.fans[0].n, w.sims) } : null,
+  })).reverse();
+}
+
+// What changed since last week's mock, as sentences ready to quote:
+// [[kind, text, link?]] — [] without a week to compare to.
+export function teamChanges(state, team) {
+  const weeks = teamWeeks(state, team);
+  const cur = weeks[weeks.length - 1], prev = weeks[weeks.length - 2];
+  if (!cur || !prev) return [];
+  const pl = trendPlayers(state);
+  const who = (id) => { const p = pl[id]; return p ? `${p.name} (${p.pos}, ${p.school})` : ""; };
+  const n = nick(team), full = NFL_TEAMS[team];
+  const date = weekDate(state.week);
+  // The fan week's dates, so a quote still reads right later on.
+  const win = windowOf(cur);
+  const mock = `We-Draft.com's fan-driven ${YEAR} NFL mock draft (${weekPublished(state.week)})`;
+  const src = ` (Source: We-Draft.com, whose weekly mock draft is built from fans' Draft Sim picks: ${mockUrl(date)})`;
+  const out = [];
+
+  const a = cur.picks[0], b = prev.picks[0];
+  if (a && b && who(a.id) && who(b.id)) {
+    const link = pickUrl(a.r, a.o, date);
+    if (a.id !== b.id) out.push(["first", `${mock} has a new first pick for the ${full}: ${who(a.id)} at No. ${a.o}. Last week it was ${who(b.id)} at No. ${b.o}.`, link]);
+    else {
+      let streak = 0;
+      for (let i = weeks.length - 1; i >= 0 && weeks[i].picks[0]?.id === a.id; i--) streak++;
+      out.push(["first", `${who(a.id)} is the ${full}' first pick in ${mock} for the ${ordinal(streak)} week in a row, ${a.o === b.o ? `again at No. ${a.o}` : `now at No. ${a.o} after No. ${b.o} last week`}.`, link]);
+    }
+  }
+  // The rest of the first three rounds: who's new, who's gone (and where to).
+  const early = (w) => w.picks.filter((p) => p.r <= CHANGE_ROUNDS);
+  const had = new Set(prev.picks.map((p) => p.id)), has = new Set(cur.picks.map((p) => p.id));
+  const added = early(cur).filter((p) => !had.has(p.id) && p !== a && who(p.id));
+  const gone = early(prev).filter((p) => !has.has(p.id) && p !== b && who(p.id));
+  if (added.length) out.push(["added", `New to the ${full} in the first three rounds of ${mock}: ${added.map((p) => `${who(p.id)} at No. ${p.o}`).join("; ")}.`, pickUrl(added[0].r, added[0].o, date)]);
+  if (gone.length) {
+    const now = new Map((state.week?.picks || []).filter((p) => p.player?.id).map((p) => [p.player.id, p]));
+    out.push(["gone", `No longer going to the ${full} in ${mock}: ${gone.map((p) => { const x = now.get(p.id); return `${who(p.id)}${x ? `, now No. ${x.overall} to the ${NFL_TEAMS[x.owner] || x.owner}` : ", now not picked"}`; }).join("; ")}.`, mockUrl(date)]);
+  }
+
+  if (cur.sims >= CHANGE_MIN_SIMS && prev.sims >= CHANGE_MIN_SIMS) {
+    const of = (w, id) => { const f = w.fans.find((x) => x.id === id); return f ? (f.n / w.sims) * 100 : null; };
+    const text = (v) => `${Math.round(v)}%`;
+    const top = cur.fans[0], was = prev.fans[0];
+    if (top?.n >= CHANGE_MIN_N && was && who(top.id) && who(was.id)) {
+      const s = of(cur, top.id), p = of(prev, top.id);
+      out.push(["favorite", top.id !== was.id
+        ? `${n} fans have a new favorite: ${who(top.id)} was the player they drafted most in We-Draft.com's Draft Sim the week of ${win}, in ${text(s)} of the mocks they ran, passing ${who(was.id)}.${src}`
+        : `${who(top.id)} was the player ${n} fans drafted most in We-Draft.com's Draft Sim the week of ${win}, for the second week in a row: in ${text(s)} of the mocks they ran (${Math.round(p) === Math.round(s) ? "the same as" : "it was " + text(p)} the week before).${src}`]);
+    }
+    // The biggest mover either way among the rest; someone outside a week's
+    // saved list has no number there, so he isn't measured.
+    const moved = cur.fans.map((f) => ({ id: f.id, now: of(cur, f.id), was: of(prev, f.id) }))
+      .filter((x) => x.id !== top?.id && Math.max(x.now * cur.sims, x.was * prev.sims) / 100 >= CHANGE_MIN_N && x.was !== null && who(x.id) && Math.abs(Math.round(x.now) - Math.round(x.was)) >= CHANGE_MIN_PTS)
+      .sort((x, y) => Math.abs(y.now - y.was) - Math.abs(x.now - x.was))[0];
+    if (moved) out.push(["mover", `${n} fans are drafting ${who(moved.id)} ${moved.now > moved.was ? "more" : "less"} in We-Draft.com's Draft Sim: in ${text(moved.now)} of their mocks the week of ${win}, ${moved.now > moved.was ? "up" : "down"} from ${text(moved.was)} the week before.${src}`]);
+  }
+  if (cur.sims && prev.sims && cur.rank && prev.rank && cur.rank !== prev.rank) {
+    out.push(["rank", `The ${full} moved from ${ordinal(prev.rank)} to ${ordinal(cur.rank)} among NFL teams in mock drafts run by fans on We-Draft.com the week of ${win} (${fmt(cur.sims)}, ${cur.sims >= prev.sims ? "up" : "down"} from ${fmt(prev.sims)}).${src}`]);
+  }
+  return out;
+}
+
+// ── One player's quotes in a team's kit (user, 2026-12-27) ──
+
+// A player's fan numbers lead a quote only with this much behind them.
+const QUOTE_MIN_PICKS = 5;   // his picks by the team's fans in the round
+const QUOTE_MIN_OF = 20;     // that round's picks they made
+const QUOTE_MIN_DRAFTED = 15; // times every team's fans drafted him
+
+// The team's facts doc (scripts/buildPressQuotes.mjs), or null.
+export const loadPressQuotes = (db, weekId, team) => getDoc(doc(db, "compSnapshots", `pressQuotes_${weekId}_${team}`)).then((s) => (s.exists() ? s.data() : null)).catch(() => null);
+
+// Everything to quote about one player: [[kind, text, link, label]], the
+// write-up first. him: { id, name, pos, school }; pick: the team's pick of
+// him in the mock, or null (one of its fans' most-drafted players).
+export function playerQuotes({ week, pulse }, team, him, pick, facts) {
+  const date = weekDate(week);
+  const n = nick(team), full = NFL_TEAMS[team];
+  const mock = `We-Draft.com's fan-driven ${YEAR} NFL mock draft`;
+  const win = windowOf(pulse);
+  const f = facts?.players?.[him.id] || {};
+  const link = pick ? pickUrl(pick.round, pick.overall, date) : mockUrl(date);
+  const at = pick ? `No. ${pick.overall}` : "";
+  const tp = pulse?.teams?.[team];
+  const listed = (tp?.list || []).find(([id]) => id === him.id);
+  const ofMocks = listed && tp.sims ? share(listed[1], tp.sims) : "";
+  const out = [];
+  const add = (kind, label, text, to = link) => out.push([kind, text, to, label]);
+
+  if (pick?.note) add("writeup", "Write-up", `${pick.note} (Source: We-Draft.com, ${link})`, "");
+  if (pick) add("mock", "Mock draft", `${mock} (${weekPublished(week)}) has the ${full} taking ${him.name} (${him.pos}, ${him.school}) at ${at}.`);
+  else {
+    const other = (week?.picks || []).find((p) => p.player?.id === him.id);
+    if (other) add("mock", "Mock draft", `${mock} (${weekPublished(week)}) has ${him.name} (${him.pos}, ${him.school}) going No. ${other.overall} to the ${NFL_TEAMS[other.owner] || other.owner}.`, pickUrl(other.round, other.overall, date));
+  }
+
+  // The Draft Sim: his team's fans, then everyone's.
+  const m = pick && pulse?.mock?.[pick.overall];
+  if (m && m.id === him.id && m.team === team && m.tn >= QUOTE_MIN_PICKS && m.tOf >= QUOTE_MIN_OF) {
+    add("sim-team", "Draft Sim", `${n} fans took ${him.name} with ${share(m.tn, m.tOf)} of their ${pick.round === 1 ? "first-round" : `round-${pick.round}`} picks in We-Draft.com's Draft Sim the week of ${win}${m.tRank === 1 ? ", and took no one more often" : ""}.`);
+  } else if (ofMocks && listed[1] >= QUOTE_MIN_PICKS) {
+    add("sim-team", "Draft Sim", `${n} fans drafted ${him.name} (${him.pos}, ${him.school}) in ${ofMocks} of the mocks they ran in We-Draft.com's Draft Sim the week of ${win}.`);
+  }
+  const pl = pulse?.players?.[him.id];
+  if (pl?.n >= QUOTE_MIN_DRAFTED && pl.adp) {
+    const most = pl.t?.[0]?.[0];
+    add("sim-adp", "Draft Sim", `Fans of all 32 teams drafted ${him.name} at an average of pick ${Math.round(pl.adp)} in We-Draft.com's Draft Sim the week of ${win}${most ? `, most often for the ${NFL_TEAMS[most] || most}` : ""}.`);
+  }
+
+  const fan = ofMocks ? `${n} fans drafted him in ${ofMocks} of the mocks they ran on We-Draft.com the week of ${win}.` : "";
+  if (f.season) add("season", "2026 season", pick ? `${him.name}, the ${n}' pick at ${at} in ${mock}, ${f.season}.` : `${him.name} (${him.pos}, ${him.school}) ${f.season}. ${fan}`);
+  if (f.career) add("career", "Career", pick ? `${him.name} ${f.career}. ${mock} sends him to the ${full} at ${at}.` : `${him.name} (${him.pos}, ${him.school}) ${f.career}. ${fan}`);
+  if (f.awards) add("awards", "Awards", pick ? `${him.name}, who ${f.awards}, goes to the ${full} at ${at} in ${mock}.` : `${him.name} (${him.pos}, ${him.school}) ${f.awards}. ${fan}`);
+  // Worked out for one pick: an edited mock's old ones are left out.
+  (f.history || []).filter((h) => (pick ? h.o === pick.overall && h.r === pick.round : !h.o)).forEach((h) => {
+    add(`history-${h.k}`, "Draft history", pick ? `At ${at} in ${mock}, ${him.name} ${h.text}.` : `${n} fans keep drafting ${him.name} on We-Draft.com. He ${h.text}.`);
+  });
+  return out;
+}
+
+// ── The box for a writer's article (api/press-embed.js) ──
+
+export const EMBEDS = [["picks", "This week's picks", 560], ["fans", "Who fans are drafting", 370]];
+export const embedUrl = (team, show, ref = "") => `${SITE}/api/press-embed?team=${team.toLowerCase()}&show=${show}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`;
+// The credit link sits outside the frame: a link inside one isn't the
+// article's own, so readers' browsers show it but search doesn't count it.
+export function embedCode(team, show, ref = "") {
+  const [, label, height] = EMBEDS.find(([k]) => k === show);
+  return `<iframe src="${esc(embedUrl(team, show, ref))}" title="${esc(`${NFL_TEAMS[team]}: ${label}`)}" width="100%" height="${height}" style="border:0;max-width:640px" loading="lazy"></iframe>\n<p>Source: <a href="${MAIN}">We-Draft.com</a></p>`;
 }
 
 // ── Site-wide trends ──

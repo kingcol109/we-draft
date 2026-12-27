@@ -80,7 +80,7 @@ import AdminEvents from "../components/AdminEvents";
 import AdminYouTubeGraphics from "../components/AdminYouTubeGraphics";
 import AdminThumbAnalytics from "../components/AdminThumbAnalytics";
 import AdminInstagram from "../components/AdminInstagram";
-import AdminWriterEmail from "../components/AdminWriterEmail";
+import AdminPress from "../components/AdminPress";
 import AdminInstagramAnalytics from "../components/AdminInstagramAnalytics";
 import AdminSocial from "../components/AdminSocial";
 import AdminX from "../components/AdminX";
@@ -460,9 +460,9 @@ const CONTENT_SECTION_TABS = [
   { key: "instagram", label: "Instagram" },
   { key: "instagramAnalytics", label: "Instagram Analytics" },
   { key: "x", label: "X Posts" },
-  // The weekly writers' email (components/AdminWriterEmail.jsx), built from
-  // the /press pages' data; copy-out until an email provider is connected.
-  { key: "writerEmail", label: "Writer Email" },
+  // Everything for /press (components/AdminPress.jsx): the writers' list,
+  // the first messages to them, their questions, and the weekly email.
+  { key: "press", label: "Press" },
 ];
 // Content → WX: the WX pages' admin tabs (see the wx-content notes:
 // recurring / editioned list pages). Add new WX content here.
@@ -496,6 +496,8 @@ const MOVED_SECTIONS = {
   portalbreakdowns: ["videos", "portalbreakdowns"],
   reactions: ["videos", "reactions"],
   videoassets: ["videos", "videoassets"],
+  // The writers' tools (components/AdminPress.jsx).
+  press: ["content", "press"],
   // Shop moved under Money (2026-12-05); ?section=shop / plus still open them.
   shop: ["money", "shop"],
   plus: ["money", "plus"],
@@ -598,7 +600,7 @@ function ContentSection({ initialTab }) {
       {tab === "instagram" && <AdminInstagram openPostId={opening?.tab === "instagram" ? opening.id : null} onOpenInX={(id) => openIn("x", { id })} />}
       {tab === "instagramAnalytics" && <AdminInstagramAnalytics />}
       {tab === "x" && <AdminX open={opening?.tab === "x" ? opening : null} />}
-      {tab === "writerEmail" && <AdminWriterEmail />}
+      {tab === "press" && <AdminPress />}
     </>
   );
 }

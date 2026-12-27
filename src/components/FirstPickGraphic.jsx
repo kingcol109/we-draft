@@ -30,6 +30,10 @@ const SITE = "https://we-draft.com";
 export const firstPickImageUrl = (team, year, small = false, overall = 0, week = "", player = "", style = "") =>
   `${SITE}/api/first-pick?team=${String(team).toLowerCase()}&year=${year}${overall ? `&pick=${overall}` : ""}${style ? `&style=${style}` : ""}${small ? "&w=600" : ""}${week ? `&v=${encodeURIComponent(week)}` : ""}${player ? `&p=${encodeURIComponent(player)}` : ""}`;
 
+// A prospect's own card (api/first-pick.js ?player=): no team, We-Draft's branding.
+export const playerCardImageUrl = (playerId, small = false, week = "") =>
+  `${SITE}/api/first-pick?player=${encodeURIComponent(playerId)}${small ? "&w=600" : ""}${week ? `&v=${encodeURIComponent(week)}` : ""}`;
+
 // Local dev (npm start) has no api/ — the live site's image URL is only
 // there once deployed — so on localhost the graphic is drawn here instead,
 // the way the server draws it (same module, same image work), to preview.

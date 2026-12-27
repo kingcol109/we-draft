@@ -37,14 +37,21 @@ import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../utils/coachHistory";
 import { loadWeeklyMockSummary, weeklyMockDate } from "../utils/weeklyMockNews";
 import {
   SITE, YEAR, MAIN, MAIN_SHORT, mockUrl, pickUrl, fmt, pct, ordinal, shortDay, nick, POS_NAMES, windowOf, weekDate, weekPublished,
-  quoteParts, creditOf, captionOf, picksTable, copyRich, loadPressWeek, teamPicks, teamQuotes,
+  share, quoteParts, creditOf, captionOf, playerCaptionOf, picksTable, copyRich, loadPressWeek, teamPicks, teamQuotes, teamChanges, teamTimeline, loadPressQuotes, playerQuotes, EMBEDS, embedUrl, embedCode,
 } from "../utils/pressData";
-import { firstPickImageUrl } from "../components/FirstPickGraphic";
+import { firstPickImageUrl, playerCardImageUrl } from "../components/FirstPickGraphic";
 import { BLUE, GOLD, INK, MUTED, CARD_SHADOW, FONT, BODY_FONT, useIsMobile, SectionTitle } from "../components/MockDraftKit";
 
 // The shared data and words live in utils/pressData.js (the Admin's writers'
 // email uses them too); re-exported for PressTrends.jsx.
 export { SITE, YEAR, MAIN, mockUrl, pickUrl, fmt, pct, ordinal, shortDay, nick, POS_NAMES };
+
+// The graphics' art version: week images are cached for good, so a redesign
+// needs a new URL. Up it when pickCard.js changes its look.
+const ART = "&a=2";
+// npm start draws them itself (setupProxy.js); the live site otherwise.
+const LOCAL = typeof window !== "undefined" && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
+const artUrl = (url) => `${LOCAL ? url.replace(SITE, "") : url}${ART}`;
 
 export function track(kind, team) {
   try {
@@ -138,6 +145,7 @@ export function PressIndex() {
         ))}
       </div>
       <PressProspects search={search} />
+      <div style={{ marginTop: 30 }}><Ask isMobile={isMobile} /></div>
     </div>
   );
 }
@@ -263,7 +271,7 @@ export function PressKit() {
           <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", opacity: 0.85 }}>Writer&apos;s kit</div>
           <h1 style={{ fontFamily: FONT, margin: "4px 0 6px", fontSize: isMobile ? 24 : 34, textTransform: "uppercase", lineHeight: 1.05 }}>{name} draft data</h1>
           <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.9 }}>
-            {state?.week?.publishedAt ? `From the ${YEAR} mock published ${weeklyMockDate(state.week.publishedAt)} · updated every Tuesday` : "Updated every Tuesday"}
+            {state?.week?.publishedAt ? `From the ${YEAR} mock published ${weeklyMockDate(state.week.publishedAt)} · driven by fan picks · updated every Tuesday` : "Driven by fan picks · updated every Tuesday"}
           </div>
         </div>
       </header>
@@ -298,9 +306,9 @@ export function Credit({ team, isMobile, week }) {
   );
 }
 
-export function Block({ title, isMobile, children, right }) {
+export function Block({ id, title, isMobile, children, right }) {
   return (
-    <section style={{ marginBottom: 26 }}>
+    <section id={id} style={{ marginBottom: 26, scrollMarginTop: 90 }}>
       <SectionTitle isMobile={isMobile} right={right}>{title}</SectionTitle>
       {children}
     </section>
@@ -310,21 +318,26 @@ export function Block({ title, isMobile, children, right }) {
 // Ready-to-quote lines: [[kind, text, link?]] (text may end in its source
 // line, which the page hides). Each copies as plain text with its source and
 // link written out, and as HTML with "We-Draft.com" linked.
-export function QuoteList({ quotes, team, kindPrefix = "quote" }) {
+// A 4th part, when there, is its label (what kind of quote it is).
+// flat: inside a card already.
+export function QuoteList({ quotes, team, kindPrefix = "quote", note = true, flat = false }) {
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {quotes.map(([kind, text, link]) => {
+        {quotes.map(([kind, text, link, label]) => {
           const q = quoteParts(text, link);
           return (
-            <div key={kind} style={{ display: "flex", alignItems: "flex-start", gap: 12, background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, padding: "12px 14px" }}>
-              <p style={{ flex: 1, margin: 0, fontSize: 14, lineHeight: 1.6 }}>{q.shown}</p>
+            <div key={kind} style={{ display: "flex", alignItems: "flex-start", gap: 12, borderRadius: 12, padding: "12px 14px", ...(flat ? { background: "#f5f7fb" } : { background: "#fff", boxShadow: CARD_SHADOW }) }}>
+              <p style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 14, lineHeight: 1.6 }}>
+                {label && <span style={{ display: "block", fontSize: 11, fontWeight: 900, color: BLUE }}>{label}</span>}
+                {q.shown}
+              </p>
               <CopyButton text={q.plain} html={q.html} kind={`${kindPrefix}-${kind}`} team={team} />
             </div>
           );
         })}
       </div>
-      <p style={{ margin: "8px 2px 0", fontSize: 12, color: MUTED }}>Copied quotes keep their link: paste into an article or email and &ldquo;We-Draft.com&rdquo; arrives linked (plain-text spots get the source and link written out).</p>
+      {note && <p style={{ margin: "8px 2px 0", fontSize: 12, color: MUTED }}>Copied quotes keep their link: paste into an article or email and &ldquo;We-Draft.com&rdquo; arrives linked (plain-text spots get the source and link written out).</p>}
     </>
   );
 }
@@ -344,22 +357,76 @@ function KitBody({ team, state, branding, isMobile }) {
   const table = useMemo(() => picksTable(picks, week), [picks, week]);
 
   const intro = week.teamIntros?.[team];
+  // Each player's quotes, the write-up among them, stay closed until asked
+  // for (user, 2026-12-27), so the whole kit is easy to scan: one player by
+  // his row, or every pick at once.
+  const [facts, setFacts] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setFacts(null);
+    loadPressQuotes(db, state.summary.weekId, team).then((x) => { if (live) setFacts(x); });
+    return () => { live = false; };
+  }, [state, team]);
+  const pickQuotes = useMemo(() => Object.fromEntries(picks.map((p) => [p.slot, playerQuotes(state, team, { id: p.player.id, name: `${p.player.First} ${p.player.Last}`, pos: p.player.Position, school: p.player.School }, p, facts)])), [picks, state, team, facts]);
+  const [open, setOpen] = useState({});
+  const allOpen = picks.length > 0 && picks.every((p) => open[p.slot]);
+  const toggleAll = () => setOpen(allOpen ? {} : Object.fromEntries(picks.map((p) => [p.slot, true])));
+  const quotesButton = (key, name, count) => (
+    <button type="button" aria-expanded={!!open[key]} aria-label={`${open[key] ? "Hide" : "Show"} quotes about ${name}`} onClick={() => setOpen((o) => ({ ...o, [key]: !o[key] }))}
+      style={{ border: "none", background: open[key] ? BLUE : "#eef2f8", color: open[key] ? "#fff" : BLUE, borderRadius: 999, padding: "7px 12px", fontWeight: 900, fontSize: 12, fontFamily: BODY_FONT, cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 }}>{count} {count === 1 ? "quote" : "quotes"} {open[key] ? "▴" : "▾"}</button>
+  );
+
+  // Which picks have an action-shot graphic too (a placed shot).
+  const [shots, setShots] = useState([]);
+  useEffect(() => {
+    let live = true;
+    setShots([]); setOpen({});
+    Promise.all(picks.map((p) => getDoc(doc(db, "playerPhotos", p.player.id))
+      .then((s) => ((s.exists() ? s.data().action || [] : []).some((a) => a?.url && a.firstPick) ? p : null)).catch(() => null)))
+      .then((x) => { if (live) setShots(x.filter(Boolean)); });
+    return () => { live = false; };
+  }, [picks]);
+  const changes = useMemo(() => teamChanges(state, team), [state, team]);
+  const timeline = useMemo(() => teamTimeline(state, team), [state, team]);
+  const jumps = [changes.length > 0 && ["kit-changes", "What changed"], ["kit-picks", "Mock picks"], tp && ["kit-pulse", "Fan Pulse"], timeline.length > 1 && ["kit-weeks", "Week by week"], quotes.length > 0 && ["kit-quotes", "Quotes"], picks.length > 0 && ["kit-graphics", "Graphics"], ["kit-embed", "Embed"], ["kit-ask", "Ask for a number"]].filter(Boolean);
+  const graphics = (list, variant) => (
+    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, minmax(0, 1fr))", gap: 14 }}>
+      {list.map((p) => (
+        <GraphicTile key={`${variant}-${p.slot}`} team={team} cap={captionOf(p, team, week)} url={(small) => firstPickImageUrl(team, YEAR, small, p.overall, state.summary.weekId, p.player.id, variant)} />
+      ))}
+    </div>
+  );
+  const subhead = { margin: "0 2px 8px", fontSize: 14, fontWeight: 900, color: INK };
   return (
     <>
-      <Block title={`The ${nick(team)} in this week's mock`} isMobile={isMobile}
+      <nav aria-label="Jump to" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 20 }}>
+        {jumps.map(([id, label]) => (
+          <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            style={{ border: "none", background: "#eef2f8", color: BLUE, borderRadius: 999, padding: "8px 16px", fontWeight: 900, fontSize: 13, fontFamily: BODY_FONT, cursor: "pointer" }}>{label}</button>
+        ))}
+      </nav>
+      {changes.length > 0 && (
+        <Block id="kit-changes" title="What changed this week" isMobile={isMobile}>
+          <QuoteList quotes={changes} team={team} kindPrefix="change" note={false} />
+        </Block>
+      )}
+      <Block id="kit-picks" title={`The ${nick(team)} in this week's mock`} isMobile={isMobile}
         right={(
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 10, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            {picks.length > 0 && <button type="button" aria-expanded={allOpen} onClick={toggleAll} style={{ border: "none", background: "none", padding: 0, fontSize: 12, fontWeight: 900, fontFamily: BODY_FONT, color: BLUE, cursor: "pointer" }}>{allOpen ? "Hide quotes" : "Show all quotes"}</button>}
             <CopyButton text={table.plain} html={table.html} label="Copy all picks as a table" kind="picks-table" team={team} />
             <a href={mockUrl(date)} style={{ fontSize: 12, fontWeight: 900, color: BLUE }}>Full mock ›</a>
           </span>
         )}>
-        {intro && <p style={{ margin: "0 2px 12px", fontSize: 15, lineHeight: 1.65, color: "#2a313d" }}>{intro}</p>}
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <p style={{ margin: "0 2px 12px", fontSize: 14, lineHeight: 1.6, color: "#3a4352" }}>
+          <b>This mock is driven by fan picks.</b> Each week&apos;s picks lean on who fans draft for each team in our Draft Sim.
+        </p>
+        {intro && allOpen && <p style={{ margin: "0 2px 12px", fontSize: 15, lineHeight: 1.65, color: "#2a313d" }}>{intro}</p>}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {picks.map((p) => {
-            const fan = pulse?.mock?.[p.overall];
             const url = pickUrl(p.round, p.overall, date);
             return (
-              <div key={p.slot} style={{ background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, padding: isMobile ? "10px 12px" : "12px 16px" }}>
+              <div key={p.slot} style={{ background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, padding: isMobile ? "8px 12px" : "8px 16px" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                   <div style={{ width: 46, textAlign: "center", flexShrink: 0 }}>
                     <div style={{ fontFamily: FONT, fontSize: 22, lineHeight: 1 }}>{p.overall}</div>
@@ -373,14 +440,10 @@ function KitBody({ team, state, branding, isMobile }) {
                     </div>
                     {p.original && p.original !== team && <div style={{ fontSize: 12, color: MUTED }}>Pick from the {NFL_TEAMS[p.original] || p.original}</div>}
                   </div>
+                  {quotesButton(p.slot, `${p.player.First} ${p.player.Last}`, pickQuotes[p.slot].length)}
                   <CopyButton text={url} label={isMobile ? "Link" : "Copy link"} kind="pick-link" team={team} />
                 </div>
-                {p.note && <p style={{ margin: "8px 0 0", fontSize: 14, lineHeight: 1.6, color: "#3a4352" }}>{p.note}</p>}
-                {fan?.tOf >= 10 && fan.tn > 0 && (
-                  <div style={{ marginTop: 6, fontSize: 12, fontWeight: 800, color: "#1a7f37" }}>
-                    {nick(team)} fans took him with {fmt(fan.tn)} of their {fmt(fan.tOf)} round-{p.round} picks this week{fan.tRank === 1 ? ", their top choice" : fan.tRank ? ` (${ordinal(fan.tRank)} most)` : ""}.
-                  </div>
-                )}
+                {open[p.slot] && <div style={{ marginTop: 10 }}><QuoteList flat note={false} quotes={pickQuotes[p.slot]} team={team} kindPrefix="player" /></div>}
               </div>
             );
           })}
@@ -389,7 +452,7 @@ function KitBody({ team, state, branding, isMobile }) {
       </Block>
 
       {tp && (
-        <Block title={`Fan Pulse: what ${nick(team)} fans drafted`} isMobile={isMobile}>
+        <Block id="kit-pulse" title={`Fan Pulse: what ${nick(team)} fans drafted`} isMobile={isMobile}>
           <p style={{ margin: "0 2px 12px", fontSize: 14, color: "#3a4352", lineHeight: 1.6 }}>
             From the {fmt(tp.sims)} Draft Sim mocks fans ran as the {name} the week of {window_}{tp.rank ? `, the ${ordinal(tp.rank)}-most of any team` : ""}. These picks feed this week&apos;s mock.
           </p>
@@ -403,53 +466,63 @@ function KitBody({ team, state, branding, isMobile }) {
           </div>
           {tp.list?.length > 0 && (
             <div style={{ background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, padding: "10px 14px", marginBottom: 10 }}>
-              <div style={{ fontSize: 11, fontWeight: 900, color: BLUE, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>Most drafted by {nick(team)} fans</div>
-              {tp.list.filter(([id]) => who(id)).map(([id, n], i) => (
-                <div key={id} style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "5px 0", borderTop: i ? "1px solid #eef1f5" : "none", fontSize: 14 }}>
-                  <span style={{ fontFamily: FONT, width: 18, color: MUTED }}>{i + 1}</span>
-                  <span style={{ flex: 1, fontWeight: 800 }}>{who(id).slug ? <Link to={`/press/player/${who(id).slug}${search}`} style={{ color: INK }}>{who(id).name}</Link> : who(id).name} <span style={{ fontWeight: 700, color: MUTED, fontSize: 12 }}>{who(id).pos} · {who(id).school}</span></span>
-                  <span style={{ fontWeight: 800 }}>{fmt(n)}×</span>
-                </div>
-              ))}
+              <div style={{ fontSize: 11, fontWeight: 900, color: BLUE, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>Most drafted by {nick(team)} fans <span style={{ color: MUTED, textTransform: "none", letterSpacing: 0 }}>(share of their mocks)</span></div>
+              {tp.list.filter(([id]) => who(id)).map(([id, n], i) => {
+                const x = who(id);
+                const quotes = playerQuotes(state, team, { id, name: x.name, pos: x.pos, school: x.school }, picks.find((p) => p.player.id === id) || null, facts);
+                return (
+                  <div key={id} style={{ padding: "6px 0", borderTop: i ? "1px solid #eef1f5" : "none", fontSize: 14 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span style={{ fontFamily: FONT, width: 18, color: MUTED }}>{i + 1}</span>
+                      <span style={{ flex: 1, minWidth: 0, fontWeight: 800 }}>{x.slug ? <Link to={`/press/player/${x.slug}${search}`} style={{ color: INK }}>{x.name}</Link> : x.name} <span style={{ fontWeight: 700, color: MUTED, fontSize: 12 }}>{x.pos} · {x.school}</span></span>
+                      <span style={{ fontWeight: 800 }}>{share(n, tp.sims)}</span>
+                      {quotes.length > 0 && quotesButton(`fan-${id}`, x.name, quotes.length)}
+                    </div>
+                    {open[`fan-${id}`] && <div style={{ margin: "8px 0 4px" }}><QuoteList flat note={false} quotes={quotes} team={team} kindPrefix="player" /></div>}
+                  </div>
+                );
+              })}
             </div>
           )}
           {tp.pos && <PositionMix pos={tp.pos} total={tp.picks} color={branding[team]?.Color1 || BLUE} />}
         </Block>
       )}
 
+      {timeline.length > 1 && <Weeks rows={timeline} team={team} isMobile={isMobile} />}
+
       {quotes.length > 0 && (
-        <Block title="Ready to quote" isMobile={isMobile}>
+        <Block id="kit-quotes" title="Ready to quote" isMobile={isMobile}>
           <QuoteList quotes={quotes} team={team} />
         </Block>
       )}
 
       {picks.length > 0 && (
-        <Block title="Graphics" isMobile={isMobile}>
+        <Block id="kit-graphics" title="Graphics" isMobile={isMobile}>
           <p style={{ margin: "0 2px 10px", fontSize: 14, color: "#3a4352", lineHeight: 1.6 }}>Free to use in articles, videos and posts. Keep the We-Draft.com watermark on them. Each has a caption and alt text ready to paste.</p>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-            {picks.map((p) => (
-              <GraphicTile key={p.slot} team={team} week={week} weekId={state.summary.weekId} pick={p} variant="auto" width={isMobile ? "100%" : 260} />
-            ))}
-          </div>
+          {shots.length > 0 && <h3 style={subhead}>Headshot graphics</h3>}
+          {graphics(picks, "card")}
+          {shots.length > 0 && <h3 style={{ ...subhead, marginTop: 22 }}>Action-shot graphics</h3>}
+          {graphics(shots, "auto")}
         </Block>
       )}
+
+      <Embed team={team} isMobile={isMobile} />
+      <Ask team={team} isMobile={isMobile} />
     </>
   );
 }
 
 // One graphic: the image (opens full size), then its caption and alt text
-// to copy. variant: api/first-pick.js style's ("auto": the action shot when placed,
-// else the Pick Card; "card": always the card). A graphic that won't load
+// to copy. url(small): its address; cap: captionOf / playerCaptionOf. A graphic that won't load
 // takes its tile with it.
-function GraphicTile({ team, week, weekId, pick, variant, width }) {
+function GraphicTile({ team, cap, url, width = "100%" }) {
   const [gone, setGone] = useState(false);
   if (gone) return null;
-  const full = firstPickImageUrl(team, YEAR, false, pick.overall, weekId, pick.player.id, variant);
-  const cap = captionOf(pick, team, week);
+  const full = artUrl(url(false));
   return (
     <div style={{ width, fontSize: 13 }}>
       <a href={full} target="_blank" rel="noopener noreferrer" onClick={() => track("graphic", team)} style={{ display: "block", textDecoration: "none", color: BLUE, fontWeight: 900 }}>
-        <img src={firstPickImageUrl(team, YEAR, true, pick.overall, weekId, pick.player.id, variant)} alt={cap.alt} loading="lazy" onError={() => setGone(true)} style={{ width: "100%", borderRadius: 12, boxShadow: CARD_SHADOW, display: "block" }} />
+        <img src={artUrl(url(true))} alt={cap.alt} loading="lazy" onError={() => setGone(true)} style={{ width: "100%", borderRadius: 12, boxShadow: CARD_SHADOW, display: "block" }} />
         <div style={{ marginTop: 6 }}>Open full size (1080 × 1350) ›</div>
       </a>
       <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
@@ -457,6 +530,112 @@ function GraphicTile({ team, week, weekId, pick, variant, width }) {
         <CopyButton text={cap.alt} label="Copy alt text" kind="graphic-alt" team={team} />
       </div>
     </div>
+  );
+}
+
+// The team in every week's mock so far, newest first (user, 2026-12-27).
+function Weeks({ rows, team, isMobile }) {
+  const { search } = useLocation();
+  const [all, setAll] = useState(false);
+  const counts = {};
+  rows.forEach((r) => { if (r.pick) counts[r.pick.id] = { n: (counts[r.pick.id]?.n || 0) + 1, name: r.pick.name }; });
+  const top = Object.values(counts).sort((a, b) => b.n - a.n)[0];
+  const cell = { padding: isMobile ? "8px 6px" : "8px 12px", textAlign: "left", verticalAlign: "top", borderTop: "1px solid #eef1f5" };
+  const head = { ...cell, borderTop: "none", fontSize: 11, fontWeight: 900, color: BLUE, textTransform: "uppercase", letterSpacing: "0.06em" };
+  const person = (p) => (
+    <>
+      {p.slug ? <Link to={`/press/player/${p.slug}${search}`} style={{ color: INK, fontWeight: 800 }}>{p.name}</Link> : <b>{p.name}</b>}
+      <div style={{ fontSize: 12, color: MUTED }}>{p.pos} · {p.school}</div>
+    </>
+  );
+  const shown = all ? rows : rows.slice(0, 5);
+  const day = (r) => <a href={mockUrl(r.date)} style={{ color: BLUE, fontWeight: 800 }}>{shortDay(r.date)}</a>;
+  const plain = [["Week", "Pick", "First pick", "Pos", "School", "Fan favorite", "Share of fan mocks"], ...rows.map((r) => [r.date, r.pick?.o || "", r.pick?.name || "", r.pick?.pos || "", r.pick?.school || "", r.fav?.name || "", r.fav?.share || ""])].map((x) => x.join("\t")).join("\n") + `\n\nSource: We-Draft.com (${MAIN})`;
+  return (
+    <Block id="kit-weeks" title="Week by week" isMobile={isMobile} right={<CopyButton text={plain} label="Copy for a spreadsheet" kind="weeks-table" team={team} />}>
+      <p style={{ margin: "0 2px 12px", fontSize: 14, color: "#3a4352", lineHeight: 1.6 }}>
+        The {nick(team)}&apos; first pick in each of our {rows.length} weekly {YEAR} mocks, and who their fans drafted most the week before.
+        {top?.n > 1 && top.n < rows.length ? ` ${top.name} has been the pick most often, in ${top.n} of ${rows.length}.` : ""}
+        {rows.some((r) => !r.fan) ? ` Fan picks have driven the mock since ${shortDay([...rows].reverse().find((r) => r.fan)?.date)}.` : ""}
+      </p>
+      <div style={{ background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, overflow: "hidden" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: isMobile ? 13 : 14 }}>
+          <thead><tr><th style={head}>Week</th><th style={head}>First pick</th><th style={head}>Fan favorite</th></tr></thead>
+          <tbody>
+            {shown.map((r) => (
+              <tr key={r.date}>
+                <td style={{ ...cell, whiteSpace: "nowrap" }}>{day(r)}</td>
+                <td style={cell}>{r.pick ? <div style={{ display: "flex", gap: 10 }}><span style={{ fontFamily: FONT, minWidth: 28 }}>{r.pick.o}</span><div>{person(r.pick)}</div></div> : "—"}</td>
+                <td style={cell}>{r.fav ? <div style={{ display: "flex", gap: 10, justifyContent: "space-between" }}><div>{person(r.fav)}</div><b>{r.fav.share}</b></div> : <span style={{ color: MUTED }}>Not enough fan mocks</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > 5 && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} style={{ border: "none", background: "none", color: BLUE, fontWeight: 900, fontSize: 13, fontFamily: BODY_FONT, padding: "10px 2px", cursor: "pointer" }}>{all ? "Show the latest 5" : `Show all ${rows.length} weeks`}</button>}
+    </Block>
+  );
+}
+
+// The box for an article: a preview, and its code to copy (api/press-embed.js).
+function Embed({ team, isMobile }) {
+  const { search } = useLocation();
+  const ref = (new URLSearchParams(search).get("ref") || "").replace(/[^A-Za-z0-9_-]/g, "");
+  const [show, setShow] = useState(EMBEDS[0][0]);
+  const height = EMBEDS.find(([k]) => k === show)[2];
+  const url = embedUrl(team, show, ref);
+  return (
+    <Block id="kit-embed" title="Put it in your article" isMobile={isMobile}>
+      <p style={{ margin: "0 2px 10px", fontSize: 14, color: "#3a4352", lineHeight: 1.6 }}>Paste this code into your article and the box updates itself every Tuesday. Please keep the credit link under it. If your site doesn&apos;t allow embeds, use a graphic instead.</p>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+        {EMBEDS.map(([k, label]) => (
+          <button key={k} type="button" aria-pressed={show === k} onClick={() => setShow(k)} style={{ border: "none", borderRadius: 999, padding: "8px 16px", fontWeight: 900, fontSize: 13, fontFamily: BODY_FONT, cursor: "pointer", background: show === k ? BLUE : "#eef2f8", color: show === k ? "#fff" : BLUE }}>{label}</button>
+        ))}
+        <CopyButton text={embedCode(team, show, ref)} label="Copy embed code" kind={`embed-${show}`} team={team} />
+      </div>
+      <iframe key={show} src={LOCAL ? url.replace(SITE, "") : url} title={`${NFL_TEAMS[team]} embed preview`} height={height} loading="lazy" style={{ border: 0, width: "100%", maxWidth: 640, display: "block" }} />
+    </Block>
+  );
+}
+
+// "Need a number we don't show?" → api/press-request.js → Admin → Content → Press.
+export function Ask({ team = "", isMobile }) {
+  const { pathname, search } = useLocation();
+  const [x, setX] = useState({ name: "", outlet: "", email: "", question: "", website: "" });
+  const [status, setStatus] = useState(""); // "" | sending | sent | an error to show
+  const set = (k) => (e) => setX((o) => ({ ...o, [k]: e.target.value }));
+  const send = async (e) => {
+    e.preventDefault();
+    setStatus("sending");
+    try {
+      const r = await fetch("/api/press-request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...x, team, page: pathname, ref: new URLSearchParams(search).get("ref") || "" }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "");
+      setStatus("sent");
+      track("request", team);
+    } catch (err) { setStatus(err.message && err.message !== "Failed to fetch" ? err.message : "It didn't send. Please try again."); }
+  };
+  const input = { width: "100%", boxSizing: "border-box", border: "2px solid #d8dee8", borderRadius: 10, padding: "10px 12px", fontSize: 16, fontFamily: BODY_FONT, marginTop: 4 };
+  const label = { display: "block", fontSize: 13, fontWeight: 800 };
+  return (
+    <Block id="kit-ask" title="Need a number we don't show?" isMobile={isMobile}>
+      {status === "sent" ? <div role="status" style={{ background: "#e7f6ec", color: "#14532d", borderRadius: 12, padding: "14px 16px", fontWeight: 800 }}>Got it. We&apos;ll reply by email.</div> : (
+        <form onSubmit={send} style={{ background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, padding: isMobile ? 14 : 18, display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+          <p style={{ gridColumn: "1 / -1", margin: 0, fontSize: 14, color: "#3a4352", lineHeight: 1.6 }}>Tell us what you&apos;re working on and we&apos;ll look it up, free. For example: how often do {team ? nick(team) : "Jets"} fans take a quarterback in the first round?</p>
+          <label style={label}>Your name<input required maxLength={80} autoComplete="name" value={x.name} onChange={set("name")} style={input} /></label>
+          <label style={label}>Where you write<input maxLength={120} autoComplete="organization" value={x.outlet} onChange={set("outlet")} style={input} /></label>
+          <label style={label}>Email<input required type="email" maxLength={160} autoComplete="email" value={x.email} onChange={set("email")} style={input} /></label>
+          <label style={{ ...label, gridColumn: "1 / -1" }}>What do you need, and by when?<textarea required maxLength={1500} rows={3} value={x.question} onChange={set("question")} style={{ ...input, resize: "vertical" }} /></label>
+          {/* A trap for bots: people never see or reach it. */}
+          <input tabIndex={-1} aria-hidden="true" autoComplete="off" name="website" value={x.website} onChange={set("website")} style={{ position: "absolute", left: -9999, width: 1, height: 1, opacity: 0 }} />
+          <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <button type="submit" disabled={status === "sending"} style={{ border: "none", background: BLUE, color: "#fff", borderRadius: 999, padding: "10px 22px", fontWeight: 900, fontSize: 14, fontFamily: BODY_FONT, cursor: "pointer" }}>{status === "sending" ? "Sending…" : "Send"}</button>
+            {status && status !== "sending" && <span role="alert" style={{ color: "#b42318", fontWeight: 800, fontSize: 13 }}>{status}</span>}
+            <span style={{ fontSize: 12, color: MUTED }}>We only use your email to answer you.</span>
+          </div>
+        </form>
+      )}
+    </Block>
   );
 }
 
@@ -546,8 +725,8 @@ export function PressPlayer() {
   const win = pulse ? (shortDay(pulse.from).split(" ")[0] === shortDay(pulse.to).split(" ")[0] ? `${shortDay(pulse.from)}–${shortDay(pulse.to).split(" ")[1]}` : `${shortDay(pulse.from)}–${shortDay(pulse.to)}`) : "";
 
   const quotes = [];
-  if (mockPick) quotes.push(["mock", `We-Draft.com's ${YEAR} NFL mock draft${published ? ` (${published})` : ""} has ${name} (${p.Position}, ${p.School}) going No. ${mockPick.overall} to the ${NFL_TEAMS[mockPick.owner] || mockPick.owner}.`, pickUrl(mockPick.round, mockPick.overall, date)]);
-  if (label && row) quotes.push(["grade", `Fans on We-Draft.com grade ${name} as a ${label.toLowerCase()} prospect, the No. ${row.cr} player in the ${p.Eligible} class and No. ${row.posRank} at ${p.Position}.`, pageUrl]);
+  if (mockPick) quotes.push(["mock", `We-Draft.com's fan-driven ${YEAR} NFL mock draft${published ? ` (${published})` : ""} has ${name} (${p.Position}, ${p.School}) going No. ${mockPick.overall} to the ${NFL_TEAMS[mockPick.owner] || mockPick.owner}.`, pickUrl(mockPick.round, mockPick.overall, date)]);
+  if (label && row) quotes.push(["grade", `Fans on We-Draft.com grade ${name} as ${/^[aeiou]/i.test(label) ? "an" : "a"} ${label.toLowerCase()} prospect, the No. ${row.cr} player in the ${p.Eligible} class and No. ${row.posRank} at ${p.Position}.`, pageUrl]);
   const list = (a) => (a.length <= 1 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`).toLowerCase();
   if (strengths.length && weaknesses.length) quotes.push(["traits", `In their scouting evaluations on We-Draft.com, fans rate ${list(strengths)} as ${name}'s top strengths, and flag ${list(weaknesses)} as the areas he needs to improve.`, pageUrl]);
   if (fan?.n) {
@@ -596,6 +775,7 @@ export function PressPlayer() {
       </Block>
 
       <Block title="In this week's mock" right={<a href={MAIN} style={{ fontSize: 12, fontWeight: 900, color: BLUE }}>Full mock ›</a>}>
+        <p style={{ margin: "0 2px 10px", fontSize: 14, color: "#3a4352" }}>Our mock is driven by fan picks in the Draft Sim.</p>
         {mockPick ? (
           <div style={{ background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, padding: "12px 16px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -609,10 +789,10 @@ export function PressPlayer() {
         ) : <div style={{ color: MUTED, fontSize: 14 }}>Not in this week&apos;s {YEAR} mock.</div>}
       </Block>
 
-      {mockPick && weekId && (
+      {extra && (
         <Block title="Graphic">
           <p style={{ margin: "0 2px 10px", fontSize: 14, color: "#3a4352", lineHeight: 1.6 }}>Free to use in articles, videos and posts. Keep the We-Draft.com watermark on it.</p>
-          <GraphicTile team={mockPick.owner} week={extra.week} weekId={weekId} pick={mockPick} variant="card" width={300} />
+          <GraphicTile team={p.Slug} cap={playerCaptionOf(p)} url={(small) => playerCardImageUrl(p.id, small, weekId)} width={300} />
         </Block>
       )}
 

@@ -182,11 +182,13 @@ export async function firstPickPng(db, team, year, { width = 1080, overall = 0, 
 // _grades rows' "a|b|c" trait lists.
 const traitList = (v) => (v ? String(v).split("|").filter(Boolean) : []);
 // The Pick Card: → { png, pick, shot: null } or null (no player doc).
+// team "" : the prospect's own card — We-Draft's branding, no team, no pick
+// number (pick is then { player } — playerCardPng).
 async function pickCardPng(db, team, year, week, pick, width) {
   const [pl, sch, nfl, ph] = await Promise.all([
     db.collection("players").doc(pick.player.id).get(),
     pick.player.School ? db.collection("schools").where("School", "==", pick.player.School).limit(1).get() : null,
-    db.collection("nfl").doc(team).get(),
+    team ? db.collection("nfl").doc(team).get() : null,
     db.collection("playerPhotos").doc(pick.player.id).get(),
   ]);
   const player = { ...(pl.exists ? pl.data() : {}), ...pick.player };
@@ -202,20 +204,31 @@ async function pickCardPng(db, team, year, week, pick, width) {
   const label = Array.isArray(g) && g[0] ? gradeLabel(g[0]) : "";
   const grade = { label: label || "", cr: at >= 0 ? rows[at].cr : null, posRank: at >= 0 ? at + 1 : null, posOf: at >= 0 ? rows.length : null, strengths: traitList(g?.[2]), weaknesses: traitList(g?.[3]) };
   const school = sch?.docs[0]?.data() || (pick.player.logo ? { Logo1: pick.player.logo } : {});
-  const address = `we-draft.com/mocks/${year}`;
+  const address = team || !player.Slug ? `we-draft.com/mocks/${year}` : `we-draft.com/player/${player.Slug}`;
   const input = pickCardInput({
-    player, school, team: nfl.exists ? nfl.data() : {}, abbr: team, pick: { overall: pick.overall, round: pick.round }, year,
+    brand: !team, player, school, team: nfl?.exists ? nfl.data() : {}, abbr: team, pick: { overall: pick.overall, round: pick.round }, year,
     headshot: ph.exists ? ph.data().headshot?.url || "" : "", grade, brandLogo: WD_LOGO, address,
   });
   const images = {};
   const wd = fs.readFileSync(path.join(ROOT, "src", "assets", "Logo2.png"));
   images[WD_LOGO] = { href: `data:image/png;base64,${wd.toString("base64")}`, ...pngSize(wd) };
   await Promise.all(pickCardImageUrls(input).filter((u) => u !== WD_LOGO).map(async (u) => {
-    const im = u === input.wordmark ? await featureImage(u, { ink: true }) : await plainImage(u);
+    // His headshot trimmed to him, so the card can size him by his head.
+    const im = u === input.wordmark ? await featureImage(u, { ink: true })
+      : u === input.headshot ? (await featureImage(u)) || (await plainImage(u)) : await plainImage(u);
     if (im) images[u] = im;
   }));
   let svg = pickCardSvg(input, { measure, images });
   if (width !== 1080) svg = svg.replace('width="1080" height="1350"', `width="${width}" height="${Math.round((width * 1350) / 1080)}"`);
   const { png } = renderPng(svg);
   return { png, pick, shot: null };
+}
+
+// One prospect's card for his /press page, in a mock or not: → { png, pick,
+// shot: null } or null when there's no such player.
+export async function playerCardPng(db, playerId, { width = 1080 } = {}) {
+  const d = await db.collection("players").doc(playerId).get();
+  if (!d.exists || !d.data().Last) return null;
+  const x = d.data();
+  return pickCardPng(db, "", String(x.Eligible || ""), null, { player: { id: playerId, ...x } }, width);
 }

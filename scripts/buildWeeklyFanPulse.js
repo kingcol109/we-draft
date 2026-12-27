@@ -211,5 +211,11 @@ async function buildOne(db, weekId, preview = "") {
     }
     await buildOne(db, w);
   }
+  // The writers' kits' week-by-week history, once the new week is up.
+  // …and what there is to say about each player they name.
+  if (!weekArg && !DRY) {
+    await require("./buildPressTrend").pressTrendIfNew(db);
+    await (await import("./buildPressQuotes.mjs")).pressQuotesIfNew(db);
+  }
   process.exit(0);
 })().catch((e) => { console.error(e.stack || e.message || e); process.exit(1); });
