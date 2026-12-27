@@ -161,8 +161,14 @@ const truncateLabel = (label) => {
 // A chip's time, in as little room as it'll take: "9:30p".
 const chipTime = (ms) => timeET(ms).replace(":00", "").replace(/\s?([AP])M$/, (_, x) => x.toLowerCase());
 
+// A manual plan's name: its subject or typed title, else the first line of
+// its note, else what kind of content it is.
+const planLabel = (e) => e.subjectLabel || (e.note || "").trim().split("\n")[0] || CONTENT_TYPE_BY_KEY[e.type]?.label || "Untitled";
+
 const BLANK_FORM = { date: "", type: "video", subjectType: "player", subjectId: "", subjectLabel: "", note: "" };
 
+// Text typed without picking a match (and nothing picked already) is kept as
+// the entry's title, so it isn't lost on save.
 // Search-input + dropdown-of-matches combobox for picking this entry's
 // subject — same pattern as ArticlesManager.js's own VideoLookupCombobox,
 // just swapping its option source (players/recruits/teams) based on
@@ -191,7 +197,7 @@ function SubjectCombobox({ subjectType, subjectId, subjectLabel, players, recrui
       <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
         <input
           value={displayValue}
-          onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
+          onChange={(e) => { setQuery(e.target.value); setOpen(true); if (!subjectId) onChange("", e.target.value); }}
           onFocus={() => { setQuery(""); setOpen(true); }}
           placeholder={`Search ${subjectType === "team" ? "teams" : subjectType + "s"}...`}
           autoComplete="off"
@@ -410,7 +416,7 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
   const displayEntries = useMemo(() => {
     const manual = entries.map((e) => ({
       id: `manual:${e.id}`, refId: e.id, source: "manual", platform: platformOfType(e.type), type: e.type,
-      subjectLabel: e.subjectLabel, dateKey: dateKeyFromTimestamp(e.date), raw: e,
+      subjectLabel: planLabel(e), dateKey: dateKeyFromTimestamp(e.date), raw: e,
     }));
     const posts = [...igPosts.map((p) => instagramEntry(p)), ...xPosts.map((p) => xEntry(p))].filter(Boolean);
     return [...manual, ...posts, ...conceptEntries, ...videoEntries, ...articleEntries];
@@ -577,10 +583,8 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
   const handleSave = async () => {
     if (!formState) return;
     if (!formState.date) { setSaveMessage("Failed: pick a date."); return; }
-    // Custom Text needs a typed label instead of a tagged subjectId — every
-    // other subject type still needs an actual pick.
-    const hasSubject = formState.subjectType === "custom" ? !!formState.subjectLabel.trim() : !!formState.subjectId;
-    if (!hasSubject) { setSaveMessage("Failed: pick a subject or enter a title."); return; }
+    // The subject is optional (user, 2026-12-27) — a plan with none shows
+    // its note, or just its type (planLabel).
     setSaving(true);
     setSaveMessage("");
     try {
@@ -925,7 +929,9 @@ export default function ContentCalendarManager({ onOpenPost = null }) {
             </div>
 
             <div style={{ marginBottom: "12px" }}>
-              <div style={{ fontSize: "10px", fontWeight: 900, color: "#888", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "4px" }}>Subject</div>
+              <div style={{ fontSize: "10px", fontWeight: 900, color: "#888", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "4px" }}>
+                Subject <span style={{ textTransform: "none", fontWeight: 700, color: "#bbb" }}>(optional)</span>
+              </div>
               <div style={{ display: "flex", gap: "6px", marginBottom: "8px" }}>
                 {SUBJECT_TYPES.map((s) => (
                   <button
