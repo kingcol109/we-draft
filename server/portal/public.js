@@ -501,8 +501,10 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
   // (offseason is admin-read — the Targets tab reads it).
   await db.collection("offseason").doc("portalSimTargets").set({ season, builtAt: FieldValue.serverTimestamp(), teams: simTargets, drops });
   // The writers' kits' ranks (/press/portal), from the same rows.
-  const { buildPortalPress, PRESS_DOC } = await load("portalPress.js");
-  const press = { ...buildPortalPress(teamDocs.map((t) => t.data), boardEntries, manualSnap.data()?.entries), builtAt: FieldValue.serverTimestamp() };
+  // Packed as one string: as fields it's past Firestore's 40,000 index
+  // entries a doc (utils/portalPress.js unpackPress reads it).
+  const { buildPortalPress, packPress, PRESS_DOC } = await load("portalPress.js");
+  const press = { ...packPress(buildPortalPress(teamDocs.map((t) => t.data), boardEntries, manualSnap.data()?.entries)), builtAt: FieldValue.serverTimestamp() };
   const writes = [[PRESS_DOC, press], ...teamDocs.map((t) => [`_portal_${t.slug}`, t.data]), ...boardDocs.map((b) => [b.id, b.data]), ...statDocs.map((b) => [b.id, b.data])];
   for (let i = 0; i < writes.length; i += 100) {
     const batch = db.batch();

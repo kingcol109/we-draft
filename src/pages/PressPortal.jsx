@@ -27,7 +27,7 @@ import { textOn } from "../utils/teamColors";
 import { BLUE, GOLD, INK, MUTED, CARD_SHADOW, FONT, BODY_FONT, useIsMobile } from "../components/MockDraftKit";
 import PortalDirectory from "../components/portal/PortalDirectory";
 import {
-  PRESS_DOC, PRESS_POS, CLASSES, ROOM_NAME, asOfText, buildPortalPress, classOf, confName, depthUrl, isGone, nationalQuotes, portalUrl, pressRanks, roomQuotes, roomUrl, teamPortalQuotes,
+  PRESS_DOC, PRESS_POS, CLASSES, ROOM_NAME, asOfText, buildPortalPress, classOf, confName, depthUrl, isGone, nationalQuotes, portalUrl, pressRanks, roomQuotes, roomUrl, teamPortalQuotes, unpackPress,
 } from "../utils/portalPress";
 import { SITE, Ask, Block, CopyButton, QuoteList, track } from "./PressKit";
 
@@ -44,7 +44,7 @@ function loadPress() {
       const [snap, s] = await Promise.all([getSiteSnapshot("_cfbTeams"), getDoc(doc(db, "compSnapshots", PRESS_DOC))]);
       const teams = snap?.teams || {};
       const conf = Object.fromEntries(Object.entries(teams).map(([slug, t]) => [slug, t.Conference]));
-      let press = s.exists() ? s.data() : null;
+      let press = s.exists() ? unpackPress(s.data()) : null;
       let ms = toMs(press?.builtAt);
       if (!press && LOCAL) {
         const [docs, board, manual] = await Promise.all([Promise.all(Object.keys(teams).map((slug) => fetchPortalTeamPage(slug))), fetchPortalBoard(), fetchPortalManual()]);

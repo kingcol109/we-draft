@@ -27,6 +27,9 @@ import { portalTeamSlug } from "./portalTeams.js";
 // "A", "A and B", "A, B and C".
 const joinNames = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0] || "");
 export const PRESS_DOC = "_portal_press";
+// The doc is one packed string (Firestore caps a doc at 40,000 indexed fields).
+export const packPress = ({ season, teams }) => ({ season, json: JSON.stringify(teams) });
+export const unpackPress = (d) => (d?.json ? { season: d.season, builtAt: d.builtAt, teams: JSON.parse(d.json) } : null);
 export const PRESS_POS = ["QB", "RB", "WR", "TE", "OL", "EDGE", "DL", "LB", "DB"]; // no kickers or punters (user, 2026-12-27)
 export const ROOM_NAME = { QB: "quarterback", RB: "running back", WR: "wide receiver", TE: "tight end", OL: "offensive line", EDGE: "edge rusher", DL: "defensive line", LB: "linebacker", DB: "defensive back" };
 export const PLAYERS_NAME = { QB: "quarterbacks", RB: "running backs", WR: "wide receivers", TE: "tight ends", OL: "offensive linemen", EDGE: "edge rushers", DL: "defensive linemen", LB: "linebackers", DB: "defensive backs" };

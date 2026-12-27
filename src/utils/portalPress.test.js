@@ -1,4 +1,4 @@
-import { buildPortalPress, classOf, mostText, pressRanks, productionOf, rankText, rankTeams, roomQuotes, teamPortalQuotes } from "./portalPress";
+import { buildPortalPress, packPress, unpackPress, classOf, mostText, pressRanks, productionOf, rankText, rankTeams, roomQuotes, teamPortalQuotes } from "./portalPress";
 
 const pl = (n, pos, x = {}) => ({ id: n, n, pos, s: 3, e: 2, role: "starter", f: "r", cp: [[2024, 2026, "X"]], ...x });
 const teams = [
@@ -44,4 +44,9 @@ test("a hand-entered move nobody else has counts once", () => {
   const p = buildPortalPress(teams, [], { a: { n: "New Guy", pos: "DB", from: t.school, st: "u" }, b: { pid: String(onRoster.id), pos: onRoster.pos, from: t.school, st: "u" } });
   const before = buildPortalPress(teams, []);
   expect(p.teams[t.slug].out).toBe(before.teams[t.slug].out + 1);
+});
+test("the saved doc unpacks to what was packed", () => {
+  const p = buildPortalPress(teams, []);
+  expect(unpackPress({ ...packPress(p), builtAt: 1 })).toEqual({ ...p, builtAt: 1 });
+  expect(Object.keys(packPress(p))).toEqual(["season", "json"]);
 });
