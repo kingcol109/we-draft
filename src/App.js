@@ -1,6 +1,6 @@
 // src/App.js
 import { AdRuntime } from "./ads/adRuntime";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { wePickHref } from "./utils/wePickRoutes";
 import { Analytics } from "@vercel/analytics/react";
@@ -11,9 +11,10 @@ import AuthModal from "./components/AuthModal";
 import AdminRoute from "./components/AdminRoute";
 import SimRoute from "./components/SimRoute";
 import DraftSimMeta from "./components/draftSim/DraftSimMeta";
+import { SimShell, shellYear } from "./components/draftSim/simHero";
 import DynastySimMeta from "./components/draftSim/DynastySimMeta";
 import PortalSimMeta from "./components/portalSim/PortalSimMeta";
-import { useStuckSpinnerWatchdog } from "./hooks/useStuckSpinnerWatchdog";
+import { useStuckSpinnerWatchdog, trackPageSpinner } from "./hooks/useStuckSpinnerWatchdog";
 import Navbar from "./components/Navbar";
 import ScrollToTop from "./components/ScrollToTop";
 import Footer from "./components/Footer";
@@ -216,7 +217,15 @@ function TerminalRedirect() {
   return <Navigate to={`/plus${window.location.search}`} replace />;
 }
 
-const RouteFallback = () => <LoadingSpinner label="Loading" size={56} minHeight="calc(60vh / var(--pz, 1))" />;
+// The Draft Sim's setup screen shows its heading and intro while its code
+// downloads (components/draftSim/simHero.js) — the spinner blanked them.
+const RouteFallback = () => {
+  const simYear = shellYear(window.location.pathname);
+  return simYear ? <><SimShell year={simYear} /><CountAsSpinner /></> : <PageSpinner />;
+};
+// Still loading, as far as the stuck-page watchdog goes.
+const CountAsSpinner = () => { useEffect(() => trackPageSpinner(), []); return null; };
+const PageSpinner = () => <LoadingSpinner label="Loading" size={56} minHeight="calc(60vh / var(--pz, 1))" />;
 
 function App() {
   // Phones: a page stuck on its loading spinner for 5s gets one reload.

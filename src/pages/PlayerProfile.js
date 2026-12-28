@@ -83,6 +83,7 @@ import { MobileHero, MobileStatStrip, MobileTabBar, SwipePanel, MobileScouting, 
 import { readMobileV2 } from "../utils/mobileV2";
 import { usePreviewMode } from "../utils/previewLinks";
 import { PUBLIC_PROSPECT_YEARS } from "../utils/prospectYears";
+import { buildPlayerTitle, buildPlayerSummary } from "../utils/playerSeoText";
 import { FBS_CONFERENCES, portalTeamSlug } from "../utils/portalTeams";
 import { moveOfPlayer } from "../utils/portalCommits";
 import { PITCH_STRENGTHS } from "../components/PitchGraphic";
@@ -3069,9 +3070,15 @@ export default function PlayerProfile() {
   const siteC1 = modern ? SITE_BLUE : color1;
   const siteC2 = modern ? SITE_GOLD : color2;
   const teamSlug = branding?.slug || toTeamSlug(player?.School);
+  // His school's links go to its projected depth chart while he's in
+  // college at an FBS school (user, 2026-12-21: "replace the links on player
+  // pages that go to the normal cfb team pages" — the depth charts are the
+  // pages writers cite); drafted or past players keep the team page.
   // This cycle's portal commitment: his spot on his new school's portal page.
   const portalClassPath = !draftedBy && FBS_CONFERENCES.includes(branding?.conference) && moveOfPlayer(player)?.status === "committed"
     ? `/portal/${portalTeamSlug(player.School)}#${player.Slug || ""}` : "";
+  const schoolPath = !draftedBy && FBS_CONFERENCES.includes(branding?.conference) && Number(player?.Eligible) >= Number(PUBLIC_PROSPECT_YEARS[0])
+    ? `/portal/${portalTeamSlug(player.School)}/roster` : `/team/${teamSlug}`;
   // In the Transfer Portal (user, 2026-12-01): the hero leaves his old
   // school's colors for the portal's site blue/gold (the /portal popups'
   // look), his old logo fades, the school line reads "Minnesota → ?" with
@@ -3767,6 +3774,24 @@ useEffect(() => {
     age: exactAge(player.Birthday),
     projection: mockPick ? `Projected No. ${mockPick.overall} to the ${mockPick.teamName} in our weekly mock.` : "",
   });
+  // The search title, and the readable summary under the hero — the text
+  // Google should quote, rather than the pills (utils/playerSeoText.js).
+  const seoFacts = { name: `${player.First || ""} ${player.Last || ""}`.trim(), school: player.School, position: player.Position, classYear: player.Eligible };
+  const pageTitle = buildPlayerTitle(seoFacts);
+  const summaryText = preview ? "" : buildPlayerSummary({
+    ...seoFacts,
+    school: inPortal ? portalFrom : player.School,
+    height: formatHeightForDisplay(player.Height),
+    weight: player.Weight,
+    communityGrade: community.avgGrade != null ? gradeLabels[Math.round(community.avgGrade)] : "",
+    mock: mockPick,
+    drafted: draftedBy && draftInfo ? { round: draftInfo.round, pick: draftInfo.pick, teamName: teamNameFromAbbr(draftedBy) } : null,
+    past: Number(player.Eligible) < Number(PUBLIC_PROSPECT_YEARS[0]),
+    inPortal,
+  });
+  const playerSummary = summaryText && (
+    <p style={{ margin: 0, background: "#fff", color: "#1b2533", fontWeight: 600, fontSize: isMobile ? 14 : 15, lineHeight: 1.5, padding: isMobile ? "12px 14px 4px" : "14px 24px 0" }}>{summaryText}</p>
+  );
   // Quick facts (components/player/PlayerQuickFacts.jsx), shown on every layout.
   const quickFactsFor = (narrow) => (
     <PlayerQuickFacts narrow={narrow} player={player} height={formatHeightForDisplay(player.Height)} isMobile={isMobile} color={SITE_BLUE}
@@ -4474,7 +4499,7 @@ useEffect(() => {
         boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
       }}
     >
-      🔎 {isMobile ? "Compare" : "Find Comparison"}
+      🔎 {isMobile ? "Compare" : "Comparison"}
     </span>
   ) : comparisonEnabled && player.Slug ? (
     <Link
@@ -4488,7 +4513,7 @@ useEffect(() => {
         boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
       }}
     >
-      🔎 {isMobile ? "Compare" : "Find Comparison"}
+      🔎 {isMobile ? "Compare" : "Comparison"}
     </Link>
   ) : null;
   // The strip along the bottom of the Community Scouting Report card: a
@@ -4499,7 +4524,8 @@ useEffect(() => {
   const hasMeasurements = physicalMeasurements.length > 0;
   const measurementsBlock = (hasMeasurements || player.Bio || pageLastUpdatedMs > 0) && (
     <div className="bg-white wdm-stats" style={{ padding: isMobile ? "6px 10px" : "6px 16px" }}>
-      <div style={{ display:"flex", alignItems:"center", flexWrap:"wrap", gap: isMobile ? "6px 8px" : "8px 14px" }}>
+      {/* data-nosnippet: Google was quoting this strip as his description. The bio below stays quotable. */}
+      <div data-nosnippet="" style={{ display:"flex", alignItems:"center", flexWrap:"wrap", gap: isMobile ? "6px 8px" : "8px 14px" }}>
         {hasMeasurements && (
           <>
             <h3 className="wdm-h font-black uppercase" style={{ color:siteC1, fontSize: isMobile ? "11px" : "13px", letterSpacing:"0.14em", margin:0, flexShrink:0 }}>Measurements</h3>
@@ -5537,7 +5563,7 @@ useEffect(() => {
   const mobileCompare = comparisonEnabled && player.Slug ? (
     <Link to={`/comparison/${player.Slug}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "13px", borderRadius: 14,
       background: "#fff", border: `2px solid ${siteC1}`, color: siteC1, fontWeight: 900, fontSize: 14, letterSpacing: "0.08em", textTransform: "uppercase", textDecoration: "none" }}>
-      🔎 Find Comparison
+      🔎 Comparison
     </Link>
   ) : null;
   const shareIcon = (
@@ -5575,7 +5601,7 @@ useEffect(() => {
       <MobileHero
         first={player.First} last={player.Last} color1={heroC1 || SITE_BLUE} color2={heroC2 || SITE_GOLD}
         headshot={headshot ? sanitizeUrl(headshot) : ""} logo={heroLogo ? sanitizeUrl(heroLogo) : ""} number={heroNumber}
-        position={player.Position} school={player.School} schoolHref={draftedBy ? `/nfl/${draftedBy.toLowerCase()}` : `/team/${teamSlug}`}
+        position={player.Position} school={player.School} schoolHref={draftedBy ? `/nfl/${draftedBy.toLowerCase()}` : schoolPath}
         classLabel={formatEligible(player.Eligible)} onBack={() => navigate(-1)}
         topRight={
           <ShareTextButton text={pageShare.text} preview={shareCard(pageShare)} graphic={pageGraphic}
@@ -5603,6 +5629,7 @@ useEffect(() => {
         </>}
         trendTags={mobileTrendTags.length ? mobileTrendTags : null}
       />
+      {playerSummary}
       {videoPlayer && <div style={{ padding: "12px 12px 0" }}>{videoPlayer}</div>}
       <MobileSheet open={classSheet} onClose={() => setClassSheet(false)} title={`${draftClassLabel} Class`} color={siteC1}>
         {renderDraftClassListContent(true)}
@@ -5654,7 +5681,7 @@ useEffect(() => {
           {draftClassLabel} Class
         </button>
         {comparisonEnabled && player.Slug && (
-          <Link to={`/comparison/${player.Slug}`} aria-label="Find Comparison" title="Find Comparison"
+          <Link to={`/comparison/${player.Slug}`} aria-label="Comparison" title="Comparison"
             style={{ ...mobileRoundBtn, background: "rgba(255,255,255,0.14)", border: "1.5px solid #fff", textDecoration: "none", fontSize: 16 }}>🔎</Link>
         )}
       </MobileDock>
@@ -5665,12 +5692,12 @@ useEffect(() => {
   return (
     <>
       <Helmet>
-        <title>{`${player.First||""} ${player.Last||""} NFL Draft Profile: Scouting Report & Measurables`}</title>
+        <title>{pageTitle}</title>
         {preview && <meta name="robots" content="noindex, nofollow" />}
         <meta name="description" content={metaDescription} />
         <link rel="canonical" href={`https://we-draft.com/player/${slug}`} />
         <meta property="og:type" content="article" />
-        <meta property="og:title" content={`${player.First||""} ${player.Last||""} NFL Draft Profile: Scouting Report & Measurables`} />
+        <meta property="og:title" content={pageTitle} />
         <meta property="og:description" content={metaDescription} />
         <meta property="og:url" content={`https://we-draft.com/player/${slug}`} />
         <meta property="og:site_name" content="We-Draft.com" />
@@ -5686,7 +5713,7 @@ useEffect(() => {
         {ogCover && <meta property="og:image:alt" content={`${player.First||""} ${player.Last||""} NFL Draft scouting report`.trim()} />}
         {ogCover && <meta name="twitter:image" content={ogCover.wide} />}
         <meta name="twitter:card" content={ogCover ? "summary_large_image" : "summary"} />
-        <meta name="twitter:title" content={`${player.First||""} ${player.Last||""} NFL Draft Profile: Scouting Report & Measurables`} />
+        <meta name="twitter:title" content={pageTitle} />
         <meta name="twitter:description" content={metaDescription} />
         <meta name="robots" content="index, follow, max-image-preview:large" />
 
@@ -5713,7 +5740,7 @@ useEffect(() => {
           "url": `https://we-draft.com/player/${slug}`,
           // The cover in Google's three shapes (16:9, 4:3, 1:1) — the page's image.
           ...(ogCover ? { "image": [ogCover.wide, ogCover.four3, ogCover.square], "primaryImageOfPage": { "@type": "ImageObject", "url": ogCover.wide, "width": 1200, "height": 675 } } : {}),
-          "name": `${player.First||""} ${player.Last||""} NFL Draft Profile: Scouting Report & Measurables`.trim(),
+          "name": pageTitle,
           "mainEntity": {
             "@type": "Person",
             "name": `${player.First||""} ${player.Last||""}`.trim(),
@@ -6183,7 +6210,7 @@ useEffect(() => {
               // headshot, else the left); the "#" hangs off its top-left
               // corner, outside the centering, so the digits sit dead center.
               <Link
-                to={`/team/${teamSlug}`}
+                to={schoolPath}
                 aria-label={`Number ${heroNumber}, ${player.School}`}
                 className="wd-hero-logo-link"
                 style={{
@@ -6211,7 +6238,7 @@ useEffect(() => {
               </Link>
             ) : heroLogo && (
               <Link
-                to={draftedBy ? `/nfl/${draftedBy.toLowerCase()}` : `/team/${teamSlug}`}
+                to={draftedBy ? `/nfl/${draftedBy.toLowerCase()}` : schoolPath}
                 aria-label={draftedBy ? teamNameFromAbbr(draftedBy) : player.School}
                 className="wd-hero-logo-link"
                 style={{
@@ -6237,7 +6264,7 @@ useEffect(() => {
                 right-side box; see heroCollegeLogo above for why it moved). */}
             {heroCollegeLogo && !headshot && (
               <Link
-                to={`/team/${teamSlug}`}
+                to={schoolPath}
                 aria-label={player.School}
                 className="wd-hero-logo-link"
                 style={{
@@ -6307,7 +6334,7 @@ useEffect(() => {
                 </span>
                 <span style={{ color:"rgba(255,255,255,0.4)" }}>·</span>
                 {/* A real link opening the team page in a new tab. */}
-                <a href={`/team/${teamSlug}`} target="_blank" rel="noopener noreferrer" onClick={(e)=>e.stopPropagation()} className="font-extrabold hover:underline cursor-pointer" style={{ color:"#fff", textDecoration:"none", fontSize:isMobile?"12px":"19px", textShadow:"0 1px 4px rgba(0,0,0,0.4)", pointerEvents:"auto", position:"relative", zIndex:2 }}>
+                <a href={schoolPath} target="_blank" rel="noopener noreferrer" onClick={(e)=>e.stopPropagation()} className="font-extrabold hover:underline cursor-pointer" style={{ color:"#fff", textDecoration:"none", fontSize:isMobile?"12px":"19px", textShadow:"0 1px 4px rgba(0,0,0,0.4)", pointerEvents:"auto", position:"relative", zIndex:2 }}>
                   {inPortal ? portalFrom : player.School}
                 </a>
                 {inPortal && (
@@ -6452,6 +6479,7 @@ useEffect(() => {
           </div>
           <div className="wdm-stripe" style={{ height: "4px", background: heroC2 }} />
           {inPortal && portalCard}
+          {playerSummary}
 
           {/* Community Scouting Report leads the card, right under the hero
               banner — Find Comparison beside its heading, and the

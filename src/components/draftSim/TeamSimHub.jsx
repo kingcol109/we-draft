@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
-import { simTeamDoc, ROUND_GROUPS } from "../../utils/draftSim/insights";
+import { simTeamDoc, ROUND_GROUPS, teamRisers } from "../../utils/draftSim/insights";
 import { resolveNeeds, needGroup } from "../../utils/draftSim/engine";
 import { SIM_YEARS } from "../../utils/draftSim/years";
 import LoadingSpinner from "../LoadingSpinner";
@@ -35,21 +35,6 @@ const POS_NAMES = { QB: "Quarterback", RB: "Running Back", WR: "Wide Receiver", 
 // The sim's need keys → the board's positions.
 const NEED_TO_POS = { QB: "QB", RB: "RB", WR: "WR", TE: "TE", OT: "OL", IOL: "OL", IDL: "DL", EDGE: "EDGE", LB: "LB", CB: "DB", S: "DB" };
 const URGENT = ["Upgrade Needed", "Expiring Contract", "Aging Talent", "Upgrade Wanted", "Depth Needed"];
-
-// Players whose share of the team's picks is up most this week over all time.
-function risersOf(doc) {
-  const week = doc?.week;
-  const all = doc?.all;
-  if (!week?.picks || !all?.picks) return [];
-  const allShare = Object.fromEntries(all.most.map((m) => [m.id, m.n / all.picks]));
-  const floor = all.most.length ? all.most[all.most.length - 1].n / all.picks : 0;
-  return week.most.filter((m) => m.n >= 3).map((m) => ({ ...m, now: m.n / week.picks, before: allShare[m.id] ?? floor }))
-    .map((m) => ({ ...m, delta: m.now - m.before })).filter((m) => m.delta > 0.005)
-    // How clear the trend is: the jump in share, trusted more with more picks
-    // behind it. The hottest lead, then the biggest jump.
-    .map((m) => ({ ...m, level: m.delta >= 0.03 && m.n >= 8 ? 3 : m.delta >= 0.018 && m.n >= 5 ? 2 : 1 }))
-    .sort((a, b) => b.level - a.level || b.delta - a.delta).slice(0, 4);
-}
 
 export default function TeamSimHub({ team, year, setup, names, isMobile, onReady }) {
   const navigate = useNavigate();
@@ -89,7 +74,7 @@ export default function TeamSimHub({ team, year, setup, names, isMobile, onReady
   const held = useMemo(() => setup.order.filter((p) => (p.Traded || p.Team) === team).sort((a, b2) => a.Pick - b2.Pick), [setup.order, team]);
   const p = doc?.[period];
   const players = doc?.players || {};
-  const risers = useMemo(() => risersOf(doc), [doc]);
+  const risers = useMemo(() => teamRisers(doc), [doc]);
   const play = () => navigate({ search: "?play=1" });
   const pathFor = (abbr, y = year) => `/draftsim${y === SIM_YEARS[0] ? "" : `/${y}`}/${abbr.toLowerCase()}`;
 

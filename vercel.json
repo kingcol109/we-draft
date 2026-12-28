@@ -48,6 +48,11 @@
   "headers": [
     { "source": "/static/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
   ],
+  "rewrites": [
+    { "source": "/sitemap-sim.xml", "destination": "/api/sitemap-sim" },
+    { "source": "/draftsim", "destination": "/draftsim.html" },
+    { "source": "/draftsim/:year(20[01]\\d|202[0-6]|2028)", "destination": "/draftsim/:year.html" }
+  ],
   "redirects": [
     { "source": "/ads.txt", "destination": "https://adstxt.mediavine.com/sites/458c273c-614f-4422-b229-6cebdd41b977/ads.txt", "statusCode": 301 },
     { "source": "/portal/:team/needs", "destination": "/portal/:team/targets", "permanent": true },

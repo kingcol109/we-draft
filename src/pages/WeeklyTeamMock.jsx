@@ -442,7 +442,8 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
       <style>{FLIP_CSS}</style>
 
       <MockPageShell year={year} adContent isMobile={isMobile} adTeam={team} videoPlayerIds={picks.map((p) => p.player?.id).filter(Boolean)}
-        railTop={railVideo} railWide={!!railVideo} onRails={setRailsUp}>
+        railTop={railVideo} railWide={!!railVideo} onRails={setRailsUp}
+        simTeam={teams ? { team, nick: nick(team), c1: heroTeam.c1, c2: heroTeam.c2, c3: brand.Color3, accent: heroTeam.accent, logo: heroTeam.logo } : null}>
         <Breadcrumbs items={crumbs} />
         <ArticleHero hero={heroTeam} isMobile={isMobile} kicker={fan ? `Weekly Mock Draft · ${year} · Fan-powered` : `Weekly Mock Draft · ${year}`}
           headline={headline} wideDek={!!latest?.teamIntros?.[team]} dek={latest?.teamIntros?.[team] || intro} date={updated ? <time dateTime={publishedIso}>Updated {updated}</time> : ""}

@@ -41,7 +41,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc, where } from "firebase/firestore";
-import { db } from "../firebase";
+import { db, auth } from "../firebase";
 import { useAuth } from "../context/AuthContext";
 import { loadSimData, maxRounds, teamNamer } from "../utils/draftSim/data";
 import {
@@ -51,6 +51,8 @@ import {
 import { rngNext } from "../utils/draftSim/engine";
 import { loadMockWriteUps } from "../utils/prospectBlurbs";
 import { NoteText } from "../pages/ViewMock";
+import { simPath } from "../utils/draftSim/meta";
+import { SIM_YEARS } from "../utils/draftSim/years";
 import { weeklyMockSummary, summaryDocId, weeklyMockHref, hasTeamPages, WEEKLY_YEARS, MAIN_WEEKLY_YEAR, buildMockHistory, mockHistoryDocId } from "../utils/weeklyMockNews";
 import { COMP_SNAPSHOT_VERSION } from "../utils/historicalStats";
 import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../utils/coachHistory";
@@ -216,7 +218,20 @@ export default function AdminWeeklyMock() {
         version: COMP_SNAPSHOT_VERSION, ...buildMockHistory(all.docs.map((d) => ({ id: d.id, ...d.data() })), w.year), builtAt: serverTimestamp(),
       }).catch((e) => console.warn("Weekly mock history:", e));
     }
+    if (publish) recacheSim(w.year);
     await loadWeeks();
+  };
+
+  // The Draft Sim's page says when its class's Weekly Mock last went up
+  // (DraftSim.jsx, DraftSimMeta.jsx dateModified): a fresh copy for search bots
+  // now (api/recache-page.js). A failure only means they wait for the usual
+  // recache (Tuesdays, api/recache-mocks.js). Not on localhost (no api/).
+  const recacheSim = (y) => {
+    if (!SIM_YEARS.includes(String(y)) || /^(localhost|127\.)/.test(window.location.hostname)) return;
+    auth.currentUser?.getIdToken()
+      .then((token) => fetch("/api/recache-page", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ path: simPath({ team: null, year: String(y) }) }) }))
+      .then((r) => { if (!r.ok) console.warn("recache-page:", r.status); })
+      .catch((e) => console.warn("recache-page failed:", e.message));
   };
 
   const discard = (w) => act(`discard:${w.id}`, async () => {

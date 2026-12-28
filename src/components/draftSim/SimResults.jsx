@@ -81,7 +81,7 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
   const takes = useMemo(() => Object.fromEntries(userHauls.map((h) => [h.team, gradeTake(h, ctx)])), [userHauls, ctx]);
   const league = useMemo(() => NFL_TEAM_ABBRS.map((t) => teamHaul(sim, t)).filter((h) => h.rows.length).sort((a, b) => b.score - a.score), [sim]);
   const hasMine = userHauls.some((h) => h.rows.length);
-  // A re-draft (admin-only for now) or a dynasty draft isn't saved, shared or posted as a mock.
+  // A re-draft or a dynasty draft isn't saved, shared or posted as a mock.
   const redraft = isRedraft(data.year) && !data.dynasty;
   const dynasty = !!data.dynasty;
   const quiet = redraft || dynasty;
@@ -156,7 +156,7 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
       {carry}
 
       {/* Signed in, the right column is only the ad now — no ads, no column. */}
-      <div style={{ display: "grid", gridTemplateColumns: isMobile || (user && !dynasty && !(ads.live || ads.preview)) ? "1fr" : "minmax(0, 1fr) 400px", gap: 12, alignItems: "start", marginBottom: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile || ((user || redraft) && !dynasty && !(ads.live || ads.preview)) ? "1fr" : "minmax(0, 1fr) 400px", gap: 12, alignItems: "start", marginBottom: 12 }}>
         <div style={{ display: "grid", gap: 12, minWidth: 0 }}>
           {userHauls.map((h, i) => <ReportCard key={h.team} h={h} b={brand(h.team)} take={takes[h.team]} isMobile={isMobile}
             action={i === 0 && !dynasty && <SimShare sim={sim} data={data} hauls={userHauls} isMobile={isMobile} />} />)}
@@ -167,7 +167,7 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
         {/* The user's Sim Profile beside their report card; every team's grade at the bottom. */}
         {dynasty ? (
           <FullDraft sim={sim} data={data} isMobile={isMobile} cols={1} />
-        ) : user ? ((ads.live || ads.preview) &&
+        ) : user || redraft ? ((ads.live || ads.preview) &&
           <div style={{ display: "grid", gap: 12, minWidth: 0 }}>
             {/* An ad where the Sim Profile was — it's a tile up top now (user, 2026-12-16). */}
             {/* The page's one sim-results container (ads/SimAdDock.jsx) is laid over this. */}

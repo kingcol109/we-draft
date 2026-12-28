@@ -337,6 +337,21 @@ export const withNames = (insights, docs) => ({
 //       (n picks, avg: average pick) — the Targets tab and its search
 //       (utils/draftSim/targets.js; user, 2026-12-18) }
 export const simTeamDoc = (year, team) => `simTeam_${year}_${team}`;
+// A team's risers (simTeam doc) — its sim page and its mock page's Draft Sim
+// card: players whose share of the team's picks is up most this week over all time.
+export function teamRisers(doc) {
+  const week = doc?.week;
+  const all = doc?.all;
+  if (!week?.picks || !all?.picks) return [];
+  const allShare = Object.fromEntries(all.most.map((m) => [m.id, m.n / all.picks]));
+  const floor = all.most.length ? all.most[all.most.length - 1].n / all.picks : 0;
+  return week.most.filter((m) => m.n >= 3).map((m) => ({ ...m, now: m.n / week.picks, before: allShare[m.id] ?? floor }))
+    .map((m) => ({ ...m, delta: m.now - m.before })).filter((m) => m.delta > 0.005)
+    // How clear the trend is: the jump in share, trusted more with more picks
+    // behind it. The hottest lead, then the biggest jump.
+    .map((m) => ({ ...m, level: m.delta >= 0.03 && m.n >= 8 ? 3 : m.delta >= 0.018 && m.n >= 5 ? 2 : 1 }))
+    .sort((a, b) => b.level - a.level || b.delta - a.delta).slice(0, 4);
+}
 const FIRST_WINDOW = 4;
 const TEAM_TOP = 10;
 const TEAM_LIST = 5;

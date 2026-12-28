@@ -306,13 +306,14 @@ export function MobileScouting({ summary, strengths, weaknesses, showBars, barPc
       {preview}
       {summary}
       {/* Measurements first, above the strengths and weaknesses (user, 2026-12-03). */}
+      {/* data-nosnippet: Google was quoting the pills as his description. */}
       {pills.length > 0 && (
-        <Card title="Measurements" note="Tap for percentile" color={color}>
+        <div data-nosnippet=""><Card title="Measurements" note="Tap for percentile" color={color}>
           <div data-noswipe className="wdmh-scroll" style={{ display: "flex", gap: 7, overflowX: "auto", margin: "0 -14px", padding: "2px 14px 4px", scrollbarWidth: "none" }}>
             <style>{".wdmh-scroll::-webkit-scrollbar { display: none; } .wdmh-scroll > * { flex-shrink: 0; }"}</style>
             {pills}
           </div>
-        </Card>
+        </Card></div>
       )}
       <TraitCard title="Top Strengths" items={strengths} showBars={showBars} barPct={barPct} accent="#16a34a" empty="No strengths yet" color={color} />
       <TraitCard title="Top Weaknesses" items={weaknesses} showBars={showBars} barPct={barPct} accent="#dc2626" empty="No weaknesses yet" color={color} />
@@ -341,7 +342,7 @@ export function MobileScouting({ summary, strengths, weaknesses, showBars, barPc
         </div>
       )}
       {compare}
-      {updated && <div style={{ textAlign: "center", fontSize: 11, fontWeight: 700, color: "#9aa5b4", fontStyle: "italic" }}>{updated}</div>}
+      {updated && <div data-nosnippet="" style={{ textAlign: "center", fontSize: 11, fontWeight: 700, color: "#9aa5b4", fontStyle: "italic" }}>{updated}</div>}
     </div>
   );
 }

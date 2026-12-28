@@ -1,5 +1,6 @@
 // scripts/generate-sitemap.js
 import { NEWS_POSITIONS, newsPosGroup, newsPath, PORTAL_NEWS_DOC } from "../src/utils/portalNews.js";
+import { REDRAFT_YEARS } from "../src/utils/draftSim/years.js";
 import { COMMITS_DOC, moveOfManual, moveOfPlayer } from "../src/utils/portalCommits.js";
 import { activePortalSeason } from "../src/utils/eligibility.js";
 import fs from "fs";
@@ -31,6 +32,9 @@ const db = getFirestore(app);
 
 // When the portal team pages last changed shape — the oldest date they carry.
 const PORTAL_REBUILT = "2026-12-27";
+
+// When the re-draft pages (/draftsim/{year}) went public.
+const REDRAFT_RELEASED = "2026-12-26";
 
 // Unreleased draft classes — admin-only, kept out of the sitemap. Keep in sync
 // with src/utils/prospectYears.js UNRELEASED_YEARS.
@@ -373,9 +377,10 @@ for (const doc of allTeams) {
     // Each drill's all-time ranking at each position (components/events/CombineProfiles.jsx DRILL_PAGES).
     ...["qb", "rb", "wr", "te", "ol", "edge", "dl", "lb", "db"].flatMap((pos) => ["40-yard-dash", "vertical-jump", "broad-jump", "bench-press", "3-cone-drill", "20-yard-shuttle"]
       .map((d) => ({ path: `/events/combine/${pos}/${d}`, priority: 0.5, lastmod: today }))),
-    // Draft Sim, both classes (the team pages are with each team below).
-    { path: "/draftsim", priority: 0.8, lastmod: today },
-    { path: "/draftsim/2028", priority: 0.65, lastmod: today },
+    // The Draft Sim's own two pages (/draftsim, /draftsim/2028) are in
+    // sitemap-sim.xml (api/sitemap-sim.js), dated live by the Weekly Mock.
+    // Re-drafts of past classes: their data only changes when it's rebuilt.
+    ...REDRAFT_YEARS.map((y) => ({ path: `/draftsim/${y}`, priority: 0.5, lastmod: REDRAFT_RELEASED })),
     // What fans draft (rebuilt every 3 hours — scripts/buildSimInsights.mjs).
     { path: "/draftsim/community", priority: 0.7, lastmod: today },
     // Dynasty Draft Sim (fantasy rookie drafts), each class.
@@ -733,6 +738,9 @@ ${chunks.map((_, idx) => `
     <loc>${baseUrl}/sitemap-${idx + 1}.xml</loc>
     <lastmod>${today}</lastmod>
   </sitemap>`).join("")}
+  <sitemap>
+    <loc>${baseUrl}/sitemap-sim.xml</loc>
+  </sitemap>
 </sitemapindex>`;
 
   fs.writeFileSync("public/sitemap.xml", sitemapIndex);

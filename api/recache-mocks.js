@@ -28,6 +28,9 @@ const TEAMS = [
   "ARI", "ATL", "BAL", "BUF", "CAR", "CHI", "CIN", "CLE", "DAL", "DEN", "DET", "GB", "HOU", "IND", "JAX", "KC",
   "LV", "LAC", "LAR", "MIA", "MIN", "NE", "NO", "NYG", "NYJ", "PHI", "PIT", "SF", "SEA", "TB", "TEN", "WAS",
 ];
+// The Draft Sim's main pages say when the Weekly Mock last went up
+// ("Updated …" and dateModified — DraftSim.jsx, DraftSimMeta.jsx).
+const SIM_PAGES = [`${SITE}/draftsim`, `${SITE}/draftsim/2028`];
 const RUN_HOUR_ET = 8;
 
 // Each class's summary doc (weeklyMockNews.js summaryDocId) — for its rounds.
@@ -61,7 +64,7 @@ module.exports = async function handler(req, res) {
     const { getFirestore } = require("../scripts/firebaseAdmin");
     const db = getFirestore();
     const summaries = await Promise.all(WEEKLY_YEARS.map((y) => db.collection("config").doc(summaryDocId(y)).get().catch(() => null)));
-    const urls = mockUrls(Object.fromEntries(WEEKLY_YEARS.map((y, i) => [y, Number(summaries[i]?.exists ? summaries[i].data().rounds : 0) || 1])));
+    const urls = mockUrls(Object.fromEntries(WEEKLY_YEARS.map((y, i) => [y, Number(summaries[i]?.exists ? summaries[i].data().rounds : 0) || 1]))).concat(SIM_PAGES);
     // Our own copies of them (api/bot-render.js) go stale too, so the next
     // bot visit picks up the new week.
     const ours = await db.collection("prerenderCache").where("type", "==", "mocks").get();
@@ -70,6 +73,8 @@ module.exports = async function handler(req, res) {
       ours.docs.forEach((d) => batch.update(d.ref, { stale: true }));
       await batch.commit();
     }
+    const simCopies = await db.getAll(...SIM_PAGES.map((u) => db.collection("prerenderCache").doc(crypto.createHash("sha1").update(u).digest("hex"))));
+    await Promise.all(simCopies.filter((d) => d.exists).map((d) => d.ref.update({ stale: true })));
     const r = await fetch("https://api.prerender.io/recache", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prerenderToken: process.env.PRERENDER_TOKEN, urls }),

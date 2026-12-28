@@ -701,7 +701,7 @@ export function DraftSimPromo({ toNfl = 0, school, isMobile }) {
         </div>
       </div>
       <Link to="/draftsim" style={{ flexShrink: 0, background: GOLD, color: "#fff", borderRadius: 999, padding: "11px 22px", fontWeight: 900, fontSize: 13, letterSpacing: "0.06em", textTransform: "uppercase", textDecoration: "none", boxShadow: "0 6px 18px rgba(246,162,29,0.3)" }}>
-        Run the Draft Sim →
+        Run the NFL Mock Draft Simulator →
       </Link>
     </div>
   );

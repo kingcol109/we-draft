@@ -34,7 +34,9 @@
 // the hand-built, written mocks stay there.
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
-import { simHeadline } from "../utils/draftSim/meta";
+import { SimHero } from "../components/draftSim/simHero";
+import RedraftGuide from "../components/draftSim/RedraftGuide";
+import { loadWeeklyMockSummary, weeklyMockDate, weeklyYearHref } from "../utils/weeklyMockNews";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { useMobileStuckPageWatchdog } from "../hooks/useMobileStuckPageWatchdog";
 import { useNavTuck } from "../utils/navTuck";
@@ -121,7 +123,7 @@ function Column({ wide, max, flush, isMobile, contentRef, children }) {
 // page: "profile" (/draftsim/profile), "community" (/draftsim/community)
 // or "recent" (/draftsim/recent, Community's Recent Drafts) — a page of its
 // own, with the setup screen's tabs over it.
-// Every class the sim can open: the draft classes, then past drafts to re-draft (admins only).
+// Every class the sim can open: the draft classes, then past drafts to re-draft.
 const ALL_YEARS = [...SIM_YEARS, ...REDRAFT_YEARS];
 const PAGE_PATHS = { profile: PROFILE_PATH, community: COMMUNITY_PATH, drafts: RECENT_PATH };
 const PROFILE_VIEWS = [["profile", "Profile"], ["drafts", "My Drafts"]];
@@ -139,8 +141,6 @@ export default function DraftSim({ page = null }) {
   const yearPath = year === SIM_YEAR ? "" : `/${year}`;
   const { user, profile } = useAuth();
   const admin = profile?.role === "admin";
-  // A re-draft is admins' only, for now: anyone else (once we know) goes to the sim.
-  const redraftBlocked = isRedraft(year) && (!user || (profile && !admin));
   const [setup, setSetup] = useState(null);
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
@@ -231,6 +231,19 @@ export default function DraftSim({ page = null }) {
   const guide = !validTeam && !page && SIM_YEARS.includes(year);
   const [guideReady, setGuideReady] = useState(false);
   const onGuideReady = useCallback(() => setGuideReady(true), []);
+  // "Updated …": when this class's Weekly Mock last went up (user, 2026-12-26)
+  // — the same date the page's structured data (DraftSimMeta) and the sitemap
+  // (api/sitemap-sim.js) give Google. undefined while it loads; bots wait for it.
+  const [weeklyAt, setWeeklyAt] = useState(undefined);
+  useEffect(() => {
+    if (!guide) return undefined;
+    let live = true;
+    setWeeklyAt(undefined);
+    loadWeeklyMockSummary(year).then((w) => live && setWeeklyAt(w?.publishedAt || null));
+    return () => { live = false; };
+  }, [guide, year]);
+  // A re-draft's setup screen: its guide reads the class's own data.
+  const redraftSetup = !validTeam && !page && isRedraft(year);
   // Stuck on the spinner (a request a backgrounded tab abandoned, or one
   // that just never comes back): one real page reload after 5 seconds, as
   // player pages do — on desktop too.
@@ -242,10 +255,10 @@ export default function DraftSim({ page = null }) {
   // Prerender.io the page is ready to snapshot (public/index.html starts it
   // false) — without it the bots' copy waits out Prerender's timeout.
   useEffect(() => {
-    if (stuckLoading || (hub && !hubReady) || (guide && !guideReady)) return undefined;
+    if (stuckLoading || (hub && !hubReady) || (guide && (!guideReady || weeklyAt === undefined)) || (redraftSetup && !data)) return undefined;
     const frame = requestAnimationFrame(() => { window.prerenderReady = true; });
     return () => cancelAnimationFrame(frame);
-  }, [stuckLoading, hub, hubReady, guide, guideReady]);
+  }, [stuckLoading, hub, hubReady, guide, guideReady, weeklyAt, redraftSetup, data]);
 
   // /draftsim/:team is the team's page (TeamSimHub — what fans draft as
   // them; user, 2026-12-11); its Draft as the … button adds ?play=1, which
@@ -261,7 +274,6 @@ export default function DraftSim({ page = null }) {
     if (hub) window.scrollTo(0, 0);
   }, [validTeam, setup, year, hub]);
 
-  if (redraftBlocked) return <Navigate to="/draftsim" replace />;
   if ((team && !validTeam) || (params.year && !ALL_YEARS.includes(params.year))) return <Navigate to={`/draftsim${yearPath}`} replace />;
 
   // The setup screen's tabs: "new" (set up a draft), "profile" (Sim
@@ -292,6 +304,9 @@ export default function DraftSim({ page = null }) {
   ) : t === "drafts" ? <RecentSims branding={setup.branding} names={names.teamName} nickname={names.nickname} isMobile={isMobile} />
     : <SimCommunity branding={setup.branding} names={names.teamName} nickname={names.nickname} order={setup.order} orderYear={setup.year} isMobile={isMobile} />);
   const doneAway = doneTab && doneTab !== "new";
+  // The setup screen shows its heading, intro and tabs right away, and the
+  // rest once it loads (simHero.js) — not a spinner over all of it.
+  const heroFirst = tab === "new" && !validTeam && !config;
 
   const names = teamNamer(setup?.branding || {});
   // Title, description and canonical: components/draftSim/DraftSimMeta.jsx (App.js).
@@ -375,7 +390,7 @@ export default function DraftSim({ page = null }) {
         <SimAdDock />
         {error ? (
           <Column isMobile={isMobile}><div style={{ color: "#fff", textAlign: "center", padding: 60, fontFamily: BODY }}>Couldn&apos;t load the draft — try again.</div></Column>
-        ) : !setup || (config && !boardReady) ? (
+        ) : (!setup && !heroFirst) || (config && !boardReady) ? (
           <Column isMobile={isMobile}><LoadingSpinner label="Loading the draft" size={40} minHeight="50vh" /></Column>
         ) : config ? (
           <>
@@ -423,10 +438,13 @@ export default function DraftSim({ page = null }) {
             <SetupTabs tab={tab} onTab={setTab} isMobile={isMobile} />
           </div>
           <Column flush isMobile={isMobile} contentRef={contentRef} max={tab === "community" || tab === "drafts" ? 1640 : undefined}>
+            {tab === "new" && <SimHero year={year} updated={weeklyAt ? <>Updated {weeklyMockDate(weeklyAt, { month: "short", day: "numeric", year: "numeric" })} with the new <Link to={weeklyYearHref(year)}>weekly mock</Link></> : null} />}
             {tab !== "new" ? tabBody(tab, view, setView)
+              : !setup ? <LoadingSpinner label="Loading the draft" size={40} minHeight="30vh" />
               : <Setup key={year} admin={admin} creator={isCreator(profile)} profile={profile} setup={setup} year={year} rounds={data ? classRounds(year, data.board) : null} initialTeams={location.state?.teams || []} initialBoard={location.state?.board} initialOpts={location.state?.opts} signedIn={!!user} myCount={myCount} isMobile={isMobile} names={names} onStart={start} starting={!!pending} onTeams={setSetupTeams}
               onYear={(y, extra) => navigate(`/draftsim${y === SIM_YEAR ? "" : `/${y}`}`, { replace: true, state: extra ? { ...location.state, opts: { ...(location.state?.opts || {}), ...extra, year: y } } : location.state })} />}
-            {tab === "new" && guide && <SimSetupGuide year={year} setup={setup} names={names} isMobile={isMobile} onReady={onGuideReady} />}
+            {tab === "new" && redraftSetup && data && setup && <RedraftGuide year={year} data={data} branding={setup.branding} names={names} isMobile={isMobile} />}
+            {tab === "new" && guide && setup && <SimSetupGuide year={year} setup={setup} names={names} isMobile={isMobile} onReady={onGuideReady} />}
           </Column>
           </>
         )}
@@ -997,8 +1015,6 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
 
   return (
     <div className="wd-sim-in">
-      <SimHero isMobile={isMobile} year={year} />
-
       <div style={{ background: "#0e1626", border: "1px solid #1f2b42", borderRadius: 16, padding: isMobile ? 14 : 22, marginTop: 14 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8, marginBottom: 18 }}>
           {MODES.map((m) => (
@@ -1031,8 +1047,8 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
             {SIM_YEARS.length > 1 && (
               <button onClick={pickDouble} aria-pressed={double} title="Draft 2027, then roll straight into 2028" style={chipStyle(double)}>{SIM_YEARS[0]} + {SIM_YEARS[1]}</button>
             )}
-            {/* Past drafts to re-draft (REDRAFT_YEARS, newest first) — admins only for now. */}
-            {admin && <button onClick={() => !redraft && onYear(REDRAFT_YEARS[0])} aria-pressed={redraft} title="Draft a past draft again" style={chipStyle(redraft)}>Re-Draft</button>}
+            {/* Past drafts to re-draft (REDRAFT_YEARS, newest first). */}
+            <button onClick={() => !redraft && onYear(REDRAFT_YEARS[0])} aria-pressed={redraft} title="Draft a past draft again" style={chipStyle(redraft)}>Re-Draft</button>
             {redraft && (
               <div style={{ flexBasis: "100%", display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
                 {REDRAFT_YEARS.map((y) => <button key={y} onClick={() => y !== year && onYear(y)} aria-pressed={year === y} style={{ ...chipStyle(year === y), padding: "5px 11px", fontSize: 11 }}>{y}</button>)}
@@ -1040,7 +1056,7 @@ function Setup({ admin = false, creator = false, profile = null, setup, year, ro
             )}
             {redraft && (
               <div style={{ flexBasis: "100%", color: "#9fb0c8", fontSize: 12, fontFamily: BODY, lineHeight: 1.5, marginTop: 6 }}>
-                Re-draft {year}: the real order with comp picks dropped (32 a round), no trades, each team&apos;s needs as they stood before the draft, and the desk checks every pick against what really happened. Admin preview: nothing is saved or counted.
+                Re-draft {year}: the real order with comp picks dropped ({Number(year) < 2002 ? 31 : 32} a round), no trades, {Number(year) < 2017 ? <>each team drafting for what it needs today</> : <>each team&apos;s needs as they stood before the draft</>}, and the desk checks every pick against what really happened. Re-drafts aren&apos;t saved to your Sim Profile.
               </div>
             )}
             {double && (
@@ -1257,26 +1273,6 @@ function Field({ label, note, children }) {
     </div>
   );
 }
-
-function SimHero({ isMobile, year }) {
-  return (
-    <div style={{ position: "relative", overflow: "hidden", borderRadius: 18, border: "1px solid #1f2b42", padding: isMobile ? "22px 16px" : "36px 34px", background: `linear-gradient(120deg, #00305c 0%, ${BLUE} 55%, #0b1220 120%)` }}>
-      <div aria-hidden="true" style={{ position: "absolute", right: -20, top: "50%", transform: "translateY(-50%)", fontSize: isMobile ? 90 : 190, fontWeight: 900, color: "rgba(255,255,255,0.06)", lineHeight: 1 }}>{year}</div>
-      <div style={{ position: "relative" }}>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "#c8102e", color: "#fff", borderRadius: 6, padding: "3px 9px", fontWeight: 900, fontSize: 11, letterSpacing: "0.14em" }}>
-          <span className="wd-sim-live-dot" style={{ background: "#fff" }} /> DRAFT SIM
-        </span>
-        <h1 style={{ margin: "10px 0 10px", color: "#fff", fontSize: isMobile ? 30 : 52, fontWeight: 900, lineHeight: 1, textTransform: "uppercase" }}>
-          {simHeadline(String(year))}
-        </h1>
-        <p style={{ margin: 0, maxWidth: 680, color: "rgba(255,255,255,0.88)", fontSize: isMobile ? 14 : 16, lineHeight: 1.55, fontFamily: BODY, fontWeight: 600 }}>
-          Take the war room for one team or several. Every other team drafts the way its front office actually drafts — community board, positional value and each staff&apos;s own pick history — and the desk reacts live to every card.
-        </p>
-      </div>
-    </div>
-  );
-}
-
 
 // NFL Drafthouse's Record Mock (components/drafthouse/MockRecorder.jsx): the
 // Draft Sim for one team on the default settings, inside the recorder's

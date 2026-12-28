@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
-import { SIM_YEARS, ROUND_CAPS } from "../../utils/draftSim/years";
+import { SIM_YEARS, ROUND_CAPS, REDRAFT_YEARS } from "../../utils/draftSim/years";
 import { simHeadline } from "../../utils/draftSim/meta";
 import { DYNASTY_YEARS } from "../../utils/dynastySim/engine";
 import { getSiteSnapshot } from "../../utils/siteSnapshots";
@@ -24,6 +24,7 @@ import { SIM_YEAR } from "../../utils/draftSim/data";
 import { INSIGHTS_DOC } from "../../utils/draftSim/insights";
 import { NFL_DIVISIONS } from "../NFLTeamRail";
 import { useSchoolLogos } from "./SimCommunity";
+import { RedraftLinks } from "./RedraftGuide";
 import {
   GOLD, LINE, MUTED, SOFT, BODY, KIT_CSS, pct, fmt, nameOf, Headshot, PlayerName, Meta, Rising, builtMs, updatedText,
 } from "./simKit";
@@ -133,6 +134,16 @@ export default function SimSetupGuide({ year, setup, names, isMobile, onReady })
         )}
       </section>
 
+      {/* Links, not the setup's year buttons, so each re-draft page can be found. */}
+      <section className="tsh-card">
+        <div className="tsh-kick">Past drafts</div>
+        <h2 className="tsh-h2" style={{ marginTop: 4, marginBottom: 6 }}>Re-draft a past NFL Draft</h2>
+        <p style={{ color: SOFT, fontSize: 14, lineHeight: 1.5, margin: "0 0 12px" }}>
+          Go back to any draft since {REDRAFT_YEARS[REDRAFT_YEARS.length - 1]} and do it over: the real order, the real class, and every pick checked against what really happened.
+        </p>
+        <RedraftLinks />
+      </section>
+
       <SimAbout year={year} />
     </div>
   );
@@ -152,7 +163,7 @@ export function simFaq(year) {
     ["Can you make trades in the mock draft simulator?", "Yes. Trade picks with other teams while you're on the clock, and the CPU teams make trades of their own (you can turn those off)."],
     [`How many rounds does the ${year} mock draft simulator go?`, `The ${year} class drafts ${roundsText}${rounds === 7 ? ", then the UDFA Frenzy for the players who went undrafted" : ""}. You can also stop after fewer rounds.`],
     ["Does the simulator grade my mock draft?", "Yes. In Draft Sim mode a desk of analysts reacts to every pick live, every pick gets a grade, and the results page grades your whole draft class. Mock Draft mode skips the grades so you can post the finished mock."],
-    ["Which draft classes can I simulate?", `The ${SIM_YEARS.join(" and ")} NFL Drafts, plus dynasty fantasy rookie drafts for ${DYNASTY_YEARS.join(", ")}.`],
+    ["Which draft classes can I simulate?", `The ${SIM_YEARS.join(" and ")} NFL Drafts, plus dynasty fantasy rookie drafts for ${DYNASTY_YEARS.join(", ")}. You can also re-draft every NFL Draft from ${REDRAFT_YEARS[REDRAFT_YEARS.length - 1]} to ${REDRAFT_YEARS[0]}.`],
   ];
 }
 

@@ -22,7 +22,7 @@
 //   03 strengths   the list, then one frame a strength (lit in the panel,
 //                  named in a lower third over the film)
 //   04 weaknesses  the same, in red
-//   05 verdict     a card revealing what's included (grade, comp, fits —
+//   05 verdict     a card revealing what's included (grade, comp, sim —
 //                  all by default); the panel recaps his key traits
 //   06 community   the We-Draft community's grade and top traits, and a
 //                  call to grade him yourself
@@ -35,8 +35,8 @@
 // .edits), layered on top; a note on a trait follows the trait. "Back to
 // live" drops the edits.
 //
-// Comps come from the draft history (utils/draftSim/draftHistory.json,
-// 2000–2026): a pick's name, year, round, pick and team.
+// Comps are picked by hand from the graded drafted players in the system —
+// the Comparison page's, closest first (utils/studio/systemComps.js).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { collection, deleteField, doc, FieldPath, getDoc, getDocs, limit, query, setDoc, updateDoc, where } from "firebase/firestore";
@@ -61,6 +61,7 @@ import { GRAD_ICON, NFL_ICON } from "./DepartureIcon";
 import { SILHOUETTE, BAND } from "../utils/proDayIcon";
 import BreakdownStudio from "./studio/BreakdownStudio";
 import { loadEdits } from "../utils/studio/studioSave";
+import { loadSystemComps, sameComp } from "../utils/studio/systemComps";
 import { defaultFeatured, drawProgressBar, iconImageUrls } from "../utils/video/progressBar";
 import StreamWindow from "./studio/StreamWindow";
 import SavedVideos from "./studio/SavedVideos";
@@ -163,7 +164,7 @@ const SEGMENTS = [
   { key: "background", label: "BACKGROUND", chapter: "Player Background" },
   { key: "strengths", label: "STRENGTHS", chapter: "Strengths" },
   { key: "weaknesses", label: "WEAKNESSES", chapter: "Weaknesses" },
-  { key: "verdict", label: "VERDICT", chapter: "Grade, Team Fits & Player Comp" },
+  { key: "verdict", label: "VERDICT", chapter: "Grade, Draft Sim & Player Comp" },
   { key: "community", label: "COMMUNITY", chapter: "We-Draft Community Grade" },
 ];
 // A draft reaction's verdict is its Pick Grade.
@@ -179,7 +180,13 @@ export const DEFAULT_TIMES = { intro: 15, background: 30, strengths: 80, weaknes
 // A portal breakdown's verdict is no grade / comp / fits — it's New Team Fit
 // (user, 2026-11-28): his new school's room at his position, labeled
 // "{Short} Fit" (fitSeg below).
-const VERDICT_ITEMS = [["grade", "Draft grade"], ["comp", "Player comp"], ["fits", "Team fits"]];
+const VERDICT_ITEMS = [["grade", "Draft grade"], ["comp", "Player comp"], ["fits", "Draft Sim"]];
+// The "fits" chip is the Draft Sim (user, 2026-12-28): the teams fans draft
+// him to. The key stays "fits" so saved videos keep their choices and reveal
+// times. A player the sim has little on (SIM_MIN_PICKS) keeps Team Fits.
+const SIM_MIN_PICKS = 10;
+const simOn = (bd) => (bd?.sim?.teams || []).length > 0;
+const fitTeams = (bd) => (simOn(bd) ? bd.sim.teams.map((x) => x.t) : (bd?.fits || []).filter(Boolean)).slice(0, MAX_FITS);
 
 // ── Fonts: the stylesheet once, then each face loaded before drawing ──
 let fontsReady = null;
@@ -447,6 +454,12 @@ export const ANIM_HOLD = 0.5;
 
 const fullName = (bd) => `${bd.first || ""} ${bd.last || ""}`.trim().toUpperCase();
 const verdictShown = (bd) => VERDICT_ITEMS.map(([k]) => k).filter((k) => bd.verdict?.[k] !== false);
+// The comp's college, from the schools (bd.brands), by its name or CFBD's.
+const compSchool = (bd) => {
+  const name = String(bd.comp?.school || "").replace(/–/g, "-");
+  const all = bd.brands || {};
+  return all[bd.comp?.school] || all[name] || Object.values(all).find((b) => b.CFBDName === name) || null;
+};
 const compLine = (c) => (c?.year ? `${c.year} DRAFT · ${c.round ? `RD ${c.round}, PICK ${c.pick}` : "UNDRAFTED"}` : "");
 const playerUrl = (bd) => (bd.slug ? `we-draft.com/player/${bd.slug}` : "we-draft.com");
 
@@ -520,15 +533,16 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   // The progress bar's setup and its logo icons.
   const bar = barSetup(bd, branding);
   const barImgs = Object.fromEntries(await Promise.all(iconImageUrls(bar.icons).map(async (u) => [u, await loadImage(u).catch(() => null)])));
-  const [compCut, logo, headshot, cutout, draft, wd, kcs, fitLogos, compLogo, careerLogos, tableLogos, commFitLogos, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, wdOutline, states, pickLogo] = await Promise.all([
+  const [compCut, logo, headshot, cutout, draft, wd, kcs, fitLogos, compLogo, compSchoolLogo, careerLogos, tableLogos, commFitLogos, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, wdOutline, states, pickLogo] = await Promise.all([
     // The comp's cutout (user, 2026-12-10) — only the verdict (and the community clip over it) shows it.
     bd.compPhoto && (view.seg === "verdict" || view.seg === "community") ? loadImage(bd.compPhoto) : null,
     loadImage(bd.logo), loadImage(bd.headshot),
     view.seg === "title" || (portalOn && (view.seg === "verdict" || view.seg === "intro")) ? loadImage(bd.photo || bd.headshot) : view.seg === "background" || (view.seg === "strengths" && view.anim === "list") ? loadImage(bd.bgPhoto || bd.photo || bd.headshot) : null,
     view.seg === "title" || (reaction && view.seg === "background") ? loadImage(draftLogo(bd.cls)) : null,
     loadImage(WeDraftLogo), loadImage(KingColdLogo),
-    Promise.all((bd.fits || []).filter(Boolean).slice(0, MAX_FITS).map(nflLogo)),
+    Promise.all(fitTeams(bd).map(nflLogo)),
     nflLogo(bd.comp?.team),
+    bd.comp?.school ? loadImage(schoolLogo(compSchool(bd), true)) : null,
     Promise.all(career.map((r) => loadImage(r.logo))),
     // On the navy: ESPN's dark-background logo, else the regular one (user, 2026-12-17).
     Promise.all((table?.rows || []).map(async (r) => (/\/500\//.test(r.logo || "") ? await loadImage(r.logo.replace("/500/", "/500-dark/")) : null) || loadImage(r.logo))),
@@ -554,7 +568,7 @@ export async function drawBreakdown(canvas, bd, view, branding) {
   const accolades = bgCard && accoladesOn(bd)
     ? await Promise.all(accoladesOf(bd).map(async (a) => ({ ...a, iconImg: a.icon ? await loadImage(a.icon).catch(() => null) : null, logoImg: a.logo ? await loadImage(a.logo).catch(() => null) : null })))
     : null;
-  const img = { accolades, simPicks, shield, teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, compCut, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
+  const img = { accolades, simPicks, shield, teamFit, logo, tileLogo, headshot, cutout, draft, wd, wdOutline, kcs, fitLogos, compLogo, compSchoolLogo, compCut, careerLogos, tableLogos, commFitLogos, career, table, branding, portal, fromLogo, toLogo, fromLogoDark, toLogoDark, states, pickLogo };
   // Everything loaded — from here the drawing is synchronous, so the theme
   // can't leak into another frame being drawn at the same time.
   // A reaction's thumbnail is in the NFL team's colors.
@@ -1931,7 +1945,7 @@ function cardBackgroundBody(ctx, bd, { logo, cutout, career, careerLogos, table,
 // 0 is the empty card. Animated: coming in (tin) the card fills in and the
 // empty chips rise in turn; a reveal (view.anim "reveal", at view.t) flips
 // the step-th chip open and builds what's on it.
-function cardVerdict(ctx, bd, view, { fitLogos, compLogo, compCut, branding, shield }, tin) {
+function cardVerdict(ctx, bd, view, { fitLogos, compLogo, compSchoolLogo, compCut, branding, shield }, tin) {
   cardShell(ctx, phase(tin, 0, 0.25));
   const { x, y, w, h } = VID;
   cardTitle(ctx, "THE VERDICT", y + 96, phase(tin, 0.1, 0.35));
@@ -1946,7 +1960,7 @@ function cardVerdict(ctx, bd, view, { fitLogos, compLogo, compCut, branding, shi
   const left = x + (w - (cw * n + gap * (n - 1))) / 2;
   const top = y + 156;
   const ch = h - 156 - pad;
-  const imgs = { fitLogos, compLogo, compCut, branding, shield };
+  const imgs = { fitLogos, compLogo, compSchoolLogo, compCut, branding, shield };
   items.forEach((key, i) => {
     const cx = left + i * (cw + gap);
     const mid = cx + cw / 2;
@@ -1987,7 +2001,7 @@ function cardVerdict(ctx, bd, view, { fitLogos, compLogo, compCut, branding, shi
         ctx.save();
         rr(ctx, cx, top, cw, ch, 22);
         ctx.clip();
-        drawVerdictEmblem(ctx, key, geo, imgs, 1 + 0.8 * wp, 1 - wp);
+        drawVerdictEmblem(ctx, bd, key, geo, imgs, 1 + 0.8 * wp, 1 - wp);
         ctx.restore();
       }
     });
@@ -2010,9 +2024,9 @@ const HEAD_H = 84; // verdict chip header band
 // The comp's cutout: { s: size, x / y: nudges as a share of the area's width / height }.
 export const DEFAULT_COMP_POS = { s: 1, x: 0, y: 0 };
 // Drawn on its own layer the size of the area (so he stays inside the chip),
-// his team's logo faint behind him, and the bottom fades out so his feet
-// melt into the name under him. Sharp at 4K: the layer matches the canvas scale.
-function drawCompCutout(ctx, img, logo, { cx, cw, mid, top, h }, pos) {
+// and the bottom fades out so his feet melt into the chip (no team logo
+// behind him — user, 2026-12-28). Sharp at 4K: the layer matches the canvas scale.
+function drawCompCutout(ctx, img, { cx, cw, mid, top, h }, pos) {
   if (!img) return;
   const k = Math.max(1, ctx.getTransform ? ctx.getTransform().a : 1);
   const layer = document.createElement("canvas");
@@ -2021,7 +2035,6 @@ function drawCompCutout(ctx, img, logo, { cx, cw, mid, top, h }, pos) {
   const g = layer.getContext("2d");
   g.scale(k, k);
   const lx = mid - cx;
-  if (logo) contain(g, logo, lx - h * 0.46, h * 0.06, h * 0.92, h * 0.86, 0.32);
   const ph = h * 0.96 * (pos.s || 1);
   const pw = (img.width / img.height) * ph;
   const px = lx + (pos.x || 0) * cw;
@@ -2048,7 +2061,7 @@ const emblemY = ({ top, ch }) => top + HEAD_H + (ch - HEAD_H) * 0.44;
 // should be stylized before the reveal. so nfl fits has nfl logo etc."): the
 // grade a seal, the comp a player's outline, the fits the NFL shield — each
 // with its question under it. s: its size (the reveal swells it), a: its alpha.
-function drawVerdictEmblem(ctx, key, geo, { shield }, s = 1, a = 1) {
+function drawVerdictEmblem(ctx, bd, key, geo, { shield }, s = 1, a = 1) {
   if (a <= 0) return;
   const { mid, cw } = geo;
   const ey = emblemY(geo);
@@ -2100,15 +2113,15 @@ function drawVerdictEmblem(ctx, key, geo, { shield }, s = 1, a = 1) {
     else { ring(R, 8, GOLD); ctx.fillStyle = "#ffffff"; fit(ctx, "NFL", mid, ey + R * 0.25, R * 1.4, Math.round(R * 0.7), 20, "center"); }
     ctx.restore();
   }
-  const q = { grade: "WHERE DOES HE GO?", comp: "WHO DOES HE PLAY LIKE?", fits: "WHERE DOES HE FIT?" }[key];
+  const q = { grade: "WHERE DOES HE GO?", comp: "WHO DOES HE PLAY LIKE?", fits: simOn(bd) ? "WHERE DO FANS DRAFT HIM?" : "WHERE DOES HE FIT?" }[key];
   ctx.fillStyle = alpha("#ffffff", 0.8);
   ctx.letterSpacing = "2px";
   fit(ctx, q, mid + 1, ey + R + 74, cw - 60, 34, 16, "center", (sz) => body(sz, 800));
   ctx.letterSpacing = "0px";
   ctx.restore();
 }
-function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogos, compLogo, compCut, branding, shield }, it, glow = 0, emblem = true) {
-  const titles = { grade: "DRAFT GRADE", comp: "PLAYER COMP", fits: "TEAM FITS" };
+function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogos, compLogo, compSchoolLogo, compCut, branding, shield }, it, glow = 0, emblem = true) {
+  const titles = { grade: "DRAFT GRADE", comp: "PLAYER COMP", fits: simOn(bd) ? "DRAFT SIM" : "TEAM FITS" };
   const look = key === "grade" && bd.grade ? gradeLook(bd.grade) : null;
   const compTeam = key === "comp" && bd.comp?.team ? branding[bd.comp.team] || {} : null;
   ctx.save();
@@ -2132,7 +2145,6 @@ function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogo
   }
   ctx.fillRect(cx, top, cw, ch);
   // (No diagonal stripes on the chips — user, 2026-12-07: cleaner.)
-  if (open && key === "comp" && compLogo && !compCut) animIn(ctx, phase(it, 0.45, 0.8), 0, 0, () => contain(ctx, compLogo, cx - cw * 0.15, top + ch * 0.18, cw * 1.3, ch * 0.75, 0.13));
   // Header band: a darker tab across the top with a rule under it
   // (user, 2026-12-08: better-styled headers).
   const onColor = open && (look || compTeam);
@@ -2173,7 +2185,7 @@ function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogo
   });
   ctx.restore();
   if (!open) {
-    if (emblem) drawVerdictEmblem(ctx, key, { cx, mid, top, cw, ch }, { shield });
+    if (emblem) drawVerdictEmblem(ctx, bd, key, { cx, mid, top, cw, ch }, { shield });
     return;
   }
   if (key === "grade" && look) {
@@ -2203,50 +2215,124 @@ function drawVerdictChip(ctx, bd, key, open, { cx, mid, top, cw, ch }, { fitLogo
       fit(ctx, round, mid, top + ch - 53, cw - 100, 50, 22, "center");
     });
   } else if (key === "comp" && bd.comp?.name) {
-    // His name stacked big, then where he went in the draft, then why. With a
-    // cutout (user, 2026-12-11) the picture fills the chip and the name and
-    // info go small under it.
+    // His name is the headline, then where he went in the draft (the year, then
+    // round and pick, a line each), then his NFL team | his college, then why
+    // (user, 2026-12-28). With a cutout the
+    // name block is smaller and he fills what's left of the chip under it.
     const parts = String(bd.comp.name).toUpperCase().split(/\s+/);
     const first = parts.length > 1 ? parts.slice(0, -1).join(" ") : "";
     const last = parts[parts.length - 1];
     const T = compCut
-      ? { first: 34, firstH: 38, last: 64, lastMin: 28, line: 22, lineH: 28, school: 17, schoolH: 24, note: 20, noteH: 25 }
-      : { first: 76, firstH: 76, last: 136, lastMin: 40, line: 30, lineH: 38, school: 24, schoolH: 34, note: 28, noteH: 35 };
-    const note = bd.compNote ? wrapLines(ctx, bd.compNote, cw - 64, T.note, compCut ? 3 : 4, (s) => body(s, 600)) : [];
+      ? { first: 40, last: 84, lastMin: 32, logo: 62, line: 30, note: 20, noteH: 25, gap: 11 }
+      : bd.compNote ? { first: 66, last: 138, lastMin: 48, logo: 86, line: 42, note: 26, noteH: 31, gap: 17 }
+      : { first: 72, last: 150, lastMin: 48, logo: 124, line: 52, note: 28, noteH: 35, gap: 28 };
+    const note = bd.compNote ? wrapLines(ctx, bd.compNote, cw - 64, T.note, compCut ? 2 : 3, (s) => body(s, 600)) : [];
     const noteH = note.length * T.noteH;
-    let yy = top + 96;
+    let yy = top + HEAD_H + (compCut ? 12 : 22);
+    if (first) {
+      const fy = yy + T.first * 0.78;
+      animIn(ctx, phase(it, 0.42, 0.66), 0, 40, () => { ctx.fillStyle = "#ffffff"; fit(ctx, first, mid, fy, cw - 50, T.first, 16, "center"); });
+      yy += T.first * 0.78 + (compCut ? 8 : 14);
+    }
     // The last name's size, worked out up front (it sets where the rest goes).
     ctx.font = disp(T.last);
     const lastW = ctx.measureText(last).width;
-    const ls = lastW > cw - 40 ? Math.max(T.lastMin, Math.floor(T.last * ((cw - 40) / lastW))) : T.last;
-    const lastStep = compCut ? ls * 0.95 + 6 : Math.max(70, ls * 0.88) + 16;
+    const ls = lastW > cw - 44 ? Math.max(T.lastMin, Math.floor(T.last * ((cw - 44) / lastW))) : T.last;
+    const ly = yy + ls * 0.76;
+    animIn(ctx, phase(it, 0.48, 0.74), 0, 50, () => { ctx.fillStyle = GOLD; fit(ctx, last, mid, ly, cw - 40, ls, T.lastMin, "center"); });
+    yy = ly + T.gap;
+    // The draft: "2011 DRAFT", then "ROUND 1 · PICK 6". The college is spelled
+    // out only when it has no logo.
+    const { year, round, pick, school } = bd.comp;
+    const info = [
+      year ? [`${year} DRAFT`, "#ffffff", 1] : null,
+      year ? [round ? `ROUND ${round} · PICK ${pick}` : "UNDRAFTED", "#ffffff", 1] : null,
+      !compSchoolLogo && school ? [String(school).toUpperCase(), alpha("#ffffff", 0.7), 0.7] : null,
+    ].filter(Boolean);
+    info.forEach(([w, color, k], i) => {
+      const size = T.line * k;
+      const by = yy + size * 0.78;
+      animIn(ctx, phase(it, 0.54 + i * 0.05, 0.78 + i * 0.05), 0, 24, () => { ctx.fillStyle = color; fit(ctx, w, mid, by, cw - 50, size, 14, "center"); });
+      yy = by + size * 0.24;
+    });
+    if (info.length) yy += T.gap - T.line * 0.12;
+    // The logos shrink to what's left above the chip's edge (or the note).
+    if (!compCut) T.logo = Math.max(56, Math.min(T.logo, top + ch - (noteH ? noteH + 34 : 36) - yy));
+    // NFL team | college. One missing: the other alone, in the middle.
+    const marks = [compLogo, compSchoolLogo].filter(Boolean);
+    if (marks.length) {
+      const my = yy;
+      const lw = Math.min(T.logo * 1.25, (cw - 110) / 2);
+      const off = lw / 2 + (compCut ? 22 : 30);
+      marks.forEach((m, i) => {
+        const lx = marks.length === 1 ? mid : mid + (i ? off : -off);
+        scaled(ctx, pop(it, 0.66 + i * 0.08, 0.86 + i * 0.08), lx, my + T.logo / 2, () => contain(ctx, m, lx - lw / 2, my, lw, T.logo));
+      });
+      if (marks.length === 2) animIn(ctx, phase(it, 0.72, 0.88), 0, 0, () => { ctx.fillStyle = alpha("#ffffff", 0.55); ctx.fillRect(mid - 2, my + T.logo * 0.1, 4, T.logo * 0.8); });
+      yy += T.logo + T.gap;
+    }
+    const noteY = compCut ? top + ch - 18 - noteH : Math.max(yy - 6, top + ch - 22 - noteH);
     if (compCut) {
-      // His cutout: in front of his team's logo, filling everything the
-      // small name block under it leaves, his feet fading into it.
-      const below = (first ? T.firstH : 0) + lastStep + (compLine(bd.comp) ? T.lineH : 0) + (bd.comp.school ? T.schoolH : 0) + (noteH ? noteH + 10 : 0) + 22;
-      const ay = top + HEAD_H - 10;
-      const ah = Math.max(160, top + ch - below - ay);
-      animIn(ctx, phase(it, 0.42, 0.72), 0, 50, () => drawCompCutout(ctx, compCut, compLogo, { cx, cw, mid, top: ay, h: ah + 6 }, { ...DEFAULT_COMP_POS, ...(bd.compPhotoPos || {}) }));
-      yy = ay + ah - 4;
-    } else if (compLogo) { const ly = yy; scaled(ctx, pop(it, 0.45, 0.7), mid, ly + 65, () => contain(ctx, compLogo, mid - 80, ly, 160, 130)); yy += 150; }
-    if (first) { const fy = yy; animIn(ctx, phase(it, 0.52, 0.75), 0, 40, () => { ctx.fillStyle = "#ffffff"; fit(ctx, first, mid, fy + T.firstH * (compCut ? 0.82 : 0.87), cw - 50, T.first, 16, "center"); }); yy += T.firstH; }
-    const lyy = yy;
-    animIn(ctx, phase(it, 0.58, 0.82), 0, 50, () => { ctx.fillStyle = GOLD; fit(ctx, last, mid, lyy + T.last * 0.87, cw - 40, T.last, T.lastMin, "center"); });
-    yy += lastStep;
-    const iy = yy;
-    animIn(ctx, phase(it, 0.68, 0.9), 0, 20, () => {
-      let zy = iy;
+      const ay = yy + 4;
+      const ah = Math.max(140, (note.length ? noteY - 4 : top + ch - 4) - ay);
+      animIn(ctx, phase(it, 0.5, 0.8), 0, 50, () => drawCompCutout(ctx, compCut, { cx, cw, mid, top: ay, h: ah }, { ...DEFAULT_COMP_POS, ...(bd.compPhotoPos || {}) }));
+    }
+    if (note.length) animIn(ctx, phase(it, 0.74, 0.95), 0, 20, () => { ctx.fillStyle = alpha("#ffffff", 0.9); drawLines(ctx, note, mid, noteY, T.note, T.noteH, "center", (s) => body(s, 600)); });
+  } else if (key === "fits" && simOn(bd)) {
+    // The Draft Sim: his top teams, each with its share of his picks and a
+    // bar, then his average pick along the bottom.
+    const { teams, avg, n } = bd.sim;
+    const footH = 118;
+    const rowsTop = top + HEAD_H + 6;
+    const rowH = Math.min(150, (ch - HEAD_H - 6 - footH - 14) / teams.length);
+    const most = Math.max(...teams.map((x) => x.pct), 1);
+    teams.forEach(({ t: abbr, pct }, j) => {
+      const ry = rowsTop + j * rowH;
+      const p = stagger(it, j, teams.length, 0.45, 0.95);
+      animIn(ctx, p, 60, 0, () => {
+        if (j) { ctx.fillStyle = alpha("#ffffff", 0.12); ctx.fillRect(cx + 26, ry, cw - 52, 2); }
+        const ls = Math.min(92, rowH - 40);
+        contain(ctx, fitLogos[j], cx + 24, ry + (rowH - ls) / 2, ls, ls);
+        const b = branding[abbr] || {};
+        const tx = cx + 24 + ls + 18;
+        const right = cx + cw - 26;
+        const my = ry + rowH / 2;
+        const share = `${pct}%`;
+        ctx.font = disp(56);
+        const sw = ctx.measureText(share).width;
+        ctx.fillStyle = j ? "#ffffff" : GOLD;
+        fit(ctx, share, right, my + 14, sw + 4, 56, 24, "right");
+        ctx.fillStyle = "#ffffff";
+        fit(ctx, String(b.Team || teamNameFromAbbr(abbr).split(" ").pop()).toUpperCase(), tx, my + 12, right - sw - 16 - tx, 50, 18);
+        // The bar: the top team's fills it, the others against it.
+        const bw = right - tx;
+        rr(ctx, tx, my + 28, bw, 10, 5);
+        ctx.fillStyle = alpha("#ffffff", 0.14);
+        ctx.fill();
+        rr(ctx, tx, my + 28, Math.max(10, bw * (pct / most) * p), 10, 5);
+        ctx.fillStyle = j ? alpha(GOLD, 0.6) : GOLD;
+        ctx.fill();
+      });
+    });
+    animIn(ctx, phase(it, 0.75, 0.98), 0, 0, () => {
+      const fy = top + ch - footH;
+      ctx.save();
+      rr(ctx, cx, top, cw, ch, 22);
+      ctx.clip();
+      ctx.fillStyle = alpha(GOLD, 0.16);
+      ctx.fillRect(cx, fy, cw, footH);
+      ctx.restore();
+      ctx.font = disp(92);
+      const nw = ctx.measureText(String(avg)).width;
+      ctx.font = disp(38);
+      const lw = Math.min(cw - 80 - nw, ctx.measureText("AVERAGE PICK").width);
+      const lx = mid - (nw + 18 + lw) / 2;
+      ctx.fillStyle = GOLD;
+      fit(ctx, String(avg), lx, fy + 90, nw + 4, 92, 40);
       ctx.fillStyle = "#ffffff";
-      ctx.letterSpacing = "1px";
-      if (compLine(bd.comp)) { fit(ctx, compLine(bd.comp), mid, zy + T.line * 0.93, cw - 50, T.line, 12, "center", (s) => body(s, 800)); zy += T.lineH; }
+      fit(ctx, "AVERAGE PICK", lx + nw + 18, fy + 57, lw + 2, 38, 16);
       ctx.fillStyle = alpha("#ffffff", 0.7);
-      if (bd.comp.school) { fit(ctx, String(bd.comp.school).toUpperCase(), mid, zy + T.school * 1.08, cw - 50, T.school, 10, "center", (s) => body(s, 700)); zy += T.schoolH; }
-      ctx.letterSpacing = "0px";
-      if (note.length) {
-        const ny = compCut ? zy + 10 : Math.max(zy + 14, top + ch - 50 - noteH);
-        ctx.fillStyle = alpha("#ffffff", 0.9);
-        drawLines(ctx, note, mid, ny, T.note, T.noteH, "center", (s) => body(s, 600));
-      }
+      fit(ctx, `${n.toLocaleString()} FAN PICKS`, lx + nw + 18, fy + 88, lw + 2, 24, 12, "left", (s) => body(s, 800));
     });
   } else if (key === "fits") {
     const fits = (bd.fits || []).filter(Boolean).slice(0, MAX_FITS);
@@ -2293,25 +2379,47 @@ function cardCommunity(ctx, bd, { commFitLogos, wdOutline: wd }, t) {
     const gw = 380;
     const label = gradeLabel(c.avg) || "";
     const look = gradeLook(label);
-    const s = 230;
+    const s = 196;
     const gx = x + pad + (gw - s) / 2;
-    scaled(ctx, pop(t, 0.2, 0.45), gx + s / 2, top + 30 + s / 2, () => {
-      rr(ctx, gx, top + 30, s, s, 28);
+    const ty = top + 14;
+    scaled(ctx, pop(t, 0.2, 0.45), gx + s / 2, ty + s / 2, () => {
+      rr(ctx, gx, ty, s, s, 26);
       ctx.fillStyle = look.bg;
       ctx.fill();
       ctx.strokeStyle = look.border;
       ctx.lineWidth = 8;
       ctx.stroke();
       ctx.fillStyle = "#ffffff";
-      if (look.qualifier) fit(ctx, look.qualifier, gx + s / 2, top + 88, s - 30, 42, 16, "center");
-      fit(ctx, look.short.toUpperCase(), gx + s / 2, top + 30 + (look.qualifier ? 190 : 165), s - 30, 140, 40, "center");
+      if (look.qualifier) fit(ctx, look.qualifier, gx + s / 2, ty + 52, s - 30, 38, 16, "center");
+      fit(ctx, look.short.toUpperCase(), gx + s / 2, ty + (look.qualifier ? 164 : 142), s - 30, 120, 40, "center");
     });
-    animIn(ctx, phase(t, 0.35, 0.5), 0, 20, () => { ctx.fillStyle = "#ffffff"; fit(ctx, label.toUpperCase(), x + pad + gw / 2, top + s + 82, gw - 20, 44, 20, "center"); });
+    animIn(ctx, phase(t, 0.35, 0.5), 0, 20, () => { ctx.fillStyle = "#ffffff"; fit(ctx, label.toUpperCase(), x + pad + gw / 2, ty + s + 46, gw - 20, 42, 20, "center"); });
+    // His spots on the community board, under the grade: overall and at his position (user, 2026-12-28).
+    const ranks = [["BIG BOARD", bd.boardRank?.cr], [`${String(bd.pos || "").toUpperCase()} RANK`, bd.boardRank?.pr]].filter(([, v]) => v);
+    const ry0 = ty + s + 62;
+    const rh = 92;
+    ranks.forEach(([title, v], i) => {
+      const rw = (gw - 16) / 2;
+      const rx = x + pad + (ranks.length === 1 ? (gw - rw) / 2 : i * (rw + 16));
+      animIn(ctx, phase(t, 0.4 + i * 0.05, 0.55 + i * 0.05), 0, 24, () => {
+        rr(ctx, rx, ry0, rw, rh, 14);
+        ctx.fillStyle = alpha("#ffffff", 0.07);
+        ctx.fill();
+        ctx.strokeStyle = alpha(GOLD, 0.7);
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = GOLD;
+        fit(ctx, `#${v}`, rx + rw / 2, ry0 + 52, rw - 20, 56, 24, "center");
+        ctx.fillStyle = "#ffffff";
+        fit(ctx, title, rx + rw / 2, ry0 + 80, rw - 20, 22, 12, "center", (z) => body(z, 800));
+      });
+    });
+    const fy0 = ranks.length ? ry0 + rh + 14 : ry0 + 14;
     const fl = commFitLogos.filter(Boolean);
     if (fl.length) {
-      const ls = 64;
+      const ls = 54;
       const fx = x + pad + gw / 2 - (fl.length * (ls + 14) - 14) / 2;
-      fl.forEach((l, i) => scaled(ctx, pop(t, 0.42 + i * 0.05, 0.58 + i * 0.05), fx + i * (ls + 14) + ls / 2, top + s + 112 + ls / 2, () => contain(ctx, l, fx + i * (ls + 14), top + s + 112, ls, ls)));
+      fl.forEach((l, i) => scaled(ctx, pop(t, 0.42 + i * 0.05, 0.58 + i * 0.05), fx + i * (ls + 14) + ls / 2, fy0 + ls / 2, () => contain(ctx, l, fx + i * (ls + 14), fy0, ls, ls)));
     }
     // The traits, as bars.
     const colX = x + pad + gw + 40;
@@ -4546,7 +4654,7 @@ export function sequenceOf(bd) {
   const draftMode = !portalMode(bd) && !reactionMode(bd);
   if (draftMode) png("verdict", 0, "Verdict");
   if (draftMode) verdictShown(bd).forEach((k, i) => {
-    const name = { grade: "Grade", comp: "Player Comp", fits: "Team Fits" }[k];
+    const name = { grade: "Grade", comp: "Player Comp", fits: simOn(bd) ? "Draft Sim" : "Team Fits" }[k];
     mov("verdict", i + 1, "reveal", `Verdict ${name}`);
     png("verdict", i + 1, `Verdict ${name}`);
   });
@@ -4625,6 +4733,22 @@ async function boardRankOf(p) {
   const sd = await getSiteSnapshot(`class_${p.Eligible}_${p.Position}`).catch(() => null);
   const i = (sd?.rows || []).findIndex((r) => r.i === p.id);
   return i >= 0 ? { pr: i + 1, cr: sd.rows[i].cr ?? null } : null;
+}
+
+// Where fans draft him in the Draft Sim (compSnapshots/simPlayers_{class}),
+// figured as the player page's sim card does (draftSim/SimAdCard.jsx): the
+// teams with a pick in his usual range today, each a share of those teams'
+// picks of him, and his average pick → { teams: [{ t, pct }], avg, n }.
+async function simOf(p) {
+  if (!p?.Eligible) return null;
+  const me = (await getSiteSnapshot(`simPlayers_${p.Eligible}`).catch(() => null))?.players?.[p.id];
+  if (!me || me.n < SIM_MIN_PICKS) return null;
+  const held = me.tn?.length > 0 && me.tnN > 0;
+  const base = held ? me.tnN : me.n;
+  return {
+    teams: (held ? me.tn : me.t || []).slice(0, MAX_FITS).map(({ t, n }) => ({ t, pct: Math.round((100 * n) / base) })),
+    avg: Math.max(1, Math.round(me.avg ?? me.med)), n: me.n,
+  };
 }
 
 // The community's evaluations, as the player page counts them.
@@ -4969,7 +5093,8 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
   const [traitWords, setTraitWords] = useState([]);
   const [search, setSearch] = useState("");
   const [compSearch, setCompSearch] = useState("");
-  const [history, setHistory] = useState(null);
+  // The comps in the system for him (utils/studio/systemComps.js): { top, all } — null while loading.
+  const [sysComps, setSysComps] = useState(null);
   const [branding, setBranding] = useState({});
   const [view, setView] = useState({ seg: "title", step: 0 });
   const [msg, setMsg] = useState("");
@@ -5088,11 +5213,20 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
     if (!q || !players) return [];
     return players.filter((p) => `${p.First} ${p.Last}`.toLowerCase().includes(q)).slice(0, 12);
   }, [players, search]);
-  const compMatches = useMemo(() => {
+  // The picker's rows: his closest matches, or a search of everyone at his position.
+  const compRows = useMemo(() => {
     const q = compSearch.trim().toLowerCase();
-    if (q.length < 2 || !history) return [];
-    return history.filter((h) => h.name.toLowerCase().includes(q)).sort((a, b) => b.year - a.year).slice(0, 12);
-  }, [history, compSearch]);
+    if (!sysComps) return [];
+    return q ? sysComps.all.filter((x) => `${x.comp.name} ${x.comp.school} ${x.comp.year}`.toLowerCase().includes(q)).slice(0, 20) : sysComps.top;
+  }, [sysComps, compSearch]);
+  useEffect(() => {
+    setSysComps(null);
+    setCompSearch("");
+    if (kind !== "draft" || !player) return undefined;
+    let on = true;
+    loadSystemComps(player).then((r) => { if (on) setSysComps(r); }).catch(() => { if (on) setSysComps({ top: [], all: [], failed: true }); });
+    return () => { on = false; };
+  }, [kind, player]);
   const savedList = useMemo(() => Object.entries(saved).sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0)), [saved]);
 
   const edit = (patch) => { setEdits((e) => ({ ...e, ...(typeof patch === "function" ? patch(e) : patch) })); setDirty(true); };
@@ -5141,6 +5275,7 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
         },
         measures: measuresOf(p),
         boardRank: await boardRankOf(p),
+        sim: await simOf(p),
         statsTitle: season ? `${season} SEASON` : "THE SEASON",
         stats: defaultStats(options, p.Position).slice(0, STAT_COUNT).map(({ label, value, rank }) => ({ label, value, rank: rank || "" })),
         careerTables: Object.fromEntries(groups.map((g) => [g, careerTable(espn, g, p.Position)])), careerGroups: groups, careerCat: groups[0] || "",
@@ -5767,24 +5902,29 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                   {Object.keys(GRADE_SCALE).map((g) => <option key={g} value={g}>{g}</option>)}
                 </select>
               </div>
-              <div style={lbl}>Player comp (draft history, 2000–2026)</div>
+              <div style={lbl}>Player comp (your pick)</div>
               {bd.comp?.name && (
                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 800 }}>
                   <span style={{ flex: 1 }}>{bd.comp.name} <span style={{ color: "#7a8597", fontWeight: 700 }}>· {bd.comp.pos} · {compLine(bd.comp).toLowerCase()} · {bd.comp.team}</span></span>
                   <button type="button" style={{ ...mini, color: RED }} onClick={() => edit({ comp: null, compPhoto: "", compPhotoPos: undefined })}>✕</button>
                 </div>
               )}
-              <div style={{ position: "relative" }}>
-                <input value={compSearch} onFocus={() => { if (!history) draftHistory().then(setHistory); }} onChange={(e) => setCompSearch(e.target.value)} placeholder={history ? "Search drafted players…" : "Search drafted players (loads on click)…"} style={field} />
-                {compMatches.length > 0 && (
-                  <div style={{ position: "absolute", zIndex: 5, top: "100%", left: 0, right: 0, background: "#fff", border: "1px solid #d5dce6", borderRadius: 8, boxShadow: "0 6px 18px rgba(0,0,0,0.12)", maxHeight: 280, overflowY: "auto" }}>
-                    {compMatches.map((h) => (
-                      <button key={`${h.year}-${h.pick}-${h.name}`} type="button" onClick={() => { edit({ comp: h, ...(bd.comp?.name !== h.name ? { compPhoto: "", compPhotoPos: undefined } : {}) }); setCompSearch(""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 10px", border: "none", background: "none", cursor: "pointer", fontWeight: 800, fontSize: 13 }}>
-                        {h.name} <span style={{ color: "#7a8597", fontWeight: 700 }}>· {h.pos} · {h.year} Rd {h.round} #{h.pick} · {h.team} · {h.school}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
+              <input value={compSearch} onChange={(e) => setCompSearch(e.target.value)} placeholder={sysComps?.all.length ? `Search all ${sysComps.all.length} ${player?.Position || ""} comps in the system…` : "Search comps in the system…"} style={field} />
+              <div style={{ border: "1px solid #d5dce6", borderRadius: 8, maxHeight: 300, overflowY: "auto" }}>
+                <div style={{ ...lbl, padding: "7px 10px 3px" }}>{compSearch.trim() ? "Search results" : "Closest matches (Comparison page)"}</div>
+                {compRows.map(({ comp: h, match, select }) => {
+                  const on = sameComp(bd.comp, h);
+                  return (
+                    <button key={`${h.year}-${h.pick}-${h.name}`} type="button" aria-pressed={on} onClick={() => { edit({ comp: h, ...(on ? {} : { compPhoto: "", compPhotoPos: undefined }) }); setCompSearch(""); }}
+                      style={{ display: "flex", gap: 8, alignItems: "baseline", width: "100%", textAlign: "left", padding: "7px 10px", border: "none", borderTop: "1px solid #eef1f5", background: on ? "#fff4dd" : "none", cursor: "pointer", fontWeight: 800, fontSize: 13 }}>
+                      <span style={{ flex: 1, minWidth: 0 }}>{h.name} <span style={{ color: "#7a8597", fontWeight: 700 }}>· {h.year} Rd {h.round} #{h.pick} · {h.team} · {h.school}</span></span>
+                      <span style={{ color: UI_BLUE, whiteSpace: "nowrap" }}>{on ? "✓ " : ""}{select ? "★ Select" : match != null ? `${match}%` : ""}</span>
+                    </button>
+                  );
+                })}
+                {!compRows.length && <div style={{ padding: "7px 10px", fontSize: 13, fontWeight: 700, color: "#7a8597" }}>
+                  {!sysComps ? "Loading…" : sysComps.failed ? "Couldn't load the comps. ↻ to try again." : compSearch.trim() ? "Nobody in the system by that name at his position." : "No matches yet. Search to pick one."}
+                </div>}
               </div>
               {bd.comp?.name && (() => {
                 // His cutout on the comp chip (user, 2026-12-10): a PNG with the background removed, pasted as a link (imgur, like Content → Photos).
@@ -5811,10 +5951,17 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
                 );
               })()}
               <div><div style={lbl}>Why the comp (optional)</div><input value={bd.compNote || ""} onChange={(e) => edit({ compNote: e.target.value })} style={field} /></div>
-              <div style={lbl}>Team fits{isEdited("fits") && editedDot}</div>
+              {simOn(bd) ? (<>
+                <div style={lbl}>Draft Sim · where fans draft him (live — ↻ to update)</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: "#5f6b7a" }}>
+                  {bd.sim.teams.map((x) => `${teamNameFromAbbr(x.t)} ${x.pct}%`).join(" · ")}<br />Average pick {bd.sim.avg} · {bd.sim.n.toLocaleString()} fan picks
+                </div>
+              </>) : (<>
+              <div style={lbl}>Team fits (not enough Draft Sim picks for him yet){isEdited("fits") && editedDot}</div>
               {Array.from({ length: MAX_FITS }, (_, i) => (
                 <div key={i}>{teamSelect(bd.fits[i], (v) => { const l = [...(bd.fits || [])]; l[i] = v; edit({ fits: l.filter((x, j) => x || j < i) }); }, `Fit ${i + 1}`)}</div>
               ))}
+              </>)}
             </div>)}
 
             <div style={section}>

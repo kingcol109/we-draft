@@ -14,7 +14,8 @@ export const ROUND_CAPS = { 2028: 3 };
 export const udfaYear = (year) => SIM_YEARS.includes(String(year)) && (ROUND_CAPS[String(year)] || 7) >= 7;
 // Past drafts the sim can re-draft (/draftsim/2026): the real order without
 // comp picks, each team's needs going in and the real picks — redraft/{year}.json
-// from scripts/buildRedraft.mjs. Admin-only for now.
+// from scripts/buildRedraft.mjs. Public since 2026-12-26 (user); never
+// counted, saved or posted (DraftSim.jsx `quiet`).
 export const REDRAFT_YEARS = Array.from({ length: 2026 - 2000 + 1 }, (_, i) => String(2026 - i));
 // Re-drafts with a We-Draft.com board to draft off (we graded the class):
 // 2026 only. Older ones draft off Hindsight alone.

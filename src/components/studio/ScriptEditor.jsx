@@ -239,6 +239,8 @@ function Reference({ bd, hot, gradeText: g }) {
   const fits = (bd.fits || []).filter(Boolean).map((x) => (typeof x === "string" ? x : x.name || x.abbr || "")).filter(Boolean);
   const reaction = bd.mode === "reaction";
   const portal = bd.mode === "portal";
+  // Draft Breakdowns show the Draft Sim where Team Fits was, when he has the picks.
+  const sim = !reaction && !portal && bd.sim?.teams?.length ? bd.sim : null;
   return (
     <div style={{ display: "grid", gap: 10 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "center", padding: 12, borderRadius: 10, background: "#0b1f3d", color: "#fff" }}>
@@ -330,8 +332,9 @@ function Reference({ bd, hot, gradeText: g }) {
         {gradeText && <Row k="Grade" v={gradeText} />}
         {comp?.name && <Row k="Comp" v={<>{comp.name}{compLine && <div style={{ fontSize: 12, color: SOFT }}>{compLine}</div>}</>} />}
         {bd.compNote && <div style={{ fontSize: 12, color: SOFT, fontWeight: 600 }}>{bd.compNote}</div>}
-        {fits.length > 0 && <Row k="Team fits" v={fits.join(", ")} />}
-        {!gradeText && !comp?.name && !fits.length && !bd.pickGrade && <div style={{ fontSize: 12, color: "#9aa5b5", fontWeight: 700 }}>Nothing set yet.</div>}
+        {sim && <Row k="Draft Sim" v={<>{sim.teams.map((x) => `${x.t} ${x.pct}%`).join(", ")}<div style={{ fontSize: 12, color: SOFT }}>Average pick {sim.avg} · {sim.n.toLocaleString()} fan picks</div></>} />}
+        {!sim && fits.length > 0 && <Row k="Team fits" v={fits.join(", ")} />}
+        {!gradeText && !comp?.name && !sim && !fits.length && !bd.pickGrade && <div style={{ fontSize: 12, color: "#9aa5b5", fontWeight: 700 }}>Nothing set yet.</div>}
       </Block>
 
       <Block title="Community" on={hot.has("community")}>

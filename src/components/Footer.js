@@ -57,6 +57,10 @@ export default function Footer({ color1 = "#0055a5", color2 = "#f6a21d" }) {
         </a>
       </div>
 
+      {/* On every page, in the words people search (user, 2026-12-26): the menu's
+          link is only on the page once it's opened, so crawlers never saw one. */}
+      <Link to="/draftsim" className="inline-block mb-4 text-sm font-bold text-gray-500 hover:underline">NFL Mock Draft Simulator</Link>
+
       <div className="flex justify-center gap-4 mb-4 flex-wrap">
         {LEGAL_LINKS.map((l) => (
           <Link
@@ -73,10 +77,11 @@ export default function Footer({ color1 = "#0055a5", color2 = "#f6a21d" }) {
         © {new Date().getFullYear()} We-Draft / King Cold Sports
       </p>
 
-      <p className="mt-2 mx-auto max-w-2xl text-[11px] leading-snug text-gray-400">
+      {/* data-nosnippet: Google was quoting this in search results. */}
+      <div data-nosnippet="" className="mt-2 mx-auto max-w-2xl text-[11px] leading-snug text-gray-400">
         We-Draft is an independent football scouting and analysis platform, not affiliated with or endorsed by the NFL, NCAA,
         or any team, conference, or league. Team names and logos are property of their respective owners.
-      </p>
+      </div>
     </footer>
   );
 }

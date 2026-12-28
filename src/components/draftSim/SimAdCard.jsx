@@ -117,7 +117,7 @@ export default function SimAdCard({ player, year: classYear, compact }) {
           : `Make every pick in the ${year} NFL Draft — trades, a live analyst desk and a grade for your class.`}
       </div>
       <span style={{ display: "block", textAlign: "center", background: GOLD, color: "#fff", borderRadius: 8, padding: "9px 12px", fontWeight: 900, fontSize: 13, letterSpacing: "0.06em", textTransform: "uppercase" }}>
-        Run the Draft Sim →
+        Run the {year} NFL Mock Draft Simulator →
       </span>
     </Link>
   );
@@ -196,7 +196,7 @@ function SimCard({ player, sim, year, to, base: frame }) {
 
       <Link to={to} className="wd-simc-go" aria-label={`Run the ${year} Mock Draft Simulator`}
         style={{ display: "block", textAlign: "center", background: GOLD, color: "#fff", borderRadius: 8, padding: "9px 12px", fontWeight: 900, fontSize: 13, letterSpacing: "0.06em", textTransform: "uppercase", textDecoration: "none", boxShadow: "0 6px 18px rgba(246,162,29,0.3)" }}>
-        Run the Draft Sim →
+        Run the {year} NFL Mock Draft Simulator →
       </Link>
     </div>
   );

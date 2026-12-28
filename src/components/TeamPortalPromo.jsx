@@ -96,7 +96,7 @@ export default function TeamPortalPromo({ school, color1 = "#0055a5", color2 = "
         </div>
       </div>
       <div style={{ position: "relative", marginTop: 8, fontSize: 12, fontWeight: 700, lineHeight: 1.4, color: "rgba(255,255,255,0.88)", fontFamily: "Arial, sans-serif" }}>
-        Every move in and out, the projected roster and our targets.
+        Every move in and out, the projected depth chart and our targets.
       </div>
 
       {needs.length > 0 && (
