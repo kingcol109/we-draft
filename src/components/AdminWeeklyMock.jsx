@@ -14,7 +14,9 @@
 //      the weeklyMocks doc, which every team's /mocks/{team} page reads, and
 //      config/weeklyMock, the summary that puts it in drafted players' news
 //      and on NFL team pages (weeklyMockNews.js). "Update team pages" copies
-//      them again after a later edit.
+//      them again after a later edit. The 2027 mock's UDFA classes are made
+//      here too (user, 2026-12-29 — utils/draftSim/weeklyUdfa.js): the UDFA
+//      sim runs on the published picks, one class a team, for its page.
 // Every weekly mock, draft or published, is listed underneath — each with
 // "AI write-ups" (user, 2026-12-18): written analysis made once a week on
 // the saved mock, never on a run (it may be run again) — api/ai-writeups.js,
@@ -49,6 +51,7 @@ import {
   RANDOM_ORDER_YEARS, randomOrder,
 } from "../utils/draftSim/weeklyMock";
 import { rngNext } from "../utils/draftSim/engine";
+import { hasWeeklyUdfa, runWeeklyUdfa, udfaPicksKey } from "../utils/draftSim/weeklyUdfa";
 import { loadMockWriteUps } from "../utils/prospectBlurbs";
 import { NoteText } from "../pages/ViewMock";
 import { simPath } from "../utils/draftSim/meta";
@@ -219,7 +222,17 @@ export default function AdminWeeklyMock() {
       }).catch((e) => console.warn("Weekly mock history:", e));
     }
     if (publish) recacheSim(w.year);
+    // The UDFA classes, last — the mock is up either way. Kept as they are
+    // when no pick changed teams or players since they were made.
+    let udfaError = null;
+    if (hasWeeklyUdfa(w.year) && (publish || w.publishedAt) && w.udfa?.picksKey !== udfaPicksKey(picks)) {
+      try {
+        const data = await loadSimData(String(w.year));
+        await updateDoc(doc(db, "weeklyMocks", w.id), { udfa: runWeeklyUdfa(data, picks, { seed: Date.now() | 0, teams: NFL_TEAM_ABBRS }) });
+      } catch (e) { udfaError = e; }
+    }
     await loadWeeks();
+    if (udfaError) throw new Error(`The mock is on the team pages, but its UDFA sim didn't run (${udfaError.message}). Press "Update team pages" to try it again.`);
   };
 
   // The Draft Sim's page says when its class's Weekly Mock last went up

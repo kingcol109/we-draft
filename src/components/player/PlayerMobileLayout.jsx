@@ -300,7 +300,7 @@ export function SwipePanel({ keys, active, onChange, children }) {
 // strengths / weaknesses: [{ term, pct }] · showBars: the community's share
 // bars (5+ evaluations) · fits: [{ key, to, logo, title, wd }] ·
 // pills: rendered measurement pills · bio: rendered bio or null.
-export function MobileScouting({ summary, strengths, weaknesses, showBars, barPct, fits, pills, bio, bioOpen, onBio, updated, compare, color, preview }) {
+export function MobileScouting({ summary, strengths, weaknesses, showBars, barPct, fits, pills, bio, bioOpen, onBio, updated, color, preview }) {
   return (
     <div style={{ position: "relative", display: "flex", flexDirection: "column", gap: 12 }}>
       {preview}
@@ -341,7 +341,6 @@ export function MobileScouting({ summary, strengths, weaknesses, showBars, barPc
           {bioOpen && <div style={{ padding: "0 14px 14px", fontSize: 15, fontWeight: 600, color: "#1a1a1a", lineHeight: 1.65 }}>{bio}</div>}
         </div>
       )}
-      {compare}
       {updated && <div data-nosnippet="" style={{ textAlign: "center", fontSize: 11, fontWeight: 700, color: "#9aa5b4", fontStyle: "italic" }}>{updated}</div>}
     </div>
   );

@@ -46,7 +46,20 @@ async function newestWeek(db, year) {
 async function facts(db) {
   const year = opt("year") || "2027";
   const weeks = await newestWeek(db, year);
-  const week = opt("week") ? weeks.find((w) => w.id === opt("week")) : weeks[0];
+  let week = opt("week") ? weeks.find((w) => w.id === opt("week")) : weeks[0];
+  // A draft week (--week=<id>, not published yet) counts as published now,
+  // with the picks publishing will copy from its mock.
+  if (!week && opt("week")) {
+    const d = (await db.collection("weeklyMocks").doc(opt("week")).get()).data();
+    const m = d?.mockId ? (await db.collection("mockDrafts").doc(d.mockId).get()).data() : null;
+    if (d && !d.publishedAt && m) {
+      week = {
+        ...d, id: opt("week"), publishedAt: { toDate: () => new Date(), toMillis: () => Date.now() },
+        picks: Object.values(m.picks || {}).filter((p) => p.selection).sort((x, y) => x.pickNumber - y.pickNumber).map((p) => ({ overall: p.pickNumber, round: p.round, original: p.originalTeam, owner: p.currentTeam, player: p.selection })),
+      };
+      weeks.unshift(week);
+    }
+  }
   if (!week) throw new Error(`No published ${year} week${opt("week") ? ` ${opt("week")}` : ""}.`);
   const prevWeek = weeks[weeks.indexOf(week) + 1] || null;
   const w = fanWindow(week.publishedAt.toDate());

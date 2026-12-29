@@ -180,7 +180,9 @@ export function FanPulseStats({ pulse, year, isMobile, team = "", nick = "", acc
               minHeight: text ? (isMobile ? 19 : 27) : undefined, display: text ? "flex" : "block", alignItems: "center", justifyContent: "center",
             }}>{value}</div>
             <div style={{ marginTop: 5, fontSize: isMobile ? 9 : 10, fontWeight: 900, color: accent, letterSpacing: "0.08em", textTransform: "uppercase", lineHeight: 1.25 }}>
-              {label}{sub ? <span style={{ color: ink, opacity: 0.7, letterSpacing: "0.04em" }}> · {sub}</span> : null}
+              {label}
+              {/* Its own line (user, 2026-12-29): beside the label it always wrapped mid-phrase. */}
+              {sub ? <span style={{ display: "block", marginTop: 2, color: ink, opacity: 0.7, letterSpacing: "0.04em", whiteSpace: "nowrap" }}>{sub}</span> : null}
             </div>
           </div>
         ))}

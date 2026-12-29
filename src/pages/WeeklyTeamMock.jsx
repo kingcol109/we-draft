@@ -21,18 +21,21 @@
 // two docs, and the other classes' summaries for the switch (a player the
 // editor swapped in, with no saved logo, costs his position's class snapshot).
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import AdSlot from "../ads/AdSlot";
 import { homageRetired } from "../ads/adRuntime";
 import { collection, doc, getDoc, getDocs, query, where, documentId } from "firebase/firestore";
 import { Helmet } from "react-helmet-async";
 import { db } from "../firebase";
 import LoadingSpinner from "../components/LoadingSpinner";
+import WdLogo from "../assets/Logo2.png";
 import { fetchNflBranding } from "../utils/draftProfileData";
 import { NFL_TEAMS, NFL_TEAM_ABBRS } from "../utils/coachHistory";
 import { teamWeek, teamChanges } from "../utils/draftSim/weeklyMock";
+import { teamUdfaClass } from "../utils/draftSim/weeklyUdfa";
 import {
   weeklyMockDate, weeklyMockHref, weeklyYearHref, loadWeeklyMockSummary, WEEKLY_YEARS, MAIN_WEEKLY_YEAR, hasTeamPages,
+  isWeekDate, weekDateOf, weeklyTeamWeekHref, weeklyWeekHref,
 } from "../utils/weeklyMockNews";
 import { WEEKLY_ROUNDS_BY_YEAR } from "../utils/draftSim/weeklyMock";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
@@ -66,7 +69,16 @@ const NUMBER_WORDS = { 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: 
 // the class (no composite index needed), sorted here.
 // preview: the fan preview's run (compSnapshots/weeklyMockPreview_{year})
 // as the newest week, the published one as the week before it.
-async function loadWeeks(year, preview = false) {
+// week ("YYYY-MM-DD"): the week published that day and the one before it.
+async function loadWeeks(year, preview = false, week = "") {
+  if (week) {
+    const snap = await getDocs(query(collection(db, "weeklyMocks"), where("year", "==", String(year))));
+    const all = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((w) => w.publishedAt)
+      .sort((a, b) => b.publishedAt.toMillis() - a.publishedAt.toMillis());
+    const hit = all.find((w) => weekDateOf(w.publishedAt) === week);
+    const before = hit && all.find((w) => weekDateOf(w.publishedAt) < week);
+    return [hit, before].filter(Boolean);
+  }
   const summary = await loadWeeklyMockSummary(year);
   if (preview) {
     const [p, cur] = await Promise.all([
@@ -90,7 +102,18 @@ const PHONE_AD_ROUND = 3;
 
 // fanPreview (user, 2026-12-21 — /mocks-preview/{year}/{team}): the fan-
 // powered rebrand, as on the full mock (components/WeeklyFanPulse.jsx); noindex.
-export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false }) {
+// ?week=YYYY-MM-DD (user, 2026-12-29 — the header's "Last week" link): the
+// page as that week's mock had it; its canonical is the current page.
+export default function WeeklyTeamMock(props) {
+  const { search } = useLocation();
+  const asked = new URLSearchParams(search).get("week") || "";
+  const week = !props.fanPreview && isWeekDate(asked) ? asked : "";
+  return <TeamMockPage key={week} {...props} week={week} />;
+}
+
+function TeamMockPage({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false, week = "" }) {
+  // Only the query changes between weeks, so the page goes back to its top here.
+  useEffect(() => { if (week) window.scrollTo(0, 0); }, [week]);
   const isMobile = useIsMobile();
   const [weeks, setWeeks] = useState(null);
   // Whether the side column is up (MockPageShell onRails) — the pick video goes there, else under the first pick.
@@ -105,8 +128,8 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
   const fan = fanPreview || fanLive(weeks?.[0]?.publishedAt);
   const pulse = useFanPulse(weeks?.[0]?.id || "", fan);
   useEffect(() => {
-    loadWeeks(year, fanPreview).then(setWeeks).catch((e) => { console.error(e); setWeeks([]); });
-  }, [year, fanPreview]);
+    loadWeeks(year, fanPreview, week).then(setWeeks).catch((e) => { console.error(e); setWeeks([]); });
+  }, [year, fanPreview, week]);
   useEffect(() => {
     Promise.all(WEEKLY_YEARS.map((y) => loadWeeklyMockSummary(y))).then((all) => setClasses(Object.fromEntries(WEEKLY_YEARS.map((y, i) => [y, !!all[i]]))));
   }, []);
@@ -274,7 +297,10 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
   if (!settled) return <LoadingSpinner label="Loading" size={56} minHeight="calc(60vh / var(--pz, 1))" />;
 
   // The class is the route's (`year`) — the published week's own class, not the calendar year.
+  // No mock went up on that day: the current one.
+  if (week && !weeks.length) return <Navigate to={weeklyMockHref(team, year)} replace />;
   const [latest, previous] = weeks;
+  const lastWeekDate = weekDateOf(previous?.publishedAt);
   const nextClass = year !== MAIN_WEEKLY_YEAR;
   const { picks, trades } = teamWeek(latest, previous, team);
   const changes = latest ? teamChanges(latest, previous, team) : null;
@@ -295,9 +321,10 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
     ? `Explore We-Draft's latest ${teamName} ${year} NFL Mock Draft, with ${roundsWord} round${plural} of projected picks, prospect evaluations, team needs and how each selection fits the ${nick(team)}' roster — a year on from the picks they make in our ${MAIN_WEEKLY_YEAR} mock draft.${previous ? " See what's changed from last week." : ""}`
     : `Explore We-Draft's latest ${teamName} ${year} NFL Mock Draft, with ${roundsWord} round${plural} of projected picks, prospect evaluations, team needs and how each selection fits the ${nick(team)}' roster.${previous ? " See what's changed from last week." : ""}`;
   // The whole draft, linked under the team list.
-  const fullMock = latest ? { href: weeklyYearHref(year), label: `Full ${roundsCount}-round ${year} mock draft` } : null;
+  const fullMock = latest ? { href: week ? weeklyWeekHref(year, week) : weeklyYearHref(year), label: `Full ${roundsCount}-round ${year} mock draft` } : null;
   const path = weeklyMockHref(team, year);
   const url = `https://we-draft.com${path}`;
+  const pageUrl = week ? `https://we-draft.com${weeklyTeamWeekHref(team, year, week)}` : url;
   const crumbs = [
     { name: "Home", href: "/" }, { name: "Mock Drafts", href: "/mocks" },
     ...(nextClass ? [{ name: `${teamName} Mock Draft`, href: weeklyMockHref(team) }] : []),
@@ -308,10 +335,10 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
   const switchYears = WEEKLY_YEARS.filter((y) => hasTeamPages(y) && (y === year || classes?.[y]));
   // The link preview: the team's picks, drawn by api/mock-og.js (the week's
   // id only keys the cache).
-  const ogImage = latest ? `https://we-draft.com/api/mock-og?year=${year}&team=${team}&v=${latest.id}` : "";
+  const ogImage = latest && !week ? `https://we-draft.com/api/mock-og?year=${year}&team=${team}&v=${latest.id}` : "";
   const switcher = (
     <>
-      {latest && <ShareLinkButton url={url} title={`${teamName} ${year} Mock Draft — We-Draft.com`} ink={heroTeam.ink} bg={c1} isMobile={isMobile} />}
+      {latest && <ShareLinkButton url={pageUrl} title={`${teamName} ${year} Mock Draft — We-Draft.com`} ink={heroTeam.ink} bg={c1} isMobile={isMobile} />}
       {switchYears.length > 1 && <WeeklyYearSwitch years={switchYears} current={year} hrefOf={(y) => weeklyMockHref(team, y)} ink={heroTeam.ink} bg={c1} isMobile={isMobile} />}
     </>
   );
@@ -386,6 +413,7 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
         sides={[{ team, brand, picks: net(got), heading: "RECEIVED", note: "No picks" }, { team, brand, picks: net(gave), heading: "GAVE UP", note: "No picks" }]} />
     );
   })();
+  const udfas = teamUdfaClass(latest, team);
   const shownRounds = [...new Set([...rounds, ...placed.map((t) => t.round)])].sort((a, b) => a - b);
   const midAdAt = (() => { const i = shownRounds.filter((r) => r <= 3).length - 1; return i >= 0 && i < shownRounds.length - 1 ? i : -1; })();
   const roundItems = (r) => [
@@ -416,7 +444,7 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
         <meta property="og:type" content="article" />
         <meta property="og:title" content={title} />
         <meta property="og:description" content={introPreview(latest?.teamIntros?.[team], description)} />
-        <meta property="og:url" content={url} />
+        <meta property="og:url" content={pageUrl} />
         <meta property="og:site_name" content="We-Draft.com" />
         {ogImage && <meta property="og:image" content={ogImage} />}
         {ogImage && <meta property="og:image:width" content="1200" />}
@@ -445,8 +473,14 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
         railTop={railVideo} railWide={!!railVideo} onRails={setRailsUp}
         simTeam={teams ? { team, nick: nick(team), c1: heroTeam.c1, c2: heroTeam.c2, c3: brand.Color3, accent: heroTeam.accent, logo: heroTeam.logo } : null}>
         <Breadcrumbs items={crumbs} />
+        {week && (
+          <div style={{ background: "#fff8e6", border: "1px solid #f6c56b", borderRadius: 12, padding: "10px 14px", marginBottom: 12, fontFamily: BODY_FONT, fontSize: 14, color: "#2a313d" }}>
+            This is the {nick(team)}&apos; {year} mock as published {updated}. <Link to={weeklyMockHref(team, year)} style={{ color: BLUE, fontWeight: 800 }}>See this week&apos;s {nick(team)} mock →</Link>
+          </div>
+        )}
         <ArticleHero hero={heroTeam} isMobile={isMobile} kicker={fan ? `Weekly Mock Draft · ${year} · Fan-powered` : `Weekly Mock Draft · ${year}`}
           headline={headline} wideDek={!!latest?.teamIntros?.[team]} dek={latest?.teamIntros?.[team] || intro} date={updated ? <time dateTime={publishedIso}>Updated {updated}</time> : ""}
+          dateLink={!fanPreview && lastWeekDate ? { href: weeklyTeamWeekHref(team, year, lastWeekDate), label: week ? "Week before" : "Last week" } : null}
           byline={latest && <WeeklyByline />} actions={switcher} bigTitle
           footer={fan && latest ? <FanPulseStats pulse={pulse} year={year} isMobile={isMobile} team={team} nick={nick(team)} accent={heroTeam.accent || GOLD} ink={heroTeam.ink || "#fff"} /> : null} />
         {/* Desktop: every team's mock behind a Teams menu (user, 2026-12-22 — was the left column). */}
@@ -486,10 +520,10 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
                       const card = cardSlots.get(it.pick.slot);
                       const fanPanel = fan ? <FanPickPanel pulse={pulse} pick={asPick} nick={nick(team)} color={c1} isMobile={isMobile} /> : null;
                       return card ? (
-                        <CardPickRow pickHref={`https://we-draft.com${weeklyMockHref(team, year)}#${pickAnchor(it.pick.overall)}`} isMobile={isMobile} brand={brand} year={year} nick={nick(team)} teamPage collegeLogo={collegeLogo} sub={subOf(it.pick)} actions={actions}
+                        <CardPickRow pickHref={`${pageUrl}#${pickAnchor(it.pick.overall)}`} isMobile={isMobile} brand={brand} year={year} nick={nick(team)} teamPage collegeLogo={collegeLogo} sub={subOf(it.pick)} actions={actions}
                           notFirst={card.notFirst} eager={it.pick.slot === firstPick?.slot} back={backs[it.pick.player?.id]} headshot={headshots[it.pick.player?.id] || ""} week={weeks?.[0]?.id || ""} espnId={espnIds[it.pick.player?.id] || ""} pick={asPick} fan={fanPanel} />
                       ) : (
-                        <PickRow pickHref={`https://we-draft.com${weeklyMockHref(team, year)}#${pickAnchor(it.pick.overall)}`} isMobile={isMobile} vertical={isMobile} brand={brand} sub={subOf(it.pick)} teamPage collegeLogo={collegeLogo} headshot={headshots[it.pick.player?.id] || ""} espnId={espnIds[it.pick.player?.id] || ""} actions={actions} pick={asPick} fan={fanPanel} />
+                        <PickRow pickHref={`${pageUrl}#${pickAnchor(it.pick.overall)}`} isMobile={isMobile} vertical={isMobile} brand={brand} sub={subOf(it.pick)} teamPage collegeLogo={collegeLogo} headshot={headshots[it.pick.player?.id] || ""} espnId={espnIds[it.pick.player?.id] || ""} actions={actions} pick={asPick} fan={fanPanel} />
                       );
                     })()}
                     </div>
@@ -512,6 +546,8 @@ export default function WeeklyTeamMock({ team, year = MAIN_WEEKLY_YEAR, fanPrevi
                 {homageRetired() && ri === midAdAt && <AdSlot name="teammock-mid" style={{ marginTop: 18 }} />}
               </Fragment>
             ))}
+            {/* The team's undrafted signings (user, 2026-12-29 — 2027 only): one graphic, after its last pick. */}
+            {udfas.length > 0 && <UdfaClass nick={nick(team)} year={year} date={updated} players={udfas} brand={brand} isMobile={isMobile} />}
             {/* The network's unit, once, after the last pick (user, 2026-12-15). */}
             {homageRetired() && shownRounds.length > 0 && <AdSlot name="teammock-end" style={{ marginTop: 18 }} />}
             {/* The class recap (user, 2026-12-22), after the ad: the week's written recap and every pick in a line. */}
@@ -641,13 +677,62 @@ function RecapCard({ year, nick, date, picks, logos, darkLogos, headshots, brand
     </div>
   );
 }
-function ClassRecap({ team, year, nick, date, picks, text, cards, logos, darkLogos, headshots, brand, isMobile }) {
+// A gray accent, or one lightened from a dark second color (a red goes
+// pink — the Patriots'), reads wrong: white type and chips instead, with
+// the team's real second color kept for the rules and edges.
+function recapTheme(brand) {
   const base = teamTheme(brand);
-  // A gray accent, or one lightened from a dark second color (a red goes
-  // pink — the Patriots'), reads wrong: white type and chips instead, with
-  // the team's real second color kept for the rules and edges.
   const lightened = base.accent !== base.c1 && base.accent !== base.c2;
-  const th = isGrayish(base.accent) || lightened ? { ...base, accent: "#ffffff", edge: lightened ? base.c2 : "#ffffff" } : { ...base, edge: base.accent };
+  return isGrayish(base.accent) || lightened ? { ...base, accent: "#ffffff", edge: lightened ? base.c2 : "#ffffff" } : { ...base, edge: base.accent };
+}
+// The team's UDFA class (weeklyMocks.udfa, utils/draftSim/weeklyUdfa.js):
+// one graphic in the team's colors, in the order of the deals, each name a
+// link to his page. Wide and short (user, 2026-12-29): two columns on
+// desktop, down the left one first; a line a player on phones.
+function UdfaClass({ nick, year, date, players, brand, isMobile }) {
+  const th = recapTheme(brand);
+  const logo = brand.LogoDark || brand.Logo1 || "";
+  const perCol = isMobile ? players.length : Math.ceil(players.length / 2);
+  const cut = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+  return (
+    <section aria-label={`${nick} ${year} mock UDFA class`} style={{ position: "relative", marginTop: isMobile ? 22 : 18, borderRadius: 18, overflow: "hidden", color: "#fff", fontFamily: BODY_FONT,
+      background: `linear-gradient(160deg, ${th.mid} 0%, ${th.deep} 58%, #05080f 100%)`, boxShadow: "0 14px 34px rgba(0,0,0,0.24)", borderBottom: `5px solid ${th.edge}` }}>
+      {logo && <img src={logo} alt="" aria-hidden="true" loading="lazy" style={{ position: "absolute", right: -40, top: -30, height: isMobile ? 180 : 240, opacity: 0.1, pointerEvents: "none" }} />}
+      <div style={{ position: "relative", padding: isMobile ? "12px 14px" : "14px 24px", display: "flex", alignItems: "center", gap: isMobile ? 12 : 16, borderBottom: `3px solid ${th.edge}` }}>
+        {logo && <img src={logo} alt="" aria-hidden="true" loading="lazy" style={{ width: isMobile ? 46 : 58, height: isMobile ? 46 : 58, objectFit: "contain", flexShrink: 0 }} />}
+        <div style={{ minWidth: 0 }}>
+          <h2 style={{ margin: 0, fontFamily: ARIAL_BLACK, fontSize: isMobile ? 20 : 28, lineHeight: 1.05, textTransform: "uppercase", whiteSpace: "nowrap" }}>Mock UDFA Class</h2>
+          <div style={{ marginTop: 5, fontSize: isMobile ? 10.5 : 12, fontWeight: 900, letterSpacing: isMobile ? "0.05em" : "0.1em", textTransform: "uppercase", color: th.accent, ...cut }}>
+            {nick} · {players.length} signing{players.length === 1 ? "" : "s"}{date ? ` · ${isMobile ? shortDate(date).replace(/, \d{4}$/, "") : shortDate(date)}` : ""}
+          </div>
+        </div>
+      </div>
+      <ul style={{ position: "relative", listStyle: "none", margin: 0, padding: isMobile ? "2px 14px" : "4px 24px", display: "grid", gridAutoFlow: "column",
+        gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))", gridTemplateRows: `repeat(${perCol}, auto)`, columnGap: 32 }}>
+        {players.map((p, i) => {
+          const name = `${p.First} ${p.Last}`.trim();
+          const nameStyle = { color: "#fff", textDecoration: "none", fontSize: isMobile ? 14 : 15, fontWeight: 900, lineHeight: 1.2, ...cut };
+          return (
+            <li key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, padding: isMobile ? "5px 0" : "6px 0", borderTop: i % perCol ? "1px solid rgba(255,255,255,0.1)" : "none" }}>
+              <span style={{ width: 42, flexShrink: 0, boxSizing: "border-box", textAlign: "center", borderRadius: 5, padding: "3px 0", fontSize: 10.5, fontWeight: 900, letterSpacing: "0.03em", background: th.accent, color: th.deep }}>{p.Position}</span>
+              <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: isMobile ? "baseline" : "stretch", flexDirection: isMobile ? "row" : "column", gap: isMobile ? 7 : 0 }}>
+                {p.Slug ? <Link to={`/player/${p.Slug}`} style={{ ...nameStyle, flexShrink: isMobile ? 0 : 1, maxWidth: "100%" }}>{name}</Link> : <span style={nameStyle}>{name}</span>}
+                <span style={{ minWidth: 0, fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.68)", ...cut }}>{p.School}</span>
+              </span>
+              {p.logo ? <img src={p.logo} alt="" aria-hidden="true" loading="lazy" style={{ width: 26, height: 26, objectFit: "contain", flexShrink: 0 }} /> : null}
+            </li>
+          );
+        })}
+      </ul>
+      <div style={{ position: "relative", padding: isMobile ? "10px 14px" : "11px 24px", borderTop: "1px solid rgba(255,255,255,0.18)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+        <span style={{ fontSize: isMobile ? 10 : 12, fontWeight: 900, letterSpacing: isMobile ? "0.02em" : "0.08em", whiteSpace: "nowrap", textTransform: "uppercase", color: "rgba(255,255,255,0.75)" }}>Run with our UDFA sim</span>
+        <img src={WdLogo} alt="We-Draft.com" loading="lazy" style={{ height: isMobile ? 14 : 19, width: "auto", flexShrink: 0 }} />
+      </div>
+    </section>
+  );
+}
+function ClassRecap({ team, year, nick, date, picks, text, cards, logos, darkLogos, headshots, brand, isMobile }) {
+  const th = recapTheme(brand);
   const simHref = year === MAIN_WEEKLY_YEAR ? `/draftsim/${team.toLowerCase()}` : `/draftsim/${year}/${team.toLowerCase()}`;
   const { mock, sim, cta } = splitRecap(text);
   const mine = picks.filter((p) => p.player);

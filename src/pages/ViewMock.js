@@ -139,7 +139,7 @@ function PickNumber({ href, style, children, label = "PICK", render }) {
   );
 }
 
-export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRound = 1, fanPreview = false, weekDate = "", weekPublishedAt = null }) {
+export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRound = 1, fanPreview = false, weekDate = "", weekPublishedAt = null, prevWeekDate = "" }) {
   const params = useParams();
   const mockId = shownId || params.mockId;
   const navigate = useNavigate();
@@ -174,6 +174,9 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   const [currentPublishedAt, setCurrentPublishedAt] = useState(null);
   // …and its week's id (weeklyMocks/{id}) — the cards' graphics lock to it.
   const [currentWeekId, setCurrentWeekId] = useState("");
+  // The day the week before the current one was published — the header's
+  // "Last week" link (a dated week gets its own from WeeklyWeekPage).
+  const [lastWeekDate, setLastWeekDate] = useState("");
   // Which classes have a published Weekly Mock, for the switch: { [year]: bool }.
   const [classes, setClasses] = useState(null);
   useEffect(() => {
@@ -193,6 +196,15 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
     if (!weeklyClass) { setCurrentWeekly(null); return; }
     loadWeeklyMockSummary(weeklyClass).then((s) => { setCurrentPublishedAt(s?.publishedAt || null); setCurrentWeekId(s?.weekId || ""); setCurrentWeekly(s?.mockId || null); });
   }, [loading, weeklyClass]);
+  useEffect(() => {
+    if (!weeklyClass || !yearPage || weekDate || fanPreview) return undefined;
+    let live = true;
+    loadWeeklyMockSummary(weeklyClass)
+      .then((s) => (s?.prevWeekId ? getDoc(doc(db, "weeklyMocks", s.prevWeekId)) : null))
+      .then((d) => live && setLastWeekDate(d?.exists() ? weekDateOf(d.data().publishedAt) : ""))
+      .catch(() => {});
+    return () => { live = false; };
+  }, [weeklyClass, yearPage, weekDate, fanPreview]);
 
   useEffect(() => {
     const load = async () => {
@@ -493,6 +505,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
             )}
             <ArticleHero hero={WEEKLY_HERO} isMobile={isMobile} kicker={fan ? `${mockLabel} · ${year} · Fan-powered` : `${mockLabel} · ${year}`}
               headline={headline} wideDek={!!weeklyIntro} dek={weeklyIntro || (fan && teamPages ? fanDek(year, rounds) : description)} date={updated ? `Updated ${updated}` : ""} byline={<WeeklyByline />} actions={heroActions}
+              dateLink={(weekDate ? prevWeekDate : lastWeekDate) ? { href: weeklyWeekHref(year, weekDate ? prevWeekDate : lastWeekDate, activeRound), label: pastWeek ? "Week before" : "Last week" } : null}
               footer={fan ? <FanPulseStats pulse={pulse} year={year} isMobile={isMobile} accent={WEEKLY_HERO.accent || GOLD} ink={WEEKLY_HERO.ink} /> : null} />
           </>
         ) : (
@@ -965,16 +978,19 @@ export function WeeklyWeekPage({ year, date }) {
     let live = true;
     getDocs(query(collection(db, "weeklyMocks"), where("year", "==", String(year))))
       .then((snap) => {
-        const hit = snap.docs.map((d) => d.data()).filter((w) => w.publishedAt && w.mockId && weekDateOf(w.publishedAt) === date)
-          .sort((a, b) => b.publishedAt.toMillis() - a.publishedAt.toMillis())[0];
-        if (live) setWeek(hit || null);
+        const all = snap.docs.map((d) => d.data()).filter((w) => w.publishedAt && w.mockId)
+          .sort((a, b) => b.publishedAt.toMillis() - a.publishedAt.toMillis());
+        const hit = all.find((w) => weekDateOf(w.publishedAt) === date);
+        // The week before it, for the header's link.
+        const before = hit && all.find((w) => weekDateOf(w.publishedAt) < date);
+        if (live) setWeek(hit ? { ...hit, prevDate: before ? weekDateOf(before.publishedAt) : "" } : null);
       })
       .catch(() => live && setWeek(null));
     return () => { live = false; };
   }, [year, date]);
   useEffect(() => { if (week === null) window.prerenderReady = true; }, [week]);
   if (week === undefined) return <LoadingSpinner label="Loading" size={56} minHeight="calc(60vh / var(--pz, 1))" />;
-  if (week) return <ViewMock key={week.mockId} mockId={week.mockId} yearPage={year} yearRound={round} weekDate={date} weekPublishedAt={week.publishedAt} />;
+  if (week) return <ViewMock key={week.mockId} mockId={week.mockId} yearPage={year} yearRound={round} weekDate={date} weekPublishedAt={week.publishedAt} prevWeekDate={week.prevDate} />;
   return (
     <div style={{ maxWidth: 600, margin: "80px auto", padding: "0 20px", textAlign: "center", fontFamily: BODY_FONT }}>
       <Helmet>

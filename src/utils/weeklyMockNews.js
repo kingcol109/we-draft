@@ -61,6 +61,8 @@ export const weekDateOf = (ts) => {
 };
 export const isWeekDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
 export const weeklyWeekHref = (year, date, round = 1) => `/mocks/${year}/${date}${Number(round) > 1 ? `?round=${Number(round)}` : ""}`;
+// A team's page in that week's mock: /mocks/{team}?week={YYYY-MM-DD}.
+export const weeklyTeamWeekHref = (abbr, year, date) => `${weeklyMockHref(abbr, year)}?week=${date}`;
 // "round-3" → 3; anything else → 0.
 export const roundFromSlug = (slug) => {
   const m = /^round-([1-9])$/.exec(String(slug || ""));

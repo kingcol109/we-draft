@@ -89,13 +89,15 @@ async function facts() {
   const week = arg.week ? { id: arg.week, ...(await db.collection("weeklyMocks").doc(arg.week).get()).data() } : weeks[0];
   if (!week?.mockId) throw new Error("no published week found");
   const y = String(week.year);
-  const prevWeek = (y === year ? weeks : await weeksOf(y)).find((w) => w.publishedAt.toMillis() < week.publishedAt.toMillis());
+  // A draft week (--week=<id>, not published yet) counts as published now.
+  const at = week.publishedAt?.toMillis?.() || Date.now();
+  const prevWeek = (y === year ? weeks : await weeksOf(y)).find((w) => w.id !== week.id && w.publishedAt.toMillis() < at);
   const mock = await mockOf(week), lastMock = await mockOf(prevWeek);
   const lines = pickLines(mock), lastL = lastMock ? pickLines(lastMock) : [];
   const all = await withContext(db, y, lines, mock.trades || week.trades || [], lastL);
 
   // Newest mock of the class before (2028 → 2027), published on or before this week.
-  const pw = (await weeksOf(Number(y) - 1)).find((w) => w.publishedAt.toMillis() <= week.publishedAt.toMillis() + 864e5);
+  const pw = (await weeksOf(Number(y) - 1)).find((w) => w.publishedAt.toMillis() <= at + 864e5);
   const pm = await mockOf(pw);
   const prior = pm ? { lines: pickLines(pm), trades: pm.trades || pw.trades || [], year: Number(y) - 1, label: pw.name } : null;
 
@@ -330,7 +332,9 @@ async function apply() {
   // Notes are the only change, and the summary + history snapshots carry no
   // notes, so only each weekly pick's `note` is set (by overall).
   const byOverall = Object.fromEntries(Object.values(picks).map((p) => [p.pickNumber, (p.note || "").trim()]));
-  const wPicks = (w.picks || []).map((p) => (p.overall in byOverall ? { ...p, note: byOverall[p.overall] } : p));
+  // A draft week has no picks of its own yet: publishing copies them, notes included.
+  if (!w.picks?.length) { console.log(`wrote ${n} notes to ${w.name} (draft: its team pages get them when it's published); backup in ${OUT}.`); return; }
+  const wPicks = w.picks.map((p) => (p.overall in byOverall ? { ...p, note: byOverall[p.overall] } : p));
   await db.collection("weeklyMocks").doc(String(arg.week)).update({ picks: wPicks, syncedAt: Timestamp.now() });
   const same = wPicks.filter((p) => p.note === byOverall[p.overall]).length;
   console.log(`wrote ${n} notes to ${w.name} and synced the team pages (${same}/${wPicks.length} weekly picks match); backup in ${OUT}.`);

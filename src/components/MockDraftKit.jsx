@@ -159,7 +159,7 @@ export function MockHero({ eyebrow, title, actions, isMobile, watermark, childre
 // bigTitle (a team's Weekly Mock page — user, 2026-12-26: "the title doesn't
 // feel like a title"): the title wraps big instead of shrinking to one line,
 // and the actions move down beside the date.
-export function ArticleHero({ hero, isMobile, kicker, headline, dek, date, byline, actions, aside = null, footer = null, wideDek = false, bigTitle = false }) {
+export function ArticleHero({ hero, isMobile, kicker, headline, dek, date, dateLink = null, byline, actions, aside = null, footer = null, wideDek = false, bigTitle = false }) {
   const side = aside && !isMobile;
   const big = bigTitle && !isMobile && !side;
   // Beside an aside the header is taller: a bigger logo, and the title wraps
@@ -196,13 +196,22 @@ export function ArticleHero({ hero, isMobile, kicker, headline, dek, date, bylin
       {/* Phones, and beside an aside (the title gets the row): the actions on a row of their own. */}
       {actions && (isMobile || side) && <div style={{ position: "relative", display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>{actions}</div>}
       {dek && <p style={{ position: "relative", margin: isMobile ? "12px 0 0" : side ? "16px 0 0" : "14px 0 0", maxWidth: side || wideDek ? "none" : 640, fontSize: isMobile ? 15 : 17, lineHeight: 1.5, fontFamily: "Georgia, 'Times New Roman', serif", opacity: 0.95 }}>{dek}</p>}
-      {/* The date: under the dek, above the byline. */}
+      {/* The date: under the dek, above the byline; dateLink ({ href, label } —
+          the week before, user 2026-12-29) is an outlined chip beside it. */}
       {date && (
         <div style={{ position: "relative", marginTop: 12, ...(big && actions ? { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" } : {}) }}>
-          <span style={{
-            display: "inline-block", borderRadius: 6, padding: isMobile ? "3px 8px" : "4px 10px", background: hero.accent || hero.ink, color: hero.c1,
-            fontSize: isMobile ? 12 : 14, fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase", fontFamily: BODY_FONT,
-          }}>{date}</span>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: isMobile ? 6 : 8 }}>
+            <span style={{
+              display: "inline-block", borderRadius: 6, padding: isMobile ? "3px 7px" : "4px 10px", background: hero.accent || hero.ink, color: hero.c1, border: "1.5px solid transparent",
+              fontSize: isMobile ? 11 : 14, fontWeight: 900, letterSpacing: isMobile ? "0.01em" : "0.04em", textTransform: "uppercase", fontFamily: BODY_FONT,
+            }}>{date}</span>
+            {dateLink && (
+              <Link to={dateLink.href} style={{
+                display: "inline-block", borderRadius: 6, padding: isMobile ? "3px 7px" : "4px 10px", border: "1.5px solid currentColor", color: hero.ink, textDecoration: "none", whiteSpace: "nowrap",
+                fontSize: isMobile ? 11 : 14, fontWeight: 900, letterSpacing: isMobile ? "0.01em" : "0.04em", textTransform: "uppercase", fontFamily: BODY_FONT,
+              }}><span aria-hidden="true">‹ </span>{dateLink.label}</Link>
+            )}
+          </div>
           {big && actions && <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{actions}</div>}
         </div>
       )}

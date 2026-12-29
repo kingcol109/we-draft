@@ -161,8 +161,10 @@ function planFor(state, sim, team, cands) {
 
 // sim: the finished draft (engine state); userTeams: the user's teams (they
 // bid with the buttons); teams: every team in the draft.
-export function initUdfa(sim, { teams, userTeams = [], seed = 1 } = {}) {
-  const state = { seed: seed | 0 || 1, t: 0, clock: UDFA_CLOCK_MS, done: false, user: [...userTeams], teams: [...teams] };
+// posCaps ({ [position]: most a CPU team signs }): the Weekly Mock's
+// (weeklyUdfa.js) — none in the Draft Sim, where a team can load up at a spot.
+export function initUdfa(sim, { teams, userTeams = [], seed = 1, posCaps = null } = {}) {
+  const state = { seed: seed | 0 || 1, t: 0, clock: UDFA_CLOCK_MS, done: false, user: [...userTeams], teams: [...teams], posCaps };
   // Everyone in the class nobody drafted (user, 2026-12-12), in board order.
   const pool = available(sim);
   state.pool = pool.map((p) => p.id);
@@ -430,6 +432,17 @@ function capFor(state, team, id, ceiling, open) {
   return Math.min(Math.max(BIDS.low.open, ceiling * (0.65 + 0.35 * (left / UDFA_BUDGET)) * Math.pow(0.85, same)), left - reserve);
 }
 
+// Whether a CPU team is at its limit at his position (posCaps): the players
+// it signed there plus the ones it's leading on.
+function posFull(state, team, id) {
+  const cap = state.posCaps?.[state.players[id].pos];
+  if (cap == null) return false;
+  const { pos } = state.players[id];
+  const signed = state.signed[team].filter((sid) => state.players[sid].pos === pos).length;
+  const leading = state.pool.filter((pid) => { const pl = state.players[pid]; return pl.pos === pos && pl.status === "open" && pl.leader === team; }).length;
+  return signed + leading >= cap;
+}
+
 function cpuBids(state) {
   const options = [];
   // Close to signing → more likely (up to 4×).
@@ -445,7 +458,7 @@ function cpuBids(state) {
     const plan = state.plans[team];
     const slots = plan.goal - state.signed[team].length;
     if (slots <= 0) return;
-    const active = plan.list.filter((e) => state.players[e.id].status === "open").slice(0, slots);
+    const active = plan.list.filter((e) => state.players[e.id].status === "open" && (state.players[e.id].leader === team || !posFull(state, team, e.id))).slice(0, slots);
     // Slots with no offer of theirs on top yet.
     const open = slots - (leadingAll[team] || 0);
     if (open <= 0) return;
@@ -469,7 +482,7 @@ function cpuBids(state) {
     if (short > 0) {
       // (One kicker and one punter a team, at most.)
       const hasSpec = (pos) => SPECIALISTS.includes(pos) && state.signed[team].some((sid) => state.players[sid].pos === pos);
-      const free = state.pool.filter((id) => !mine.has(id) && state.players[id].status === "open" && !state.players[id].leader && !hasSpec(state.players[id].pos));
+      const free = state.pool.filter((id) => !mine.has(id) && state.players[id].status === "open" && !state.players[id].leader && !hasSpec(state.players[id].pos) && !posFull(state, team, id));
       const from = Math.floor(rand(state) * Math.min(12, free.length));
       free.slice(from, from + short).forEach((id) => {
         const cap = capFor(state, team, id, BIDS.market.open, open);
@@ -501,6 +514,7 @@ function cpuBids(state) {
     if (pl.leader === o.team || pl.status !== "open") continue;
     // Already as many offers on top as slots left (from earlier this second).
     if ((leadingAll[o.team] || 0) + state.signed[o.team].length >= state.plans[o.team].goal) continue;
+    if (posFull(state, o.team, o.id)) continue;
     // Top targets: lots of room → a big jump. Depth: mostly the minimum.
     const room = o.cap - (pl.top || BIDS.low.open - BIDS.low.step);
     const r = rand(state);

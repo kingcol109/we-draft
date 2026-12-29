@@ -4484,37 +4484,18 @@ useEffect(() => {
   // A preview link carries the number typed for its pitch graphic.
   const heroNumber = preview?.number ? preview.number : !draftedBy && jersey ? jersey.replace(/^#/, "") : "";
 
-  // Find Comparison — a compact pill beside the Community Scouting Report
-  // heading (null when the feature is off or the player has no slug).
-  const findComparisonLink = preview ? (
-    // Preview links: shown, not clickable.
-    <span
-      aria-disabled="true"
-      className="wdm-noshadow"
-      style={{
-        display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0, cursor: "default",
-        background: color1, color: "#fff", fontWeight: 900, fontSize: isMobile ? "11px" : "13px",
-        textTransform: "uppercase", letterSpacing: "0.06em", whiteSpace: "nowrap",
-        padding: isMobile ? "6px 10px" : "8px 18px", borderRadius: "999px",
-        boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
-      }}
-    >
-      🔎 {isMobile ? "Compare" : "Comparison"}
-    </span>
+  // Comp — his comparison page, a toolbar pill beside Share (user,
+  // 2026-12-29; it was a pill by the scouting tabs). Null when the feature
+  // is off or the player has no slug; shown but not clickable on a preview link.
+  const compPillStyle = {
+    display: "flex", alignItems: "center", gap: "6px", border: "2px solid #fff", background: "rgba(255,255,255,0.12)", color: "#fff",
+    fontSize: isMobile ? "14px" : "16px", padding: isMobile ? "7px 14px" : "9px 18px", fontWeight: 900, textDecoration: "none", whiteSpace: "nowrap",
+  };
+  const compPillClass = "font-extrabold rounded-full transition hover:opacity-90 wdm-tb";
+  const compButton = preview ? (
+    <span aria-disabled="true" className={compPillClass} style={{ ...compPillStyle, cursor: "default" }}>Comp</span>
   ) : comparisonEnabled && player.Slug ? (
-    <Link
-      to={`/comparison/${player.Slug}`}
-      className="transition hover:opacity-90 wdm-noshadow"
-      style={{
-        display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0,
-        background: color1, color: "#fff", fontWeight: 900, fontSize: isMobile ? "11px" : "13px",
-        textTransform: "uppercase", letterSpacing: "0.06em", whiteSpace: "nowrap",
-        padding: isMobile ? "6px 10px" : "8px 18px", borderRadius: "999px", textDecoration: "none",
-        boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
-      }}
-    >
-      🔎 {isMobile ? "Compare" : "Comparison"}
-    </Link>
+    <Link to={`/comparison/${player.Slug}`} title="Compare this player" className={compPillClass} style={compPillStyle}>Comp</Link>
   ) : null;
   // The strip along the bottom of the Community Scouting Report card: a
   // "Measurements" label + one-line stat pills, then the last-updated
@@ -4649,8 +4630,7 @@ useEffect(() => {
       {community.topFits.length > 0 && <div style={{ height: "12px" }} />}
     </div>
   );
-  // The tab row: both tabs where the section heading used to be, Find
-  // Comparison still on the right.
+  // The tab row: the tabs where the section heading used to be.
   // Preview links always get Stats (a blank freshman season — see below).
   const showStatsTab = (!!espnId && !espnEmpty) || !!preview;
   // Info tab: the player's college eligibility (utils/eligibility.js) —
@@ -4661,8 +4641,7 @@ useEffect(() => {
     || playerAnswers(player, profile?.role === "admin").length > 0; // In Their Own Words
   const scoutTabs = (
     <>
-      {/* One row, never wrapping — on phones the labels and the Find
-          Comparison pill shorten to fit. */}
+      {/* One row, never wrapping — on phones the labels shorten to fit. */}
       <div className="flex items-center justify-between mb-2" style={{ gap: "10px", flexWrap: "nowrap" }}>
         <div role="tablist" style={{ display: "flex", alignItems: "flex-end", gap: isMobile ? "8px" : "24px", minWidth: 0, ...(isMobile ? { flex: 1, overflowX: "auto", scrollbarWidth: "none" } : {}) }}>
           {/* Info sits first (leftmost); Scouting Report stays the tab a page opens on. */}
@@ -4683,7 +4662,6 @@ useEffect(() => {
             );
           })}
         </div>
-        {findComparisonLink}
       </div>
       <div className="mb-4 rounded-sm wdm-secbar" style={{ height:"3px", backgroundColor:siteC1 }} />
     </>
@@ -5560,11 +5538,10 @@ useEffect(() => {
       tooltipGlow="rgba(255,0,0,0.08)" tooltipDivider="rgba(255,102,102,0.6)" tooltipTextColor="#ffe6e6"
       headerText={`${player.First || ""} ${player.Last || ""}`.trim() + " On Fire"} notes={trendNotesList} notesColor="#ffcccc" isMobile />,
   ].filter(Boolean);
-  const mobileCompare = comparisonEnabled && player.Slug ? (
-    <Link to={`/comparison/${player.Slug}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "13px", borderRadius: 14,
-      background: "#fff", border: `2px solid ${siteC1}`, color: siteC1, fontWeight: 900, fontSize: 14, letterSpacing: "0.08em", textTransform: "uppercase", textDecoration: "none" }}>
-      🔎 Comparison
-    </Link>
+  // The phone hero's Comp, beside Share.
+  const mobileComp = comparisonEnabled && player.Slug ? (
+    <Link to={`/comparison/${player.Slug}`} title="Compare this player"
+      style={{ ...mobileRoundBtn, width: "auto", padding: "0 14px", borderRadius: 999, fontWeight: 900, fontSize: 13, letterSpacing: "0.06em", textTransform: "uppercase", textDecoration: "none", whiteSpace: "nowrap" }}>Comp</Link>
   ) : null;
   const shareIcon = (
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -5603,12 +5580,13 @@ useEffect(() => {
         headshot={headshot ? sanitizeUrl(headshot) : ""} logo={heroLogo ? sanitizeUrl(heroLogo) : ""} number={heroNumber}
         position={player.Position} school={player.School} schoolHref={draftedBy ? `/nfl/${draftedBy.toLowerCase()}` : schoolPath}
         classLabel={formatEligible(player.Eligible)} onBack={() => navigate(-1)}
-        topRight={
+        topRight={<>
+          {mobileComp}
           <ShareTextButton text={pageShare.text} preview={shareCard(pageShare)} graphic={pageGraphic}
             subject={`${player.First} ${player.Last} — We-Draft.com`} color={siteC1} title="Share this player" style={mobileRoundBtn}>
             {shareIcon}
           </ShareTextButton>
-        }
+        </>}
         banners={null}
         draftLine={<>
           {!player.InPortal && player.PriorSchool && (
@@ -5645,7 +5623,7 @@ useEffect(() => {
                 fits={mobileFits} pills={[...physicalMeasurements.map(renderStatPill), ...(hasAthletic ? athleticMeasurements.map(renderStatPill) : [])]}
                 bio={player.Bio ? renderEvaluationText(player.Bio, "bio-m") : null} bioOpen={bioOpen} onBio={() => setBioOpen((o) => !o)}
                 updated={pageLastUpdatedMs > 0 ? `Last updated ${new Date(pageLastUpdatedMs).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : ""}
-                compare={mobileCompare} color={siteC1}
+                color={siteC1}
               />
             ) : scoutTabContent}
           </SwipePanel>
@@ -5680,10 +5658,6 @@ useEffect(() => {
             letterSpacing: "0.08em", textTransform: "uppercase", padding: "11px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>
           {draftClassLabel} Class
         </button>
-        {comparisonEnabled && player.Slug && (
-          <Link to={`/comparison/${player.Slug}`} aria-label="Comparison" title="Comparison"
-            style={{ ...mobileRoundBtn, background: "rgba(255,255,255,0.14)", border: "1.5px solid #fff", textDecoration: "none", fontSize: 16 }}>🔎</Link>
-        )}
       </MobileDock>
     </div>
   );
@@ -6050,6 +6024,7 @@ useEffect(() => {
                 </svg>
                 Share
               </ShareTextButton>
+              {compButton}
               {/* Mobile drops Follow entirely, per explicit request — worth
                   knowing this is the *only* place a user can ever follow a
                   player (MyFeed.js reads the same users/{uid}/follows
@@ -6482,7 +6457,7 @@ useEffect(() => {
           {playerSummary}
 
           {/* Community Scouting Report leads the card, right under the hero
-              banner — Find Comparison beside its heading, and the
+              banner — the
               measurements, last-updated stamp and Show Bio along its bottom
               edge (measurementsBlock below the card's columns). */}
           {/* Tabs: Community Scouting Report (always the default) and My
