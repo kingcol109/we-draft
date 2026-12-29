@@ -223,7 +223,8 @@ function bigRow(env, t, p, x, y, w, h, id) {
 // A pick on one line: number on the team's color, team logo, name, then the
 // position (and its trade tag) at the right before the college logo. The
 // featured pick's (featureSlideSvg): number on gold, name in gold, outlined.
-function smallRow(env, t, p, x, y, w, h, id, featured = false) {
+// nameMax: the name's largest size, as a share of the row's height.
+function smallRow(env, t, p, x, y, w, h, id, featured = false, nameMax = 0.5) {
   const color = featured ? GOLD : blockColor(t, p.team);
   const rad = Math.min(12, h / 4);
   const numW = Math.round(h * 1.2);
@@ -236,12 +237,15 @@ function smallRow(env, t, p, x, y, w, h, id, featured = false) {
   const tag = tagText(p);
   const posW = env.measure(pos, posS);
   const viaS = h * 0.33;
-  const viaW = tag ? env.measure(tag, viaS) + 10 : 0;
+  // Big names: VIA over SIM TRADE, so a tag with both leaves him room.
+  const parts = tradeTag(p);
+  const stacked = nameMax > 0.5 && parts.every(Boolean);
+  const viaW = tag ? (stacked ? Math.max(...parts.map((v) => widthOf(env, v, viaS, 0.5))) : widthOf(env, tag, viaS, 0.5)) + 10 : 0;
   const textX = logoX + logoBox + 12;
   const posX = clX - 12;
   const textW = posX - posW - viaW - 14 - textX;
   const name = up(`${p.player.First || ""} ${p.player.Last || ""}`.trim());
-  const nameS = fitSize(env, name, h * 0.5, textW, 14);
+  const nameS = fitSize(env, name, h * nameMax, textW, 14, 0.3);
   const base = y + h / 2 + h * 0.17;
   return `<clipPath id="${id}"><rect x="${r1(x)}" y="${r1(y)}" width="${r1(w)}" height="${r1(h)}" rx="${r1(rad)}"/></clipPath>`
     + `<g clip-path="url(#${id})"><rect x="${r1(x)}" y="${r1(y)}" width="${r1(w)}" height="${r1(h)}" fill="${featured ? "#1d2c47" : t.panel}"/>`
@@ -249,8 +253,11 @@ function smallRow(env, t, p, x, y, w, h, id, featured = false) {
     + (featured ? `<rect x="${r1(x + 2)}" y="${r1(y + 2)}" width="${r1(w - 4)}" height="${r1(h - 4)}" rx="${r1(rad - 1)}" fill="none" stroke="${GOLD}" stroke-width="3"/>` : "")
     + text(x + numW / 2, base, String(p.overall), h * 0.46, featured ? NAVY : textOn(color), { anchor: "middle" })
     + image(env, p.team?.logo, logoX, y + (h - logoBox) / 2, logoBox, logoBox)
-    + text(textX, base, clipText(env, name, nameS, textW), nameS, featured ? GOLD : t.ink, { spacing: 0.3 })
-    + tagSvg(posX - posW - 10, base - 1, viaS, p, t.soft, t.accent, "end")
+    + text(textX, nameMax > 0.5 ? y + h / 2 + nameS * 0.35 : base, clipText(env, name, nameS, textW), nameS, featured ? GOLD : t.ink, { spacing: 0.3 })
+    + (stacked
+      ? text(posX - posW - 10, y + h / 2 - h * 0.05, parts[0], viaS, t.soft, { anchor: "end", spacing: 0.5 })
+        + text(posX - posW - 10, y + h / 2 + h * 0.29, parts[1], viaS, t.accent, { anchor: "end", spacing: 0.5 })
+      : tagSvg(posX - posW - 10, base - 1, viaS, p, t.soft, t.accent, "end"))
     + text(posX, base, pos, posS, t.accent, { anchor: "end", spacing: 0.5 })
     + image(env, p.collegeLogo, clX, y + (h - clW) / 2, clW, clW);
 }
@@ -260,8 +267,8 @@ function smallRow(env, t, p, x, y, w, h, id, featured = false) {
 // slide's picks over his action shot at the left (his NFL team's color
 // glowing behind him, its logo faded in), under the slide's header; the
 // slide's picks down the right on one line each, his row highlighted.
-const PHOTO_COL = 470;
-const LIST_X = 452;
+const PHOTO_COL = 550;
+const LIST_X = 532;
 // The faded team logo's spot: a 380 box in the photo column's top-left
 // corner, the same on every featured slide — the player's photo is framed
 // under it (most of the logo above his head) with PhotoAdjust.
@@ -336,7 +343,7 @@ function mockSlideSvg(env, input, slide, i, total) {
     slide.picks.forEach((p, k) => {
       const col = Math.floor(k / per);
       const row = k % per;
-      rows += smallRow(env, t, p, PAD + col * (colW + colGap), ROWS_TOP + row * (h + gap), colW, h, `s${i}r${k}`);
+      rows += smallRow(env, t, p, PAD + col * (colW + colGap), ROWS_TOP + row * (h + gap), colW, h, `s${i}r${k}`, false, 0.68);
     });
   }
   const more = i < total - 1;
@@ -446,10 +453,11 @@ function statRow(env, t, s, x, y, w, h, id) {
   body += "</g>";
   // The team he went to most (Most drafted): its logo on a badge at the box's corner.
   if (it.kind === "player" && it.teamLogo && hasImage(env, it.headshot)) {
-    const bd = h * 0.42;
-    const bx = x + art - bd - 8;
-    const by = y + h - bd - 8;
-    body += `<circle cx="${r1(bx + bd / 2)}" cy="${r1(by + bd / 2)}" r="${r1(bd / 2)}" fill="${color}" stroke="${t.panel}" stroke-width="5"/>`
+    // Small and low, on his shoulder: clear of his face.
+    const bd = h * 0.32;
+    const bx = x + art - bd - 5;
+    const by = y + h - bd - 5;
+    body += `<circle cx="${r1(bx + bd / 2)}" cy="${r1(by + bd / 2)}" r="${r1(bd / 2)}" fill="${color}" stroke="${t.panel}" stroke-width="4"/>`
       + image(env, it.teamLogo, bx + bd * 0.17, by + bd * 0.17, bd * 0.66, bd * 0.66);
   }
   body += text(tx, y + h * 0.3, s.title, 26, accent, { spacing: 2 })

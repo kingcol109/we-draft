@@ -202,22 +202,32 @@ function useInstagramTags(spots, postId, savedTags) {
     const row = rows.find((r) => r.id === id);
     return { ...b, [id]: { on: true, slide: row?.slide ?? 0, ...b[id], ...patch } };
   });
+  // Everyone on or off at once, each keeping his slide.
+  const setAll = (on) => setPicked(Object.fromEntries(rows.map((r) => [r.id, { on, slide: r.slide }])));
   // What the post saves.
   const userTags = () => rows.filter((r) => r.on).map((r) => {
     const here = r.slide === r.spotSlide && Number.isFinite(r.x) && Number.isFinite(r.y);
     return { playerId: r.id, username: r.username, slide: r.slide, x: here ? r.x : 0.5, y: here ? r.y : 0.5 };
   });
-  return { rows, missing: ids.length - rows.length, set, userTags };
+  return { rows, missing: ids.length - rows.length, set, setAll, userTags };
 }
 
 function TagPicker({ tags, order, disabled, dropped }) {
-  const { rows, missing, set } = tags;
+  const { rows, missing, set, setAll } = tags;
+  const anyOn = rows.some((r) => r.on);
   if (!rows.length && !missing) return null;
   const lone = order.length === 1;
   const droppedNames = (dropped || []).flatMap((d) => (d.usernames || []).map((u) => `@${u}`));
   return (
     <div style={{ marginTop: "8px", padding: "6px 8px", border: "1px solid #e3e8ef", borderRadius: "6px", background: "#fff" }}>
-      <div style={{ ...label, marginBottom: "4px" }}>Tag on Instagram</div>
+      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+        <div style={{ ...label, marginBottom: 0 }}>Tag on Instagram</div>
+        {rows.length > 0 && (
+          <button type="button" disabled={disabled} onClick={() => setAll(!anyOn)} style={{ ...btn(false), padding: "2px 8px", fontSize: "11px", opacity: disabled ? 0.5 : 1 }}>
+            {anyOn ? "Turn off all tags" : "Turn on all tags"}
+          </button>
+        )}
+      </div>
       {rows.map((r) => (
         <div key={r.id} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", fontWeight: 700, color: "#33415a", padding: "2px 0", flexWrap: "wrap" }}>
           <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", cursor: disabled ? "default" : "pointer" }}>
