@@ -35,6 +35,24 @@ export function useClassVideo(year, { skip = "", on = true } = {}) {
   return v;
 }
 
+// Every player's Mediavine video, for the full Weekly Mock's play buttons:
+// { [playerId]: PlayerVideoPlayer video }. The same doc as the class video,
+// so one read; a doc built before it listed players gives the class lists'.
+export function usePlayerVideos(on = true) {
+  const [map, setMap] = useState({});
+  useEffect(() => {
+    if (!on) { setMap({}); return undefined; }
+    let live = true;
+    loadClassVideos().then((d) => {
+      if (!live) return;
+      const all = d.players || Object.fromEntries(Object.values(d.years || {}).flat().map((e) => [e.pid, e]));
+      setMap(Object.fromEntries(Object.entries(all).map(([pid, e]) => [pid, { mediavineId: e.mv, title: e.t, video: e.yt || "" }])));
+    });
+    return () => { live = false; };
+  }, [on]);
+  return map;
+}
+
 // Admin: rebuild the list (after a Mediavine id or Holder Video is saved).
 export async function rebuildClassVideos() {
   const [vSnap, hSnap] = await Promise.all([

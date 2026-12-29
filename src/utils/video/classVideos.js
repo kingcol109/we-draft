@@ -14,6 +14,8 @@
 // newest first. An entry is one prospect's Mediavine video — his KC Video
 // (videos.MediavineId), else his Holder Video (players.HolderVideo):
 //   { mv, t (title), pid, sl (slug), n (name), pos, at (ms), k: "kc"|"holder" }
+// and players: { [playerId]: { mv, t, yt (YouTube link, for members) } } —
+// every player with one, any class: the full Weekly Mock's play buttons.
 // Rebuilt from Admin whenever a Mediavine id or Holder Video is saved
 // (utils/video/classVideosData.js rebuildClassVideos), or
 // `node -r dotenv/config scripts/buildClassVideos.mjs`.
@@ -44,6 +46,7 @@ export function classVideosFrom({ videos = [], players = {}, now = Date.now() })
       const items = Array.isArray(v.items) ? v.items : [];
       const mine = items.find((it) => it.playerId === pid) || items[0] || null;
       const e = entry(p, pid, v.MediavineId, v.GenTitle || mine?.title || `${nameOf(p)} film`, at, "kc");
+      if (v.Video) e.yt = v.Video;
       const had = best.get(pid);
       if (!had || had.at < at) best.set(pid, e);
     }
@@ -57,11 +60,12 @@ export function classVideosFrom({ videos = [], players = {}, now = Date.now() })
   [...best.values()].sort((a, b) => b.at - a.at).forEach((e) => {
     if (!e.y || seen.has(`${e.y}|${e.mv}`)) return;
     seen.add(`${e.y}|${e.mv}`);
-    const { y, ...rest } = e;
+    const { y, yt: _yt, ...rest } = e;
     (years[y] = years[y] || []).push(rest);
   });
   Object.keys(years).forEach((y) => { years[y] = years[y].slice(0, PER_YEAR); });
-  return { years };
+  const byPlayer = Object.fromEntries([...best].map(([pid, e]) => [pid, { mv: e.mv, t: e.t, yt: e.yt || "" }]));
+  return { years, players: byPlayer };
 }
 
 // One of the newest ROTATE, weighted to the newest (5:4:3:2:1). skip: a

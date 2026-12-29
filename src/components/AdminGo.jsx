@@ -30,6 +30,9 @@
 //   Creators   (user, 2026-12-11) make a creator signup link and send it —
 //              the message + three pictures through the share sheet —
 //              components/GoCreators.jsx (same links as Admin → Creators)
+//   Press      (user, 2026-12-29) writers to message on X: the filled-in
+//              message, their profile, the reached-out tag —
+//              components/GoPress.jsx (same list as Admin → Content → Press)
 //   Instagram  (desktop only — user, 2026-11-24) players' Instagram
 //              usernames: the same save as Admin → Social (api/instagram.js
 //              contact-save → a Pending account there), which keeps one
@@ -57,6 +60,7 @@ import { SIM_YEARS } from "../utils/draftSim/years";
 import GoPosts from "./GoPosts";
 import GoEvents from "./GoEvents";
 import GoCreators from "./GoCreators";
+import GoPress from "./GoPress";
 import { portalMovePages, recachePages } from "../utils/recachePage";
 
 const BLUE = "#0055a5";
@@ -180,6 +184,7 @@ export default function AdminGo() {
     { key: "posts", icon: "🖼️", label: "Posts", n: genericPosts, sub: "need a school" },
     { key: "events", icon: "🏟️", label: "Events", sub: "invites" },
     { key: "creators", icon: "🎙️", label: "Creators", sub: "invite" },
+    { key: "press", icon: "📰", label: "Press", sub: "writers" },
     // Desktop only.
     ...(isMobile ? [] : [{ key: "ig", icon: "📸", label: "Instagram", n: igMissing, sub: "missing" }]),
   ];
@@ -199,7 +204,8 @@ export default function AdminGo() {
         ))}
       </div>
 
-      {!players ? <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Loading players…</div>
+      {task === "press" ? <GoPress flash={flash} />
+        : !players ? <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Loading players…</div>
         : task === "portal" ? <PortalTask players={players} update={update} flash={flash} />
           : task === "posts" ? <GoPosts flash={flash} />
           : task === "events" ? <GoEvents players={players} grades={grades} flash={flash} />

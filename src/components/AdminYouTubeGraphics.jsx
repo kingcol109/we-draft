@@ -49,7 +49,7 @@ function grMeasure(text, size, which) {
   measureCtx.font = which === "plain" ? `800 ${size}px Arial, sans-serif` : `${size}px "${which === "name" ? GR_NAME_FONT : GR_HEAD_FONT}", "Arial Black", sans-serif`;
   return measureCtx.measureText(String(text)).width;
 }
-const CTA = "Evaluate on We-Draft.com";
+const CTA = "More cut-ups every week"; // no We-Draft plug on screen (user, 2026-12-29); drawn in capitals
 // Ice Cold Cut-Ups recommends players with lots of this season's film (user, 2026-11-29).
 const FILM_SEASON = liveSeason() || String(new Date().getFullYear());
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;

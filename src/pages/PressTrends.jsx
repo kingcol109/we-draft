@@ -11,65 +11,36 @@
 // last week's weeklyMocks docs, and their frozen fan snapshots
 // (compSnapshots/weeklyFanPulse_{weekId}). Fan numbers are by player, team
 // and position, never "at pick N" (user, 2026-12-21: the order moves).
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Helmet } from "react-helmet-async";
-import { db } from "../firebase";
-import { fetchNflBranding } from "../utils/draftProfileData";
 import { NFL_TEAMS } from "../utils/coachHistory";
-import { BLUE, GOLD, INK, MUTED, CARD_SHADOW, FONT, BODY_FONT, useIsMobile } from "../components/MockDraftKit";
+import { BLUE, INK, MUTED } from "../components/MockDraftKit";
 import {
   SITE, YEAR, mockUrl, pickUrl, fmt, pct, ordinal, nick, POS_NAMES, windowOf, weekDate, weekPublished,
-  loadPressWeek, trendsOf, trendQuotes, picksTable, pctChange, MIN_DRAFTED, TOP_MOVES,
+  trendsOf, trendQuotes, picksTable, pctChange, MIN_DRAFTED, TOP_MOVES,
 } from "../utils/pressData";
-import { CopyButton, Block, Credit, QuoteList, TopLine } from "./PressKit";
+import PressShell, { mockCite, refQuery, useBranding } from "../components/press/PressShell";
+import { Block, CopyButton, GREEN, Loading, QuoteList, RED, UpdatedBadge } from "../components/press/PressParts";
+import { usePressWeek } from "./PressHome";
 
-const GREEN = "#1a7f37";
-const RED = "#b42318";
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 const posPlural = (pos) => POS_NAMES[pos] || pos;
 
 export default function PressTrends() {
-  const isMobile = useIsMobile();
-  const { search } = useLocation();
-  const [branding, setBranding] = useState({});
-  const [state, setState] = useState(null);
-  useEffect(() => { fetchNflBranding().then(setBranding, () => {}); }, []);
-  useEffect(() => {
-    let live = true;
-    loadPressWeek(db).then((x) => { if (live) setState(x); }, () => { if (live) setState({ week: null }); });
-    return () => { live = false; };
-  }, []);
-
+  const branding = useBranding();
+  const search = refQuery(useLocation().search);
+  const state = usePressWeek();
+  const has = !!(state?.week && state.pulse);
   return (
-    <div style={{ maxWidth: 900, margin: "0 auto", padding: isMobile ? "14px 12px 60px" : "24px 24px 60px", fontFamily: BODY_FONT, color: INK }}>
-      <Helmet>
-        <title>NFL Draft Trends for Writers | We-Draft</title>
-        <meta name="robots" content="noindex, follow" />
-        <link rel="canonical" href={`${SITE}/press/trends`} />
-      </Helmet>
-      <TopLine back={<Link to={`/press${search}`} style={{ color: BLUE, textDecoration: "none" }}>‹ Press home</Link>} at={state?.week?.publishedAt} />
-      <header style={{ background: `linear-gradient(120deg, #00305c 0%, ${BLUE} 60%, #1d6fc0 100%)`, color: "#fff", borderRadius: 16, padding: isMobile ? "18px 16px" : "26px 28px" }}>
-        <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: GOLD }}>For draft writers</div>
-        <h1 style={{ fontFamily: FONT, margin: "6px 0 8px", fontSize: isMobile ? 26 : 36, textTransform: "uppercase", lineHeight: 1.05 }}>This week&apos;s draft trends</h1>
-        <div style={{ fontSize: 14, fontWeight: 700, opacity: 0.92, lineHeight: 1.55, maxWidth: 680 }}>
-          {state?.pulse ? `What fans drafted in our Draft Sim ${windowOf(state.pulse)}, against the week before, and how the ${YEAR} mock published ${weekPublished(state.week)} moved from last week's. Updated every Tuesday.` : "Updated every Tuesday."}
-        </div>
-      </header>
-      <div style={{ height: 4, background: GOLD, borderRadius: 2, margin: "0 12px 18px" }} />
-      <Credit team="trends" isMobile={isMobile} week={state?.week} />
-      {!state ? <div style={{ padding: 40, textAlign: "center", color: MUTED }}>Loading…</div>
-        : !state.week || !state.pulse ? <div style={{ padding: 40, textAlign: "center", color: MUTED }}>This week&apos;s trends aren&apos;t up yet.</div>
-          : <TrendsBody state={state} branding={branding} isMobile={isMobile} search={search} />}
-      <p style={{ marginTop: 32, fontSize: 13, color: MUTED, lineHeight: 1.6 }}>
-        How the mock and the fan numbers are made, and how to cite them: <Link to="/about" style={{ color: BLUE, fontWeight: 800 }}>About We-Draft.com</Link>.
-        Team-by-team data: <Link to={`/press${search}`} style={{ color: BLUE, fontWeight: 800 }}>pick a team</Link>.
-      </p>
-    </div>
+    <PressShell page="trends" team="trends" askTeam="" title="NFL Draft Trends for Writers | We-Draft.com" canonical={`${SITE}/press/trends`} updated={<UpdatedBadge at={state?.week?.publishedAt} />} cite={mockCite(state?.week)} name="Draft trends"
+      sections={has ? [["overview", "Overview"], ["fans", "Fans' risers and fallers"], ["drafted", "Most drafted"], ["movers", "Mock movers"], ["positions", "Positions"], ["teams", "Most-simmed teams"]] : []}
+      head={{ title: "Draft trends", sub: has ? `Fan picks from ${windowOf(state.pulse)}, and the mock published ${weekPublished(state.week)}, each against the week before` : "Updated every Tuesday" }}>
+      {(view) => (!state ? <Loading /> : !has ? <p style={{ color: MUTED }}>This week&apos;s trends aren&apos;t up yet.</p> : <TrendsBody view={view} state={state} branding={branding} search={search} />)}
+    </PressShell>
   );
 }
 
-function TrendsBody({ state, branding, isMobile, search }) {
+function TrendsBody({ view, state, branding, search }) {
   const { week, prevWeek, pulse } = state;
   const date = weekDate(week);
   const published = weekPublished(week);
@@ -82,17 +53,17 @@ function TrendsBody({ state, branding, isMobile, search }) {
   const moversTable = useMemo(() => picksTable([...t.climbers, ...t.drops].sort((a, b) => a.overall - b.overall), week, { teamCol: true, extra: [{ head: "Last week", cell: (x) => x.was }] }), [t, week]);
 
   const tile = (k, v, sub) => (
-    <div key={k} style={{ background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, padding: "12px 14px" }}>
+    <div key={k} style={{ background: "#fff", borderRadius: 12, border: "1px solid #dbe2ec", padding: "12px 14px" }}>
       <div style={{ fontSize: 10, fontWeight: 900, color: MUTED, textTransform: "uppercase", letterSpacing: "0.08em" }}>{k}</div>
-      <div style={{ fontFamily: FONT, fontSize: 26, marginTop: 2 }}>{v}</div>
+      <div style={{ fontWeight: 900, fontSize: 26, marginTop: 2 }}>{v}</div>
       {sub && <div style={{ fontSize: 12, fontWeight: 800, color: MUTED }}>{sub}</div>}
     </div>
   );
   const delta = (n, unit = "") => (n == null ? null : <span style={{ color: n > 0 ? GREEN : n < 0 ? RED : MUTED }}>{n > 0 ? "▲" : n < 0 ? "▼" : "–"} {Math.abs(n)}{unit} vs last week</span>);
   const playerLink = (slug, label) => (slug ? <Link to={`/press/player/${slug}${search}`} style={{ color: INK }}>{label}</Link> : label);
   const row = (key, left, main, sub, right) => (
-    <div key={key} style={{ display: "flex", alignItems: "center", gap: 12, background: "#fff", borderRadius: 10, boxShadow: CARD_SHADOW, padding: "8px 14px" }}>
-      <span style={{ fontFamily: FONT, width: 30, textAlign: "center", color: MUTED }}>{left}</span>
+    <div key={key} style={{ display: "flex", alignItems: "center", gap: 12, background: "#fff", borderRadius: 10, border: "1px solid #dbe2ec", padding: "8px 14px" }}>
+      <span style={{ fontWeight: 900, width: 30, textAlign: "center", color: MUTED }}>{left}</span>
       <span style={{ flex: 1, minWidth: 0, fontWeight: 900 }}>{main} {sub && <span style={{ fontWeight: 700, fontSize: 12, color: MUTED }}>{sub}</span>}</span>
       {right}
     </div>
@@ -108,42 +79,42 @@ function TrendsBody({ state, branding, isMobile, search }) {
 
   return (
     <>
-      <Block title="The week in numbers" isMobile={isMobile}>
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : 4}, minmax(0, 1fr))`, gap: 8 }}>
+      {view === "overview" && <Block title="The week in numbers">
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fit, minmax(190px, 1fr))`, gap: 8 }}>
           {tile("Draft Sim mocks", fmt(tot.sims), delta(t.simsChange, "%"))}
           {tile("Picks made", fmt(tot.picks), delta(t.picksChange, "%"))}
           {tile("Mocks finished", fmt(tot.completed), tot.sims ? `${pct(tot.completed, tot.sims)}% of those started` : null)}
           {tile("Most-simmed team", t.teams[0] ? nick(t.teams[0].team) : "—", t.teams[0] ? `${fmt(t.teams[0].sims)} mocks` : null)}
         </div>
         <p style={{ margin: "8px 2px 0", fontSize: 12, color: MUTED }}>Draft Sim week {win}, the week this mock was built from. Every class counts toward mocks and picks; the rest is the {YEAR} class.</p>
-      </Block>
+      </Block>}
 
-      {quotes.length > 0 && (
-        <Block title="Ready to quote" isMobile={isMobile}>
+      {view === "overview" && quotes.length > 0 && (
+        <Block title="Ready to quote">
           <QuoteList quotes={quotes} team="trends" kindPrefix="trend" />
         </Block>
       )}
 
-      {t.risers.length > 0 && (
-        <Block title="Fans' risers" isMobile={isMobile}>
+      {view === "fans" && t.risers.length > 0 && (
+        <Block title="Fans' risers">
           <p style={{ margin: "0 2px 10px", fontSize: 14, color: "#3a4352" }}>Prospects whose average draft position among Draft Sim users moved up the most from last week (drafted at least {MIN_DRAFTED} times both weeks).</p>
           {list(t.risers.map((x, i) => row(x.id, i + 1, playerLink(x.slug, x.name), `${x.pos} · ${x.school}`, pill(`ADP ${x.was} → ${x.adp}`, GREEN))))}
         </Block>
       )}
-      {t.fallers.length > 0 && (
-        <Block title="Fans' fallers" isMobile={isMobile}>
+      {view === "fans" && t.fallers.length > 0 && (
+        <Block title="Fans' fallers">
           <p style={{ margin: "0 2px 10px", fontSize: 14, color: "#3a4352" }}>Prospects fans took later than the week before.</p>
           {list(t.fallers.map((x, i) => row(x.id, i + 1, playerLink(x.slug, x.name), `${x.pos} · ${x.school}`, pill(`ADP ${x.was} → ${x.adp}`, RED))))}
         </Block>
       )}
 
-      <Block title="Most drafted this week" isMobile={isMobile}>
+      {view === "drafted" && <Block title="Most drafted this week">
         {list(t.most.map((x, i) => row(x.id, i + 1, playerLink(x.slug, x.name), `${x.pos} · ${x.school}${x.adp ? ` · ADP ${x.adp}` : ""}`,
           <span style={{ display: "flex", alignItems: "center", gap: 12 }}>{x.t?.[0] && teamTag(x.t[0][0])}<span style={{ fontWeight: 900, fontSize: 13, whiteSpace: "nowrap" }}>{fmt(x.n)}×</span></span>)))}
-      </Block>
+      </Block>}
 
-      {prevWeek && (t.climbers.length > 0 || t.drops.length > 0) && (
-        <Block title="Mock movers" isMobile={isMobile} right={(
+      {view === "movers" && prevWeek && (t.climbers.length > 0 || t.drops.length > 0) && (
+        <Block title="Mock movers" right={(
           <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
             <CopyButton text={moversTable.plain} html={moversTable.html} label="Copy as a table" kind="trend-movers-table" team="trends" />
             <a href={mockUrl(date)} style={{ fontSize: 12, fontWeight: 900, color: BLUE }}>This week&apos;s mock ›</a>
@@ -158,8 +129,8 @@ function TrendsBody({ state, branding, isMobile, search }) {
         </Block>
       )}
 
-      {(t.intoR1.length > 0 || t.outOfR1.length > 0) && (
-        <Block title="In and out of the first round" isMobile={isMobile}>
+      {view === "movers" && (t.intoR1.length > 0 || t.outOfR1.length > 0) && (
+        <Block title="In and out of the first round">
           {list([
             ...t.intoR1.map((x) => row(`i${x.player.id}`, x.overall, playerLink(x.player.Slug, nameOf(x.player)), `${x.player.Position} · ${x.player.School}`,
               <span style={{ display: "flex", alignItems: "center", gap: 12 }}>{teamTag(x.owner)}{pill(x.was ? `In (was No. ${x.was})` : "New to the mock", GREEN)}</span>)),
@@ -169,8 +140,8 @@ function TrendsBody({ state, branding, isMobile, search }) {
         </Block>
       )}
 
-      <Block title="Positions" isMobile={isMobile}>
-        <div style={{ background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, padding: "12px 16px" }}>
+      {view === "positions" && <Block title="Positions">
+        <div style={{ background: "#fff", borderRadius: 12, border: "1px solid #dbe2ec", padding: "12px 16px" }}>
           <div style={{ display: "flex", fontSize: 11, fontWeight: 900, color: BLUE, textTransform: "uppercase", letterSpacing: "0.08em", paddingBottom: 6 }}>
             <span style={{ flex: 1 }}>Position</span>
             <span style={{ width: 150, textAlign: "right" }}>Mock round 1</span>
@@ -187,9 +158,9 @@ function TrendsBody({ state, branding, isMobile, search }) {
             );
           })}
         </div>
-      </Block>
+      </Block>}
 
-      <Block title="Most-simmed teams" isMobile={isMobile}>
+      {view === "teams" && <Block title="Most-simmed teams">
         <p style={{ margin: "0 2px 10px", fontSize: 14, color: "#3a4352" }}>The teams fans ran the most Draft Sim mocks as, {win}. Each links to its writer&apos;s kit.</p>
         {list(t.teams.map((x) => row(x.team, x.rank,
           <Link to={`/press/${x.team.toLowerCase()}${search}`} style={{ color: INK, display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -197,7 +168,7 @@ function TrendsBody({ state, branding, isMobile, search }) {
           </Link>,
           x.was ? `${ordinal(x.was)} last week` : "",
           <span style={{ fontWeight: 900, fontSize: 13, whiteSpace: "nowrap" }}>{fmt(x.sims)} mocks{x.wasSims ? <span style={{ color: x.sims >= x.wasSims ? GREEN : RED }}> ({signed(pctChange(x.sims, x.wasSims))}%)</span> : null}</span>)))}
-      </Block>
+      </Block>}
     </>
   );
 }

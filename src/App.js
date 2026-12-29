@@ -77,6 +77,8 @@ const StaffPage = lazy(() => import("./pages/StaffPage"));
 const HighSchoolTeamPage = lazy(() => import("./pages/HighSchoolTeamPage"));
 // /portalsim (/portalsim/:team) — the Transfer Portal Sim. Public (user, 2026-11-18: out of beta).
 const PortalSim = lazy(() => import("./pages/PortalSim"));
+// /offseasonsim — NFL Offseason Sim. ADMIN ONLY until the contract data is licensed (user, 2026-12-12).
+const OffseasonSim = lazy(() => import("./pages/OffseasonSim"));
 // /recruitsim — Recruit Sim (recruiting season game). Beta: admins + Sim Beta users (SimRoute).
 const RecruitSim = lazy(() => import("./pages/RecruitSim"));
 // /portal, /portal/:position, /portal/news/updates, /portal/:team(/:tab) — the Transfer Portal.
@@ -118,6 +120,10 @@ const DraftSim = lazy(() => import("./pages/DraftSim"));
 // /draftsim/live — On the Clock on the site: the broadcast frame, interactive and full-screen-able.
 const DraftSimLive = lazy(() => import("./pages/DraftSimLive"));
 const DynastySim = lazy(() => import("./pages/DynastySim"));
+// /draftsim/daily (/draftsim/daily/{date}) — the Daily Draft challenge (user, 2026-12-18).
+const DraftChallenge = lazy(() => import("./pages/DraftChallenge"));
+const ProspectSim = lazy(() => import("./pages/ProspectSim"));
+const Arcade = lazy(() => import("./pages/Arcade"));
 
 // Whiteboard
 const Whiteboard = lazy(() => import("./pages/Whiteboard"));
@@ -198,9 +204,11 @@ const TermsOfService = lazy(() => import("./pages/TermsOfService"));
 const AboutPage = lazy(() => import("./pages/AboutPage"));
 const DraftYearPage = lazy(() => import("./pages/DraftHistory").then((m) => ({ default: m.DraftYearPage })));
 const DraftHistoryHub = lazy(() => import("./pages/DraftHistory").then((m) => ({ default: m.DraftHistoryHub })));
-const PressIndex = lazy(() => import("./pages/PressKit").then((m) => ({ default: m.PressIndex })));
-const PressKit = lazy(() => import("./pages/PressKit").then((m) => ({ default: m.PressKit })));
-const PressPlayer = lazy(() => import("./pages/PressKit").then((m) => ({ default: m.PressPlayer })));
+const PressIndex = lazy(() => import("./pages/PressHome").then((m) => ({ default: m.PressIndex })));
+const PressTeams = lazy(() => import("./pages/PressHome").then((m) => ({ default: m.PressTeams })));
+const PressProspects = lazy(() => import("./pages/PressHome").then((m) => ({ default: m.PressProspects })));
+const PressKit = lazy(() => import("./pages/PressKit"));
+const PressPlayer = lazy(() => import("./pages/PressPlayer"));
 const PressTrends = lazy(() => import("./pages/PressTrends"));
 const PressPortalIndex = lazy(() => import("./pages/PressPortal").then((m) => ({ default: m.PressPortalIndex })));
 const PressPortalTeam = lazy(() => import("./pages/PressPortal").then((m) => ({ default: m.PressPortalTeam })));
@@ -312,8 +320,11 @@ function MainLayout() {
             <Route path="/u/*" element={<AdminRoute><WeDraftU /></AdminRoute>} />
             {/* Voice: ask by voice or typing — General / Admin (data entry); admin-only for now. */}
             <Route path="/voice" element={<AdminRoute><VoicePage /></AdminRoute>} />
-            <Route path="/voice/admin" element={<AdminRoute><VoicePage /></AdminRoute>} />
+            <Route path="/offseasonsim" element={<AdminRoute><OffseasonSim /></AdminRoute>} />
+            <Route path="/prospectsim" element={<AdminRoute><ProspectSim /></AdminRoute>} />
+            <Route path="/arcade" element={<AdminRoute><Arcade /></AdminRoute>} />
             <Route path="/market" element={<AdminRoute><Market /></AdminRoute>} />
+            <Route path="/voice/admin" element={<AdminRoute><VoicePage /></AdminRoute>} />
             <Route path="/map" element={<AdminRoute><MapPage /></AdminRoute>} />
             <Route path="/map/:team" element={<AdminRoute><MapPage /></AdminRoute>} />
             <Route path="/calendar" element={<Navigate to="/events" replace />} />
@@ -416,6 +427,9 @@ function MainLayout() {
             {/* Dynasty Draft Sim — fantasy rookie drafts, 2027–2029 (pages/DynastySim.jsx). */}
             <Route path="/draftsim/dynasty" element={<Navigate to="/draftsim/dynasty/2027" replace />} />
             <Route path="/draftsim/dynasty/:year" element={<><DynastySimMeta /><DynastySim /></>} />
+            {/* Admin-only until launch (unwrap AdminRoute to open it up). */}
+            <Route path="/draftsim/daily" element={<AdminRoute><DraftChallenge /></AdminRoute>} />
+            <Route path="/draftsim/daily/:date" element={<AdminRoute><DraftChallenge /></AdminRoute>} />
             <Route path="/draftsim/community" element={<DraftSim page="community" />} />
             <Route path="/draftsim/recent" element={<DraftSim page="recent" />} />
             <Route path="/draftsim/profile" element={<DraftSim page="profile" />} />
@@ -443,6 +457,8 @@ function MainLayout() {
             <Route path="/draft/history" element={<DraftHistoryHub />} />
             <Route path="/draft/:year" element={<DraftYearPage />} />
             <Route path="/press" element={<PressIndex />} />
+            <Route path="/press/teams" element={<PressTeams />} />
+            <Route path="/press/prospects" element={<PressProspects />} />
             <Route path="/press/trends" element={<PressTrends />} />
             <Route path="/press/portal" element={<PressPortalIndex />} />
             <Route path="/press/portal/:slug" element={<PressPortalTeam />} />

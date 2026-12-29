@@ -31,12 +31,13 @@ import { initSim, makePick, rngNext } from "../utils/draftSim/engine";
 import { TeamNeeds } from "./AdminTeamNeeds";
 import AdminSimStats from "./AdminSimStats";
 import AdminWeeklyMock from "./AdminWeeklyMock";
+import AdminDailyDraft from "./AdminDailyDraft";
 import AdminSimBadges from "./AdminSimBadges";
 import { squareImage as squareImageOf } from "../utils/squareImage";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
-const TABS = [{ key: "personalities", label: "Personalities" }, { key: "needs", label: "Team Needs" }, { key: "weekly", label: "Weekly Mock" }, { key: "stats", label: "Statistics" }, { key: "badges", label: "Badges" }];
+const TABS = [{ key: "personalities", label: "Personalities" }, { key: "needs", label: "Team Needs" }, { key: "weekly", label: "Weekly Mock" }, { key: "daily", label: "Daily Draft" }, { key: "prospect", label: "Prospect Sim" }, { key: "stats", label: "Statistics" }, { key: "badges", label: "Badges" }];
 
 const card = { background: "#fff", border: "1px solid #e3e8ef", borderRadius: "12px", overflow: "hidden" };
 
@@ -61,6 +62,27 @@ function Line({ text }) {
   );
 }
 
+// Prospect Sim (/prospectsim, admin-only until launch): play a prospect
+// through the 2027 draft season. Its content is plain data in
+// utils/prospectSim/ — ask Claude to change it.
+function ProspectSimPanel() {
+  return (
+    <div style={{ ...card, padding: "18px 20px", display: "flex", flexDirection: "column", gap: "10px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <div style={{ fontWeight: 900, fontSize: "18px", color: "#13233f" }}>Prospect Sim</div>
+          <div style={{ color: "#5b6b82", fontSize: "13px", fontWeight: 600 }}>Be a prospect in the real 2027 class: week by week from January to draft night. Admin-only until launch.</div>
+        </div>
+        <a href="/prospectsim" target="_blank" rel="noreferrer" style={{ padding: "10px 18px", borderRadius: "8px", background: BLUE, color: "#fff", fontWeight: 900, fontSize: "13px", textDecoration: "none", textTransform: "uppercase", letterSpacing: "0.05em" }}>Open Prospect Sim ↗</a>
+        <a href="/arcade" target="_blank" rel="noreferrer" style={{ padding: "10px 18px", borderRadius: "8px", background: "#13233f", color: "#fff", fontWeight: 900, fontSize: "13px", textDecoration: "none", textTransform: "uppercase", letterSpacing: "0.05em" }}>Open Arcade ↗</a>
+      </div>
+      <div style={{ color: "#5b6b82", fontSize: "12px", lineHeight: 1.5 }}>
+        Dates come from Events (pro days from Admin → Events). The desk uses the Personalities above (names and pictures). Its lines, the event deck, phone texts and activities are data files in <code>src/utils/prospectSim/</code>.
+      </div>
+    </div>
+  );
+}
+
 export default function AdminMockDraft() {
   const [tab, setTab] = useState("personalities");
   return (
@@ -76,6 +98,8 @@ export default function AdminMockDraft() {
       {tab === "personalities" && <Personalities />}
       {tab === "needs" && <TeamNeeds />}
       {tab === "weekly" && <AdminWeeklyMock />}
+      {tab === "daily" && <AdminDailyDraft />}
+      {tab === "prospect" && <ProspectSimPanel />}
       {tab === "stats" && <AdminSimStats />}
       {tab === "badges" && <AdminSimBadges />}
     </div>

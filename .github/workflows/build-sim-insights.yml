@@ -51,3 +51,13 @@ jobs:
         run: node scripts/buildWeeklyFanPulse.js
         env:
           GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+
+      # The Daily Draft's leaderboards (scripts/buildDraftChallenges.mjs →
+      # compSnapshots/draftChallenge_{date} + draftChallengeIndex): social
+      # scores settle as entries come in; ended days close. Reads the last
+      # few days' entries only.
+      - name: Build Daily Draft leaderboards
+        if: always()
+        run: node scripts/buildDraftChallenges.mjs
+        env:
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}

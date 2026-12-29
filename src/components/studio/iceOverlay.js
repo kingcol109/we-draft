@@ -397,7 +397,7 @@ export function reportPanel(report, player) {
     report.classRank ? `#${report.classRank} OVERALL` : "",
   ].filter(Boolean);
   return {
-    kind: "report", title: "We-Draft Scouting Report",
+    kind: "report", title: "Scouting Report",
     grade: graded ? { label: report.grade.label, bg: report.grade.bg } : null,
     ranks, strengths, weaknesses,
   };

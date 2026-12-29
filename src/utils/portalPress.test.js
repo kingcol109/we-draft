@@ -1,4 +1,4 @@
-import { buildPortalPress, packPress, unpackPress, classOf, mostText, pressRanks, productionOf, rankText, rankTeams, roomQuotes, teamPortalQuotes } from "./portalPress";
+import { buildPortalPress, countsOf, nationalQuotes, packPress, unpackPress, classOf, mostText, pressRanks, productionOf, rankText, rankTeams, roomQuotes, teamPortalQuotes } from "./portalPress";
 
 const pl = (n, pos, x = {}) => ({ id: n, n, pos, s: 3, e: 2, role: "starter", f: "r", cp: [[2024, 2026, "X"]], ...x });
 const teams = [
@@ -17,9 +17,15 @@ test("counts: the unmatched portal entries count once, unrated and withdrawn one
 });
 test("a player with no first season on file is in the room, in no class", () => {
   expect(classOf(teams[0].roster[2])).toBeNull();
-  expect(press.teams.a.rooms.QB).toMatchObject({ n: 3, hs: 1, u: 1, c: [0, 1, 0, 0], bc: 1, gone: 1, p: [3000, 4000] });
+  expect(press.teams.a.rooms.QB).toMatchObject({ n: 3, hs: 1, u: 1, c: [0, 1, 0, 0], bc: 1, r: 2, p: [3000, 4000] });
 });
-test("kickers and punters are never a need", () => expect(press.teams.a.need).toEqual(["QB"]));
+test("the counts add up, for a team and a position", () => {
+  expect(countsOf(press.teams.a)).toEqual({ now: 3, back: 2, was: 4, gone: 2, kept: 0.5, out: 2, nfl: 0, elig: 0, in: 0, hs: 1, net: -2 });
+  expect(countsOf(press.teams.a, "QB")).toMatchObject({ now: 3, back: 2, was: 3, gone: 1, out: 1, hs: 1 });
+  expect(countsOf(press.teams.b, "QB")).toMatchObject({ now: 2, back: 1, in: 1, net: 1 });
+  Object.values(press.teams).forEach((t) => ["", "QB", "OL"].forEach((pos) => { const c = countsOf(t, pos); expect(c.now).toBe(c.back + c.in + c.hs); }));
+});
+test("a doc saved before the counts has none", () => expect(countsOf({ out: 3, in: 1, rooms: { QB: { n: 4 } } }, "QB")).toBeNull());
 test("stat lines", () => {
   expect(productionOf("RB", "391 rush yds, 7 TD · 296 pass yds, 1 TD, 4 INT")).toBe(391);
   expect(productionOf("WR", "9 rec, 1,188 yds, 2 TD")).toBe(1188);
@@ -27,16 +33,20 @@ test("stat lines", () => {
 });
 test("ranks and their words, ties and independents", () => {
   const r = pressRanks(press, conf);
-  expect(rankText(r.room.QB.a)).toBe("No. 1 in the ACC and No. 1 nationally");
-  expect(rankText(r.room.QB.c)).toBe("No. 3 nationally");
-  expect(mostText(r.out.a)).toBe("the most in the ACC and the most in the country");
+  expect(rankText(r.of.QB.now.a)).toBe("No. 1 in the ACC and No. 1 nationally");
+  expect(rankText(r.of.QB.now.c)).toBe("No. 3 nationally");
+  expect(mostText(r.of.all.out.a)).toBe("the most in the ACC and the most in the country");
   expect(mostText(rankTeams(press, conf, () => 1).b)).toBe("tied for the most in the ACC and tied for the most in the country");
 });
-test("every quote names We-Draft.com exactly once and carries a link", () => {
+test("averages, by conference and the country", () => {
+  const r = pressRanks(press, conf).of.QB.now.a;
+  expect([r.confAvg, r.natAvg]).toEqual([2.5, 2]);
+});
+test("every quote names We-Draft.com exactly once, carries a link and never judges a room", () => {
   const r = pressRanks(press, conf);
-  const all = Object.keys(press.teams).flatMap((s) => [...teamPortalQuotes(press, r, s, Date.now()), ...["QB", "RB"].flatMap((p) => roomQuotes(press, r, s, p, Date.now(), teams.find((t) => t.slug === s).roster, []))]);
+  const all = Object.keys(press.teams).flatMap((s) => [...teamPortalQuotes(press, r, s, Date.now()), ...["QB", "RB"].flatMap((p) => roomQuotes(press, r, s, p, Date.now(), teams.find((t) => t.slug === s).roster, []))]).concat(nationalQuotes(press, r, Date.now()));
   expect(all.length).toBeGreaterThan(10);
-  all.forEach(([, text, link]) => { expect(text.split("We-Draft.com").length).toBe(2); expect(link).toMatch(/^https:\/\/we-draft\.com\/portal\//); expect(text).not.toMatch(/undefined|NaN|\bnull\b/); });
+  all.forEach(([, text, link]) => { expect(text.split("We-Draft.com").length).toBe(2); expect(link).toMatch(/^https:\/\/we-draft\.com\/portal/); expect(text).not.toMatch(/undefined|NaN|\bnull\b/); expect(text).not.toMatch(/strongest|weakest|best|thin|question|needs?\b|rated|rank/i); });
 });
 test("a hand-entered move nobody else has counts once", () => {
   const t = teams[0];

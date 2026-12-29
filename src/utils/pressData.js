@@ -133,6 +133,14 @@ export async function loadPressWeek(db) {
   return { summary, week, prevWeek, pulse, prevPulse, trend };
 }
 
+// Every Draft Sim pick of a class since the counting began (compSnapshots/
+// simPlayers_{year}, rebuilt every 3 hours by buildSimInsights.mjs): { picks,
+// players: { [id]: { n, avg, r: [by round], t: [{ t, n }] … } } }, or null.
+export const SIM_SINCE_TEXT = "October 25, 2026"; // the counters' first day of picks
+export const loadSimPlayers = (db, year = YEAR) => getDoc(doc(db, "compSnapshots", `simPlayers_${year}`)).then((s) => (s.exists() ? s.data() : null)).catch(() => null);
+// Where a player's count stands among everyone's ({ [id]: { n } }): 1 = most.
+export const rankByCount = (players, id) => (players?.[id]?.n ? 1 + Object.values(players).filter((x) => x.n > players[id].n).length : null);
+
 // ── A team's kit ──
 
 export const teamPicks = (week, team) => (week?.picks || []).filter((p) => p.owner === team && p.player).sort((a, b) => a.overall - b.overall);
@@ -272,10 +280,21 @@ const QUOTE_MIN_DRAFTED = 15; // times every team's fans drafted him
 // The team's facts doc (scripts/buildPressQuotes.mjs), or null.
 export const loadPressQuotes = (db, weekId, team) => getDoc(doc(db, "compSnapshots", `pressQuotes_${weekId}_${team}`)).then((s) => (s.exists() ? s.data() : null)).catch(() => null);
 
+// What fans' scouting evaluations say of him, or null. row: his row in the
+// _grades snapshot ([grade, …, strengths, weaknesses], each "A|B|C").
+export const traitsOf = (row) => { const split = (v) => (v ? String(v).split("|").filter(Boolean) : []); return { strengths: split(row?.[2]), weaknesses: split(row?.[3]) }; };
+export function traitsQuote(name, slug, row) {
+  const { strengths, weaknesses } = traitsOf(row);
+  if (!slug || !strengths.length || !weaknesses.length) return null;
+  const list = (a) => (a.length <= 1 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`).toLowerCase();
+  return ["traits", `In their scouting evaluations on We-Draft.com, fans rate ${list(strengths)} as ${name}'s top strengths, and flag ${list(weaknesses)} as the areas he needs to improve.`, `${SITE}/player/${slug}`, "Traits"];
+}
+
 // Everything to quote about one player: [[kind, text, link, label]], the
-// write-up first. him: { id, name, pos, school }; pick: the team's pick of
+// write-up first. him: { id, name, pos, school, slug }; grades: the _grades
+// snapshot's rows, for his traits; pick: the team's pick of
 // him in the mock, or null (one of its fans' most-drafted players).
-export function playerQuotes({ week, pulse }, team, him, pick, facts) {
+export function playerQuotes({ week, pulse }, team, him, pick, facts, grades = null) {
   const date = weekDate(week);
   const n = nick(team), full = NFL_TEAMS[team];
   const mock = `We-Draft.com's fan-driven ${YEAR} NFL mock draft`;
@@ -295,6 +314,9 @@ export function playerQuotes({ week, pulse }, team, him, pick, facts) {
     const other = (week?.picks || []).find((p) => p.player?.id === him.id);
     if (other) add("mock", "Mock draft", `${mock} (${weekPublished(week)}) has ${him.name} (${him.pos}, ${him.school}) going No. ${other.overall} to the ${NFL_TEAMS[other.owner] || other.owner}.`, pickUrl(other.round, other.overall, date));
   }
+
+  const traits = traitsQuote(him.name, him.slug, grades?.[him.id]);
+  if (traits) out.push(traits);
 
   // The Draft Sim: his team's fans, then everyone's.
   const m = pick && pulse?.mock?.[pick.overall];

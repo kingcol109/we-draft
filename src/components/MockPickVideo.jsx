@@ -37,20 +37,30 @@ async function pickVideo(picks, mvOnly) {
   };
   const ordered = picks.filter((p) => p.player?.id);
   const theirs = (id) => vids.filter((x) => (x.playerIds || []).includes(id));
+  // byId: every pick with a Mediavine video, for the play buttons (PickVideoButton.jsx).
+  const byId = {};
+  let first = null;
   for (const p of ordered) {
     const id = p.player.id;
     const own = theirs(id);
     const kc = own.find((x) => x.MediavineId);
-    if (kc) return { pick: p, slug: slugs[id], video: card(kc, id), fallback: null };
+    if (kc) {
+      byId[id] = card(kc, id);
+      first = first || { pick: p, slug: slugs[id], video: byId[id], fallback: null, byId };
+      continue;
+    }
     if (holders[id]?.id) {
       const yt = own[0] ? card(own[0], id) : null;
-      return { pick: p, slug: slugs[id], video: { mediavineId: holders[id].id, video: "", title: `${p.player.First} ${p.player.Last} scouting report` }, fallback: yt };
+      const video = { mediavineId: holders[id].id, video: "", title: `${p.player.First} ${p.player.Last} scouting report` };
+      byId[id] = yt ? { ...yt, mediavineId: video.mediavineId } : video;
+      first = first || { pick: p, slug: slugs[id], video, fallback: yt, byId };
     }
   }
+  if (first) return first;
   if (mvOnly) return null;
   for (const p of ordered) {
     const own = theirs(p.player.id).filter((x) => x.Video);
-    if (own.length) return { pick: p, slug: slugs[p.player.id], video: card(own[0], p.player.id), fallback: null };
+    if (own.length) return { pick: p, slug: slugs[p.player.id], video: card(own[0], p.player.id), fallback: null, byId };
   }
   return null;
 }

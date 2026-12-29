@@ -46,3 +46,33 @@ export function tierOf({ visitDays = [], lastActiveDay, evals30 = 0, today, trac
   const tier = s.days30 === 0 ? "dog" : !s.weekly ? "inactive" : evals30 >= TIER_RULES.starEvals ? "star" : "active";
   return { tier, ...s, evals30 };
 }
+
+// ── The tiers over time (Admin → Users → the trend graph) ──
+// A finished day's counts are saved on its siteDailyAccounts doc as tiers
+// { star, active, inactive, dog } (scripts/saveUserTiers.mjs); a day
+// without them yet is counted from the same data by tierCounts.
+const ET = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" });
+export const etDay = (ms) => ET.format(new Date(ms)); // → "YYYY-MM-DD", Eastern
+export const shiftDay = (d, n) => new Date(dayMs(d) + n * DAY).toISOString().slice(0, 10);
+
+// The first day the tiers can be trusted: a full window after tracking
+// began. (Before it, visits nobody recorded read as people going missing.)
+export const firstTierDay = (trackedFrom) => shiftDay(trackedFrom, TIER_RULES.days - 1);
+
+// Evaluations saved in the window ending on a day. evalDays: ["YYYY-MM-DD"].
+export function evalsInWindow(evalDays = [], day) {
+  const from = shiftDay(day, 1 - TIER_RULES.days);
+  return evalDays.filter((d) => d >= from && d <= day).length;
+}
+
+// How many accounts were in each tier on a day. users: [{ id, joinedDay
+// (null: unknown, counted throughout), lastActiveDay }]; visitDays and
+// evalDays: uid → days.
+export function tierCounts({ users, visitDays, evalDays, day, trackedFrom }) {
+  const out = Object.fromEntries(TIERS.map((t) => [t.id, 0]));
+  users.forEach((u) => {
+    if (u.joinedDay && u.joinedDay > day) return;
+    out[tierOf({ visitDays: visitDays[u.id] || [], lastActiveDay: u.lastActiveDay, evals30: evalsInWindow(evalDays[u.id], day), today: day, trackedFrom }).tier] += 1;
+  });
+  return out;
+}

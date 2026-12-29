@@ -765,7 +765,9 @@ const isLight = (hex) => {
   return 0.299 * r + 0.587 * g + 0.114 * b > 150;
 };
 
-export function TradeCard({ title, sides, isMobile, tag = "TRADE", footer = "" }) {
+// A side's logo and name go to hrefOf(team) — the Weekly Mock's pages pass
+// the team's own mock (user, 2026-12-29) — else its team page.
+export function TradeCard({ title, sides, isMobile, tag = "TRADE", footer = "", hrefOf = (t) => `/nfl/${String(t).toLowerCase()}` }) {
   const side = ({ team, brand = {}, picks = [], note = "", label = "get", heading = "" }, flip) => {
     const c1 = brand.Color1 || BLUE;
     const c2 = brand.Color2 || GOLD;
@@ -777,7 +779,7 @@ export function TradeCard({ title, sides, isMobile, tag = "TRADE", footer = "" }
       <div key={flip ? "right" : "left"} style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: flip ? "row-reverse" : "row", alignItems: "center", gap: isMobile ? 8 : 12,
         padding: isMobile ? (flip ? "8px 10px 8px 22px" : "8px 22px 8px 10px") : (flip ? "10px 16px 10px 30px" : "10px 30px 10px 16px"),
         background: `linear-gradient(${flip ? 250 : 110}deg, ${c1} 0%, ${c1} 60%, ${c2} 140%)`, color: ink }}>
-        <Link to={`/nfl/${String(team).toLowerCase()}`} title={name} style={{ flexShrink: 0, lineHeight: 0 }}>
+        <Link to={hrefOf(team)} title={name} style={{ flexShrink: 0, lineHeight: 0 }}>
           {brand.LogoDark || brand.Logo1
             ? <img src={brand.LogoDark || brand.Logo1} alt={name} style={{ width: logo, height: logo, objectFit: "contain", filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.25))" }} />
             : <span style={{ display: "inline-block", width: logo, height: logo }} />}
@@ -787,7 +789,7 @@ export function TradeCard({ title, sides, isMobile, tag = "TRADE", footer = "" }
             <span style={{ fontFamily: FONT, fontSize: isMobile ? 16 : 22, lineHeight: 1, letterSpacing: "0.06em", whiteSpace: "nowrap", textShadow: "0 1px 3px rgba(0,0,0,0.25)" }}>{heading}</span>
           ) : (
             <span style={{ fontSize: isMobile ? 10 : 11, fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase", whiteSpace: "nowrap" }}>
-              {name}{picks.length ? <span style={{ opacity: 0.7 }}> {label}</span> : null}
+              <Link to={hrefOf(team)} style={{ color: "inherit", textDecoration: "none" }}>{name}</Link>{picks.length ? <span style={{ opacity: 0.7 }}> {label}</span> : null}
             </span>
           )}
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: flip ? "flex-end" : "flex-start", gap: 4 }}>
@@ -871,6 +873,8 @@ export function SectionTitle({ isMobile, children, right }) {
 export const MOCK_CARD_CSS = `
   .wd-mock-card { transition: transform 0.16s ease, box-shadow 0.16s ease; }
   .wd-mock-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0,0,0,0.14) !important; }
+  /* A card with the video playing in it stays put: a transform would trap Mediavine's floating player inside it. */
+  .wd-mock-card:has(.wd-player-video) { transform: none !important; }
   @media (prefers-reduced-motion: reduce) { .wd-mock-card, .wd-mock-card:hover { transition: none; transform: none; } }
 `;
 

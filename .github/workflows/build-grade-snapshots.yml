@@ -35,3 +35,11 @@ jobs:
         run: node scripts/buildGradeSnapshots.mjs
         env:
           GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+
+      # Admin → Users' trend graph: each finished day's Stars / Active /
+      # Inactive / Dogs (once a day; the other runs find nothing to do).
+      - name: Save user tiers
+        if: always()
+        run: node scripts/saveUserTiers.mjs
+        env:
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}

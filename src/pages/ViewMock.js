@@ -22,7 +22,8 @@
 import { Fragment, cloneElement, isValidElement, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation, Link, Navigate } from "react-router-dom";
 import PlayerVideoPlayer from "../components/player/PlayerVideoPlayer";
-import { useClassVideo } from "../utils/video/classVideosData";
+import { useClassVideo, usePlayerVideos } from "../utils/video/classVideosData";
+import PickVideoButton, { useVideoPlay } from "../components/PickVideoButton";
 import { doc, getDoc, getDocs, collection, query, where, documentId } from "firebase/firestore";
 import { db } from "../firebase";
 import { Helmet } from "react-helmet-async";
@@ -48,7 +49,7 @@ import { STATS_SEASON } from "../utils/risers";
 import { fetchEspnSeason } from "../components/PlayerStatsCard";
 import { seasonHeadline } from "../utils/profileHub";
 import AdSlot from "../ads/AdSlot";
-import { homageRetired } from "../ads/adRuntime";
+import { homageRetired, useAdsState } from "../ads/adRuntime";
 import { useFanPulse, FanPulseStats, FanPickPanel, fanDek, fanLive, introLead, introPreview } from "../components/WeeklyFanPulse";
 
 // Phones: the Homage card goes after this pick of the round.
@@ -191,6 +192,14 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   // top of the side column when it's up, else under the first pick.
   const classVid = useClassVideo(weeklyClass, { on: !!weeklyClass });
   const [railsUp, setRailsUp] = useState(false);
+  // Play buttons (user, 2026-12-29): every pick with a video. It plays in the
+  // side column's player when there is one, else under the button.
+  const playerVideos = usePlayerVideos(!!weeklyClass);
+  const { live: adsLive } = useAdsState();
+  const inRail = railsUp && !!classVid;
+  const { playing, play, stop } = useVideoPlay(inRail);
+  // Another round: a video under one of the old round's picks went with it.
+  useEffect(() => { if (!inRail) stop(); }, [activeRound, inRail, stop]);
   useEffect(() => {
     if (loading) return;
     if (!weeklyClass) { setCurrentWeekly(null); return; }
@@ -365,9 +374,11 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
   const tradesAt = {};
   (weekly ? mock.trades || [] : []).forEach((t) => { if (t.at) (tradesAt[t.at] || (tradesAt[t.at] = [])).push(t); });
   const brandOf = (abbr) => teams[abbr] || {};
+  // A team's name or logo opens its own mock (user, 2026-12-29); its team page when the class has none.
+  const teamHrefOf = (abbr) => (!teamPages ? `/nfl/${String(abbr).toLowerCase()}` : fanPreview ? `/mocks-preview/${year}/${String(abbr).toLowerCase()}` : weeklyMockHref(abbr, year));
   const tradeCards = (pick) => {
     const cards = (tradesAt[pick.pickNumber] || []).map((t, i) => (
-      <TradeCard key={`t${i}`} isMobile={isMobile} title={`The ${nick(t.up)} move up to No. ${t.at} with the ${nick(t.down)}`} sides={[
+      <TradeCard key={`t${i}`} hrefOf={teamHrefOf} isMobile={isMobile} title={`The ${nick(t.up)} move up to No. ${t.at} with the ${nick(t.down)}`} sides={[
         { team: t.up, brand: brandOf(t.up), picks: t.upGot.map((p) => tradeChip(p, t.down)) },
         { team: t.down, brand: brandOf(t.down), picks: t.downGot.map((p) => tradeChip(p, t.up)) },
       ]} />
@@ -376,7 +387,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
     const c = weekly && carriedTradeOf(mock.carriedTrades, { round: pick.round, original: pick.originalTeam, owner: pick.currentTeam });
     if (c) {
       cards.push(
-        <TradeCard key="carried" isMobile={isMobile} title={`Acquired from the ${nick(c.from)} in our ${MAIN_WEEKLY_YEAR} mock draft`} sides={[
+        <TradeCard key="carried" hrefOf={teamHrefOf} isMobile={isMobile} title={`Acquired from the ${nick(c.from)} in our ${MAIN_WEEKLY_YEAR} mock draft`} sides={[
           { team: c.to, brand: brandOf(c.to), picks: [{ main: `No. ${pick.pickNumber}`, sub: `${year} Round ${pick.round}` }] },
           { team: c.from, brand: brandOf(c.from), note: `Traded in our ${MAIN_WEEKLY_YEAR} mock` },
         ]} />,
@@ -457,8 +468,17 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
     </>
   );
 
-  // The class video's player (classVid, above).
-  const classPlayer = classVid ? <PlayerVideoPlayer video={classVid} color={BLUE} gold={GOLD} isMobile={isMobile} label={`${year} class film`} /> : null;
+  // The class video's player (classVid, above) — or, in the side column, the
+  // pick's whose play button was clicked.
+  const railPlaying = inRail && playing;
+  const classPlayer = classVid ? <PlayerVideoPlayer video={railPlaying ? playing.video : classVid} play={railPlaying ? playing.n : 0} color={BLUE} gold={GOLD} isMobile={isMobile} label={railPlaying ? "Now playing" : `${year} class film`} /> : null;
+  const videoOf = (pick) => {
+    const v = weekly && playerVideos[pick.selection?.id];
+    if (!v || !(v.video || adsLive)) return null;
+    const b = teams[pick.currentTeam] || {};
+    return <PickVideoButton name={`${pick.selection.First} ${pick.selection.Last}`} video={v} on={playing?.key === pick.pickNumber} n={playing?.n} inline={!inRail} onPlay={(x, el) => play(pick.pickNumber, x, el)}
+      color={b.Color1 || BLUE} gold={b.Color2 || GOLD} ink={textOn(b.Color1 || BLUE, b.Color2 || GOLD)} isMobile={isMobile} />;
+  };
   // Desktop, the weekly mock: the Teams menu in the round bar.
   const teamsMenu = weekly && !isMobile;
   return (
@@ -575,10 +595,10 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
               {tradeCards(pick)}
               <div id={pickAnchor(pick.pickNumber)} style={pickLitStyle(litPick === pick.pickNumber)}>
               {cardPicks.has(pick.pickNumber)
-                ? <CardPickRow pickHref={pickHrefOf(pick.pickNumber)} pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} year={year} teamMock={teamPages ? year : ""} nick={nick(pick.currentTeam)} eager={i < 2} notFirst={notFirstPicks.has(pick.pickNumber)} back={backs[pick.selection?.id]} headshot={headshots[pick.selection?.id] || ""} week={currentWeekId} espnId={espnIds[pick.selection?.id] || ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} picksHref={previewTeamHref(pick)} />
-                : <PickRow pickHref={pickHrefOf(pick.pickNumber)} pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} teamMock={teamPages ? year : ""} vertical={weekly && isMobile} headshot={weekly ? headshots[pick.selection?.id] || "" : ""} espnId={weekly ? espnIds[pick.selection?.id] || "" : ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} teamHref={previewTeamHref(pick)} />}
+                ? <CardPickRow video={videoOf(pick)} pickHref={pickHrefOf(pick.pickNumber)} pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} year={year} teamMock={teamPages ? year : ""} nick={nick(pick.currentTeam)} eager={i < 2} notFirst={notFirstPicks.has(pick.pickNumber)} back={backs[pick.selection?.id]} headshot={headshots[pick.selection?.id] || ""} week={currentWeekId} espnId={espnIds[pick.selection?.id] || ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} picksHref={previewTeamHref(pick)} />
+                : <PickRow video={videoOf(pick)} pickHref={pickHrefOf(pick.pickNumber)} pick={pick} brand={teams[pick.currentTeam] || {}} isMobile={isMobile} teamMock={teamPages ? year : ""} vertical={weekly && isMobile} headshot={weekly ? headshots[pick.selection?.id] || "" : ""} espnId={weekly ? espnIds[pick.selection?.id] || "" : ""} fan={fan ? <FanPickPanel pulse={pulse} pick={pick} nick={nick(pick.currentTeam)} color={(teams[pick.currentTeam] || {}).Color1 || BLUE} isMobile={isMobile} /> : null} teamHref={previewTeamHref(pick)} />}
               </div>
-              {classPlayer && !railsUp && i === 0 && <div style={{ margin: "4px 0", maxWidth: 600 }}>{classPlayer}</div>}
+              {classPlayer && !railsUp && !playing && i === 0 && <div style={{ margin: "4px 0", maxWidth: 600 }}>{classPlayer}</div>}
               {weekly && i === Math.min(BANNER_AFTER, roundPicks.length) - 1 && <MakeYourOwnBanner c1={BLUE} c2={GOLD} ink="#fff" isMobile={isMobile} margin="4px 0" />}
               {i === Math.min(PHONE_AD_AFTER, roundPicks.length) - 1 && <PhoneAd isMobile={isMobile} preferTeam={roundPicks[0]?.currentTeam || ""} />}
               {homageRetired() && (i + 1) % (weekly ? WEEKLY_AD_EVERY : AD_EVERY) === 0 && i < roundPicks.length - 1 && <AdSlot name="mock-list" index={(i + 1) / (weekly ? WEEKLY_AD_EVERY : AD_EVERY) - 1} style={{ margin: "8px 0" }} />}
@@ -664,7 +684,7 @@ export function NoteText({ text }) {
 // headshot (the Weekly Mock: its team pages and the full mock): the
 // player's photo where the logo goes, the logo as a small badge on its
 // corner — his college's on a team page, the NFL team's (linked to its
-// page) on the full mock.
+// mock) on the full mock. video: his play button (PickVideoButton.jsx).
 // actions: shown at the right end of the card's bottom row (a team page's
 // up / down votes, components/PickVotes.jsx).
 // The weekly mock's team picker (phone): "Select team" until one's picked,
@@ -689,12 +709,14 @@ function TeamMockSelect({ year }) {
   );
 }
 
-export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, collegeLogo = "", headshot = "", teamMock = "", vertical = false, actions = null, espnId = "", fan = null, teamHref = "", pickHref = "" }) {
+export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, collegeLogo = "", headshot = "", teamMock = "", vertical = false, actions = null, espnId = "", fan = null, teamHref = "", pickHref = "", video = null }) {
   const player = pick.selection;
   const c1 = brand.Color1 || BLUE;
   const c2 = brand.Color2 || GOLD;
   const ink = textOn(c1, c2);
   const teamName = brand.Team ? `${brand.City || ""} ${brand.Team}`.trim() : pick.currentTeam;
+  // The Weekly Mock: the team's name and logo open its own mock (user, 2026-12-29).
+  const nameHref = teamHref || (teamMock ? weeklyMockHref(pick.currentTeam, teamMock) : `/nfl/${String(pick.currentTeam).toLowerCase()}`);
   const note = pick.note?.trim();
   const logoSize = teamPage ? (isMobile ? 48 : 76) : isMobile ? 36 : 52;
   const wordmarkHeight = teamPage ? (isMobile ? 64 : 110) : isMobile ? 46 : 70;
@@ -739,7 +761,7 @@ export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, c
               <span style={{ position: "relative", flexShrink: 0, display: "block", width: isMobile ? 96 : 140, height: isMobile ? 70 : 102 }}>
                 <img src={headshot} alt={player ? `${player.First} ${player.Last}` : ""} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", maxWidth: "none", objectFit: "contain", objectPosition: "bottom" }} />
                 {badge && !teamPage
-                  ? <Link to={`/nfl/${String(pick.currentTeam).toLowerCase()}`} title={teamName}>{badge}</Link>
+                  ? <Link to={nameHref} title={teamName}>{badge}</Link>
                   : badge}
               </span>
             );
@@ -750,7 +772,7 @@ export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, c
                 : <span style={{ display: "inline-block", width: logoSize }} />}
             </span>
           ) : (
-            <Link to={`/nfl/${String(pick.currentTeam).toLowerCase()}`} title={teamName} style={{ flexShrink: 0, lineHeight: 0 }}>
+            <Link to={nameHref} title={teamName} style={{ flexShrink: 0, lineHeight: 0 }}>
               {brand.Logo1
                 ? <img src={brand.Logo1} alt={teamName} style={{ width: logoSize, height: logoSize, objectFit: "contain", filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.18))" }} />
                 : <span style={{ display: "inline-block", width: logoSize }} />}
@@ -760,7 +782,7 @@ export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, c
             {(!teamPage || pick.tradedFrom) && (
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 2 }}>
                 {!teamPage && (
-                  <Link to={`/nfl/${String(pick.currentTeam).toLowerCase()}`} style={{ fontSize: 10, fontWeight: 900, color: "#7a8597", letterSpacing: "0.12em", textTransform: "uppercase", textDecoration: "none" }}>
+                  <Link to={nameHref} style={{ fontSize: 10, fontWeight: 900, color: "#7a8597", letterSpacing: "0.12em", textTransform: "uppercase", textDecoration: "none" }}>
                     {teamName}
                   </Link>
                 )}
@@ -794,6 +816,7 @@ export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, c
             {sub && <div style={{ fontSize: 12, fontWeight: 700, color: "#7a8597", fontFamily: BODY_FONT, marginTop: 6 }}>{sub}</div>}
           </div>
         </div>
+        {video}
 
         {note && (
           <p style={{
@@ -830,7 +853,7 @@ export function PickRow({ pick, brand, isMobile, sub = null, teamPage = false, c
 // back: the card's scouting report data (loadScoutBacks). A team's page
 // (WeeklyTeamMock.jsx) passes teamPage: his college's logo in place of the
 // team's, sub (last week), actions (its votes), and a View more to him.
-export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick = "", eager = false, notFirst = false, back = null, teamPage = false, collegeLogo = "", sub = null, actions = null, headshot = "", week = "", espnId = "", fan = null, picksHref = "", pickHref = "" }) {
+export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick = "", eager = false, notFirst = false, back = null, teamPage = false, collegeLogo = "", sub = null, actions = null, headshot = "", week = "", espnId = "", fan = null, picksHref = "", pickHref = "", video = null }) {
   const player = pick.selection;
   const c1 = brand.Color1 || BLUE;
   const c2 = brand.Color2 || GOLD;
@@ -840,7 +863,7 @@ export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick =
   const g = useFirstPickGraphic({ pick: { player, overall: pick.pickNumber, round: pick.round }, team: pick.currentTeam, year, notFirst, week });
   const [loaded, setLoaded] = useState(false);
   useEffect(() => setLoaded(false), [g.src]);
-  const teamHref = `/nfl/${String(pick.currentTeam).toLowerCase()}`;
+  const teamHref = picksHref || (teamMock ? weeklyMockHref(pick.currentTeam, teamMock) : `/nfl/${String(pick.currentTeam).toLowerCase()}`);
   const darkLogo = brand.LogoDark || brand.Logo1;
 
   // The card: the graphic, and on its back his scouting report in the team's colors.
@@ -919,6 +942,7 @@ export function CardPickRow({ pick, brand, isMobile, year, teamMock = "", nick =
           </div>
           <PickStats pos={player.Position} espnId={espnId} color={c1} isMobile={isMobile} />
           {sub && <div style={{ fontSize: 12, fontWeight: 700, color: "#7a8597", fontFamily: BODY_FONT, marginTop: 6 }}>{sub}</div>}
+          {video}
         </div>
       )}
       {note && (

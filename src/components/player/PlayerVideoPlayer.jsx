@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAdsState } from "../../ads/adRuntime";
 
 const FILL_WAIT_MS = 6000;
+const PLAY_WAIT_MS = 30000;
 
 function youTubeId(url) {
   const s = String(url || "");
@@ -27,9 +28,9 @@ function youTubeId(url) {
 }
 
 // Thumbnail first, the YouTube iframe only once clicked (keeps the page light).
-function YouTubeLite({ url, thumb, title }) {
+function YouTubeLite({ url, thumb, title, autoPlay = false }) {
   const id = youTubeId(url);
-  const [play, setPlay] = useState(false);
+  const [play, setPlay] = useState(autoPlay);
   if (!id) return null;
   if (play) {
     return (
@@ -66,9 +67,12 @@ const MV_CSS = `.wd-player-video .mv-ad-reporter-footer { background: transparen
 .wd-player-video .mv-video-container { margin: 0 !important; }
 .wd-player-video .mv-video-container, .wd-player-video .mv-video-container * { border-radius: 0 !important; }`;
 // ink: the header's text color (a light team color takes dark text).
+// play: above 0, the reader asked for this video (a pick's play button,
+// components/PickVideoButton.jsx) — it starts by itself once it's in; a
+// higher number starts it again.
 // label: the header (a class video on a page with none of its own reads
-// "2027 class film" — utils/video/classVideos.js).
-export default function PlayerVideoPlayer({ video: picked, fallback = null, color = "#0055a5", gold = "#f6a21d", ink = "#fff", isMobile = false, label = "Watch" }) {
+// "2027 class film" — utils/video/classVideos.js); "" for none.
+export default function PlayerVideoPlayer({ video: picked, fallback = null, color = "#0055a5", gold = "#f6a21d", ink = "#fff", isMobile = false, label = "Watch", play = 0 }) {
   const video = picked?.video ? picked : { ...picked, video: fallback?.video || "", thumb: fallback?.thumb || "", title: fallback?.title || picked?.title || "" };
   const { mount, live } = useAdsState();
   const mvId = video?.mediavineId || "";
@@ -94,6 +98,21 @@ export default function PlayerVideoPlayer({ video: picked, fallback = null, colo
     return () => clearInterval(iv);
   }, [useMv, live, mvId]);
 
+  // Asked for: press Mediavine's own play button once it's up — a few
+  // seconds in while the page is still loading. Stops if he's already playing.
+  useEffect(() => {
+    if (!play || state !== "mv") return undefined;
+    const started = Date.now();
+    const iv = setInterval(() => {
+      const el = targetRef.current;
+      const btn = el?.querySelector(".mv-ctp-play-button");
+      const vid = el?.querySelector("video.mv-video-element");
+      if ((vid && (!vid.paused || vid.currentTime > 0)) || Date.now() - started > PLAY_WAIT_MS) clearInterval(iv);
+      else if (btn && btn.offsetWidth > 0) { btn.click(); clearInterval(iv); }
+    }, 150);
+    return () => clearInterval(iv);
+  }, [play, state, mvId]);
+
   if (!video?.video && !mvId) return null;
   const showYt = state === "yt";
   if (showYt && !video.video) return null;
@@ -101,10 +120,10 @@ export default function PlayerVideoPlayer({ video: picked, fallback = null, colo
   return (
     <div className="wd-player-video" style={{ background: "#fff", borderRadius: isMobile ? 12 : 10, overflow: "hidden", border: `2px solid ${color}`, boxShadow: "0 6px 18px rgba(0,0,0,.08)" }}>
       <style>{MV_CSS}</style>
-      <div style={{ background: color, color: ink, padding: "8px 12px", display: "flex", alignItems: "center", gap: 8 }}>
+      {label && <div style={{ background: color, color: ink, padding: "8px 12px", display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ width: 8, height: 8, borderRadius: "50%", background: gold, flex: "none" }} />
         <span style={{ fontWeight: 900, fontSize: 13, letterSpacing: ".08em", textTransform: "uppercase" }}>{label}</span>
-      </div>
+      </div>}
       {useMv && (
         // Mediavine's own target — always here once mounted; hidden (not
         // removed) while the YouTube version stands in.
@@ -114,7 +133,7 @@ export default function PlayerVideoPlayer({ video: picked, fallback = null, colo
       )}
       {showYt && (
         <div style={{ position: "relative", width: "100%", aspectRatio: "16 / 9", background: "#000" }}>
-          <YouTubeLite url={video.video} thumb={video.thumb} title={video.title} />
+          <YouTubeLite key={`${video.video}|${play}`} autoPlay={play > 0} url={video.video} thumb={video.thumb} title={video.title} />
         </div>
       )}
       {(video.title || video.video) && (

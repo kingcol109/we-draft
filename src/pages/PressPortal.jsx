@@ -1,303 +1,279 @@
 // src/pages/PressPortal.jsx
 //
-// The writers' kits for the Transfer Portal (user, 2026-12-27): /press/portal
-// (the country: who's losing and gaining the most, each position's top
-// rooms, every FBS team) and /press/portal/{school}, a college beat writer's
-// kit. Depth charts lead, since nobody else ranks every room: each position
-// room's conference and national rank with its own quotes, the room by
-// class, and graphics to download. Then portal quotes and the conference's
-// moves. Same look and rules as the NFL kits (PressKit.jsx): noindex, no
-// ads, desktop first, copies carry their link.
+// The writers' college pages: /press/portal (every FBS team in one table) and
+// /press/portal/{school}, a beat writer's kit. The point (user, 2026-12-29):
+// a roster's health at a glance — who's in and who's out — in plain numbers
+// beside the conference and the country. No graphics, and nothing that judges
+// players: no room rankings, no strongest or thinnest group (portalPress.js).
 //
-// Links go to the team's portal page and its depth chart (/portal/{school},
-// /roster?pos=): those change as players move, so every line says the day it
-// was true ("as of"). The numbers and words: utils/portalPress.js; the
-// graphics: utils/instagram/portalRooms.js, drawn here in the browser.
+// Same frame and rules as the NFL kits (components/press/PressShell.jsx):
+// noindex, no ads, desktop first. Links go to the team's portal page and its
+// depth chart (/portal/{school}, /roster?pos=): those change as players move,
+// so every line says the day it was true ("as of").
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { Helmet } from "react-helmet-async";
-import { doc, getDoc } from "firebase/firestore";
-import { db } from "../firebase";
-import WdLogo from "../assets/Logo2.png";
-import { getSiteSnapshot } from "../utils/siteSnapshots";
-import { fetchPortalBoard, fetchPortalManual, fetchPortalTeamPage } from "../utils/portalData";
-
-import { toMs } from "../utils/portalCommits";
-import { textOn } from "../utils/teamColors";
-import { BLUE, GOLD, INK, MUTED, CARD_SHADOW, FONT, BODY_FONT, useIsMobile } from "../components/MockDraftKit";
-import PortalDirectory from "../components/portal/PortalDirectory";
+import { fetchPortalTeamPage } from "../utils/portalData";
+import { SITE } from "../utils/pressData";
+import { usePress } from "../utils/pressCollege";
 import {
-  PRESS_DOC, PRESS_POS, CLASSES, ROOM_NAME, asOfText, buildPortalPress, classOf, confName, depthUrl, isGone, nationalQuotes, portalUrl, pressRanks, roomQuotes, roomUrl, teamPortalQuotes, unpackPress,
+  CLASSES, COUNTS, PRESS_POS, asOfText, classOf, confName, countText, countsOf, depthUrl, isGone, nationalQuotes, ordinal, portalUrl, roomQuotes, roomUrl, teamPortalQuotes,
 } from "../utils/portalPress";
-import { SITE, Ask, Block, CopyButton, QuoteList, track } from "./PressKit";
+import { BLUE, INK, MUTED } from "../components/MockDraftKit";
+import PressShell, { refQuery } from "../components/press/PressShell";
+import { Block, CopyButton, Loading, Logo, QuoteList, Stat, Stats, Table, card, chip, selectStyle } from "../components/press/PressParts";
 
-const LOCAL = typeof window !== "undefined" && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
 const POS_TITLE = { QB: "Quarterbacks", RB: "Running backs", WR: "Wide receivers", TE: "Tight ends", OL: "Offensive line", EDGE: "Edge rushers", DL: "Defensive line", LB: "Linebackers", DB: "Defensive backs" };
+const LABEL = Object.fromEntries(COUNTS.map(([k, l]) => [k, l]));
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+// A rank in words, most first: "most", "T-8th-most". None for a zero: tied
+// with everyone else who has none isn't a rank.
+const rank = (n, tie, v) => (n && v ? `${tie ? "T-" : ""}${n === 1 ? "most" : `${ordinal(n)}-most`}` : "");
+const NotYet = () => <p style={{ color: MUTED }}>The roster counts aren&apos;t up yet. They&apos;ll be here after the next roster update.</p>;
+const AsOf = ({ ms }) => (ms > 0 ? <span style={{ fontSize: 12, fontWeight: 900, borderRadius: 999, padding: "4px 10px", background: "#e7f6ec", color: "#14532d", whiteSpace: "nowrap" }}>Rosters as of {asOfText(ms)}</span> : null);
+const citeOf = (url, name) => ({
+  plain: `Source: We-Draft.com ${name} (${url})`, html: `Source: <a href="${esc(url)}">We-Draft.com ${esc(name)}</a>`,
+  about: <>Please credit <b>We-Draft.com</b> and link to the page each quote comes with. Rosters change daily while the portal is open, so quotes give the date they were true.</>,
+});
+// What each count means, under a table.
+const Meaning = () => (
+  <details style={{ marginTop: 8, fontSize: 13, color: "#3a4352", lineHeight: 1.6 }}>
+    <summary style={{ cursor: "pointer", fontWeight: 800, color: BLUE }}>What each number counts</summary>
+    <ul style={{ margin: "6px 0 0", paddingLeft: 20 }}>{COUNTS.map(([k, l, what]) => <li key={k}><b>{l}:</b> {what}</li>)}<li>Averages and ranks are among FBS teams, most first. A roster includes walk-ons. Kickers, punters and snappers count toward a team&apos;s total but have no row of their own.</li></ul>
+  </details>
+);
 
-let loading_ = null;
-// { press, ms, teams, conf } — the ranks doc and the schools. Localhost,
-// before a rebuild has written the doc: worked out here from the team pages.
-function loadPress() {
-  if (!loading_) {
-    loading_ = (async () => {
-      const [snap, s] = await Promise.all([getSiteSnapshot("_cfbTeams"), getDoc(doc(db, "compSnapshots", PRESS_DOC))]);
-      const teams = snap?.teams || {};
-      const conf = Object.fromEntries(Object.entries(teams).map(([slug, t]) => [slug, t.Conference]));
-      let press = s.exists() ? unpackPress(s.data()) : null;
-      let ms = toMs(press?.builtAt);
-      if (!press && LOCAL) {
-        const [docs, board, manual] = await Promise.all([Promise.all(Object.keys(teams).map((slug) => fetchPortalTeamPage(slug))), fetchPortalBoard(), fetchPortalManual()]);
-        const have = docs.filter(Boolean);
-        press = buildPortalPress(have, board.entries, manual);
-        ms = Math.max(0, ...have.map((d) => toMs(d.builtAt)));
-      }
-      return press ? { press, ms, teams, conf, ranks: pressRanks(press, conf) } : { press: null, teams };
-    })().catch((e) => { loading_ = null; throw e; });
-  }
-  return loading_;
-}
-function usePress() {
-  const [x, setX] = useState(null);
-  useEffect(() => { let live = true; loadPress().then((d) => { if (live) setX(d); }, () => { if (live) setX({ press: null, teams: {} }); }); return () => { live = false; }; }, []);
-  return x;
-}
-
-// A table both ways: tab-separated and HTML with its first linked column.
-function tableOf(head, rows, links, credit, url) {
+// Copies a table two ways: tab-separated, and HTML.
+function copyTable(head, rows, credit, url) {
   const td = 'style="border:1px solid #d8dee8;padding:4px 8px;text-align:left"';
   return {
     plain: `${[head, ...rows].map((r) => r.join("\t")).join("\n")}\n\nSource: ${credit} (${url})`,
-    html: `<table style="border-collapse:collapse"><thead><tr>${head.map((h) => `<th ${td}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r, i) => `<tr>${r.map((c, k) => `<td ${td}>${k === 0 ? `<a href="${esc(links[i])}">${esc(c)}</a>` : esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table><p>Source: <a href="${esc(url)}">${esc(credit)}</a></p>`,
+    html: `<table style="border-collapse:collapse"><thead><tr>${head.map((h) => `<th ${td}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td ${td}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table><p>Source: <a href="${esc(url)}">${esc(credit)}</a></p>`,
   };
 }
+const PosPicker = ({ value, onChange, all = "All positions" }) => <div role="group" aria-label="Position" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{["", ...PRESS_POS].map((p) => <button key={p} type="button" aria-pressed={value === p} onClick={() => onChange(p)} style={chip(value === p)}>{p || all}</button>)}</div>;
 
-// A graphic, drawn here, with its PNG, caption and alt text.
-function Graphic({ kind, input, name, alt, url, team, isMobile }) {
-  const [src, setSrc] = useState("");
-  const [busy, setBusy] = useState(false);
-  const key = JSON.stringify(input);
-  const make = async () => {
-    const [kit, g] = await Promise.all([import("../components/SocialMakerKit"), import("../utils/instagram/portalRooms")]);
-    const x = { ...input, brandLogo: WdLogo };
-    const env = await kit.envFor(x, {}, g.roomsImageUrls(x));
-    return { svg: g[kind](x, env), kit, g };
-  };
-  useEffect(() => {
-    let live = true, made = "";
-    make().then(({ svg }) => { made = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })); if (live) setSrc(made); else URL.revokeObjectURL(made); }).catch(() => {});
-    return () => { live = false; if (made) URL.revokeObjectURL(made); };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const save = async () => {
-    setBusy(true);
-    try { const { svg, kit, g } = await make(); await kit.downloadSvg(svg, name, g.ROOMS_W, g.ROOMS_H); track(`graphic-${kind}`, team); } catch (e) { console.warn(e); }
-    setBusy(false);
-  };
+// Every team (or one conference), a row each: its counts at one position or
+// all of them, the averages on top. mark: this team's row.
+const TABLE_COUNTS = ["now", "kept", "out", "nfl", "elig", "in", "hs", "net"];
+function TeamsTable({ x, conf = "", mark = "", search, first = "out" }) {
+  const [pos, setPos] = useState("");
+  const [sort, setSort] = useState({ by: first, desc: true });
+  const r = x.ranks.of[pos || "all"];
+  const slugs = Object.keys(x.press.teams).filter((s) => !conf || (confName(x.conf[s]) || "Independents") === conf);
+  const counts = Object.fromEntries(slugs.map((s) => [s, countsOf(x.press.teams[s], pos)]));
+  const v = (s) => (sort.by === "team" ? x.press.teams[s].s : counts[s]?.[sort.by] ?? -Infinity);
+  slugs.sort((a, b) => { const A = v(a), B = v(b); const d = typeof A === "string" ? A.localeCompare(B) : A - B; return (sort.desc ? -d : d) || x.press.teams[a].s.localeCompare(x.press.teams[b].s); });
+  const set = (k) => setSort((o) => ({ by: k, desc: o.by === k ? !o.desc : k !== "team" }));
+  const some = (k) => Object.values(r[k])[0];
+  const confRank = (k) => Object.values(r[k]).find((q) => q.confName === conf);
+  const avgRow = (key, label, f) => ({ key, cells: { team: <span style={{ fontWeight: 800, color: "#3a4352" }}>{label}</span>, ...Object.fromEntries(TABLE_COUNTS.map((k) => [k, <span style={{ color: "#3a4352", fontWeight: 700 }}>{countText(k, f(k), true)}</span>])) } });
+  const averages = [avgRow("fbs", "FBS average", (k) => some(k)?.natAvg), ...(conf && conf !== "Independents" ? [avgRow("conf", `${conf} average`, (k) => confRank(k)?.confAvg)] : [])];
+  const url = `${SITE}/portal`;
+  const copy = copyTable(["Team", ...TABLE_COUNTS.map((k) => LABEL[k])], slugs.map((s) => [x.press.teams[s].s, ...TABLE_COUNTS.map((k) => countText(k, counts[s]?.[k]))]), `We-Draft.com ${conf || "FBS"} ${x.press.season} rosters${pos ? `, ${POS_TITLE[pos].toLowerCase()}` : ""}, ${asOfText(x.ms)}`, url);
   return (
-    <figure style={{ margin: 0 }}>
-      <div style={{ aspectRatio: "1200 / 900", borderRadius: 12, overflow: "hidden", boxShadow: CARD_SHADOW, background: "#eef2f8" }}>{src && <img src={src} alt={alt} style={{ width: "100%", display: "block" }} />}</div>
-      <figcaption style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-        <button type="button" onClick={save} disabled={busy} style={{ border: `2px solid ${BLUE}`, background: BLUE, color: "#fff", borderRadius: 999, padding: "5px 14px", fontWeight: 900, fontSize: 12, fontFamily: BODY_FONT, cursor: "pointer" }}>{busy ? "Saving…" : "Download PNG"}</button>
-        <CopyButton text={`Graphic: We-Draft.com (${url})`} html={`Graphic: <a href="${esc(url)}">We-Draft.com</a>`} label={isMobile ? "Caption" : "Copy caption"} kind="graphic-caption" team={team} />
-        <CopyButton text={alt} label={isMobile ? "Alt text" : "Copy alt text"} kind="graphic-alt" team={team} />
-      </figcaption>
-    </figure>
+    <>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}><PosPicker value={pos} onChange={setPos} /><CopyButton text={copy.plain} html={copy.html} label="Copy as a table" kind="college-table" team={mark || "portal"} /></div>
+      <Table sort={{ ...sort, set }}
+        cols={[{ k: "team", label: "Team", nowrap: true }, ...TABLE_COUNTS.map((k) => ({ k, label: LABEL[k], num: true, title: COUNTS.find(([c]) => c === k)[2] }))]}
+        rows={[...averages, ...slugs.map((s) => ({ key: s, on: s === mark, cells: {
+          team: <Link to={`/press/portal/${s}${search}`} style={{ color: INK, fontWeight: 900, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 10 }}><Logo src={x.teams[s]?.Logo1} /><span>{x.press.teams[s].s}{!conf && <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: MUTED }}>{confName(x.conf[s]) || "Independent"}</span>}</span></Link>,
+          ...Object.fromEntries(TABLE_COUNTS.map((k) => [k, k === sort.by ? <b>{countText(k, counts[s]?.[k])}</b> : countText(k, counts[s]?.[k])])),
+        } }))]} />
+      <Meaning />
+    </>
   );
 }
 
-function Page({ title, canonical, back, ms, isMobile, children }) {
-  return (
-    <div style={{ maxWidth: 980, margin: "0 auto", padding: isMobile ? "14px 12px 60px" : "24px 24px 60px", fontFamily: BODY_FONT, color: INK }}>
-      <Helmet><title>{title}</title><meta name="robots" content="noindex, follow" /><link rel="canonical" href={canonical} /></Helmet>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10, fontSize: 12, fontWeight: 800 }}>
-        <span>{back}</span>
-        {ms > 0 && <span style={{ fontWeight: 900, borderRadius: 999, padding: "4px 10px", background: "#e7f6ec", color: "#1a7f37" }}>Numbers as of {asOfText(ms)}</span>}
-      </div>
-      {children}
-      <p style={{ marginTop: 28, fontSize: 13, color: MUTED, lineHeight: 1.6 }}>
-        <b>How the rooms are ranked:</b> each FBS team&apos;s projected 2027 room (returning players, transfers in and high school signees, without anyone in the portal, headed to the NFL or out of eligibility) is rated on its likely starters and backups,
-        using our transfer grades, each player&apos;s role and last season&apos;s stats. Kickers and punters aren&apos;t ranked. More: <Link to="/about" style={{ color: BLUE, fontWeight: 800 }}>About We-Draft.com</Link>.
-      </p>
-    </div>
-  );
+function useSwap(x, value) {
+  const by = {};
+  Object.entries(x?.teams || {}).forEach(([slug, t]) => { const c = confName(t.Conference) || "Independents"; (by[c] = by[c] || []).push([slug, t.School]); });
+  const confs = Object.keys(by).sort();
+  return {
+    confs,
+    swap: { label: "Switch college", value, to: (s) => `/press/portal/${s}`, options: <>{!value && <option value="" disabled>Pick a college…</option>}{confs.map((c) => <optgroup key={c} label={c}>{by[c].sort((a, b) => a[1].localeCompare(b[1])).map(([slug, s]) => <option key={slug} value={slug}>{s}</option>)}</optgroup>)}</> },
+  };
 }
-const Credit = ({ url, name, isMobile, team }) => (
-  <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", background: "#fff8ea", border: `2px solid ${GOLD}`, borderRadius: 14, padding: isMobile ? "12px 14px" : "14px 18px", marginBottom: 22 }}>
-    <div style={{ flex: "1 1 280px", fontSize: 14, lineHeight: 1.55 }}><b>Free to quote and use.</b> Please credit <b>We-Draft.com</b> and link to the page each quote comes with. Rosters change daily while the portal is open, so quotes give the date they were true.</div>
-    <CopyButton text={`Source: We-Draft.com ${name} (${url})`} html={`Source: <a href="${esc(url)}">We-Draft.com ${esc(name)}</a>`} label="Copy credit line" kind="credit" team={team} />
-  </div>
-);
-const Loading = () => <div style={{ padding: 40, textAlign: "center", color: MUTED }}>Loading…</div>;
-const NotYet = () => <div style={{ padding: 40, textAlign: "center", color: MUTED }}>The portal numbers aren&apos;t up yet.</div>;
-const chip = (on, c = BLUE) => ({ border: "none", background: on ? c : "#eef2f8", color: on ? textOn(c) : BLUE, borderRadius: 999, padding: "7px 13px", fontWeight: 900, fontSize: 13, fontFamily: BODY_FONT, cursor: "pointer", whiteSpace: "nowrap" });
-const PosPicker = ({ value, onChange, color }) => <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>{PRESS_POS.map((p) => <button key={p} type="button" aria-pressed={value === p} onClick={() => onChange(p)} style={chip(value === p, color)}>{p}</button>)}</div>;
-const logoFor = (t) => t?.LogoDark || t?.Logo1 || "";
-
-// A ladder's rows for the graphic: slugs in order, from a rank map.
-function ladderRows(rank, slugs, teams, press, mark, value = null) {
-  const vs = slugs.map((s) => rank[s].v);
-  const lo = Math.min(...vs), hi = Math.max(...vs);
-  return slugs.map((s) => ({ rank: vs.filter((v) => (value ? v > rank[s].v : v > rank[s].v)).length + 1, name: press.teams[s].s, logo: teams[s]?.Logo1 || "", color: teams[s]?.Color1 || "", mark: s === mark, value: value ? value(s) : null, share: hi > lo ? 0.12 + 0.88 * ((rank[s].v - lo) / (hi - lo)) : 1 }));
-}
-const inOrder = (rank, keep = () => true) => Object.keys(rank).filter(keep).sort((a, b) => rank[b].v - rank[a].v || a.localeCompare(b));
 
 // ── /press/portal ──
 export function PressPortalIndex() {
-  const isMobile = useIsMobile();
-  const { search } = useLocation();
+  const search = refQuery(useLocation().search);
   const x = usePress();
-  const [pos, setPos] = useState("QB");
+  const [conf, setConf] = useState("");
+  const { swap, confs } = useSwap(x, "");
+  const has = !!(x?.press && countsOf(Object.values(x.press.teams)[0]));
   const quotes = useMemo(() => (x?.press ? nationalQuotes(x.press, x.ranks, x.ms) : []), [x]);
-  const cell = { padding: "8px 10px", textAlign: "left", borderTop: "1px solid #eef1f5", fontSize: 14 };
   return (
-    <Page title="Transfer Portal and Depth Chart Data for Writers | We-Draft" canonical={`${SITE}/press/portal`} ms={x?.ms} isMobile={isMobile} back={<Link to={`/press${search}`} style={{ color: BLUE, textDecoration: "none" }}>‹ Press home</Link>}>
-      <header style={{ background: `linear-gradient(120deg, #00305c 0%, ${BLUE} 60%, #1d6fc0 100%)`, color: "#fff", borderRadius: 16, padding: isMobile ? "18px 16px" : "26px 28px", marginBottom: 18 }}>
-        <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: GOLD }}>For college football writers</div>
-        <h1 style={{ fontFamily: FONT, margin: "6px 0 8px", fontSize: isMobile ? 25 : 36, textTransform: "uppercase", lineHeight: 1.05 }}>Depth chart and portal data</h1>
-        <div style={{ fontSize: 15, lineHeight: 1.6, maxWidth: 700 }}>Every FBS team&apos;s 2027 position rooms, ranked in their conference and the country, with who&apos;s in, who&apos;s out, quotes ready to paste and graphics free to use. Pick a team for its kit.</div>
-      </header>
-      <Credit url={`${SITE}/portal`} name="Transfer Portal" isMobile={isMobile} team="portal" />
-      {!x ? <Loading /> : (
+    <PressShell page="college" title="College Roster and Transfer Portal Data for Writers | We-Draft.com" canonical={`${SITE}/press/portal`} updated={<AsOf ms={x?.ms} />} cite={citeOf(`${SITE}/portal`, "Transfer Portal")} team="portal" askTeam="Transfer portal" swap={swap}
+      sections={[["teams", "Every FBS team"], ["quotes", "National quotes"]]}
+      head={{ title: "College rosters", sub: `Who's back, who left and who's coming at every FBS school${x?.press ? ` for ${x.press.season}` : ""}. Open a team for its positions, names and quotes.` }}>
+      {(view) => (!x ? <Loading /> : !x.press || !has ? <NotYet /> : view === "quotes" ? <Block title="Around the country"><QuoteList quotes={quotes} team="portal" /></Block> : (
         <>
-          <PortalDirectory teams={x.teams} base="/press/portal" search={search} isMobile={isMobile} title="Pick a team" />
-          <div style={{ height: 28 }} />
-          {!x.press ? <NotYet /> : (
-            <>
-              <Block title="The best rooms in the country" isMobile={isMobile}>
-                <PosPicker value={pos} onChange={setPos} />
-                <Graphic kind="ladderCard" team="portal" isMobile={isMobile} name={`top-${pos.toLowerCase()}-rooms-2027`} url={`${SITE}/portal`} alt={`The top 20 ${ROOM_NAME[pos]} rooms in college football for 2027, ranked by We-Draft.com`}
-                  input={{ color: BLUE, color2: GOLD, kicker: "2027 depth chart rankings", title: `Top 20 ${ROOM_NAME[pos]} rooms`, source: `As of ${asOfText(x.ms)}`, rows: ladderRows(x.ranks.room[pos], inOrder(x.ranks.room[pos]).slice(0, 20), x.teams, x.press, "") }} />
-              </Block>
-              <Block title="Most portal losses" isMobile={isMobile}>
-                <div style={{ background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, overflow: "hidden" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                    <thead><tr>{["Team", "Out", "In", "Net"].map((h) => <th key={h} style={{ ...cell, borderTop: "none", fontSize: 11, color: BLUE, textTransform: "uppercase" }}>{h}</th>)}</tr></thead>
-                    <tbody>{inOrder(x.ranks.out).slice(0, 15).map((s) => { const t = x.press.teams[s]; return <tr key={s}><td style={cell}><Link to={`/press/portal/${s}${search}`} style={{ color: INK, fontWeight: 900 }}>{t.s}</Link></td><td style={cell}>{t.out}</td><td style={cell}>{t.in}</td><td style={cell}>{t.in - t.out > 0 ? "+" : ""}{t.in - t.out}</td></tr>; })}</tbody>
-                  </table>
-                </div>
-              </Block>
-              <Block title="Quotes" isMobile={isMobile}><QuoteList quotes={quotes} team="portal" /></Block>
-            </>
-          )}
+          <select aria-label="Conference" value={conf} onChange={(e) => setConf(e.target.value)} style={{ ...selectStyle, marginBottom: 10 }}><option value="">Every conference</option>{confs.map((c) => <option key={c}>{c}</option>)}</select>
+          <TeamsTable x={x} conf={conf} search={search} />
         </>
-      )}
-      <div style={{ marginTop: 26 }}><Ask isMobile={isMobile} team="Transfer portal" /></div>
-    </Page>
+      ))}
+    </PressShell>
   );
 }
 
 // ── /press/portal/{school} ──
 export function PressPortalTeam() {
   const { slug } = useParams();
-  const isMobile = useIsMobile();
   const { search } = useLocation();
+  const ref = refQuery(search);
   const x = usePress();
   const [page, setPage] = useState(undefined);
-  const [open, setOpen] = useState({});
-  const [ladder, setLadder] = useState("QB");
-  const [klass, setKlass] = useState("QB");
-  useEffect(() => { let live = true; setPage(undefined); setOpen({}); fetchPortalTeamPage(slug).then((d) => { if (live) setPage(d); }, () => { if (live) setPage(null); }); return () => { live = false; }; }, [slug]);
+  useEffect(() => { let live = true; setPage(undefined); fetchPortalTeamPage(slug).then((d) => { if (live) setPage(d); }, () => { if (live) setPage(null); }); return () => { live = false; }; }, [slug]);
   const team = x?.teams?.[slug];
   const t = x?.press?.teams?.[slug];
-  const back = <Link to={`/press/portal${search}`} style={{ color: BLUE, textDecoration: "none" }}>‹ All college teams</Link>;
-  const url = portalUrl(slug);
-  const quotes = useMemo(() => (t ? teamPortalQuotes(x.press, x.ranks, slug, x.ms) : []), [x, t, slug]);
-  const rooms = useMemo(() => (t ? Object.fromEntries(PRESS_POS.map((pos) => [pos, roomQuotes(x.press, x.ranks, slug, pos, x.ms, page?.roster || [], page?.signees || [])])) : {}), [x, t, slug, page]);
-  if (x && !team) return <Page title="Not found | We-Draft" canonical={`${SITE}/press/portal`} isMobile={isMobile} back={back}><p>No team here.</p><PortalDirectory teams={x.teams} base="/press/portal" search={search} isMobile={isMobile} title="Pick a team" /></Page>;
-  const c1 = team?.Color1 || BLUE;
-  const ink = textOn(c1);
   const conf = confName(team?.Conference);
-  const mine = (s) => confName(x.conf[s]) === conf;
-  const head = { color: team?.Color1, color2: team?.Color2, logo: logoFor(team), source: `As of ${asOfText(x?.ms)}` };
-  const body = () => {
-    const { ranks, press, ms } = x;
-    const allOpen = PRESS_POS.every((p) => open[p]);
-    const date = asOfText(ms);
-    const table = tableOf(["Position", ...(conf ? [conf] : []), "National", "Players", "Seniors or older", "Juniors", "Sophomores", "Freshmen (signees)", "Class not on file"],
-      PRESS_POS.map((p) => { const r = t.rooms[p], k = ranks.room[p][slug]; return [POS_TITLE[p], ...(conf ? [k.conf] : []), k.nat, r.n, r.c[0] + r.c[1], r.c[2], r.c[3], r.hs, r.u]; }), PRESS_POS.map((p) => roomUrl(slug, p)), `We-Draft.com 2027 ${t.s} depth chart, ${date}`, depthUrl(slug));
-    // One room by class: empty classes keep their column.
-    const inRoom = (page?.roster || []).filter((r) => r.pos === klass && !isGone(r)).sort((a, b) => (b.s || 0) - (a.s || 0));
-    const tag = (r) => (r.f === "a" && r.o ? `from ${r.o}` : r.sub && r.sub !== klass ? r.sub : "");
-    const cols = [
-      ...CLASSES.map(([y, label]) => ({ label, sub: `${y} ${y === 1 ? "season" : "seasons"} left`, players: inRoom.filter((r) => classOf(r) === y).map((r) => ({ name: r.n, tag: tag(r) })) })),
-      { label: "Freshman", sub: "2027 signees", players: (page?.signees || []).filter((r) => r.pos === klass).map((r) => ({ name: r.n, tag: r.rs ? `${r.rs}-star recruit` : "" })) },
-    ];
-    const unknown = inRoom.filter((r) => classOf(r) == null).length;
-    const peers = conf ? inOrder(ranks.room[ladder], mine) : inOrder(ranks.room[ladder]).slice(0, 20);
-    const movers = conf ? inOrder(ranks.out, mine) : [];
-    const jumps = [["rooms", "Depth chart ranks"], ["graphics", "Graphics"], ["classes", "By class"], ["quotes", "Quotes"], conf && ["moves", `${conf} moves`], ["ask", "Ask for a number"]].filter(Boolean);
+  const { swap } = useSwap(x, team ? slug : "");
+  if (x && !team) return <PressShell page="college" title="Not found | We-Draft.com" canonical={`${SITE}/press/portal`} swap={swap} head={{ title: "No college at this address" }}>{() => <p><Link to={`/press/portal${ref}`} style={{ color: BLUE, fontWeight: 800 }}>See every FBS team</Link></p>}</PressShell>;
+  const school = team?.School || "";
+  const c = countsOf(t);
+  const asked = (new URLSearchParams(search).get("pos") || "").toUpperCase();
+  const pos = PRESS_POS.includes(asked) ? asked : "";
+  return (
+    <PressShell key={slug} page="college" team={slug} askTeam={school} name={school} title={`${school || "College"} Roster and Portal Data for Writers | We-Draft.com`} canonical={`${SITE}/press/portal/${slug}`} swap={swap} updated={<AsOf ms={x?.ms} />} cite={citeOf(depthUrl(slug), `${school} depth chart`)}
+      sections={t ? [["overview", "Overview"], ["quotes", "Quotes"], ["positions", "By position"], ["out", `Who's out${c ? ` (${c.gone})` : ""}`], ["in", `Who's coming (${c ? c.in + c.hs : t.in})`], ["classes", "By class"], ["conference", conf ? `${conf} comparison` : "National comparison"]] : []}
+      head={{ title: school, sub: x?.press ? `${x.press.season} roster: who's back, who's out, who's coming` : "", logo: team?.LogoDark || team?.Logo1, color: team?.Color1 }}>
+      {(view, go, toView) => (!x ? <Loading /> : !t ? <NotYet /> : <TeamBody {...{ view, go, toView, x, t, c, slug, conf, page, pos, search: ref }} />)}
+    </PressShell>
+  );
+}
+
+const nameOf = (r, ref) => (r.slug ? <Link to={`/press/player/${r.slug}${ref}`} style={{ color: INK, fontWeight: 800 }}>{r.n}</Link> : <b>{r.n}</b>);
+const CLASS_NAME = Object.fromEntries(CLASSES);
+const PEOPLE = [{ k: "n", label: "Player", nowrap: true }, { k: "p", label: "Position" }, { k: "w", label: "Status" }, { k: "s", label: "Last season" }];
+const order = (a, b) => PRESS_POS.concat("K", "P", "LS").indexOf(a.pos) - PRESS_POS.concat("K", "P", "LS").indexOf(b.pos) || a.n.localeCompare(b.n);
+
+function TeamBody({ view, go, toView, x, t, c, slug, conf, page, pos, search }) {
+  const { press, ranks, ms } = x;
+  const T = t.s;
+  const S = press.season;
+  const roster = page?.roster || [];
+  const signees = page?.signees || [];
+  const quotes = useMemo(() => teamPortalQuotes(press, ranks, slug, ms), [press, ranks, slug, ms]);
+  // "SEC average 9.2 · T-8th-most of 16", then the same for the FBS.
+  const beside = (k, p = "") => {
+    const r = ranks.of[p || "all"][k][slug];
+    if (!r) return null;
+    const line = (where, avg, n, tie, of) => { const w = rank(n, tie, r.v); return <span style={{ display: "block" }}>{where} average {countText(k, avg, true)}{w && ` · ${w} of ${of}`}</span>; };
+    return <>{conf && line(conf, r.confAvg, r.conf, r.confTie, r.confOf)}{line("FBS", r.natAvg, r.nat, r.natTie, r.natOf)}</>;
+  };
+  if (!c && view !== "quotes") return <NotYet />;
+  const waiting = page === undefined ? <Loading /> : null;
+  const people = (list, status, empty) => <Table empty={empty} cols={PEOPLE} rows={list.map((r) => ({ key: r.id, cells: { n: nameOf(r, search), p: r.sub && r.sub !== r.pos ? `${r.pos} (${r.sub})` : r.pos, w: status(r), s: <span style={{ color: "#3a4352" }}>{r.sl || "—"}</span> } }))} />;
+  const outStatus = (r) => (r.f === "t" ? `Transferred${r.o ? ` to ${r.o}` : ""}` : r.f === "p" ? "In the portal" : r.f === "n" ? "Declared for the NFL Draft" : "Out of eligibility");
+  // Counted from the portal's own list, but not matched to a roster row: no name to show.
+  const unnamed = (n) => (n > 0 ? <p style={{ margin: "8px 2px 0", fontSize: 13, color: "#3a4352" }}>{n} more {n === 1 ? "player is" : "players are"} in the count, but we don&apos;t have {n === 1 ? "his" : "their"} roster details yet. See <a href={portalUrl(slug)} style={{ color: BLUE, fontWeight: 800 }}>the portal page</a>.</p> : null);
+  const signeeTable = (list) => <Table empty="None at this position." cols={[{ k: "n", label: "Player", nowrap: true }, { k: "p", label: "Position" }, { k: "r", label: "Recruiting" }, { k: "h", label: "High school" }]} rows={list.map((r) => ({ key: r.id, cells: { n: nameOf(r, search), p: r.sub && r.sub !== r.pos ? `${r.pos} (${r.sub})` : r.pos, r: r.rs ? `${r.rs}-star recruit` : "—", h: [r.hs, r.st].filter(Boolean).join(", ") || "—" } }))} />;
+  const outs = roster.filter(isGone).sort(order);
+  const ins = roster.filter((r) => r.f === "a").sort(order);
+  const byClass = (p) => [...CLASSES.map(([, label], i) => [label, t.rooms[p].c[i]]), ["Freshman (signee)", t.rooms[p].hs], ["Class not on file", t.rooms[p].u]];
+
+  if (view === "overview") {
+    const copy = copyTable(["Position", "On the roster", ...(conf ? [`${conf} average`] : []), "FBS average", "Returning", "Of last season's", "Portal out", "To the NFL", "Out of eligibility", "Portal in", "Signees"],
+      PRESS_POS.map((p) => { const k = countsOf(t, p), r = ranks.of[p].now[slug]; return [POS_TITLE[p], k.now, ...(conf ? [countText("now", r.confAvg, true)] : []), countText("now", r.natAvg, true), k.back, k.was, k.out, k.nfl, k.elig, k.in, k.hs]; }), `We-Draft.com ${S} ${T} depth chart, ${asOfText(ms)}`, depthUrl(slug));
+    const small = (p, k) => { const r = ranks.of[p][k][slug]; return <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#3a4352" }}>{conf ? `${conf} ${countText(k, r?.confAvg, true)} · ` : ""}FBS {countText(k, r?.natAvg, true)}</span>; };
     return (
       <>
-        <nav aria-label="Jump to" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 20 }}>
-          {jumps.map(([id, l]) => <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })} style={chip(false)}>{l}</button>)}
-        </nav>
-        <Block id="rooms" title={`How ${t.s}'s rooms stack up`} isMobile={isMobile} right={(
-          <span style={{ display: "inline-flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <button type="button" onClick={() => setOpen(allOpen ? {} : Object.fromEntries(PRESS_POS.map((p) => [p, true])))} style={{ border: "none", background: "none", padding: 0, fontSize: 12, fontWeight: 900, fontFamily: BODY_FONT, color: BLUE, cursor: "pointer" }}>{allOpen ? "Hide quotes" : "Show all quotes"}</button>
-            <CopyButton text={table.plain} html={table.html} label="Copy as a table" kind="rooms-table" team={slug} />
-          </span>)}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {PRESS_POS.map((p) => {
-              const k = ranks.room[p][slug], r = t.rooms[p], qs = rooms[p] || [];
-              return (
-                <div key={p} style={{ background: "#fff", borderRadius: 12, boxShadow: CARD_SHADOW, borderLeft: `6px solid ${c1}`, padding: isMobile ? "10px 12px" : "10px 16px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 10 : 18, flexWrap: "wrap" }}>
-                    <div style={{ flex: isMobile ? "1 1 100%" : "1 1 170px", minWidth: 0 }}>
-                      <a href={roomUrl(slug, p)} style={{ color: INK, fontWeight: 900, fontSize: 17, textDecoration: "none" }}>{POS_TITLE[p]}</a>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: MUTED }}>{r.n} players{r.new ? ` · ${r.new} from the portal` : ""}{r.gone ? ` · ${r.gone} gone` : ""}</div>
-                    </div>
-                    {conf && <div style={{ width: 76, textAlign: "center" }}><div style={{ fontFamily: FONT, fontSize: 22, color: BLUE }}>{k.confTie ? "T-" : "#"}{k.conf}</div><div style={{ fontSize: 11, fontWeight: 800, color: MUTED }}>{conf}</div></div>}
-                    <div style={{ width: 76, textAlign: "center" }}><div style={{ fontFamily: FONT, fontSize: 22 }}>{k.natTie ? "T-" : "#"}{k.nat}</div><div style={{ fontSize: 11, fontWeight: 800, color: MUTED }}>national</div></div>
-                    <button type="button" aria-expanded={!!open[p]} onClick={() => setOpen((o) => ({ ...o, [p]: !o[p] }))} style={chip(!!open[p])}>{qs.length} {qs.length === 1 ? "quote" : "quotes"} {open[p] ? "▴" : "▾"}</button>
-                  </div>
-                  {open[p] && <div style={{ marginTop: 10 }}><QuoteList quotes={qs} team={slug} kindPrefix={`room-${p}`} note={false} flat /></div>}
-                </div>
-              );
-            })}
-          </div>
+        <Stats min={260}>
+          <Stat label={`Returning from ${S - 1}`} value={`${countText("kept", c.kept)} (${c.back} of ${c.was})`} sub={beside("kept")} />
+          <Stat label="Lost to the portal" value={c.out} sub={beside("out")} />
+          <Stat label="Added from the portal" value={c.in} sub={beside("in")} />
+          <Stat label="High school signees" value={c.hs} sub={beside("hs")} />
+          <Stat label="Out of eligibility" value={c.elig} sub={beside("elig")} />
+          <Stat label="Declared for the NFL Draft" value={c.nfl} sub={beside("nfl")} />
+        </Stats>
+        <Block title="Position by position" note="The small numbers are averages. Pick a position for its names, classes and quotes." right={<CopyButton text={copy.plain} html={copy.html} label="Copy as a table" kind="positions-table" team={slug} />}>
+          <Table cols={[{ k: "p", label: "Position", nowrap: true }, { k: "now", label: `On the ${S} roster`, num: true }, { k: "kept", label: "Returning", num: true }, { k: "out", label: "Portal out", num: true }, { k: "nfl", label: "To the NFL", num: true }, { k: "elig", label: "Out of eligibility", num: true }, { k: "in", label: "Portal in", num: true }, { k: "hs", label: "Signees", num: true }]}
+            rows={PRESS_POS.map((p) => {
+              const k = countsOf(t, p);
+              return { key: p, cells: {
+                p: <Link to={toView("positions", { pos: p.toLowerCase() })} style={{ color: BLUE, fontWeight: 900 }}>{POS_TITLE[p]}</Link>,
+                now: <><b style={{ fontSize: 16 }}>{k.now}</b>{small(p, "now")}</>, kept: <><b style={{ fontSize: 16 }}>{k.back} of {k.was}</b>{small(p, "kept")}</>,
+                ...Object.fromEntries(["out", "nfl", "elig", "in", "hs"].map((q) => [q, k[q] || <span style={{ color: MUTED }}>0</span>])),
+              } };
+            })} />
+          <Meaning />
         </Block>
-        <Block id="graphics" title="Graphics" isMobile={isMobile}>
-          <Graphic kind="roomsCard" team={slug} isMobile={isMobile} name={`${slug}-position-rooms-2027`} url={depthUrl(slug)} alt={`Where each of ${t.s}'s 2027 position rooms ranks${conf ? ` in the ${conf} and` : ""} nationally, from We-Draft.com`}
-            input={{ ...head, kicker: "2027 depth chart rankings", title: `${t.s} position rooms`, conf, rows: PRESS_POS.map((p) => ({ label: POS_TITLE[p], conf: ranks.room[p][slug].conf, nat: ranks.room[p][slug].nat, natOf: ranks.room[p][slug].natOf })) }} />
-          <h3 style={{ margin: "26px 2px 10px", fontSize: 16 }}>{conf ? `${conf} rooms, ranked` : "Top 20 rooms"}</h3>
-          <PosPicker value={ladder} onChange={setLadder} color={c1} />
-          <Graphic kind="ladderCard" team={slug} isMobile={isMobile} name={`${slug}-${ladder.toLowerCase()}-rooms-ranked-2027`} url={roomUrl(slug, ladder)} alt={`${conf || "National"} ${ROOM_NAME[ladder]} rooms ranked for 2027 by We-Draft.com${ranks.room[ladder][slug].conf ? `; ${t.s} is No. ${ranks.room[ladder][slug].conf}` : ""}`}
-            input={{ ...head, kicker: "2027 depth chart rankings", title: `${conf || "Top 20"} ${ROOM_NAME[ladder]} rooms`, rows: ladderRows(ranks.room[ladder], peers, x.teams, press, slug) }} />
+        <Block title="Quotes" right={<Link to={toView("quotes")} style={{ color: BLUE, fontWeight: 900, fontSize: 13, textDecoration: "none" }}>All quotes ›</Link>}><QuoteList quotes={quotes.slice(0, 3)} team={slug} note={false} /></Block>
+      </>
+    );
+  }
+  if (view === "positions") {
+    const p = pos || "QB";
+    const k = countsOf(t, p);
+    const here = roster.filter((r) => r.pos === p);
+    const back = here.filter((r) => r.f === "r").sort((a, b) => (classOf(a) || 9) - (classOf(b) || 9) || a.n.localeCompare(b.n));
+    const gone = here.filter(isGone).sort(order), came = here.filter((r) => r.f === "a").sort(order);
+    const keep = ranks.keep[p]?.[slug];
+    const context = (r, key) => ({ mine: r ? countText(key, r.v) : "—", ca: countText(key, r?.confAvg, true), cr: rank(r?.conf, r?.confTie, r?.v) || "—", na: countText(key, r?.natAvg, true), nr: rank(r?.nat, r?.natTie, r?.v) || "—" });
+    return (
+      <>
+        <div role="group" aria-label="Position" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>{PRESS_POS.map((q) => <button key={q} type="button" aria-pressed={p === q} onClick={() => go("positions", { pos: q.toLowerCase() })} style={chip(p === q)}>{q}</button>)}</div>
+        <Block title={`${T} ${POS_TITLE[p].toLowerCase()}, ${S}`} right={<a href={roomUrl(slug, p)} style={{ color: BLUE, fontWeight: 900, fontSize: 13 }}>Depth chart ›</a>}>
+          <Table cols={[{ k: "m", label: "", strong: true }, { k: "mine", label: T, num: true, strong: true }, ...(conf ? [{ k: "ca", label: `${conf} average`, num: true }, { k: "cr", label: `${conf} rank`, num: true }] : []), { k: "na", label: "FBS average", num: true }, { k: "nr", label: "FBS rank", num: true }]}
+            rows={[...COUNTS.filter(([key]) => key !== "net").map(([key, label]) => ({ key, cells: { m: label, ...context(ranks.of[p][key][slug], key) } })), ...(keep ? [{ key: "keep", cells: { m: `Share of ${S - 1} ${p === "QB" ? "passing yards" : p === "RB" ? "rushing yards" : p === "WR" || p === "TE" ? "receiving yards" : p === "EDGE" || p === "DL" ? "tackles for loss" : "tackles"} returning`, ...context(keep, "kept") } }] : [])]} />
+          <Meaning />
         </Block>
-        <Block id="classes" title="The room by class" isMobile={isMobile}>
-          <PosPicker value={klass} onChange={setKlass} color={c1} />
-          {page === undefined ? <Loading /> : (
-            <>
-              <Graphic kind="classCard" team={slug} isMobile={isMobile} name={`${slug}-${klass.toLowerCase()}-room-by-class-2027`} url={roomUrl(slug, klass)} alt={`${t.s}'s projected 2027 ${ROOM_NAME[klass]} room by class: ${cols.map((c) => `${c.label}: ${c.players.map((p) => p.name).join(", ") || "none"}`).join("; ")}. From We-Draft.com`}
-                input={{ ...head, kicker: "2027 depth chart by class", title: `${t.s} ${ROOM_NAME[klass]} room`, cols }} />
-              {unknown > 0 && <p style={{ margin: "8px 2px 0", fontSize: 13, color: MUTED }}>{unknown} more {unknown === 1 ? "player" : "players"} in this room {unknown === 1 ? "isn't" : "aren't"} shown: {unknown === 1 ? "his" : "their"} class isn&apos;t on file.</p>}
-            </>
-          )}
-        </Block>
-        <Block id="quotes" title="Portal and roster quotes" isMobile={isMobile}><QuoteList quotes={quotes} team={slug} /></Block>
-        {conf && (
-          <Block id="moves" title={`${conf} portal losses`} isMobile={isMobile}>
-            <Graphic kind="ladderCard" team={slug} isMobile={isMobile} name={`${conf.toLowerCase().replace(/\W+/g, "-")}-portal-losses-2027`} url={url} alt={`Players lost to the 2027 transfer portal by ${conf} team as of ${date}: ${movers.map((s) => `${press.teams[s].s} ${press.teams[s].out}`).join(", ")}. From We-Draft.com`}
-              input={{ ...head, kicker: "2027 transfer portal", title: `${conf}: players lost`, rows: ladderRows(ranks.out, movers, x.teams, press, slug, (s) => String(press.teams[s].out)) }} />
-          </Block>
+        <Block title="Quotes"><QuoteList quotes={roomQuotes(press, ranks, slug, p, ms, roster, signees)} team={slug} kindPrefix={`room-${p}`} note={false} /></Block>
+        {waiting || (
+          <>
+            <Block title={`Back (${k.back})`}>{people(back, (r) => CLASS_NAME[classOf(r)] || "Class not on file", "Nobody returns here.")}</Block>
+            <Block title={`Out (${k.gone})`}>{people(gone, outStatus, "Nobody has left.")}{unnamed(k.gone - gone.length)}</Block>
+            <Block title={`Coming from the portal (${k.in})`}>{people(came, (r) => (r.o ? `From ${r.o}` : "Transfer"), "Nobody yet.")}{unnamed(k.in - came.length)}</Block>
+            <Block title={`Signees (${k.hs})`}>{signeeTable(signees.filter((r) => r.pos === p))}</Block>
+          </>
         )}
       </>
     );
-  };
+  }
+  if (view === "out") {
+    return waiting || (
+      <>
+        <Stats><Stat label="Out in all" value={c.gone} sub={`of ${c.was} on the ${S - 1} roster`} /><Stat label="Portal" value={c.out} /><Stat label="Out of eligibility" value={c.elig} /><Stat label="NFL Draft" value={c.nfl} /></Stats>
+        <Block title="In the portal or at a new school">{people(outs.filter((r) => r.f === "p" || r.f === "t"), outStatus, "Nobody has entered the portal.")}{unnamed(c.out - outs.filter((r) => r.f === "p" || r.f === "t").length)}</Block>
+        <Block title="Declared for the NFL Draft">{people(outs.filter((r) => r.f === "n"), outStatus, "Nobody yet.")}</Block>
+        <Block title="Out of eligibility">{people(outs.filter((r) => r.f === "x"), outStatus, "Nobody.")}</Block>
+      </>
+    );
+  }
+  if (view === "in") {
+    return waiting || (
+      <>
+        <Block title={`From the transfer portal (${c.in})`}>{people(ins, (r) => (r.o ? `From ${r.o}` : "Transfer"), "Nobody yet.")}{unnamed(c.in - ins.length)}</Block>
+        <Block title={`High school signees (${c.hs})`}>{signeeTable([...signees].sort(order))}</Block>
+      </>
+    );
+  }
+  if (view === "classes") {
+    const labels = byClass("QB").map(([l]) => l);
+    const rows = PRESS_POS.map((p) => [POS_TITLE[p], ...byClass(p).map(([, n]) => n), t.rooms[p].n]);
+    const copy = copyTable(["Position", ...labels, "Total"], rows, `We-Draft.com ${S} ${T} depth chart, ${asOfText(ms)}`, depthUrl(slug));
+    return (
+      <Block title={`The ${S} roster by class`} note="Everyone projected to be there: returning, transfers in and signees." right={<CopyButton text={copy.plain} html={copy.html} label="Copy as a table" kind="classes-table" team={slug} />}>
+        <Table cols={[{ k: "p", label: "Position", nowrap: true }, ...labels.map((l) => ({ k: l, label: l, num: true })), { k: "total", label: "Total", num: true, strong: true }]}
+          rows={PRESS_POS.map((p, i) => ({ key: p, cells: { p: <Link to={toView("positions", { pos: p.toLowerCase() })} style={{ color: BLUE, fontWeight: 900 }}>{POS_TITLE[p]}</Link>, ...Object.fromEntries(byClass(p).map(([l, n]) => [l, n || <span style={{ color: MUTED }}>0</span>])), total: rows[i][rows[i].length - 1] } }))} />
+      </Block>
+    );
+  }
+  if (view === "conference") return <TeamsTable key={slug} x={x} conf={conf} mark={slug} search={search} />;
   return (
-    <Page title={`${team?.School || "College"} Depth Chart and Portal Data for Writers | We-Draft`} canonical={`${SITE}/press/portal/${slug}`} ms={x?.ms} isMobile={isMobile} back={back}>
-      <header style={{ background: c1, color: ink, borderRadius: 16, padding: isMobile ? "18px 16px" : "26px 28px", display: "flex", alignItems: "center", gap: 16, minHeight: isMobile ? 70 : 92 }}>
-        {logoFor(team) && <img src={logoFor(team)} alt="" style={{ width: isMobile ? 56 : 84, height: isMobile ? 56 : 84, objectFit: "contain", flexShrink: 0 }} />}
-        <div>
-          <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", opacity: 0.85 }}>Writer&apos;s kit</div>
-          <h1 style={{ fontFamily: FONT, margin: "4px 0 0", fontSize: isMobile ? 23 : 34, textTransform: "uppercase", lineHeight: 1.05 }}>{team?.School || ""} depth chart and portal</h1>
-        </div>
-      </header>
-      <div style={{ height: 4, background: GOLD, borderRadius: 2, margin: "0 12px 18px" }} />
-      <Credit url={depthUrl(slug)} name={`${team?.School || ""} depth chart`} isMobile={isMobile} team={slug} />
-      {!x ? <Loading /> : !t ? <NotYet /> : body()}
-      <div id="ask"><Ask isMobile={isMobile} team={team?.School || slug} /></div>
-      {x && <PortalDirectory teams={x.teams} current={slug} mine={team?.Conference} base="/press/portal" search={search} color={BLUE} isMobile={isMobile} title="Every team's kit" />}
-    </Page>
+    <>
+      <Block title={`${T}'s roster`}><QuoteList quotes={quotes} team={slug} /></Block>
+      <Block title="By position"><div style={{ display: "flex", flexDirection: "column", gap: 6 }}>{PRESS_POS.map((p) => <PosQuotes key={p} label={POS_TITLE[p]} team={slug} kind={`room-${p}`} quotes={roomQuotes(press, ranks, slug, p, ms, roster, signees)} />)}</div></Block>
+    </>
+  );
+}
+
+function PosQuotes({ label, quotes, team, kind }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ ...card, padding: "8px 14px" }}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} style={{ width: "100%", display: "flex", justifyContent: "space-between", border: "none", background: "none", padding: "4px 0", font: "inherit", fontWeight: 900, color: INK, cursor: "pointer", textAlign: "left" }}>{label}<span style={{ color: BLUE, fontSize: 13 }}>{quotes.length} quotes {open ? "▴" : "▾"}</span></button>
+      {open && <div style={{ margin: "8px 0 4px" }}><QuoteList flat note={false} quotes={quotes} team={team} kindPrefix={kind} /></div>}
+    </div>
   );
 }

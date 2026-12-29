@@ -259,12 +259,10 @@ function panelCard(pc, env, x, y, w, h) {
     });
     return s;
   }
-  // The scouting report — a pitch for the site (user, 2026-11-29: "more
-  // exciting, we're trying to get people onto the website"): the community
-  // grade big, his ranks as tiles, the traits as pills, and a gold call to
-  // grade him on We-Draft.com across the bottom.
-  const ctaH = 76;
-  const bottom = y + h - ctaH;
+  // The scouting report: the community grade big, his ranks as tiles, the
+  // traits as pills. No We-Draft plug on screen (user, 2026-12-29); it stays in
+  // the description.
+  const bottom = y + h - 6;
   const sparkle = (sx, sy, r, fill = WHITE, op = 0.95) => `<path d="M${r1(sx)} ${r1(sy - r)}Q${r1(sx)} ${r1(sy)} ${r1(sx + r)} ${r1(sy)}Q${r1(sx)} ${r1(sy)} ${r1(sx)} ${r1(sy + r)}Q${r1(sx)} ${r1(sy)} ${r1(sx - r)} ${r1(sy)}Q${r1(sx)} ${r1(sy)} ${r1(sx)} ${r1(sy - r)}Z" fill="${fill}" fill-opacity="${op}"/>`;
   const pieces = [];
   if (pc.grade?.label) {
@@ -343,14 +341,6 @@ function panelCard(pc, env, x, y, w, h) {
   const gapY = Math.max(8, Math.min(28, (bottom - top - used) / (pieces.length + 1)));
   let cy = top + gapY;
   pieces.forEach((p) => { s += p.draw(cy); cy += p.h + gapY; });
-  // The call to action: navy band, gold words.
-  s += `<path d="M${x} ${r1(bottom)}H${x + w}V${r1(y + h - 16)}Q${x + w} ${r1(y + h)} ${x + w - 16} ${r1(y + h)}H${x + 16}Q${x} ${r1(y + h)} ${x} ${r1(y + h - 16)}Z" fill="${ICE_NAVY}"/>`;
-  s += `<rect x="${x}" y="${r1(bottom)}" width="${w}" height="4" fill="#f6a21d"/>`;
-  const lead = "AGREE? DISAGREE?";
-  const cta = "GRADE HIM ON WE-DRAFT.COM";
-  s += txt(x + w / 2, bottom + 28, lead, 16, WHITE, BOLD, { anchor: "middle", opacity: 0.9 });
-  s += txt(x + w / 2, bottom + 58, cta, fit(env, cta, 28, iw, BOLD, 14), "#f6a21d", BOLD, { anchor: "middle" });
-  s += sparkle(x + 22, bottom + 24, 6) + sparkle(x + w - 24, bottom + 22, 7) + sparkle(x + w - 40, bottom + 40, 3.5, WHITE, 0.7);
   return s;
 }
 

@@ -23,7 +23,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import AdSlot from "../ads/AdSlot";
-import { homageRetired } from "../ads/adRuntime";
+import { homageRetired, useAdsState } from "../ads/adRuntime";
 import { collection, doc, getDoc, getDocs, query, where, documentId } from "firebase/firestore";
 import { Helmet } from "react-helmet-async";
 import { db } from "../firebase";
@@ -44,6 +44,7 @@ import { PickRow, CardPickRow, usePickHash, pickAnchor, pickLitStyle } from "./V
 import { useFanPulse, FanPulseStats, FanPickPanel, fanLive, introLead, introPreview } from "../components/WeeklyFanPulse";
 import ShareLinkButton from "../components/ShareLinkButton";
 import MockPickVideo, { usePickVideo } from "../components/MockPickVideo";
+import PickVideoButton, { useVideoPlay } from "../components/PickVideoButton";
 import PlayerVideoPlayer from "../components/player/PlayerVideoPlayer";
 import { useClassVideo } from "../utils/video/classVideosData";
 import { videoTestOn } from "../utils/mediavineVideo";
@@ -248,6 +249,11 @@ function TeamMockPage({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false, week 
   // None of the picks has one: a current-class prospect's video, rotating
   // among the newest (utils/video/classVideos.js — user, 2026-12-27).
   const classVid = useClassVideo(year, { on: pickVid === null });
+  // Play buttons (user, 2026-12-29): every pick with a video. It plays in the
+  // side column's player when that's up, else under the button.
+  const { live: adsLive } = useAdsState();
+  const inRail = railsUp && !!pickVid;
+  const { playing, play } = useVideoPlay(inRail);
 
   // Prerender.io (public/index.html, middleware.js) snapshots the page for
   // crawlers once prerenderReady is true: here when the weeks and team
@@ -293,6 +299,8 @@ function TeamMockPage({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false, week 
     wordmark: (look.lightWordmark ? brand.Wordmark || brand.WordmarkDark : brand.WordmarkDark || brand.Wordmark) || "",
     ...look,
   };
+  // A trade partner's name or logo opens its own mock (user, 2026-12-29); this team's, its team page.
+  const teamHrefOf = (abbr) => (abbr === team ? heroTeam.href : fanPreview ? `/mocks-preview/${year}/${String(abbr).toLowerCase()}` : weeklyMockHref(abbr, year));
   const nick = (abbr) => teams?.[abbr]?.Team || (NFL_TEAMS[abbr] || abbr).split(" ").pop();
   if (!settled) return <LoadingSpinner label="Loading" size={56} minHeight="calc(60vh / var(--pz, 1))" />;
 
@@ -360,7 +368,7 @@ function TeamMockPage({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false, week 
       : t.up ? `The ${nick(team)} move up to No. ${t.at} with the ${nick(t.with)}`
       : `The ${nick(team)} trade No. ${t.at} to the ${nick(t.with)}${takenBy(at, t.with)}`;
     tradeCards.push({ at: t.at, round: at?.round ?? null, card: (
-      <TradeCard key={`t${i}`} isMobile={isMobile} title={title} sides={[
+      <TradeCard key={`t${i}`} hrefOf={teamHrefOf} isMobile={isMobile} title={title} sides={[
         { team, brand, picks: t.got.map((p) => tradeChip(p, t.with)) },
         { team: t.with, brand: brandOf(t.with), picks: t.gave.map((p) => tradeChip(p, team)) },
       ]} />
@@ -375,7 +383,7 @@ function TeamMockPage({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false, week 
       : `The ${nick(team)} traded ${n} to the ${nick(c.to)} in our ${MAIN_WEEKLY_YEAR} mock draft${takenBy(at, c.to)}`;
     const chip = tradeChip({ year, round: c.round, original: c.original, overall: at?.overall ?? null }, c.from);
     tradeCards.push({ at: at?.overall ?? null, round: at?.round ?? c.round, card: (
-      <TradeCard key={`c${i}`} isMobile={isMobile} title={title} sides={got ? [
+      <TradeCard key={`c${i}`} hrefOf={teamHrefOf} isMobile={isMobile} title={title} sides={got ? [
         { team, brand, picks: [chip] },
         { team: c.from, brand: brandOf(c.from), note: `Traded in our ${MAIN_WEEKLY_YEAR} mock` },
       ] : [
@@ -408,7 +416,7 @@ function TeamMockPage({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false, week 
     const net = (list) => list.filter((p) => !flippedKeys.has(key(p))).sort(order).map((p) => tradeChip(p, team));
     const deals = trades.length + carried.filter((c) => c.to === team || c.from === team).length;
     return (
-      <TradeCard isMobile={isMobile} tag="TRADE RECAP" title={`The ${nick(team)} made ${deals} trade${deals === 1 ? "" : "s"}`}
+      <TradeCard hrefOf={teamHrefOf} isMobile={isMobile} tag="TRADE RECAP" title={`The ${nick(team)} made ${deals} trade${deals === 1 ? "" : "s"}`}
         footer={flipped.length ? `${flipped.map((p) => tradeChip(p).main).join(", ")} came in and went back out in another trade.` : ""}
         sides={[{ team, brand, picks: net(got), heading: "RECEIVED", note: "No picks" }, { team, brand, picks: net(gave), heading: "GAVE UP", note: "No picks" }]} />
     );
@@ -433,7 +441,13 @@ function TeamMockPage({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false, week 
   };
 
   const classPlayer = !pickVid && classVid ? <PlayerVideoPlayer video={classVid} color={heroTeam.c1} gold={heroTeam.accent || heroTeam.c2 || GOLD} ink={heroTeam.ink} isMobile={isMobile} label={`${year} class film`} /> : null;
-  const railVideo = pickVid ? <MockPickVideo rail found={pickVid} color={heroTeam.c1} gold={heroTeam.accent || heroTeam.c2 || GOLD} ink={heroTeam.ink} /> : classPlayer;
+  const videoLook = { color: heroTeam.c1, gold: heroTeam.accent || heroTeam.c2 || GOLD, ink: heroTeam.ink };
+  const videoOf = (p) => {
+    const v = pickVid?.byId?.[p.player?.id];
+    if (!v || !(v.video || adsLive)) return null;
+    return <PickVideoButton name={`${p.player.First} ${p.player.Last}`} video={v} on={playing?.key === p.slot} n={playing?.n} inline={!inRail} onPlay={(x, el) => play(p.slot, x, el)} {...videoLook} isMobile={isMobile} />;
+  };
+  const railVideo = inRail && playing ? <PlayerVideoPlayer video={playing.video} play={playing.n} {...videoLook} label="Now playing" /> : pickVid ? <MockPickVideo rail found={pickVid} color={heroTeam.c1} gold={heroTeam.accent || heroTeam.c2 || GOLD} ink={heroTeam.ink} /> : classPlayer;
   return (
     <>
       <Helmet>
@@ -486,6 +500,11 @@ function TeamMockPage({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false, week 
         {/* Desktop: every team's mock behind a Teams menu (user, 2026-12-22 — was the left column). */}
         {!isMobile && <TeamMocksMenu current={team} year={year} teams={teams || {}} full={fullMock} style={{ margin: "4px 0 2px" }} />}
 
+        {/* Team names in the mocks open mocks, so the team's page gets its own link. */}
+        <div style={{ margin: "6px 2px 8px", fontFamily: BODY_FONT, fontSize: 13, fontWeight: 800 }}>
+          <Link to={heroTeam.href} style={{ color: BLUE, textDecoration: "none" }}>{teamName} team page →</Link>
+        </div>
+
         {!latest ? (
           <div style={{ background: "#fff", borderRadius: 14, boxShadow: CARD_SHADOW, padding: 24, textAlign: "center", fontFamily: BODY_FONT, color: "#2a313d" }}>
             The first {year} weekly mock draft isn&apos;t out yet. <Link to="/mocks" style={{ color: BLUE, fontWeight: 800 }}>See all mock drafts →</Link>
@@ -520,15 +539,15 @@ function TeamMockPage({ team, year = MAIN_WEEKLY_YEAR, fanPreview = false, week 
                       const card = cardSlots.get(it.pick.slot);
                       const fanPanel = fan ? <FanPickPanel pulse={pulse} pick={asPick} nick={nick(team)} color={c1} isMobile={isMobile} /> : null;
                       return card ? (
-                        <CardPickRow pickHref={`${pageUrl}#${pickAnchor(it.pick.overall)}`} isMobile={isMobile} brand={brand} year={year} nick={nick(team)} teamPage collegeLogo={collegeLogo} sub={subOf(it.pick)} actions={actions}
+                        <CardPickRow video={videoOf(it.pick)} pickHref={`${pageUrl}#${pickAnchor(it.pick.overall)}`} isMobile={isMobile} brand={brand} year={year} nick={nick(team)} teamPage collegeLogo={collegeLogo} sub={subOf(it.pick)} actions={actions}
                           notFirst={card.notFirst} eager={it.pick.slot === firstPick?.slot} back={backs[it.pick.player?.id]} headshot={headshots[it.pick.player?.id] || ""} week={weeks?.[0]?.id || ""} espnId={espnIds[it.pick.player?.id] || ""} pick={asPick} fan={fanPanel} />
                       ) : (
-                        <PickRow pickHref={`${pageUrl}#${pickAnchor(it.pick.overall)}`} isMobile={isMobile} vertical={isMobile} brand={brand} sub={subOf(it.pick)} teamPage collegeLogo={collegeLogo} headshot={headshots[it.pick.player?.id] || ""} espnId={espnIds[it.pick.player?.id] || ""} actions={actions} pick={asPick} fan={fanPanel} />
+                        <PickRow video={videoOf(it.pick)} pickHref={`${pageUrl}#${pickAnchor(it.pick.overall)}`} isMobile={isMobile} vertical={isMobile} brand={brand} sub={subOf(it.pick)} teamPage collegeLogo={collegeLogo} headshot={headshots[it.pick.player?.id] || ""} espnId={espnIds[it.pick.player?.id] || ""} actions={actions} pick={asPick} fan={fanPanel} />
                       );
                     })()}
                     </div>
                     {/* The team's first pick's video (MockPickVideo — the next pick's when he has none), under his card when the side column isn't up. */}
-                    {pickVid && !railsUp && it.pick.slot === firstPick?.slot && (
+                    {pickVid && !railsUp && !playing && it.pick.slot === firstPick?.slot && (
                       <MockPickVideo found={pickVid} color={heroTeam.c1} gold={heroTeam.accent || heroTeam.c2 || GOLD} ink={heroTeam.ink} isMobile={isMobile} />
                     )}
                     {classPlayer && !railsUp && it.pick.slot === firstPick?.slot && <div style={{ margin: "10px 0 4px", maxWidth: 600 }}>{classPlayer}</div>}
