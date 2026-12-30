@@ -148,7 +148,7 @@ export default function MyDraftClass({ embedded = false }) {
         }
         if (userSnap.exists()) {
           const u = userSnap.data();
-          setWedraftUsername(u.username || u.email || "");
+          setWedraftUsername(u.username || "");
         }
       } catch (e) { console.error(e); }
     };
@@ -595,7 +595,7 @@ export default function MyDraftClass({ embedded = false }) {
                   My 2026 Draft Class
                 </div>
                 <div style={{ fontSize: "22px", fontWeight: 900, color: "#fff", lineHeight: 1, fontFamily: "Arial, sans-serif" }}>
-                  {(wedraftUsername || user?.displayName || user?.email?.split("@")[0] || "My")}'s Class
+                  {wedraftUsername || user?.displayName ? `${wedraftUsername || user.displayName}'s Class` : "My Class"}
                 </div>
               </div>
               <div style={{ height: "3px", background: GOLD }} />

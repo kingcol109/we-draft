@@ -263,7 +263,7 @@ function Leaderboard({ board, me }) {
       {rows.map((r, i) => (
         <div key={`${r[0]}-${i}`} style={{ display: "grid", gridTemplateColumns: "44px 1fr 70px 70px", gap: 8, alignItems: "center", padding: "9px 14px", borderBottom: `1px solid ${LINE}`, fontFamily: BODY, background: r[0] && r[0] === me ? "rgba(246,162,29,0.1)" : "transparent" }}>
           <span style={{ color: MUTED, fontWeight: 900 }}>{i + 1}</span>
-          <span style={{ color: "#fff", fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r[0] || "Anonymous"}</span>
+          <span style={{ color: "#fff", fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r[0] || "Anonymous Scout"}</span>
           <span style={{ color: by === "raw" ? GOLD : "#fff", fontWeight: 900, textAlign: "right" }}>{fmt(r[1])}</span>
           <span style={{ color: by === "social" ? GOLD : SOFT, fontWeight: 900, textAlign: "right" }}>{r[2] ?? "—"}</span>
         </div>

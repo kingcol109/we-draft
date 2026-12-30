@@ -162,7 +162,7 @@ export function makeVoiceData({ user = null } = {}) {
         const users = await Promise.all([...new Set(pub.map((e) => e.uid).filter(Boolean))].map((u) => read(doc(db, "users", u)).catch(() => null)));
         const byUid = Object.fromEntries(users.filter(Boolean).map((u) => [u.id, u]));
         const ms = (t) => (t?.toMillis ? t.toMillis() : t?.seconds ? t.seconds * 1000 : 0);
-        const list = pub.map((e) => ({ ...e, author: byUid[e.uid]?.username || "Anonymous", verified: !!byUid[e.uid]?.verified }))
+        const list = pub.map((e) => ({ ...e, author: byUid[e.uid]?.username || "Anonymous Scout", verified: !!byUid[e.uid]?.verified }))
           .sort((a, b) => (b.verified - a.verified) || ms(b.updatedAt) - ms(a.updatedAt));
         return { count: all.length, list, all };
       });

@@ -329,7 +329,8 @@ async function recordRefFor(db, uid) {
 // Make an account a creator. Idempotent; a returning creator keeps their profile id.
 async function makeCreator(db, uid, { source, linkCode = null, shirtOffered = false } = {}) {
   const userRef = db.collection("users").doc(uid);
-  const u = (await userRef.get()).data();
+  const [userSnap, emailSnap] = await Promise.all([userRef.get(), db.collection("accountEmails").doc(uid).get()]);
+  const u = userSnap.data();
   if (!u) throw userError(404, "No such user.");
   const recRef = await recordRefFor(db, uid);
   const rec = (await recRef.get()).data() || null;
@@ -349,7 +350,7 @@ async function makeCreator(db, uid, { source, linkCode = null, shirtOffered = fa
     ...(rec ? {} : { name, profileId, socials, source, createdAt: now, acceptedAt: now, featured: true, views: 0 }),
     ...(linkCode ? { linkCode } : {}),
     ...(shirtOffered ? { shirtOffered: true } : {}),
-    uid, email: u.email || null, active: true, removedAt: null, updatedAt: now,
+    uid, email: emailSnap.data()?.email || u.email || null, active: true, removedAt: null, updatedAt: now,
   }, { merge: true });
   return { profileId, plusUntil: plusUntil.toMillis() };
 }

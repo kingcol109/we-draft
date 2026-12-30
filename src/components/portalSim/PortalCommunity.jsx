@@ -502,7 +502,7 @@ function RecentClasses({ branding, isMobile }) {
             return (
               <ClassCard key={s.id} s={s} branding={branding} maxRows={6}
                 byline={<div style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "7px 12px", fontSize: 11, color: SUB, borderBottom: `1px solid ${LINE}` }}>
-                  <span style={{ color: "#fff", fontWeight: 900 }}>{s.username || "We-Draft.com user"}</span>
+                  <span style={{ color: "#fff", fontWeight: 900 }}>{s.username || "Anonymous Scout"}</span>
                   <span>{[s.live ? "Real portal" : "Projected", date].filter(Boolean).join(" · ")}</span>
                 </div>} />
             );

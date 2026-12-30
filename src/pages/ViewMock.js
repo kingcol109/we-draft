@@ -230,7 +230,7 @@ export default function ViewMock({ mockId: shownId = "", yearPage = "", yearRoun
           const userSnap = await getDoc(doc(db, "users", data.ownerId));
           if (userSnap.exists()) {
             const u = userSnap.data();
-            setOwnerLabel(u.username || u.email || "");
+            setOwnerLabel(u.username || "Anonymous Scout"); // never an email: this page is public
           }
         }
       } catch (err) { console.error(err); }

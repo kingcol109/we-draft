@@ -195,7 +195,7 @@ export default function CreateMock() {
     const loadOwner = async () => {
       try {
         const snap = await getDoc(doc(db, "users", mockOwnerId));
-        setOwnerLabel(snap.exists() ? (snap.data().username || snap.data().email || "") : "");
+        setOwnerLabel(snap.exists() ? (snap.data().username || "Anonymous Scout") : "");
       } catch { setOwnerLabel(""); }
     };
     loadOwner();

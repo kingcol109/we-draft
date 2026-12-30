@@ -8,6 +8,7 @@ import { HelmetProvider, Helmet } from "react-helmet-async";
 // Components — small and needed on every route regardless of which page
 // loads, so these stay eagerly bundled rather than lazy.
 import AuthModal from "./components/AuthModal";
+import AccountNotice from "./components/AccountNotice";
 import AdminRoute from "./components/AdminRoute";
 import SimRoute from "./components/SimRoute";
 import DraftSimMeta from "./components/draftSim/DraftSimMeta";
@@ -296,6 +297,7 @@ function MainLayout() {
       <ScrollToTop />
       <Navbar />
       <AuthModal />
+      <AccountNotice />
       <Suspense fallback={null}><CreatorSetupPrompt /></Suspense>
       <div className="wd-main">
         <Suspense fallback={<RouteFallback />}>

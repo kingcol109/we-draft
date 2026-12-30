@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useWeeklyBox } from "../utils/emailPrefs";
+import WeeklyBox from "./WeeklyBox";
+import WelcomeSetup from "./WelcomeSetup";
+import ConfirmEmail from "./ConfirmEmail";
 import Logo1 from "../assets/Logo1.png";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
 
 export default function AuthModal() {
-  const { authModalOpen, authModalMode, closeAuthModal, loginWithGoogle, signInWithEmail, signUpWithEmail, resetPassword } = useAuth();
+  const { authModalOpen, authModalMode, closeAuthModal, loginWithGoogle, signInWithEmail, signUpWithEmail, resetPassword, pendingUser, user, justCreated } = useAuth();
 
   const [mode, setMode] = useState("signin"); // "signin" | "signup" | "reset"
   const [email, setEmail] = useState("");
@@ -15,6 +19,8 @@ export default function AuthModal() {
   const [error, setError] = useState("");
   const [resetSent, setResetSent] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [linkFailed, setLinkFailed] = useState(false); // the sign-up's confirmation email didn't go out
+  const box = useWeeklyBox(authModalOpen && mode === "signup");
 
   // Each time it opens: the screen it was asked for (AuthContext
   // openAuthModal — a Create Account button opens on signup), fields clear.
@@ -25,7 +31,13 @@ export default function AuthModal() {
     setError(""); setResetSent(false); setLoading(false);
   }, [authModalOpen, authModalMode]);
 
+  // A new account sets itself up first — except on the creator pages, which
+  // have their own form.
+  if (justCreated && user && !window.location.pathname.startsWith("/creators/")) return <WelcomeSetup />;
   if (!authModalOpen) return null;
+  // An account waiting on its confirmation link sees only that screen.
+  const confirming = !!pendingUser;
+  const weeklyChoice = () => (mode === "signup" ? box.choice() : null);
 
   const reset = () => {
     setEmail(""); setPassword(""); setConfirmPassword("");
@@ -37,7 +49,7 @@ export default function AuthModal() {
   const handleGoogle = async () => {
     setLoading(true); setError("");
     try {
-      await loginWithGoogle();
+      await loginWithGoogle(weeklyChoice());
       closeAuthModal();
     } catch (e) {
       setError("Google sign-in failed. Please try again.");
@@ -54,11 +66,12 @@ export default function AuthModal() {
       } else if (mode === "signup") {
         if (password !== confirmPassword) { setError("Passwords don't match."); return; }
         if (password.length < 6) { setError("Password must be at least 6 characters."); return; }
-        await signUpWithEmail(email, password);
-        closeAuthModal();
+        // Stays open: the confirm screen takes over (pendingUser).
+        setLinkFailed(!(await signUpWithEmail(email, password, weeklyChoice())));
       } else {
-        await signInWithEmail(email, password);
-        closeAuthModal();
+        setLinkFailed(false);
+        const mustConfirm = await signInWithEmail(email, password);
+        if (!mustConfirm) closeAuthModal();
       }
     } catch (e) {
       const msg = {
@@ -84,7 +97,7 @@ export default function AuthModal() {
   const titles = { signin: "Welcome Back", signup: "Create Account", reset: "Reset Password" };
   const subtitles = {
     signin: "Sign in to submit evaluations and build your board.",
-    signup: "Join the community. Free account, no spam.",
+    signup: "Join the community. Your account is free.",
     reset: "Enter your email and we'll send a reset link.",
   };
 
@@ -123,10 +136,10 @@ export default function AuthModal() {
           >✕</button>
           <img src={Logo1} alt="We-Draft.com" style={{ height: "28px", filter: "brightness(0) invert(1)", marginBottom: "10px" }} />
           <div style={{ fontSize: "22px", fontWeight: 900, color: "#fff", textTransform: "uppercase", letterSpacing: "0.06em", lineHeight: 1 }}>
-            {titles[mode]}
+            {confirming ? "Confirm Your Email" : titles[mode]}
           </div>
           <div style={{ fontSize: "13px", fontWeight: 700, color: "rgba(255,255,255,0.75)", marginTop: "5px" }}>
-            {subtitles[mode]}
+            {confirming ? "One last step to finish your account." : subtitles[mode]}
           </div>
         </div>
         <div style={{ height: "4px", background: GOLD }} />
@@ -134,7 +147,9 @@ export default function AuthModal() {
         <div style={{ padding: "24px" }}>
 
           {/* Reset sent confirmation */}
-          {resetSent ? (
+          {confirming ? (
+            <ConfirmEmail linkFailed={linkFailed} onDone={closeAuthModal} onOtherEmail={() => switchMode("signup")} />
+          ) : resetSent ? (
             <div style={{ textAlign: "center", padding: "12px 0" }}>
               <div style={{ fontSize: "32px", marginBottom: "12px" }}>📧</div>
               <div style={{ fontWeight: 900, fontSize: "16px", color: BLUE, marginBottom: "8px", textTransform: "uppercase" }}>Check Your Email</div>
@@ -161,6 +176,11 @@ export default function AuthModal() {
                   and to follow our{" "}
                   <a href="/guidelines" target="_blank" rel="noopener noreferrer" style={{ color: BLUE, fontWeight: 800, textDecoration: "underline" }}>Community Guidelines</a>.
                 </div>
+              )}
+
+              {/* Above both ways to sign up, since it covers either. */}
+              {mode === "signup" && (
+                <WeeklyBox box={box} style={{ marginBottom: "16px" }} />
               )}
 
               {/* Google button — only on signin/signup, not reset */}
@@ -276,7 +296,7 @@ export default function AuthModal() {
             </>
           )}
 
-          {mode === "reset" && !resetSent && (
+          {mode === "reset" && !resetSent && !confirming && (
             <div style={{ textAlign: "center", marginTop: "14px" }}>
               <button onClick={() => switchMode("signin")} style={{ background: "none", border: "none", color: "#aaa", fontWeight: 700, fontSize: "13px", cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}>
                 Back to Sign In

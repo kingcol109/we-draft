@@ -14,7 +14,7 @@
 const path = require("path");
 
 const ROOT = path.join(__dirname, "..");
-const LOCAL_APIS = ["creators", "ai-writeups", "first-pick", "press-embed", "press-request"];
+const LOCAL_APIS = ["creators", "ai-writeups", "first-pick", "press-embed", "press-request", "email"];
 
 module.exports = function setupLocalApi(app) {
   // The server keys come from .env (what the scripts use). react-scripts has

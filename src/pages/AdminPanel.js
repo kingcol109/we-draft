@@ -84,6 +84,8 @@ import AdminYouTubeGraphics from "../components/AdminYouTubeGraphics";
 import AdminThumbAnalytics from "../components/AdminThumbAnalytics";
 import AdminInstagram from "../components/AdminInstagram";
 import AdminPress from "../components/AdminPress";
+import AdminEmail from "../components/AdminEmail";
+import AdminSubscribers from "../components/AdminSubscribers";
 import AdminInstagramAnalytics from "../components/AdminInstagramAnalytics";
 import AdminSocial from "../components/AdminSocial";
 import AdminX from "../components/AdminX";
@@ -433,6 +435,9 @@ const SECTIONS = [
   { key: "events", label: "Events", icon: "🗓️", ready: true },
   { key: "requests", label: "Requests", icon: "📥", ready: true },
   { key: "users", label: "Users", icon: "👤", ready: true },
+  // Weekly email sign-ups, and sending from our Workspace addresses
+  // (components/AdminSubscribers.jsx, AdminEmail.jsx).
+  { key: "email", label: "Email", icon: "✉️", ready: true },
   // Reported posts from player pages' Talk section (components/AdminTalkReports.jsx).
   { key: "talk", label: "Talk Reports", icon: "🚩", ready: true },
   { key: "sim", label: "Football Sim", icon: "🧪", ready: true },
@@ -9954,12 +9959,16 @@ function UsersSection() {
       setLoading(true);
       setFetchError("");
       try {
-        const [usersSnap, evalsRes, msgsRes] = await Promise.allSettled([
+        const [usersSnap, evalsRes, msgsRes, emailsRes] = await Promise.allSettled([
           getDocs(collection(db, "users")),
           getDocs(collectionGroup(db, "evaluations")),
           // Everything admins have sent (utils/userMessages.js), by recipient.
           getDocs(collection(db, "userMessages")),
+          // Addresses: their own private collection (AuthContext keepEmail).
+          getDocs(collection(db, "accountEmails")),
         ]);
+        const emails = new Map(emailsRes.status === "fulfilled" ? emailsRes.value.docs.map((d) => [d.id, d.data().email]) : []);
+        if (emailsRes.status !== "fulfilled") console.error("Admin users emails fetch error:", emailsRes.reason);
         if (msgsRes.status === "fulfilled") {
           const by = {};
           msgsRes.value.docs.forEach((d) => { const m = { id: d.id, ...d.data() }; (by[m.toUid] = by[m.toUid] || []).push(m); });
@@ -9969,7 +9978,7 @@ function UsersSection() {
 
         if (usersSnap.status === "fulfilled") {
           const rows = usersSnap.value.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
+            .map((d) => ({ id: d.id, ...d.data(), email: emails.get(d.id) || d.data().email || "" }))
             .filter((u) => !u.isDummy);
           rows.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
           setUsers(rows);
@@ -16018,6 +16027,7 @@ export default function AdminPanel() {
             {activeSection === "events" && <AdminEvents />}
             {activeSection === "requests" && <RequestsSection />}
             {activeSection === "users" && <UsersSection />}
+            {activeSection === "email" && <div style={{ maxWidth: 820 }}><AdminSubscribers /><AdminEmail /></div>}
             {activeSection === "talk" && <AdminTalkReports />}
             {activeSection === "sim" && <Suspense fallback={<div style={{ color: "#9fb0c8" }}>Loading Football Sim…</div>}><FootballSimAdmin /></Suspense>}
             {activeSection === "weu" && <AdminWeU />}

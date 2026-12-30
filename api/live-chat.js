@@ -67,7 +67,10 @@ async function vote(req, res, uid, room) {
   const { getFirestore } = require("../scripts/firebaseAdmin");
   const { FieldValue } = require("firebase-admin/firestore");
   const db = getFirestore();
-  if ((await db.collection("users").doc(uid).get()).data()?.chatBanned) return res.status(403).json({ error: "You can't vote in chat." });
+  const voter = await db.collection("users").doc(uid).get();
+  // No users doc: a new account that hasn't confirmed its email (AuthContext).
+  if (!voter.exists) return res.status(403).json({ error: "Confirm your email to use chat." });
+  if (voter.data().chatBanned) return res.status(403).json({ error: "You can't vote in chat." });
   const msgRef = db.collection(room.col).doc(room.id).collection("chat").doc(msgId);
   const mineRef = db.collection("users").doc(uid).collection("chatVotes").doc(room.votesKey);
   const result = await db.runTransaction(async (tx) => {
@@ -107,6 +110,7 @@ module.exports = async function handler(req, res) {
     const { FieldValue } = require("firebase-admin/firestore");
     const db = getFirestore();
     const [userSnap, closed] = await Promise.all([db.collection("users").doc(uid).get(), closedWhy(db, room)]);
+    if (!userSnap.exists) return res.status(403).json({ error: "Confirm your email to use chat." });
     const user = userSnap.data() || {};
     if (user.chatBanned) return res.status(403).json({ error: "You can't post in chat." });
     if (closed) return res.status(400).json({ error: closed });

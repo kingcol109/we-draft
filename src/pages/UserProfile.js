@@ -35,8 +35,7 @@ import PlusTab from "../components/profileHub/PlusTab";
 import { membershipsOpen } from "../utils/membership";
 import { canUseBinder } from "../utils/printLayouts";
 import { countUnreadMessages } from "../utils/userMessages";
-import SiteUpdatesToggle from "../components/SiteUpdatesToggle";
-import CreatorSetupForm from "../components/CreatorSetupForm";
+import SettingsTab from "../components/profileHub/SettingsTab";
 import { isCreator } from "../utils/creators";
 
 // The article editor (Tiptap, ~400 KB) loads only for writers who have the
@@ -71,12 +70,6 @@ const SIM_VIEWS = [["profile", "Profile"], ["drafts", "My Drafts"]];
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
 
-const bannedWords = [
-  "fuck", "shit", "bitch", "tits", "cunt",
-  "nigger", "nigga", "faggot", "fucc", "niga",
-  "vagina", "penis", "asshole", "retard",
-];
-
 // ── Friend codes — same scheme as We-Pick's own Friends tab
 // (WePickHub.js), duplicated here rather than imported cross-page (this
 // codebase's usual approach for small shared pieces). Excludes 0/O and
@@ -108,48 +101,19 @@ async function fetchNamesByUid(uids) {
 }
 
 export default function UserProfile() {
-  // saveProfile aliased to syncAuthProfile — AuthContext's own version (not
-  // this page's local one below, which does the actual write plus the
-  // uniqueness check that one lacks) is what keeps the shared `profile`
-  // object other pages read (e.g. WePickHub.js's own display name on a
-  // submitted pick) in sync. Without calling it too, a rename here would
-  // write correctly to Firestore but the rest of the app would keep
-  // showing the old name until a full reload — the app has no other way
-  // to know its own cached profile just changed.
-  const { user, profile: authProfile, authReady, login, logout, saveProfile: syncAuthProfile } = useAuth();
-  const [username, setUsername] = useState("");
+  const { user, profile: authProfile, authReady, login } = useAuth();
   const [displayedUsername, setDisplayedUsername] = useState("");
   const [verified, setVerified] = useState(false);
   // Profile picture (components/UserAvatar.jsx) and its picker.
   const [avatar, setAvatar] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [role, setRole] = useState(null);
   // Football Sim beta access — granted per user from AdminPanel.js's Users
   // section; adds a Sim quick link (/sim, gated by SimRoute.js).
   const [simBeta, setSimBeta] = useState(false);
-  // Social handles — verified users only (gated in the render below; see
-  // VerifiedNameBadge.js, the shared hover card everywhere a verified name
-  // shows, for the read side of these same three fields). Admin can also
-  // set these for a user via AdminPanel.js's Users section.
-  const [youtube, setYoutube] = useState("");
-  const [xHandle, setXHandle] = useState("");
-  const [instagram, setInstagram] = useState("");
-  const [socialsSaving, setSocialsSaving] = useState(false);
-  const [socialsMessage, setSocialsMessage] = useState("");
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth < 768);
 
-  const [playerName, setPlayerName] = useState("");
-  const [school, setSchool] = useState("");
-  const [position, setPosition] = useState("");
-  const [requestMsg, setRequestMsg] = useState("");
-
-  const [issueText, setIssueText] = useState("");
-  const [issueMsg, setIssueMsg] = useState("");
-
-  const [showRequest, setShowRequest] = useState(false);
-  const [showIssue, setShowIssue] = useState(false);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   // Beta testers (and admins) get a Beta tab, just ahead of Settings.
@@ -238,101 +202,16 @@ export default function UserProfile() {
       const snap = await getDoc(doc(db, "users", user.uid)).catch(() => null);
       if (snap?.exists()) {
         const data = snap.data();
-        setUsername(data.username || "");
         setDisplayedUsername(data.username || "");
         setVerified(data.verified || false);
         setAvatar(data.avatar || null);
         setRole(data.role || "public");
         setSimBeta(data.simBeta === true);
-        setYoutube(data.youtube || "");
-        setXHandle(data.x || "");
-        setInstagram(data.instagram || "");
       }
       setLoading(false);
     };
     fetchProfile();
   }, [user]);
-
-  const saveProfile = async () => {
-    if (!user) return;
-    const rawUsername = username.trim();
-    const lowerUsername = rawUsername.toLowerCase();
-    if (!lowerUsername) { setError("Display name cannot be empty."); return; }
-    if (lowerUsername.length < 6) { setError("Display name must be at least 6 characters."); return; }
-    if (bannedWords.some((w) => lowerUsername.includes(w.toLowerCase()))) {
-      setError("Display name contains inappropriate language."); return;
-    }
-    const q = query(collection(db, "users"), where("usernameLower", "==", lowerUsername));
-    const snap = await getDocs(q);
-    if (!snap.empty && snap.docs.some((d) => d.id !== user.uid)) {
-      setError("Display name already taken. Please choose another."); return;
-    }
-    await setDoc(doc(db, "users", user.uid), {
-      uid: user.uid, email: user.email,
-      username: rawUsername, usernameLower: lowerUsername,
-    }, { merge: true });
-    setDisplayedUsername(rawUsername);
-    // Keeps the shared AuthContext profile (and everywhere else in the app
-    // that reads it) in sync with the rename — see this file's own comment
-    // on syncAuthProfile above for why this can't just be skipped. A
-    // second small write to the same doc/fields, effectively a no-op on
-    // top of the one just above.
-    await syncAuthProfile(rawUsername);
-    setError("");
-    alert("Profile updated!");
-  };
-
-  // Verified-only — the input fields themselves only render when `verified`
-  // is true (see the render below), so this never runs for anyone else in
-  // the normal UI flow. Stores whatever was typed as-is (a bare handle, a
-  // "@handle", or a pasted full profile URL) — VerifiedNameBadge.js's own
-  // toHandle() strips it down to just the handle when building the actual
-  // link, so there's no format the user has to get exactly right here.
-  const saveSocials = async () => {
-    if (!user) return;
-    setSocialsSaving(true);
-    setSocialsMessage("");
-    try {
-      await setDoc(doc(db, "users", user.uid), {
-        youtube: youtube.trim(), x: xHandle.trim(), instagram: instagram.trim(),
-      }, { merge: true });
-      setSocialsMessage("Social links saved.");
-    } catch (e) {
-      console.error("Save socials error:", e);
-      setSocialsMessage("Failed to save — try again.");
-    } finally {
-      setSocialsSaving(false);
-    }
-  };
-
-  const submitRequest = async () => {
-    if (!playerName.trim() || !school.trim() || !position.trim()) {
-      setRequestMsg("Please fill out all fields."); return;
-    }
-    try {
-      await addDoc(collection(db, "playerRequests"), {
-        playerName: playerName.trim(), school: school.trim(), position: position.trim(),
-        requestedBy: user.uid, email: user.email, createdAt: serverTimestamp(),
-      });
-      setRequestMsg("Player request submitted! We'll reply in your Messages tab.");
-      setPlayerName(""); setSchool(""); setPosition("");
-    } catch { setRequestMsg("Error submitting request. Try again."); }
-  };
-
-  const submitIssue = async () => {
-    if (!issueText.trim()) { setIssueMsg("Please enter a message."); return; }
-    if (bannedWords.some((w) => issueText.toLowerCase().includes(w.toLowerCase()))) {
-      setIssueMsg("Message contains inappropriate language."); return;
-    }
-    try {
-      await addDoc(collection(db, "userReports"), {
-        message: issueText.trim(), submittedBy: user.uid,
-        email: user.email, createdAt: serverTimestamp(),
-      });
-      setIssueMsg("Report submitted! Thank you — we'll reply in your Messages tab.");
-      setIssueText("");
-    } catch { setIssueMsg("Error submitting report. Try again."); }
-  };
 
   // Wait for Firebase to restore the session (a refresh, or a direct visit to
   // /profile) before deciding they're signed out.
@@ -351,33 +230,6 @@ export default function UserProfile() {
     </div>
   );
   if (loading) return <LoadingSpinner label="Loading" size={48} minHeight="calc(60vh / var(--pz, 1))" />;
-
-  // Settings' collapsible sections (Request a Player, Report an Issue).
-  const SectionHeader = ({ label, open, onToggle }) => (
-    <button onClick={onToggle} style={{ width: "100%", background: "none", border: "none", cursor: "pointer", padding: "10px 0", display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px", fontFamily: "inherit" }}>
-      <span style={{ fontSize: "14px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.08em", color: BLUE }}>{label}</span>
-      <span style={{ color: BLUE, fontWeight: 900, fontSize: "14px" }}>{open ? "▲" : "▼"}</span>
-    </button>
-  );
-
-  const inputStyle = {
-    width: "100%", border: "2px solid " + BLUE, borderRadius: "6px",
-    padding: isMobile ? "12px 12px" : "10px 12px",
-    fontSize: isMobile ? "16px" : "14px",
-    fontWeight: 600, boxSizing: "border-box", outline: "none",
-    marginBottom: "10px", fontFamily: "inherit",
-  };
-
-  const btnStyle = (variant) => ({
-    width: "100%", borderRadius: "6px",
-    padding: isMobile ? "14px" : "11px",
-    fontWeight: 900, fontSize: isMobile ? "15px" : "14px",
-    textTransform: "uppercase", letterSpacing: "0.08em", cursor: "pointer",
-    border: variant === "primary" ? "2px solid " + GOLD : "2px solid " + BLUE,
-    backgroundColor: variant === "primary" ? BLUE : variant === "gold" ? GOLD : "#fff",
-    color: variant === "secondary" ? BLUE : "#fff",
-    marginBottom: "10px",
-  });
 
   const names = (abbr) => (branding[abbr]?.Team ? `${branding[abbr].City || ""} ${branding[abbr].Team}`.trim() : abbr);
   const badge = (n, color = "#c0392b") => !!n && (
@@ -457,113 +309,7 @@ export default function UserProfile() {
       </div>
     );
   } else if (tab === "settings") {
-    body = (
-      <div style={{ ...card, padding: isMobile ? 16 : 24, maxWidth: 560 }}>
-          {/* Email */}
-          <div style={{ marginBottom: "18px" }}>
-            <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.1em", color: "#999", marginBottom: "4px" }}>Account Email</div>
-            <div style={{ fontSize: "14px", fontWeight: 700, color: "#555", padding: "10px 12px", border: "2px solid #eee", borderRadius: "6px", backgroundColor: "#fafafa", wordBreak: "break-all" }}>
-              {user.email}
-            </div>
-          </div>
-
-          {/* Profile Picture */}
-          <div style={{ marginBottom: "18px" }}>
-            <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.1em", color: BLUE, marginBottom: "6px" }}>Profile Picture</div>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <UserAvatar avatar={avatar} name={initial} size={48} ring="#e2e8f0" ringWidth={2} />
-              <button onClick={() => setPickerOpen(true)} style={{ ...btnStyle("secondary"), width: "auto", marginBottom: 0, padding: isMobile ? "10px 16px" : "8px 16px" }}>
-                {avatar ? "Change" : "Choose a Picture"}
-              </button>
-            </div>
-            <div style={{ fontSize: "11px", fontWeight: 700, color: "#999", marginTop: "6px" }}>Any NFL or college logo (light or dark), or the We-Draft.com badge.</div>
-          </div>
-
-          {/* Display Name */}
-          <div style={{ marginBottom: "18px" }}>
-            <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.1em", color: BLUE, marginBottom: "4px" }}>Display Name</div>
-            <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} style={inputStyle} placeholder="Enter display name" />
-            {error && <p style={{ color: "red", fontSize: "12px", fontWeight: 700, marginBottom: "8px", marginTop: "-6px" }}>{error}</p>}
-            <button onClick={saveProfile} style={btnStyle("primary")}>Save Display Name</button>
-          </div>
-
-          {/* My Feed — site updates on or off (utils/siteUpdates.js). */}
-          <SiteUpdatesToggle />
-
-          {/* Social Links — verified users only. Shown anywhere this
-              person's name appears (We-Pick, evaluations, comments/picks)
-              via the hover card in VerifiedNameBadge.js, which reads these
-              same three fields. */}
-          {/* Creators: socials, color scheme and shirt (CreatorSetupForm).
-              Name and picture are their normal username and profile
-              picture, set above like everyone's (user, 2026-12-11). */}
-          {isCreator(authProfile) && (
-            <div style={{ marginBottom: "18px" }}>
-              <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.1em", color: BLUE, marginBottom: "8px" }}>
-                Creator: socials &amp; colors
-              </div>
-              <CreatorSetupForm />
-            </div>
-          )}
-          {verified && !isCreator(authProfile) && (
-            <div style={{ marginBottom: "18px" }}>
-              <div style={{ fontSize: "11px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.1em", color: BLUE, marginBottom: "4px" }}>
-                Social Links
-              </div>
-              <div style={{ fontSize: "11px", fontWeight: 700, color: "#999", marginBottom: "8px" }}>
-                Shown on a hover card wherever your verified name appears — leave any blank to hide it.
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                <input type="text" value={youtube} onChange={(e) => setYoutube(e.target.value)} style={inputStyle} placeholder="▶ YouTube handle" />
-                <input type="text" value={xHandle} onChange={(e) => setXHandle(e.target.value)} style={inputStyle} placeholder="𝕏 X handle" />
-                <input type="text" value={instagram} onChange={(e) => setInstagram(e.target.value)} style={inputStyle} placeholder="📷 Instagram handle" />
-              </div>
-              {socialsMessage && (
-                <p style={{ color: socialsMessage.startsWith("Failed") ? "red" : "#2e7d32", fontSize: "12px", fontWeight: 700, marginBottom: "8px" }}>
-                  {socialsMessage}
-                </p>
-              )}
-              <button onClick={saveSocials} disabled={socialsSaving} style={btnStyle("primary")}>
-                {socialsSaving ? "Saving..." : "Save Social Links"}
-              </button>
-            </div>
-          )}
-
-          <div style={{ height: "1px", backgroundColor: "#eee", margin: "4px 0 16px" }} />
-
-
-          <div style={{ height: "1px", backgroundColor: "#eee", margin: "4px 0 16px" }} />
-          {/* Request a Player */}
-          <div style={{ marginBottom: "18px" }}>
-            <SectionHeader label="Request a Player" open={showRequest} onToggle={() => setShowRequest((p) => !p)} />
-            {showRequest && (
-              <div style={{ marginTop: "12px" }}>
-                <input type="text" value={playerName} onChange={(e) => setPlayerName(e.target.value)} style={inputStyle} placeholder="Player Name" />
-                <input type="text" value={school} onChange={(e) => setSchool(e.target.value)} style={inputStyle} placeholder="School" />
-                <input type="text" value={position} onChange={(e) => setPosition(e.target.value)} style={inputStyle} placeholder="Position" />
-                {requestMsg && <p style={{ fontSize: "12px", fontWeight: 700, marginBottom: "8px", color: requestMsg.startsWith("Player request") ? "green" : "red" }}>{requestMsg}</p>}
-                <button onClick={submitRequest} style={btnStyle("primary")}>Submit Request</button>
-              </div>
-            )}
-          </div>
-
-          {/* Report an Issue */}
-          <div>
-            <SectionHeader label="Report an Issue / Suggestion" open={showIssue} onToggle={() => setShowIssue((p) => !p)} />
-            {showIssue && (
-              <div style={{ marginTop: "12px" }}>
-                <textarea value={issueText} onChange={(e) => setIssueText(e.target.value)} style={{ ...inputStyle, height: "110px", resize: "vertical", marginBottom: "10px" }} placeholder="Describe the issue or suggestion..." />
-                {issueMsg && <p style={{ fontSize: "12px", fontWeight: 700, marginBottom: "8px", color: issueMsg.startsWith("Report submitted") ? "green" : "red" }}>{issueMsg}</p>}
-                <button onClick={submitIssue} style={btnStyle("primary")}>Submit Report</button>
-              </div>
-            )}
-          </div>
-
-
-          <div style={{ height: "1px", backgroundColor: "#eee", margin: "18px 0 16px" }} />
-          <button onClick={logout} style={btnStyle("secondary")}>Log Out</button>
-      </div>
-    );
+    body = <SettingsTab avatar={avatar} initial={initial} verified={verified} onPickPicture={() => setPickerOpen(true)} onName={setDisplayedUsername} />;
   }
 
   return (

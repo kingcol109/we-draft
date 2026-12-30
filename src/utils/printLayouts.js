@@ -345,7 +345,7 @@ export async function loadPrintPlayer(p, { reports: withReports = true } = {}) {
   const uids = withReports ? [...new Set(pub.map((e) => e.uid).filter(Boolean))].slice(0, 40) : [];
   const users = Object.fromEntries(await Promise.all(uids.map((u) => getDoc(doc(db, "users", u)).then((x) => [u, x.exists() ? x.data() : null]).catch(() => [u, null]))));
   const reports = (withReports ? pub : [])
-    .map((e) => ({ text: String(e.evaluation).trim(), grade: e.grade || "", by: users[e.uid]?.username || "Anonymous", verified: !!users[e.uid]?.verified, at: toMs(e.updatedAt), raw: e }))
+    .map((e) => ({ text: String(e.evaluation).trim(), grade: e.grade || "", by: users[e.uid]?.username || "Anonymous Scout", verified: !!users[e.uid]?.verified, at: toMs(e.updatedAt), raw: e }))
     .sort((a, b) => (a.verified !== b.verified ? (a.verified ? -1 : 1) : b.at - a.at));
 
   const ranks = classSnap ? classSnapshotRanks(classSnap)[p.id] || null : null;

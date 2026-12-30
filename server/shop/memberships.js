@@ -333,17 +333,20 @@ async function membershipStats(db) {
   const now = Date.now();
   const snap = await db.collection(MEMBERSHIPS).limit(5000).get();
   const docs = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
-  // Names from users/{uid}, for the list.
+  // Names from users/{uid} and addresses from accountEmails/{uid}, for the list.
   const users = new Map();
+  const emails = new Map();
   for (let i = 0; i < docs.length; i += 300) {
     const refs = docs.slice(i, i + 300).map((m) => db.collection("users").doc(m.uid));
     if (refs.length) (await db.getAll(...refs)).forEach((u) => users.set(u.id, u.data() || {}));
+    const need = docs.slice(i, i + 300).filter((m) => !m.email).map((m) => db.collection("accountEmails").doc(m.uid));
+    if (need.length) (await db.getAll(...need)).forEach((e) => emails.set(e.id, e.data()?.email || ""));
   }
   const ms = (t) => t?.toMillis?.() || null;
   const members = docs.map((m) => {
     const u = users.get(m.uid) || {};
     return {
-      uid: m.uid, name: u.displayName || u.username || u.name || "", email: m.email || u.email || "",
+      uid: m.uid, name: u.displayName || u.username || u.name || "", email: m.email || emails.get(m.uid) || u.email || "",
       plan: m.plan || null, stage: stageOf(m, now), status: m.status || null,
       trialUsed: { plus: !!m.trialUsed?.plus, x: !!m.trialUsed?.x },
       signedUp: m.source === "stripe", cancelAtPeriodEnd: !!m.cancelAtPeriodEnd,
