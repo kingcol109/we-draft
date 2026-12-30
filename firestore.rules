@@ -66,12 +66,18 @@ service cloud.firestore {
       allow read, write: if isHoops();
     }
     match /hoopsMocks/{mockId} {
-      allow read: if isAdmin() || (isHoops() && resource.data.status == "published");
-      allow write: if isAdmin();
+      // Contributors write drafts; only an admin publishes, or touches one
+      // that's published. (Opening Hoops: drafts must stay isHoops().)
+      allow read: if isHoops();
+      allow create: if isAdmin() || (isHoops() && request.resource.data.status == "draft");
+      allow update: if isAdmin() || (isHoops() && resource.data.status == "draft" && request.resource.data.status == "draft");
+      allow delete: if isAdmin();
     }
     match /hoopsConfig/{docId} {
       allow read: if isHoops();
       allow write: if isAdmin();
+      // Admin → Upkeep's lists: contributors keep them up too.
+      allow create, update: if isHoops() && docId == "traits";
     }
     match /users/{uid}/hoopsEvaluations/{playerId} {
       allow read, write: if isHoops() && request.auth.uid == uid;

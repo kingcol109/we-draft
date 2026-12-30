@@ -346,7 +346,7 @@ test("NBA roster: by group, picks first, then experience", () => {
 });
 
 describe("Admin → To Do", () => {
-  const { JOBS, jobsFor, leftFor, missingInfo } = require("./todo");
+  const { JOBS, leftFor, missingInfo } = require("./todo");
   const job = (k) => JOBS.find((j) => j.key === k);
   const full = { id: "a", Positions: ["PG"], Height: 76, Weight: 190, Birthday: "2008-01-01", Headshot: "x", School: "Duke", SchoolLogo: "y" };
   test("each job counts only the players still missing it", () => {
@@ -355,9 +355,38 @@ describe("Admin → To Do", () => {
     expect(["grade", "potential", "evaluation", "position", "info"].map((k) => leftFor(job(k), players, mine))).toEqual([1, 2, 2, 1, 1]);
     expect(missingInfo(players[1])).toEqual(["birthday"]);
   });
-  test("strengths and weaknesses wait for a list, then need both", () => {
-    expect(jobsFor([]).some((j) => j.key === "traits")).toBe(false);
-    expect(jobsFor([{ name: "Offense", traits: ["Shooting"] }]).some((j) => j.key === "traits")).toBe(true);
+  test("strengths and weaknesses need both", () => {
     expect(job("traits").done(full, { strengths: ["Shooting"], weaknesses: [] })).toBe(false);
+    expect(job("traits").done(full, { strengths: ["Shooting"], weaknesses: ["Steals"] })).toBe(true);
+  });
+});
+
+describe("Admin → Upkeep traits", () => {
+  const { addTrait, deleteTrait, renameTrait, traitGroups, traitNames, withTraitNames } = require("./traits");
+  const start = traitGroups(undefined);
+  const evaluation = { strengths: ["speed", "motor"], weaknesses: ["steals"] };
+  const shown = (groups) => withTraitNames(evaluation, traitNames(groups));
+  test("starts with the three groups, no name or id used twice", () => {
+    expect(start.map((g) => [g.name, g.traits.length])).toEqual([["Offense", 17], ["Defense", 15], ["Athletic / Physical", 13]]);
+    expect(Object.keys(traitNames(start)).length).toBe(45);
+    expect(new Set(Object.values(traitNames(start))).size).toBe(45);
+  });
+  test("a rename carries through to evaluations, and the old name is free again", () => {
+    const renamed = renameTrait(start, "Athletic / Physical", "speed", " Top  Speed ");
+    expect(shown(renamed).strengths).toEqual(["Top Speed", "Motor"]);
+    const both = addTrait(renamed, "Athletic / Physical", "Speed");
+    expect(both[2].traits[13]).toEqual({ id: "speed-2", name: "Speed" });
+    expect(shown(both).strengths).toEqual(["Top Speed", "Motor"]);
+  });
+  test("a delete takes it off evaluations; adding it back restores them", () => {
+    const gone = deleteTrait(start, "Defense", "steals");
+    expect(shown(gone).weaknesses).toEqual([]);
+    expect(shown(addTrait(gone, "Defense", "Steals")).weaknesses).toEqual(["Steals"]);
+  });
+  test("refuses blanks, repeats in any group, and renaming a deleted one", () => {
+    expect(() => addTrait(start, "Offense", "  ")).toThrow("Type a name");
+    expect(() => addTrait(start, "Offense", "rim protection")).toThrow("already in Defense");
+    expect(() => renameTrait(deleteTrait(start, "Offense", "driving"), "Offense", "driving", "Slashing")).toThrow("already deleted");
+    expect(renameTrait(start, "Offense", "driving", "DRIVING")[0].traits[4].name).toBe("DRIVING");
   });
 });

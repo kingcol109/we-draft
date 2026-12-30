@@ -1,5 +1,6 @@
 // src/hoops/HoopsMocks.jsx — /hoops/mocks (the latest published weekly mock)
-// and /hoops/mocks/{id} (an earlier week). Admins can open drafts by id.
+// and /hoops/mocks/{id} (an earlier week). Admins and
+// contributors can open drafts by id.
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { fetchMocks, useHoops } from "./lib/data";
@@ -11,24 +12,24 @@ const day = (ms) => (ms ? new Date(ms).toLocaleDateString("en-US", { month: "lon
 
 export default function HoopsMocks() {
   const { id } = useParams();
-  const { all, isAdmin } = useHoops();
+  const { all, allowed } = useHoops();
   const mobile = useIsMobile();
   const [mocks, setMocks] = useState(null);
   const [failed, setFailed] = useState(false);
   const [round, setRound] = useState(1);
-  useEffect(() => { fetchMocks(isAdmin).then(setMocks).catch(() => setFailed(true)); }, [isAdmin]);
+  useEffect(() => { fetchMocks(allowed).then(setMocks).catch(() => setFailed(true)); }, [allowed]);
   useEffect(() => { setRound(1); }, [id]);
   if (failed) return <Page><div className="hp-card"><Empty title="The weekly mock didn't load">Reload the page to try again.</Empty></div></Page>;
   if (!mocks) return <LoadingSpinner size={44} minHeight="calc(50vh / var(--pz, 1))" />;
   const published = mocks.filter((m) => m.status === "published");
   const mock = id ? mocks.find((m) => m.id === id) : published[0];
-  if (!mock) return <Page><Banner title="Weekly" accent="Mock Draft" /><div className="hp-card"><Empty title={id ? "That mock isn't here" : "No weekly mock yet"}>{id ? <Link to="/hoops/mocks">See the latest one</Link> : isAdmin ? <Link to="/hoops/admin/mocks">Write the first one</Link> : "Check back after the first one is published."}</Empty></div></Page>;
+  if (!mock) return <Page><Banner title="Weekly" accent="Mock Draft" /><div className="hp-card"><Empty title={id ? "That mock isn't here" : "No weekly mock yet"}>{id ? <Link to="/hoops/mocks">See the latest one</Link> : allowed ? <Link to="/hoops/admin/mocks">Write the first one</Link> : "Check back after the first one is published."}</Empty></div></Page>;
   const byId = Object.fromEntries(all.map((p) => [p.id, p]));
   const picks = mock.picks.filter((p) => p.round === round);
   const hasSecond = mock.picks.some((p) => p.round === 2 && p.playerId);
   return (
     <Page max={900}>
-      <Banner title={mock.title} sub={mock.status === "published" ? `Published ${day(mock.publishedMs)}` : "Draft. Only admins can see this."}>{mock.intro && <p style={{ margin: "14px 0 0", fontSize: 16, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{mock.intro}</p>}</Banner>
+      <Banner title={mock.title} sub={mock.status === "published" ? `Published ${day(mock.publishedMs)}` : "Draft. Only admins and contributors can see this."}>{mock.intro && <p style={{ margin: "14px 0 0", fontSize: 16, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{mock.intro}</p>}</Banner>
       {hasSecond && <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>{[1, 2].map((r) => <button type="button" key={r} className={`hp-pill${round === r ? " on" : ""}`} aria-pressed={round === r} onClick={() => setRound(r)}>Round {r}</button>)}</div>}
       <div style={{ display: "grid", gap: 12 }}>{picks.map((k) => <PickCard key={k.overall} k={k} p={byId[k.playerId] || k.player} live={!!byId[k.playerId]} mobile={mobile} />)}</div>
       {published.length > 1 && <section className="hp-card" style={{ marginTop: 22 }}><div className="hp-cardhead"><h2 style={{ font: "inherit" }}>Every Week</h2></div>{published.map((m) => <Link key={m.id} to={`/hoops/mocks/${m.id}`} className="hp-row" style={{ display: "block", padding: "11px 16px", fontWeight: 800, color: "#0055a5" }}>{m.title}<span style={{ color: "#5b6b84", fontWeight: 600 }}> · {day(m.publishedMs)}</span></Link>)}</section>}

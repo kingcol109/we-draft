@@ -13,6 +13,4 @@ export const JOBS = [
   { key: "position", label: "Position", done: (p) => !!p.Positions?.length },
   { key: "info", label: "Player info", done: (p) => !missingInfo(p).length },
 ];
-// Strengths and weaknesses wait until an admin has set up the list.
-export const jobsFor = (traits) => JOBS.filter((j) => j.key !== "traits" || traits?.some((g) => g.traits?.length));
 export const leftFor = (job, players, mine) => players.filter((p) => !job.done(p, mine[p.id])).length;

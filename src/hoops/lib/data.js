@@ -11,11 +11,12 @@
 //
 // Its own collections: nothing here reads or writes football's.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { auth, db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 import { canonicalEvalData } from "../../utils/evaluationCopies";
 import { community, slugify } from "./constants";
+import { traitGroups, traitNames, withTraitNames } from "./traits";
 import { orderPlayers, rankPlayers } from "./board";
 import { DEFAULT_LIMITS } from "./draftOrder";
 
@@ -43,7 +44,7 @@ export function HoopsProvider({ access, children }) {
         getDocs(collection(db, "hoopsPlayers")), getDocs(collection(db, "hoopsEvaluations")),
         getDocs(collection(db, "hoopsBoards")), getDoc(doc(db, "hoopsConfig", "traits")),
       ]);
-      setState({ status: "ready", players: rows(players), evals: rows(evals), boards: Object.fromEntries(rows(boards).map((b) => [b.id, b])), traits: traits.data()?.groups || [] });
+      setState({ status: "ready", players: rows(players), evals: rows(evals), boards: Object.fromEntries(rows(boards).map((b) => [b.id, b])), traits: traitGroups(traits.data()?.groups) });
     } catch (e) {
       console.error("Hoops data:", e);
       setState((s) => ({ ...s, status: s.status === "ready" ? "ready" : "error" }));
@@ -51,11 +52,13 @@ export function HoopsProvider({ access, children }) {
   }, []);
   useEffect(() => { load(); }, [load]);
 
+  // For showing: their traits by name (the evals themselves hold trait ids).
   const evalsByPlayer = useMemo(() => {
     const m = {};
-    state.evals.forEach((e) => { (m[e.playerId] ||= []).push(e); });
+    const names = traitNames(state.traits);
+    state.evals.forEach((e) => { (m[e.playerId] ||= []).push(withTraitNames(e, names)); });
     return m;
-  }, [state.evals]);
+  }, [state.evals, state.traits]);
   const all = useMemo(() => state.players.map((p) => ({ ...p, com: community(evalsByPlayer[p.id] || []) })), [state.players, evalsByPlayer]);
   const boardFor = useCallback((year) => rankPlayers(orderPlayers(all.filter((p) => p.Eligible === year && p.Live !== false), state.boards[year]?.order)), [all, state.boards]);
   const value = useMemo(() => ({
@@ -130,12 +133,19 @@ export const saveMyBoard = (uid, year, order) => setDoc(doc(db, "users", uid, "h
 export const fetchStandings = () => hoopsApi("standings").then((r) => r.standings);
 export const fetchOrderConfig = (year) => getDoc(doc(db, "hoopsConfig", `order_${year}`)).then((s) => ({ owners: {}, forfeited: [], ...DEFAULT_LIMITS, ...s.data(), year }));
 export const saveOrderConfig = (year, c) => setDoc(doc(db, "hoopsConfig", `order_${year}`), { owners: c.owners, forfeited: c.forfeited, noFirst: c.noFirst, noTop5: c.noTop5, updatedAt: serverTimestamp() });
-export const saveTraits = (groups) => setDoc(doc(db, "hoopsConfig", "traits"), { groups, updatedAt: serverTimestamp() });
+// Changes the trait list as it stands in the database now, so two people
+// editing at once keep each other's changes. Resolves to the new groups.
+export const editTraits = (change) => runTransaction(db, async (tx) => {
+  const ref = doc(db, "hoopsConfig", "traits");
+  const groups = change(traitGroups((await tx.get(ref)).data()?.groups));
+  tx.set(ref, { groups, updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid });
+  return groups;
+});
 
-// ── Weekly mocks ── everyone else can only query published ones (rules).
-export async function fetchMocks(admin = false) {
+// ── Weekly mocks ── contributors write drafts, admins publish (rules).
+export async function fetchMocks(drafts = false) {
   const col = collection(db, "hoopsMocks");
-  const list = rows(await getDocs(admin ? col : query(col, where("status", "==", "published"))));
+  const list = rows(await getDocs(drafts ? col : query(col, where("status", "==", "published"))));
   return list.sort((a, b) => (b.publishedMs || b.updatedMs || 0) - (a.publishedMs || a.updatedMs || 0));
 }
 export async function saveMock(mock) {

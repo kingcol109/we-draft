@@ -1,5 +1,6 @@
 // src/hoops/admin/AdminMocks.jsx — write the weekly mock: the order (from the
 // standings, a lottery run, or dragged), a player and note per pick.
+// Contributors write drafts and mark them ready; an admin publishes.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { deleteMock, fetchMocks, fetchOrderConfig, fetchStandings, saveMock, useHoops } from "../lib/data";
@@ -15,7 +16,7 @@ const today = () => new Date().toLocaleDateString("en-US", { month: "long", day:
 const snapshot = (p) => Object.fromEntries(["First", "Last", "Positions", "PosGroup", "School", "SchoolLogo", "SchoolLogoDark", "Headshot"].map((k) => [k, p[k] ?? ""]));
 
 export default function AdminMocks() {
-  const { boardFor } = useHoops();
+  const { boardFor, isAdmin } = useHoops();
   const board = useMemo(() => boardFor(MAIN_CLASS), [boardFor]);
   const [mocks, setMocks] = useState(null);
   const [mock, setMock] = useState(null);
@@ -65,13 +66,13 @@ export default function AdminMocks() {
       const next = { ...mock, ...fields };
       const id = await saveMock(next);
       setMock({ ...next, id }); setDirty(false); await load();
-      setNote({ kind: "ok", text: fields.status === "published" ? "Published." : fields.status === "draft" ? "Unpublished." : "Saved." });
+      setNote({ kind: "ok", text: fields.status === "published" ? "Published." : fields.status === "draft" ? "Unpublished." : fields.ready ? "Saved and marked ready to publish." : fields.ready === false ? "Back to a work in progress." : "Saved." });
     } catch (e) { console.error(e); setNote({ kind: "error", text: "The mock didn't save. Try again." }); }
     setBusy(false);
   };
   const publish = () => {
     const empty = mock.picks.filter((p) => p.round === 1 && !p.playerId).length;
-    if (window.confirm(`${empty ? `${empty} first-round picks have no player. ` : ""}Publish this mock to everyone with Hoops access?`)) save({ status: "published", publishedMs: mock.publishedMs || Date.now() });
+    if (window.confirm(`${empty ? `${empty} first-round picks have no player. ` : ""}Publish this mock to everyone with Hoops access?`)) save({ status: "published", ready: false, publishedMs: mock.publishedMs || Date.now() });
   };
   const remove = async (m) => { if (!window.confirm(`Delete "${m.title}"?`)) return; try { await deleteMock(m.id); await load(); } catch { setNote({ kind: "error", text: "That mock didn't get deleted." }); } };
 
@@ -82,7 +83,7 @@ export default function AdminMocks() {
       {!board.length && <p style={{ fontSize: 14, color: "#5b6b84" }}>Add {MAIN_CLASS} players before writing a mock.</p>}
       <Notice kind={note?.kind}>{note?.text}</Notice>
       <section className="hp-card" style={{ marginTop: 14 }}>
-        {mocks.map((m) => <div key={m.id} className="hp-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", flexWrap: "wrap" }}><span style={{ flex: "1 1 220px", fontWeight: 800 }}>{m.title}<span style={{ display: "block", fontSize: 12, color: "#5b6b84" }}>{m.status === "published" ? "Published" : "Draft"}</span></span><Link className="hp-pill" to={`/hoops/mocks/${m.id}`}>View</Link><button type="button" className="hp-pill" onClick={() => { setMock(m); setDirty(false); setNote(null); }}>Edit</button><button type="button" className="hp-btn danger" onClick={() => remove(m)}>Delete</button></div>)}
+        {mocks.map((m) => <div key={m.id} className="hp-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", flexWrap: "wrap" }}><span style={{ flex: "1 1 220px", fontWeight: 800 }}>{m.title}<span style={{ display: "block", fontSize: 12, color: "#5b6b84" }}>{m.status === "published" ? "Published" : m.ready ? <b style={{ color: "#1a6b34" }}>Ready to publish</b> : "Draft"}</span></span><Link className="hp-pill" to={`/hoops/mocks/${m.id}`}>View</Link>{(isAdmin || m.status !== "published") && <button type="button" className="hp-pill" onClick={() => { setMock(m); setDirty(false); setNote(null); }}>Edit</button>}{isAdmin && <button type="button" className="hp-btn danger" onClick={() => remove(m)}>Delete</button>}</div>)}
         {!mocks.length && <Empty title="No mocks yet">Start one and it'll save here as a draft.</Empty>}
       </section>
     </>
@@ -92,9 +93,10 @@ export default function AdminMocks() {
     <>
       <div style={{ position: "sticky", top: 66, zIndex: 20, background: "#f4f6f9", padding: "10px 0", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <button type="button" className="hp-btn ghost" onClick={() => { if (!dirty || window.confirm("Leave without saving?")) { setMock(null); setDirty(false); setNote(null); } }}>All mocks</button>
-        <span style={{ flex: 1, fontSize: 14, color: "#5b6b84" }}>{dirty ? "Unsaved changes" : mock.status === "published" ? "Published" : "Saved draft"}</span>
+        <span style={{ flex: 1, fontSize: 14, color: "#5b6b84" }}>{dirty ? "Unsaved changes" : mock.status === "published" ? "Published" : mock.ready ? "Ready to publish" : "Saved draft"}</span>
         <button type="button" className="hp-btn" disabled={busy || !dirty} onClick={() => save()}>Save</button>
-        {mock.status === "published" ? <button type="button" className="hp-btn ghost" disabled={busy} onClick={() => save({ status: "draft" })}>Unpublish</button> : <button type="button" className="hp-btn orange" disabled={busy} onClick={publish}>Publish</button>}
+        {!isAdmin ? <button type="button" className={`hp-btn ${mock.ready ? "ghost" : "orange"}`} disabled={busy} onClick={() => save({ ready: !mock.ready })}>{mock.ready ? "Not ready yet" : "Ready to publish"}</button>
+          : mock.status === "published" ? <button type="button" className="hp-btn ghost" disabled={busy} onClick={() => save({ status: "draft" })}>Unpublish</button> : <button type="button" className="hp-btn orange" disabled={busy} onClick={publish}>Publish</button>}
       </div>
       <Notice kind={note?.kind}>{note?.text}</Notice>
       <section className="hp-card" style={{ padding: 16, display: "grid", gap: 12, marginBottom: 14 }}>

@@ -210,20 +210,18 @@ function euroStats(s, source) {
     tp: pct(s.threePointersPercentage), ft: pct(s.freeThrowsPercentage), tpa: r1(s.threePointersAttempted), pir: r1(s.pir),
   };
 }
-// { [playerDocId]: stats } for hoopsPlayers rows; one call per college team,
-// one per European league. NBL and hand-added players have no stats source.
+// { [playerDocId]: stats } for hoopsPlayers rows; one call for all of college
+// basketball (about 10,000 players), one per European league. NBL and hand-added players have no stats source.
 async function statsFor(players) {
   const out = {};
   const failed = [];
-  const byTeam = {};
-  players.filter((p) => p.Source === "ncaa" && p.EspnId && p.TeamId).forEach((p) => { (byTeam[p.TeamId] ||= []).push(p); });
-  const jobs = Object.entries(byTeam).map(([teamId, list]) => async () => {
-    const name = await cbbdName(teamId);
-    if (!name) return;
-    const rows = await cbbd(`/stats/player/season?season=${seasonNow()}&team=${encodeURIComponent(name)}`);
-    list.forEach((p) => {
-      const row = rows.find((r) => String(r.athleteSourceId) === p.EspnId);
-      const s = row && cbbdStats(row);
+  const jobs = [];
+  const college = players.filter((p) => p.Source === "ncaa" && p.EspnId);
+  if (college.length) jobs.push(async () => {
+    const rows = await cbbd(`/stats/player/season?season=${seasonNow()}`);
+    const byId = new Map(rows.map((r) => [String(r.athleteSourceId), r]));
+    college.forEach((p) => {
+      const s = byId.has(p.EspnId) && cbbdStats(byId.get(p.EspnId));
       if (s) out[p.id] = s;
     });
   });
@@ -238,10 +236,7 @@ async function statsFor(players) {
       });
     });
   });
-  // Four at a time: quick, without leaning on anyone's API.
-  await Promise.all(Array.from({ length: 4 }, async () => {
-    for (let job = jobs.shift(); job; job = jobs.shift()) await job().catch((e) => failed.push(e.publicMessage || e.message));
-  }));
+  await Promise.all(jobs.map((job) => job().catch((e) => failed.push(e.publicMessage || e.message))));
   return { stats: out, failed };
 }
 

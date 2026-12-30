@@ -5,7 +5,8 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import confetti from "canvas-confetti";
 import { fetchNames, hoopsApi, myEvaluation, removeEvaluation, saveEvaluation, useHoops } from "./lib/data";
-import { BLANK_EVAL, GRADES, GROUP_NAMES, MAIN_CLASS, NBA_TEAMS, POTENTIALS, ageOf, groupsOf, heightText, mainGroup, matchesPosition, positionText } from "./lib/constants";
+import { BLANK_EVAL, GRADES, GROUP_NAMES, MAIN_CLASS, NBA_TEAMS, POTENTIALS, ageOf, heightText, mainGroup, matchesPosition, positionText } from "./lib/constants";
+import { traitNames } from "./lib/traits";
 import { hasBlockedWords } from "../utils/chatFilter.mjs";
 import LoadingSpinner from "../components/LoadingSpinner";
 import PlayerHero from "./PlayerHero";
@@ -168,8 +169,6 @@ function EvaluationForm({ p, narrow }) {
     set("evaluation")(before + add + form.evaluation.slice(at));
     requestAnimationFrame(() => { text.current?.focus(); text.current?.setSelectionRange(at + add.length, at + add.length); });
   };
-  const groups = groupsOf(p);
-  const options = traits.filter((g) => !g.positions?.length || g.positions.some((x) => groups.includes(x)));
   const two = { display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 1fr", gap: 16, marginBottom: 16 };
   return (
     <section className="hp-card">
@@ -181,8 +180,8 @@ function EvaluationForm({ p, narrow }) {
           <Pick label="Visibility" value={form.visibility} onChange={set("visibility")} options={[["public", "Public"], ["private", "Private"]]} />
         </div>
         <div style={two}>
-          <Traits label="Strengths" value={form.strengths} other={form.weaknesses} options={options} onChange={set("strengths")} />
-          <Traits label="Weaknesses" value={form.weaknesses} other={form.strengths} options={options} onChange={set("weaknesses")} />
+          <Traits label="Strengths" value={form.strengths} other={form.weaknesses} options={traits} onChange={set("strengths")} />
+          <Traits label="Weaknesses" value={form.weaknesses} other={form.strengths} options={traits} onChange={set("weaknesses")} />
         </div>
         <div style={{ marginBottom: 16 }}><Pick label="NBA fit" value={form.nbaFit} onChange={set("nbaFit")} empty="Select an NBA team" options={NBA_TEAMS.map((t) => [t.abbr, t.full])} /></div>
         <div style={{ marginBottom: 16 }}>
@@ -206,18 +205,21 @@ function Pick({ label, value, onChange, options, empty }) {
   );
 }
 const MAX_TRAITS = 5;
-function Traits({ label, value, other, options, onChange }) {
+// Holds trait ids; one that's since been deleted drops off.
+function Traits({ label, value: picked, other, options, onChange }) {
+  const names = traitNames(options);
+  const value = picked.filter((id) => names[id]);
   return (
     <div>
       <span className="hp-label">{label} (up to {MAX_TRAITS})</span>
       <details className="hp-input" style={{ padding: 0 }}>
-        <summary style={{ padding: "10px 12px", cursor: "pointer", color: value.length ? "var(--ink)" : "#5b6b84" }}>{value.length ? value.join(", ") : `Select ${label.toLowerCase()}`}</summary>
+        <summary style={{ padding: "10px 12px", cursor: "pointer", color: value.length ? "var(--ink)" : "#5b6b84" }}>{value.length ? value.map((id) => names[id]).join(", ") : `Select ${label.toLowerCase()}`}</summary>
         <div style={{ padding: "4px 12px 12px", maxHeight: 320, overflowY: "auto" }}>
-          {options.length ? options.map((g) => (
+          {options.map((g) => (
             <fieldset key={g.name} style={{ border: 0, padding: 0, margin: "8px 0 0" }}><legend style={{ font: `900 11px ${HEAD}`, color: BLUE, padding: 0, letterSpacing: ".06em" }}>{g.name}</legend>
-              {g.traits.map((t) => <label key={t} style={{ display: "block", padding: "4px 0", fontSize: 14, fontWeight: 600 }}><input type="checkbox" checked={value.includes(t)} disabled={other.includes(t) || (!value.includes(t) && value.length >= MAX_TRAITS)} onChange={() => onChange(value.includes(t) ? value.filter((x) => x !== t) : [...value, t])} style={{ marginRight: 8, accentColor: ORANGE }} />{t}</label>)}
+              {g.traits.map(({ id: t, name }) => <label key={t} style={{ display: "block", padding: "4px 0", fontSize: 14, fontWeight: 600 }}><input type="checkbox" checked={value.includes(t)} disabled={other.includes(t) || (!value.includes(t) && value.length >= MAX_TRAITS)} onChange={() => onChange(value.includes(t) ? value.filter((x) => x !== t) : [...value, t])} style={{ marginRight: 8, accentColor: ORANGE }} />{name}</label>)}
             </fieldset>
-          )) : <p style={{ margin: "6px 0 0", fontSize: 13, color: "#5b6b84" }}>No traits set up yet. Admins add them in Admin → Traits.</p>}
+          ))}
         </div>
       </details>
     </div>

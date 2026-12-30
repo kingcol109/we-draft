@@ -1,5 +1,6 @@
 // src/hoops/admin/HoopsAdmin.jsx — /hoops/admin/{tab}. Contributors get the
-// board jobs (to do, players, add, order); the rest is admin-only here and in
+// board jobs (to do, players, add, order, mock drafts,
+// upkeep); the rest is admin-only here and in
 // firestore.rules.
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import { useHoops } from "../lib/data";
@@ -9,12 +10,13 @@ import AdminPlayers from "./AdminPlayers";
 import AdminAdd from "./AdminAdd";
 import AdminBoard from "./AdminBoard";
 import AdminMocks from "./AdminMocks";
-import { AdminContributors, AdminOrder, AdminTraits } from "./AdminSettings";
+import AdminUpkeep from "./AdminUpkeep";
+import { AdminContributors, AdminOrder } from "./AdminSettings";
 
 const TABS = [
   ["todo", "To Do", AdminTodo],
   ["players", "Players", AdminPlayers], ["add", "Add Players", AdminAdd], ["board", "Board Order", AdminBoard],
-  ["mocks", "Weekly Mock", AdminMocks, true], ["order", "Draft Order", AdminOrder, true], ["traits", "Traits", AdminTraits, true], ["contributors", "Contributors", AdminContributors, true],
+  ["mocks", "Weekly Mock", AdminMocks], ["upkeep", "Upkeep", AdminUpkeep], ["order", "Draft Order", AdminOrder, true], ["contributors", "Contributors", AdminContributors, true],
 ];
 export default function HoopsAdmin() {
   const { tab = "todo" } = useParams();

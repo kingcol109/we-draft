@@ -8,7 +8,8 @@ const HOUSE = ANALYSTS.find((a) => a.id === "wedraft");
 const NAMES = { PG: "point guard", SG: "shooting guard", SF: "small forward", PF: "power forward", C: "center", G: "guard", F: "forward" };
 const posName = (p) => NAMES[p.Positions?.[0]] || NAMES[p.group] || "player";
 const any = (list, rand) => list[Math.floor(rand() * list.length) % list.length];
-const lower = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+// "Three-Point Shooting" → "three-point shooting", "Basketball IQ" → "basketball IQ".
+const lower = (t) => t.replace(/[^\s-]+/g, (w) => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase()));
 const an = (word) => (/^[aeiou8]/i.test(word) ? "an" : "a");
 const one = (n) => Number(n).toFixed(1);
 

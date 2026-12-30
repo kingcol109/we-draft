@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { fetchMyEvaluations, myEvaluation, savePlayer, saveEvaluation, useHoops } from "../lib/data";
 import { BLANK_EVAL, CLASSES, GRADES, MAIN_CLASS, POTENTIALS } from "../lib/constants";
-import { jobsFor, leftFor, missingInfo } from "../lib/todo";
+import { traitNames, withTraitNames } from "../lib/traits";
+import { JOBS as jobs, leftFor, missingInfo } from "../lib/todo";
 import LoadingSpinner from "../../components/LoadingSpinner";
 import { Empty, HEAD, NAVY, Notice, ORANGE, PlayerLink, SchoolLogo } from "../kit";
 import { PositionPicker } from "./PlayerForm";
@@ -13,7 +14,9 @@ import { PositionPicker } from "./PlayerForm";
 export default function AdminTodo() {
   const { uid, traits, boardFor, patchPlayer, putEval } = useHoops();
   const [params, setParams] = useSearchParams();
-  const [mine, setMine] = useState(null);
+  const [stored, setMine] = useState(null);
+  // A deleted trait doesn't count as a strength or weakness.
+  const mine = useMemo(() => { const names = traitNames(traits); return stored && Object.fromEntries(Object.entries(stored).map(([id, e]) => [id, withTraitNames(e, names)])); }, [stored, traits]);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState({});
@@ -27,7 +30,6 @@ export default function AdminTodo() {
     return () => { live = false; };
   }, [uid]);
 
-  const jobs = jobsFor(traits);
   const job = jobs.find((j) => j.key === params.get("job")) || jobs[0];
   const year = CLASSES.includes(params.get("class")) ? params.get("class") : MAIN_CLASS;
   const showDone = params.get("show") === "done";

@@ -1,8 +1,8 @@
 // src/hoops/admin/AdminSettings.jsx — the admin-only settings tabs: who owns
-// each NBA pick, the trait lists, and the contributors.
+// each NBA pick, and the contributors.
 import { useEffect, useMemo, useState } from "react";
-import { addContributor, fetchContributors, fetchOrderConfig, fetchStandings, removeContributor, saveOrderConfig, saveTraits, useHoops } from "../lib/data";
-import { GROUPS, GROUP_NAMES, MAIN_CLASS, NBA_TEAMS, NEXT_CLASS, TEAM } from "../lib/constants";
+import { addContributor, fetchContributors, fetchOrderConfig, fetchStandings, removeContributor, saveOrderConfig } from "../lib/data";
+import { MAIN_CLASS, NBA_TEAMS, NEXT_CLASS, TEAM } from "../lib/constants";
 import { buildPicks, lotteryField, pickKey, slotsOf } from "../lib/draftOrder";
 import { settled2027 } from "../lib/pickRules";
 import LoadingSpinner from "../../components/LoadingSpinner";
@@ -63,32 +63,6 @@ function OrderFor({ year, onYear }) {
   );
 }
 
-const blankGroup = () => ({ key: Math.random().toString(36).slice(2), name: "", positions: [], text: "" });
-export function AdminTraits() {
-  const { traits, setTraits } = useHoops();
-  const [list, setList] = useState(() => traits.map((g) => ({ ...blankGroup(), name: g.name, positions: g.positions || [], text: g.traits.join("\n") })));
-  const [dirty, setDirty] = useState(false);
-  const [note, setNote] = useState(null);
-  const change = (key, fields) => { setList(list.map((g) => (g.key === key ? { ...g, ...fields } : g))); setDirty(true); setNote(null); };
-  const save = async () => {
-    const groups = list.map((g) => ({ name: g.name.trim(), positions: g.positions, traits: [...new Set(g.text.split("\n").map((t) => t.trim()).filter(Boolean))] })).filter((g) => g.name && g.traits.length);
-    if (groups.length < list.filter((g) => g.name.trim() || g.text.trim()).length) { setNote({ kind: "error", text: "Every group needs a name and at least one trait." }); return; }
-    try { await saveTraits(groups); setTraits(groups); setDirty(false); setNote({ kind: "ok", text: "Traits saved." }); } catch { setNote({ kind: "error", text: "The traits didn't save. Try again." }); }
-  };
-  return (
-    <>
-      <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}><p style={{ flex: "1 1 260px", margin: 0, fontSize: 14, color: "#5b6b84" }}>What evaluators choose from as strengths and weaknesses. Pick positions to limit a group to them; none means everyone.</p><button type="button" className="hp-btn ghost" onClick={() => { setList([...list, blankGroup()]); }}>Add group</button><button type="button" className="hp-btn orange" disabled={!dirty} onClick={save}>Save</button></div>
-      <Notice kind={note?.kind}>{note?.text}</Notice>
-      {list.map((g) => <section key={g.key} className="hp-card" style={{ padding: 14, marginBottom: 12, display: "grid", gap: 10 }}>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}><label style={{ flex: "1 1 180px" }}><span className="hp-label">Group name</span><input className="hp-input" value={g.name} onChange={(e) => change(g.key, { name: e.target.value })} placeholder="Shooting" /></label>
-          {GROUPS.map((x) => <button type="button" key={x} className={`hp-pill${g.positions.includes(x) ? " on" : ""}`} aria-pressed={g.positions.includes(x)} onClick={() => change(g.key, { positions: g.positions.includes(x) ? g.positions.filter((y) => y !== x) : [...g.positions, x] })}>{GROUP_NAMES[x]}</button>)}
-          <button type="button" className="hp-btn danger" onClick={() => { setList(list.filter((x) => x.key !== g.key)); setDirty(true); }}>Remove</button></div>
-        <label><span className="hp-label">Traits, one per line</span><textarea className="hp-input" rows={5} value={g.text} onChange={(e) => change(g.key, { text: e.target.value })} /></label></section>)}
-      {!list.length && <div className="hp-card"><Empty title="No traits yet">Add a group to start the list.</Empty></div>}
-    </>
-  );
-}
-
 export function AdminContributors() {
   const [list, setList] = useState(null);
   const [email, setEmail] = useState("");
@@ -105,7 +79,7 @@ export function AdminContributors() {
   if (!list) return <LoadingSpinner size={36} minHeight="200px" />;
   return (
     <>
-      <p style={{ marginTop: 0, fontSize: 14, color: "#5b6b84" }}>Contributors can open We-Draft Hoops, grade players, add and edit them, and order the boards. They can't delete players, write mocks or change these settings.</p>
+      <p style={{ marginTop: 0, fontSize: 14, color: "#5b6b84" }}>Contributors can open We-Draft Hoops, grade players, add and edit them, and order the boards. They also write mock drafts for an admin to publish, and keep up the lists in Upkeep. They can't delete players or change these settings.</p>
       <form onSubmit={add} style={{ display: "flex", gap: 8, alignItems: "flex-end", marginBottom: 12 }}><label style={{ flex: 1 }}><span className="hp-label">Their account email</span><input className="hp-input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label><button className="hp-btn orange" disabled={busy}>Add contributor</button></form>
       <Notice kind={note?.kind}>{note?.text}</Notice>
       <section className="hp-card">{list.map((c) => <div key={c.id} className="hp-row" style={{ display: "flex", alignItems: "center", padding: "11px 14px" }}><b style={{ flex: 1 }}>{c.name || c.id}</b><button type="button" className="hp-btn danger" onClick={() => remove(c)}>Remove</button></div>)}{!list.length && <Empty title="No contributors yet">Add one by the email on their account.</Empty>}</section>
