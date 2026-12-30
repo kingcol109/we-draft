@@ -85,6 +85,7 @@ import AdminThumbAnalytics from "../components/AdminThumbAnalytics";
 import AdminInstagram from "../components/AdminInstagram";
 import AdminPress from "../components/AdminPress";
 import AdminEmail from "../components/AdminEmail";
+import AdminWeeklyEmail from "../components/AdminWeeklyEmail";
 import AdminSubscribers from "../components/AdminSubscribers";
 import AdminInstagramAnalytics from "../components/AdminInstagramAnalytics";
 import AdminSocial from "../components/AdminSocial";
@@ -436,7 +437,7 @@ const SECTIONS = [
   { key: "requests", label: "Requests", icon: "📥", ready: true },
   { key: "users", label: "Users", icon: "👤", ready: true },
   // Weekly email sign-ups, and sending from our Workspace addresses
-  // (components/AdminSubscribers.jsx, AdminEmail.jsx).
+  // (components/AdminWeeklyEmail.jsx, AdminSubscribers.jsx, AdminEmail.jsx).
   { key: "email", label: "Email", icon: "✉️", ready: true },
   // Reported posts from player pages' Talk section (components/AdminTalkReports.jsx).
   { key: "talk", label: "Talk Reports", icon: "🚩", ready: true },
@@ -16027,7 +16028,7 @@ export default function AdminPanel() {
             {activeSection === "events" && <AdminEvents />}
             {activeSection === "requests" && <RequestsSection />}
             {activeSection === "users" && <UsersSection />}
-            {activeSection === "email" && <div style={{ maxWidth: 820 }}><AdminSubscribers /><AdminEmail /></div>}
+            {activeSection === "email" && <div style={{ maxWidth: 820 }}><AdminWeeklyEmail /><AdminSubscribers /><AdminEmail /></div>}
             {activeSection === "talk" && <AdminTalkReports />}
             {activeSection === "sim" && <Suspense fallback={<div style={{ color: "#9fb0c8" }}>Loading Football Sim…</div>}><FootballSimAdmin /></Suspense>}
             {activeSection === "weu" && <AdminWeU />}

@@ -6,6 +6,12 @@ const ok = { from: "hello@we-draft.com", to: "a@x.com, A@x.com; b@y.co", subject
 const decode = (h) => h.split(/\r\n /).map((w) => Buffer.from(w.match(/^=\?UTF-8\?B\?(.+)\?=$/)[1], "base64").toString()).join("");
 
 test("senders", () => expect(senders).toEqual([{ name: "We-Draft.com", email: "hello@we-draft.com" }, { name: "", email: "press@we-draft.com" }]));
+test("an alias names the user it sends through", () => expect(parseSenders("W <updates@we-draft.com> via Will@we-draft.com, x@we-draft.com via nope")).toEqual([{ name: "W", email: "updates@we-draft.com", via: "will@we-draft.com" }]));
+test("own html and headers go in, on one line each", () => {
+  const raw = buildMessage({ from: senders[0], to: ["a@x.com"], subject: "S", text: "T", html: "<b>H</b>", headers: { "List-Unsubscribe": "<https://we-draft.com/x>\r\nBcc: z@z.com" } });
+  expect(raw).toContain("List-Unsubscribe: <https://we-draft.com/x> Bcc: z@z.com\r\n");
+  expect(raw).toContain(Buffer.from("<b>H</b>").toString("base64"));
+});
 test("only our addresses send; recipients are deduped", () => {
   expect(checkEmail(ok, senders).to).toEqual(["a@x.com", "b@y.co"]);
   expect(() => checkEmail({ ...ok, from: "boss@we-draft.com" }, senders)).toThrow("sending addresses");

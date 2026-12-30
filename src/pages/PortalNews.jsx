@@ -32,6 +32,7 @@ import { Helmet } from "react-helmet-async";
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { db } from "../firebase";
 import AdSlot from "../ads/AdSlot";
+import { HERO_H } from "../utils/portalWindow";
 import PortalShell, { usePortalRail } from "../components/portal/PortalShell";
 import PortalVideo, { usePortalVideo } from "../components/portal/PortalVideo";
 import { PlayerRow, HeadshotRow, StatusIcon, graphicAlt, nameOf, whereOf } from "../components/portal/PortalRows";
@@ -291,7 +292,7 @@ export default function PortalNews({ view = "news" }) {
         <meta name="twitter:description" content={description} />
         <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
       </Helmet>
-      <PortalShell rail={rail} isMobile={isMobile} style={{ marginTop: isMobile ? -14 : -12 }} video={rail && video ? <PortalVideo rail found={video} color={BLUE} gold={GOLD} /> : null}>
+      <PortalShell rail={rail} isMobile={isMobile} video={rail && video ? <PortalVideo rail found={video} color={BLUE} gold={GOLD} /> : null}>
         <div style={{ fontFamily: HEAD }}>
           {news?.simulated && !isUpdates && <SimNotice isMobile={isMobile} />}
           <Hero isMobile={isMobile} updated={updated} pos={pos} updates={isUpdates} side={show} lead={lead} />
@@ -373,7 +374,8 @@ function Hero({ isMobile, updated, pos, updates = false, side = "in", lead = "" 
   const long = big.length > 14;
   return (
     <div style={{
-      position: "relative", overflow: "hidden", borderRadius: 18, color: "#fff", padding: isMobile ? "16px 16px 14px" : "16px 32px 14px",
+      position: "relative", overflow: "hidden", boxSizing: "border-box", minHeight: isMobile ? HERO_H.phone : HERO_H.desktop, display: "flex", alignItems: "center", justifyContent: "center",
+      borderRadius: 14, color: "#fff", padding: isMobile ? "8px 14px" : "6px 32px",
       background: `radial-gradient(circle at 50% 140%, ${GOLD}99 0, transparent 50%), radial-gradient(circle at 0% -30%, #1d5fbf 0, transparent 50%), radial-gradient(circle at 100% -10%, #3a1d7c 0, transparent 45%), ${NAVY}`,
       boxShadow: "0 12px 30px rgba(7,13,24,0.3)",
     }}>
@@ -390,16 +392,16 @@ function Hero({ isMobile, updated, pos, updates = false, side = "in", lead = "" 
       }}>TRANSFER PORTAL /// TRANSFER PORTAL</div>}
       <div style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
         <h1 style={{ margin: 0, fontWeight: 900, textTransform: "uppercase", letterSpacing: "-0.02em", lineHeight: 0.92 }}>
-          <span style={{ display: "block", fontSize: isMobile ? 17 : 24, color: "rgba(255,255,255,0.92)", letterSpacing: "0.06em" }}>{top}</span>{" "}
-          <span style={{ display: "block", fontSize: long ? (isMobile ? 30 : 46) : (isMobile ? 38 : 70), background: `linear-gradient(100deg, #ffffff 20%, ${GOLD} 90%)`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", paddingBottom: 4 }}>{big}</span>
+          <span style={{ display: "block", fontSize: isMobile ? 13 : 17, color: "rgba(255,255,255,0.92)", letterSpacing: "0.06em" }}>{top}</span>{" "}
+          <span style={{ display: "block", fontSize: long ? (isMobile ? 21 : 36) : (isMobile ? 28 : 40), background: `linear-gradient(100deg, #ffffff 20%, ${GOLD} 90%)`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", paddingBottom: 4 }}>{big}</span>
         </h1>
-        <div style={{ marginTop: isMobile ? 6 : 8, display: "flex", alignItems: "center", justifyContent: "center", gap: isMobile ? 8 : 12, flexWrap: "wrap" }}>
-          {lead ? <span style={{ fontFamily: BODY, fontSize: isMobile ? 13 : 15, fontWeight: 700, lineHeight: 1.45, color: "rgba(255,255,255,0.9)" }}>{lead}</span> : (
+        <div style={{ marginTop: isMobile ? 2 : 3, display: "flex", alignItems: "center", justifyContent: "center", gap: isMobile ? "2px 8px" : 12, flexWrap: "wrap" }}>
+          {lead ? <span style={{ fontFamily: BODY, fontSize: isMobile ? 12 : 14, fontWeight: 700, lineHeight: 1.3, color: "rgba(255,255,255,0.9)" }}>{lead}</span> : (
           <span style={{ fontSize: isMobile ? 11 : 14, fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.12em", color: "rgba(255,255,255,0.82)" }}>
             {updates ? "Every entry, commitment and withdrawal" : "Who's in. Who's committed. What it means."}
           </span>)}
           {updated && !updates && (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", borderRadius: 999, background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.22)" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "2px 9px", borderRadius: 999, background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.22)" }}>
               <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: "#4ade80", boxShadow: "0 0 8px #4ade80" }} />
               <span style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(255,255,255,0.7)" }}>Updated</span>
               <time dateTime={updated.toISOString()} style={{ fontSize: 11, fontWeight: 900, textTransform: "uppercase" }}>{updated.toLocaleDateString("en-US", { month: "short", day: "numeric" })}</time>

@@ -152,6 +152,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/air-force/roster/2028</loc>
+    <lastmod>2026-12-07</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/air-force/targets</loc>
     <lastmod>2026-12-07</lastmod>
     <priority>0.6</priority>
@@ -165,6 +170,11 @@
     <loc>https://we-draft.com/portal/akron/roster</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/akron/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/akron/targets</loc>
@@ -182,6 +192,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/alabama/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/alabama/targets</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
@@ -195,6 +210,11 @@
     <loc>https://we-draft.com/portal/appalachian-state/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/appalachian-state/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/appalachian-state/targets</loc>
@@ -212,6 +232,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/arizona/roster/2028</loc>
+    <lastmod>2026-12-19</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/arizona/targets</loc>
     <lastmod>2026-12-19</lastmod>
     <priority>0.6</priority>
@@ -225,6 +250,11 @@
     <loc>https://we-draft.com/portal/arizona-state/roster</loc>
     <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/arizona-state/roster/2028</loc>
+    <lastmod>2026-12-25</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/arizona-state/targets</loc>
@@ -242,6 +272,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/arkansas/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/arkansas/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -255,6 +290,11 @@
     <loc>https://we-draft.com/portal/arkansas-state/roster</loc>
     <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/arkansas-state/roster/2028</loc>
+    <lastmod>2026-12-25</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/arkansas-state/targets</loc>
@@ -272,6 +312,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/army/roster/2028</loc>
+    <lastmod>2026-12-18</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/army/targets</loc>
     <lastmod>2026-12-18</lastmod>
     <priority>0.6</priority>
@@ -285,6 +330,11 @@
     <loc>https://we-draft.com/portal/auburn/roster</loc>
     <lastmod>2026-12-16</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/auburn/roster/2028</loc>
+    <lastmod>2026-12-16</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/auburn/targets</loc>
@@ -302,6 +352,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/byu/roster/2028</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/byu/targets</loc>
     <lastmod>2026-12-13</lastmod>
     <priority>0.6</priority>
@@ -315,6 +370,11 @@
     <loc>https://we-draft.com/portal/ball-state/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/ball-state/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/ball-state/targets</loc>
@@ -332,6 +392,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/baylor/roster/2028</loc>
+    <lastmod>2026-12-28</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/baylor/targets</loc>
     <lastmod>2026-12-28</lastmod>
     <priority>0.6</priority>
@@ -345,6 +410,11 @@
     <loc>https://we-draft.com/portal/boise-state/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/boise-state/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/boise-state/targets</loc>
@@ -362,6 +432,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/boston-college/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/boston-college/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -375,6 +450,11 @@
     <loc>https://we-draft.com/portal/bowling-green/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/bowling-green/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/bowling-green/targets</loc>
@@ -392,6 +472,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/buffalo/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/buffalo/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -405,6 +490,11 @@
     <loc>https://we-draft.com/portal/california/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/california/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/california/targets</loc>
@@ -422,6 +512,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/central-michigan/roster/2028</loc>
+    <lastmod>2026-12-22</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/central-michigan/targets</loc>
     <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
@@ -435,6 +530,11 @@
     <loc>https://we-draft.com/portal/charlotte/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/charlotte/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/charlotte/targets</loc>
@@ -452,6 +552,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/cincinnati/roster/2028</loc>
+    <lastmod>2026-12-23</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/cincinnati/targets</loc>
     <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
@@ -465,6 +570,11 @@
     <loc>https://we-draft.com/portal/clemson/roster</loc>
     <lastmod>2026-12-14</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/clemson/roster/2028</loc>
+    <lastmod>2026-12-14</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/clemson/targets</loc>
@@ -482,6 +592,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/coastal-carolina/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/coastal-carolina/targets</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
@@ -495,6 +610,11 @@
     <loc>https://we-draft.com/portal/colorado/roster</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/colorado/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/colorado/targets</loc>
@@ -512,6 +632,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/colorado-state/roster/2028</loc>
+    <lastmod>2026-12-22</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/colorado-state/targets</loc>
     <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
@@ -525,6 +650,11 @@
     <loc>https://we-draft.com/portal/delaware/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/delaware/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/delaware/targets</loc>
@@ -542,6 +672,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/duke/roster/2028</loc>
+    <lastmod>2026-12-14</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/duke/targets</loc>
     <lastmod>2026-12-14</lastmod>
     <priority>0.6</priority>
@@ -555,6 +690,11 @@
     <loc>https://we-draft.com/portal/east-carolina/roster</loc>
     <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/east-carolina/roster/2028</loc>
+    <lastmod>2026-12-23</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/east-carolina/targets</loc>
@@ -572,6 +712,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/eastern-michigan/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/eastern-michigan/targets</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
@@ -585,6 +730,11 @@
     <loc>https://we-draft.com/portal/florida/roster</loc>
     <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/florida/roster/2028</loc>
+    <lastmod>2026-12-23</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/florida/targets</loc>
@@ -602,6 +752,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/florida-atlantic/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/florida-atlantic/targets</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
@@ -615,6 +770,11 @@
     <loc>https://we-draft.com/portal/florida-international/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/florida-international/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/florida-international/targets</loc>
@@ -632,6 +792,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/florida-state/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/florida-state/targets</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
@@ -645,6 +810,11 @@
     <loc>https://we-draft.com/portal/fresno-state/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/fresno-state/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/fresno-state/targets</loc>
@@ -662,6 +832,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/georgia/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/georgia/targets</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
@@ -675,6 +850,11 @@
     <loc>https://we-draft.com/portal/georgia-southern/roster</loc>
     <lastmod>2026-12-27</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/georgia-southern/roster/2028</loc>
+    <lastmod>2026-12-27</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/georgia-southern/targets</loc>
@@ -692,6 +872,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/georgia-state/roster/2028</loc>
+    <lastmod>2026-12-27</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/georgia-state/targets</loc>
     <lastmod>2026-12-27</lastmod>
     <priority>0.6</priority>
@@ -705,6 +890,11 @@
     <loc>https://we-draft.com/portal/georgia-tech/roster</loc>
     <lastmod>2026-12-28</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/georgia-tech/roster/2028</loc>
+    <lastmod>2026-12-28</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/georgia-tech/targets</loc>
@@ -722,6 +912,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/hawaii/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/hawaii/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -735,6 +930,11 @@
     <loc>https://we-draft.com/portal/houston/roster</loc>
     <lastmod>2026-12-18</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/houston/roster/2028</loc>
+    <lastmod>2026-12-18</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/houston/targets</loc>
@@ -752,6 +952,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/illinois/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/illinois/targets</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
@@ -765,6 +970,11 @@
     <loc>https://we-draft.com/portal/indiana/roster</loc>
     <lastmod>2026-12-27</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/indiana/roster/2028</loc>
+    <lastmod>2026-12-27</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/indiana/targets</loc>
@@ -782,6 +992,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/iowa/roster/2028</loc>
+    <lastmod>2026-12-27</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/iowa/targets</loc>
     <lastmod>2026-12-27</lastmod>
     <priority>0.6</priority>
@@ -795,6 +1010,11 @@
     <loc>https://we-draft.com/portal/iowa-state/roster</loc>
     <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/iowa-state/roster/2028</loc>
+    <lastmod>2026-12-22</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/iowa-state/targets</loc>
@@ -812,6 +1032,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/jacksonville-state/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/jacksonville-state/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -825,6 +1050,11 @@
     <loc>https://we-draft.com/portal/james-madison/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/james-madison/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/james-madison/targets</loc>
@@ -842,6 +1072,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/kansas/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/kansas/targets</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
@@ -855,6 +1090,11 @@
     <loc>https://we-draft.com/portal/kansas-state/roster</loc>
     <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/kansas-state/roster/2028</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/kansas-state/targets</loc>
@@ -872,6 +1112,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/kennesaw-state/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/kennesaw-state/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -885,6 +1130,11 @@
     <loc>https://we-draft.com/portal/kent-state/roster</loc>
     <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/kent-state/roster/2028</loc>
+    <lastmod>2026-12-22</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/kent-state/targets</loc>
@@ -902,6 +1152,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/kentucky/roster/2028</loc>
+    <lastmod>2026-12-30</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/kentucky/targets</loc>
     <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
@@ -915,6 +1170,11 @@
     <loc>https://we-draft.com/portal/lsu/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/lsu/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/lsu/targets</loc>
@@ -932,6 +1192,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/liberty/roster/2028</loc>
+    <lastmod>2026-12-28</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/liberty/targets</loc>
     <lastmod>2026-12-28</lastmod>
     <priority>0.6</priority>
@@ -945,6 +1210,11 @@
     <loc>https://we-draft.com/portal/louisiana/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/louisiana/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/louisiana/targets</loc>
@@ -962,6 +1232,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/louisiana-tech/roster/2028</loc>
+    <lastmod>2026-12-25</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/louisiana-tech/targets</loc>
     <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
@@ -975,6 +1250,11 @@
     <loc>https://we-draft.com/portal/louisiana-monroe/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/louisiana-monroe/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/louisiana-monroe/targets</loc>
@@ -992,6 +1272,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/louisville/roster/2028</loc>
+    <lastmod>2026-12-10</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/louisville/targets</loc>
     <lastmod>2026-12-10</lastmod>
     <priority>0.6</priority>
@@ -1005,6 +1290,11 @@
     <loc>https://we-draft.com/portal/marshall/roster</loc>
     <lastmod>2026-12-18</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/marshall/roster/2028</loc>
+    <lastmod>2026-12-18</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/marshall/targets</loc>
@@ -1022,6 +1312,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/maryland/roster/2028</loc>
+    <lastmod>2026-12-28</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/maryland/targets</loc>
     <lastmod>2026-12-28</lastmod>
     <priority>0.6</priority>
@@ -1035,6 +1330,11 @@
     <loc>https://we-draft.com/portal/memphis/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/memphis/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/memphis/targets</loc>
@@ -1052,6 +1352,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/miami/roster/2028</loc>
+    <lastmod>2026-12-25</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/miami/targets</loc>
     <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
@@ -1065,6 +1370,11 @@
     <loc>https://we-draft.com/portal/miami-oh/roster</loc>
     <lastmod>2026-12-14</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/miami-oh/roster/2028</loc>
+    <lastmod>2026-12-14</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/miami-oh/targets</loc>
@@ -1082,6 +1392,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/michigan/roster/2028</loc>
+    <lastmod>2026-12-28</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/michigan/targets</loc>
     <lastmod>2026-12-28</lastmod>
     <priority>0.6</priority>
@@ -1095,6 +1410,11 @@
     <loc>https://we-draft.com/portal/michigan-state/roster</loc>
     <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/michigan-state/roster/2028</loc>
+    <lastmod>2026-12-25</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/michigan-state/targets</loc>
@@ -1112,6 +1432,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/middle-tennessee/roster/2028</loc>
+    <lastmod>2026-12-27</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/middle-tennessee/targets</loc>
     <lastmod>2026-12-27</lastmod>
     <priority>0.6</priority>
@@ -1125,6 +1450,11 @@
     <loc>https://we-draft.com/portal/minnesota/roster</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/minnesota/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/minnesota/targets</loc>
@@ -1142,6 +1472,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/mississippi-state/roster/2028</loc>
+    <lastmod>2026-12-25</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/mississippi-state/targets</loc>
     <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
@@ -1155,6 +1490,11 @@
     <loc>https://we-draft.com/portal/missouri/roster</loc>
     <lastmod>2026-12-18</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/missouri/roster/2028</loc>
+    <lastmod>2026-12-18</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/missouri/targets</loc>
@@ -1172,6 +1512,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/missouri-state/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/missouri-state/targets</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
@@ -1185,6 +1530,11 @@
     <loc>https://we-draft.com/portal/nc-state/roster</loc>
     <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/nc-state/roster/2028</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/nc-state/targets</loc>
@@ -1202,6 +1552,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/navy/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/navy/targets</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
@@ -1215,6 +1570,11 @@
     <loc>https://we-draft.com/portal/nebraska/roster</loc>
     <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/nebraska/roster/2028</loc>
+    <lastmod>2026-12-22</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/nebraska/targets</loc>
@@ -1232,6 +1592,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/nevada/roster/2028</loc>
+    <lastmod>2026-12-23</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/nevada/targets</loc>
     <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
@@ -1245,6 +1610,11 @@
     <loc>https://we-draft.com/portal/new-mexico/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/new-mexico/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/new-mexico/targets</loc>
@@ -1262,6 +1632,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/new-mexico-state/roster/2028</loc>
+    <lastmod>2026-12-17</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/new-mexico-state/targets</loc>
     <lastmod>2026-12-17</lastmod>
     <priority>0.6</priority>
@@ -1275,6 +1650,11 @@
     <loc>https://we-draft.com/portal/north-carolina/roster</loc>
     <lastmod>2026-12-18</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/north-carolina/roster/2028</loc>
+    <lastmod>2026-12-18</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/north-carolina/targets</loc>
@@ -1292,6 +1672,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/north-dakota-state/roster/2028</loc>
+    <lastmod>2026-12-22</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/north-dakota-state/targets</loc>
     <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
@@ -1305,6 +1690,11 @@
     <loc>https://we-draft.com/portal/north-texas/roster</loc>
     <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/north-texas/roster/2028</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/north-texas/targets</loc>
@@ -1322,6 +1712,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/northern-illinois/roster/2028</loc>
+    <lastmod>2026-12-22</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/northern-illinois/targets</loc>
     <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
@@ -1335,6 +1730,11 @@
     <loc>https://we-draft.com/portal/northwestern/roster</loc>
     <lastmod>2026-12-27</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/northwestern/roster/2028</loc>
+    <lastmod>2026-12-27</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/northwestern/targets</loc>
@@ -1352,6 +1752,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/notre-dame/roster/2028</loc>
+    <lastmod>2026-12-16</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/notre-dame/targets</loc>
     <lastmod>2026-12-16</lastmod>
     <priority>0.6</priority>
@@ -1365,6 +1770,11 @@
     <loc>https://we-draft.com/portal/ohio/roster</loc>
     <lastmod>2026-12-19</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/ohio/roster/2028</loc>
+    <lastmod>2026-12-19</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/ohio/targets</loc>
@@ -1382,6 +1792,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/ohio-state/roster/2028</loc>
+    <lastmod>2026-12-23</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/ohio-state/targets</loc>
     <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
@@ -1395,6 +1810,11 @@
     <loc>https://we-draft.com/portal/oklahoma/roster</loc>
     <lastmod>2026-12-16</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/oklahoma/roster/2028</loc>
+    <lastmod>2026-12-16</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/oklahoma/targets</loc>
@@ -1412,6 +1832,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/oklahoma-state/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/oklahoma-state/targets</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
@@ -1425,6 +1850,11 @@
     <loc>https://we-draft.com/portal/old-dominion/roster</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/old-dominion/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/old-dominion/targets</loc>
@@ -1442,6 +1872,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/ole-miss/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/ole-miss/targets</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
@@ -1455,6 +1890,11 @@
     <loc>https://we-draft.com/portal/oregon/roster</loc>
     <lastmod>2026-12-28</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/oregon/roster/2028</loc>
+    <lastmod>2026-12-28</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/oregon/targets</loc>
@@ -1472,6 +1912,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/oregon-state/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/oregon-state/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -1485,6 +1930,11 @@
     <loc>https://we-draft.com/portal/penn-state/roster</loc>
     <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/penn-state/roster/2028</loc>
+    <lastmod>2026-12-25</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/penn-state/targets</loc>
@@ -1502,6 +1952,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/pittsburgh/roster/2028</loc>
+    <lastmod>2026-12-30</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/pittsburgh/targets</loc>
     <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
@@ -1515,6 +1970,11 @@
     <loc>https://we-draft.com/portal/purdue/roster</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/purdue/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/purdue/targets</loc>
@@ -1532,6 +1992,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/rice/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/rice/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -1545,6 +2010,11 @@
     <loc>https://we-draft.com/portal/rutgers/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/rutgers/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/rutgers/targets</loc>
@@ -1562,6 +2032,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/smu/roster/2028</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/smu/targets</loc>
     <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
@@ -1575,6 +2050,11 @@
     <loc>https://we-draft.com/portal/sacramento-state/roster</loc>
     <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/sacramento-state/roster/2028</loc>
+    <lastmod>2026-12-22</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/sacramento-state/targets</loc>
@@ -1592,6 +2072,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/sam-houston-state/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/sam-houston-state/targets</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
@@ -1605,6 +2090,11 @@
     <loc>https://we-draft.com/portal/san-diego-state/roster</loc>
     <lastmod>2026-12-11</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/san-diego-state/roster/2028</loc>
+    <lastmod>2026-12-11</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/san-diego-state/targets</loc>
@@ -1622,6 +2112,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/san-jose-state/roster/2028</loc>
+    <lastmod>2026-12-28</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/san-jose-state/targets</loc>
     <lastmod>2026-12-28</lastmod>
     <priority>0.6</priority>
@@ -1635,6 +2130,11 @@
     <loc>https://we-draft.com/portal/south-alabama/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/south-alabama/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/south-alabama/targets</loc>
@@ -1652,6 +2152,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/south-carolina/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/south-carolina/targets</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
@@ -1665,6 +2170,11 @@
     <loc>https://we-draft.com/portal/south-florida/roster</loc>
     <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/south-florida/roster/2028</loc>
+    <lastmod>2026-12-23</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/south-florida/targets</loc>
@@ -1682,6 +2192,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/southern-miss/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/southern-miss/targets</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
@@ -1695,6 +2210,11 @@
     <loc>https://we-draft.com/portal/stanford/roster</loc>
     <lastmod>2026-12-16</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/stanford/roster/2028</loc>
+    <lastmod>2026-12-16</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/stanford/targets</loc>
@@ -1712,6 +2232,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/syracuse/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/syracuse/targets</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
@@ -1725,6 +2250,11 @@
     <loc>https://we-draft.com/portal/tcu/roster</loc>
     <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/tcu/roster/2028</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/tcu/targets</loc>
@@ -1742,6 +2272,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/temple/roster/2028</loc>
+    <lastmod>2026-12-23</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/temple/targets</loc>
     <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
@@ -1755,6 +2290,11 @@
     <loc>https://we-draft.com/portal/tennessee/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/tennessee/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/tennessee/targets</loc>
@@ -1772,6 +2312,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/texas/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/texas/targets</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
@@ -1785,6 +2330,11 @@
     <loc>https://we-draft.com/portal/texas-am/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/texas-am/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/texas-am/targets</loc>
@@ -1802,6 +2352,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/texas-state/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/texas-state/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -1815,6 +2370,11 @@
     <loc>https://we-draft.com/portal/texas-tech/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/texas-tech/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/texas-tech/targets</loc>
@@ -1832,6 +2392,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/toledo/roster/2028</loc>
+    <lastmod>2026-12-23</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/toledo/targets</loc>
     <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
@@ -1845,6 +2410,11 @@
     <loc>https://we-draft.com/portal/troy/roster</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/troy/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/troy/targets</loc>
@@ -1862,6 +2432,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/tulane/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/tulane/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -1875,6 +2450,11 @@
     <loc>https://we-draft.com/portal/tulsa/roster</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/tulsa/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/tulsa/targets</loc>
@@ -1892,6 +2472,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/uab/roster/2028</loc>
+    <lastmod>2026-12-30</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/uab/targets</loc>
     <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
@@ -1905,6 +2490,11 @@
     <loc>https://we-draft.com/portal/ucf/roster</loc>
     <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/ucf/roster/2028</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/ucf/targets</loc>
@@ -1922,6 +2512,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/ucla/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/ucla/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -1935,6 +2530,11 @@
     <loc>https://we-draft.com/portal/uconn/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/uconn/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/uconn/targets</loc>
@@ -1952,6 +2552,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/umass/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/umass/targets</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
@@ -1965,6 +2570,11 @@
     <loc>https://we-draft.com/portal/unlv/roster</loc>
     <lastmod>2026-12-27</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/unlv/roster/2028</loc>
+    <lastmod>2026-12-27</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/unlv/targets</loc>
@@ -1982,6 +2592,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/usc/roster/2028</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/usc/targets</loc>
     <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
@@ -1995,6 +2610,11 @@
     <loc>https://we-draft.com/portal/utep/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/utep/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/utep/targets</loc>
@@ -2012,6 +2632,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/utsa/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/utsa/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -2025,6 +2650,11 @@
     <loc>https://we-draft.com/portal/utah/roster</loc>
     <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/utah/roster/2028</loc>
+    <lastmod>2026-12-23</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/utah/targets</loc>
@@ -2042,6 +2672,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/utah-state/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/utah-state/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -2055,6 +2690,11 @@
     <loc>https://we-draft.com/portal/vanderbilt/roster</loc>
     <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/vanderbilt/roster/2028</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/vanderbilt/targets</loc>
@@ -2072,6 +2712,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/virginia/roster/2028</loc>
+    <lastmod>2026-12-23</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/virginia/targets</loc>
     <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
@@ -2085,6 +2730,11 @@
     <loc>https://we-draft.com/portal/virginia-tech/roster</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/virginia-tech/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/virginia-tech/targets</loc>
@@ -2102,6 +2752,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/wake-forest/roster/2028</loc>
+    <lastmod>2026-12-21</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/wake-forest/targets</loc>
     <lastmod>2026-12-21</lastmod>
     <priority>0.6</priority>
@@ -2115,6 +2770,11 @@
     <loc>https://we-draft.com/portal/washington/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/washington/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/washington/targets</loc>
@@ -2132,6 +2792,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/washington-state/roster/2028</loc>
+    <lastmod>2026-12-25</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/washington-state/targets</loc>
     <lastmod>2026-12-25</lastmod>
     <priority>0.6</priority>
@@ -2145,6 +2810,11 @@
     <loc>https://we-draft.com/portal/west-virginia/roster</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/west-virginia/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/west-virginia/targets</loc>
@@ -2162,6 +2832,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/western-kentucky/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/western-kentucky/targets</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
@@ -2175,6 +2850,11 @@
     <loc>https://we-draft.com/portal/western-michigan/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/western-michigan/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/western-michigan/targets</loc>
@@ -2192,6 +2872,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://we-draft.com/portal/wisconsin/roster/2028</loc>
+    <lastmod>2026-12-24</lastmod>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://we-draft.com/portal/wisconsin/targets</loc>
     <lastmod>2026-12-24</lastmod>
     <priority>0.6</priority>
@@ -2205,6 +2890,11 @@
     <loc>https://we-draft.com/portal/wyoming/roster</loc>
     <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://we-draft.com/portal/wyoming/roster/2028</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://we-draft.com/portal/wyoming/targets</loc>
@@ -4368,695 +5058,5 @@
     <loc>https://we-draft.com/staff/eric-decosta/record</loc>
     <lastmod>2026-10-23</lastmod>
     <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/eric-decosta/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/george-paton</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/george-paton/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/george-paton/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/george-paton/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/howie-roseman</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/howie-roseman/targets</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/howie-roseman/record</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/howie-roseman/career</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/ian-cunningham</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/ian-cunningham/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/ian-cunningham/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/ian-cunningham/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/james-gladstone</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/james-gladstone/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/james-gladstone/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/james-gladstone/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jason-licht</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jason-licht/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jason-licht/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jason-licht/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jeff-hafley</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jeff-hafley/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jeff-hafley/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jeff-hafley/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jerry-jones</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jerry-jones/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jerry-jones/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jerry-jones/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jesse-minter</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jesse-minter/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jesse-minter/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jesse-minter/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jim-harbaugh</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jim-harbaugh/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jim-harbaugh/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jim-harbaugh/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-brady</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-brady/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-brady/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-brady/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-hortiz</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-hortiz/targets</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-hortiz/record</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-hortiz/career</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-schoen</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-schoen/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-schoen/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/joe-schoen/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-harbaugh</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-harbaugh/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-harbaugh/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-harbaugh/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-lynch</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-lynch/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-lynch/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-lynch/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-schneider</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-schneider/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-schneider/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-schneider/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-spytek</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-spytek/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-spytek/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/john-spytek/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jon-eric-sullivan</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jon-eric-sullivan/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jon-eric-sullivan/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/jon-eric-sullivan/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kellen-moore</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kellen-moore/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kellen-moore/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kellen-moore/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kevin-oconnell</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kevin-oconnell/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kevin-oconnell/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kevin-oconnell/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kevin-stefanski</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kevin-stefanski/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kevin-stefanski/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kevin-stefanski/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/klint-kubiak</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/klint-kubiak/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/klint-kubiak/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/klint-kubiak/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kyle-shanahan</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kyle-shanahan/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kyle-shanahan/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/kyle-shanahan/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/les-snead</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/les-snead/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/les-snead/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/les-snead/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/liam-coen</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/liam-coen/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/liam-coen/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/liam-coen/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/matt-lafleur</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/matt-lafleur/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/matt-lafleur/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/matt-lafleur/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mickey-loomis</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mickey-loomis/targets</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mickey-loomis/record</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mickey-loomis/career</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-borgonzi</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-borgonzi/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-borgonzi/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-borgonzi/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-lafleur</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-lafleur/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-lafleur/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-lafleur/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-macdonald</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-macdonald/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-macdonald/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-macdonald/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-mccarthy</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-mccarthy/targets</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-mccarthy/record</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-mccarthy/career</loc>
-    <lastmod>2026-10-22</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-vrabel</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-vrabel/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-vrabel/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/mike-vrabel/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/monti-ossenfort</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/monti-ossenfort/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/monti-ossenfort/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/monti-ossenfort/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/nick-caserio</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/nick-caserio/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/nick-caserio/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/nick-caserio/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/nick-sirianni</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/nick-sirianni/targets</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.55</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/nick-sirianni/record</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/nick-sirianni/career</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.45</priority>
-  </url>
-  <url>
-    <loc>https://we-draft.com/staff/nolan-teasley</loc>
-    <lastmod>2026-10-23</lastmod>
-    <priority>0.65</priority>
   </url>
 </urlset>

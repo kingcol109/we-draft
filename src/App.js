@@ -391,6 +391,8 @@ function MainLayout() {
             <Route path="/portal/news/:pos/:side" element={<PortalNews />} />
             <Route path="/portal/:position" element={<TransferPortal />} />
             <Route path="/portal/:position/:tab" element={<TransferPortal />} />
+            {/* The depth chart a season ahead: /portal/ohio-state/roster/2028. */}
+            <Route path="/portal/:position/:tab/:year" element={<TransferPortal />} />
             <Route path="/hs/rankings" element={<HighSchoolRankings />} />
             <Route path="/hs" element={<HighSchoolHub />} />
             <Route path="/hs/:slug" element={<HsSlugRoute />} />

@@ -34,6 +34,7 @@ import { db } from "../firebase";
 import { decodeGrade } from "./portalStars.mjs";
 import { expandPool } from "./portalSim/pool";
 import { attachLocks } from "./portalSim/attach";
+import { LEAVING_DOC, unpackLeaving } from "./portalLeaving";
 import { getSiteSnapshot } from "./siteSnapshots";
 
 const once = {};
@@ -66,6 +67,10 @@ export function fetchPortalStats() {
 
 // One team's page data (null until built).
 export const fetchPortalTeamPage = (slug) => cached(`team:${slug}`, () => read("compSnapshots", `_portal_${slug}`));
+
+// { [slug]: [portal, nfl, eligibility] } — every school's confirmed
+// departures (null until built).
+export const fetchPortalLeaving = () => cached("leaving", () => read("compSnapshots", LEAVING_DOC).then(unpackLeaving));
 
 // { [poolId | "wd:"+wdId]: code } — the admin's locks.
 export const fetchPortalLocks = () => cached("locks", () => read("config", "portalGrades").then((d) => d?.rows || {}).catch(() => ({})));

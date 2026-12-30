@@ -11,8 +11,11 @@
 //                              We-Draft.com <hello@we-draft.com>, press@we-draft.com
 //                              Delegation covers the whole Workspace; this
 //                              list is what keeps us to our own addresses.
-//                              Each must be a real Workspace user (an alias
-//                              can't be signed in as).
+//                              Each must be a real Workspace user, or an
+//                              alias with the user it belongs to after "via":
+//                              We-Draft.com <updates@we-draft.com> via will@we-draft.com
+//                              (add the alias in that user's Gmail settings,
+//                              "Send mail as", or Gmail shows their address).
 
 const { randomBytes } = require("crypto");
 const { JWT } = require("google-auth-library");
@@ -27,13 +30,14 @@ const ADDRESS = /^[^\s@<>(),;:"\\[\]]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
-// "Name <a@b.com>, c@d.com" → [{ name, email }]
+// "Name <a@b.com>, c@d.com via e@d.com" → [{ name, email, via? }]
 function parseSenders(raw = process.env.GMAIL_SENDERS || "") {
   return raw.split(",").map((s) => {
-    const m = s.trim().match(/^(.*?)\s*<([^<>]+)>$/);
-    const email = (m ? m[2] : s).trim().toLowerCase();
-    return { name: m ? m[1].replace(/^"|"$/g, "").trim() : "", email };
-  }).filter((s) => ADDRESS.test(s.email));
+    const [who, via] = s.trim().split(/\s+via\s+/i);
+    const m = who.trim().match(/^(.*?)\s*<([^<>]+)>$/);
+    const email = (m ? m[2] : who).trim().toLowerCase();
+    return { name: m ? m[1].replace(/^"|"$/g, "").trim() : "", email, ...(via ? { via: via.trim().toLowerCase() } : {}) };
+  }).filter((s) => ADDRESS.test(s.email) && (!s.via || ADDRESS.test(s.via)));
 }
 
 function parseRecipients(value) {
@@ -75,7 +79,8 @@ function textToHtml(text) {
 }
 
 const b64Lines = (s) => Buffer.from(s).toString("base64").replace(/.{76}(?=.)/g, "$&\r\n");
-function buildMessage({ from, to, cc = [], bcc = [], subject, text }) {
+// html: its own HTML (the weekly email); without it, the text's. headers: extra ones.
+function buildMessage({ from, to, cc = [], bcc = [], subject, text, html, headers = {} }) {
   const boundary = `wd_${randomBytes(12).toString("hex")}`;
   const part = (type, content) => [`--${boundary}`, `Content-Type: ${type}; charset="UTF-8"`, "Content-Transfer-Encoding: base64", "", b64Lines(content)];
   return [
@@ -84,11 +89,12 @@ function buildMessage({ from, to, cc = [], bcc = [], subject, text }) {
     ...(cc.length ? [`Cc: ${cc.join(",\r\n ")}`] : []),
     ...(bcc.length ? [`Bcc: ${bcc.join(",\r\n ")}`] : []),
     `Subject: ${headerText(subject)}`,
+    ...Object.entries(headers).map(([k, v]) => `${k}: ${headerText(v)}`),
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "",
     ...part("text/plain", text),
-    ...part("text/html", textToHtml(text)),
+    ...part("text/html", html || textToHtml(text)),
     `--${boundary}--`,
     "",
   ].join("\r\n");
@@ -121,14 +127,24 @@ function explain(message, from) {
   return `Gmail: ${m.slice(0, 300) || "the email couldn't be sent."}`;
 }
 
+// A sign-in lasts an hour; the weekly email sends many on one.
+const tokens = {};
+async function tokenFor(user) {
+  if (tokens[user]?.until > Date.now()) return tokens[user].token;
+  const key = loadServiceAccount("GMAIL_SERVICE_ACCOUNT_KEY");
+  const jwt = new JWT({ email: key.client_email, key: key.private_key, scopes: [SCOPE], subject: user });
+  const token = (await jwt.authorize()).access_token;
+  tokens[user] = { token, until: Date.now() + 40 * 60000 };
+  return token;
+}
+
 // Sends one checked email. Errors carry `unsent: true` when Google definitely
 // didn't take it; without that (a timeout, a 5xx) it may have gone out.
+// `busy: true`: a sending limit — later is fine.
 async function sendEmail(mail) {
   let token;
   try {
-    const key = loadServiceAccount("GMAIL_SERVICE_ACCOUNT_KEY");
-    const jwt = new JWT({ email: key.client_email, key: key.private_key, scopes: [SCOPE], subject: mail.from.email });
-    token = (await jwt.authorize()).access_token;
+    token = await tokenFor(mail.from.via || mail.from.email);
   } catch (e) {
     const d = e.response?.data;
     throw Object.assign(fail(502, explain(d ? `${d.error} ${d.error_description || ""}` : e.message, mail.from.email)), { unsent: true });
@@ -140,7 +156,10 @@ async function sendEmail(mail) {
     signal: AbortSignal.timeout(20000),
   });
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(fail(502, explain(body.error?.message, mail.from.email)), { unsent: r.status < 500 });
+  if (!r.ok) throw Object.assign(fail(502, explain(body.error?.message, mail.from.email)), {
+    unsent: r.status < 500,
+    busy: r.status === 429 || (r.status === 403 && /limit|quota/i.test(`${body.error?.message} ${body.error?.errors?.[0]?.reason}`)),
+  });
   return { id: body.id || "", threadId: body.threadId || "" };
 }
 

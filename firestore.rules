@@ -924,7 +924,7 @@ service cloud.firestore {
       function prefsOk(d) {
         return d.keys().hasOnly(["weekly", "at", "source", "preChecked", "country", "email", "confirmed"])
           && d.weekly is bool
-          && d.source in ["signup", "welcome", "prompt", "settings"]
+          && d.source in ["signup", "welcome", "prompt", "settings", "unsubscribe"] // unsubscribe: api/unsubscribe.js
           && d.preChecked is bool
           && d.country is string && d.country.size() <= 2
           && d.email == request.auth.token.email

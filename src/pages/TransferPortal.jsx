@@ -25,6 +25,9 @@
 //                       portal additions and the 2027 high school class,
 //                       departures at the bottom — still in the portal,
 //                       transferred, NFL, out of eligibility
+//   /roster/2028        the same a season ahead (utils/rosterYear.js): everyone
+//                       a year older, last-season players on a graduation
+//                       list, no new signees. Its own page, not a filter
 //   /targets            "Transfer Portal Targets and Team Needs": the
 //                       admin's recommended targets, then the sim's needs by
 //                       position (was its own tab, /needs — redirects here)
@@ -53,7 +56,7 @@
 // and the schools' branding (useSchools, batched). A team page adds its
 // own snapshot, and Targets the admin's recommendations.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import PortalWindowBar from "../components/PortalWindowBar";
+import { HERO_H, portalWindow } from "../utils/portalWindow";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { Helmet } from "react-helmet-async";
@@ -73,7 +76,7 @@ import { useHeadshot } from "../components/draftSim/simHeadshots";
 import { activePortalSeason, currentDraftClass, seasonsLeft } from "../utils/eligibility";
 import { isUnreleasedSlug, isUnreleasedYear, useIsAdmin } from "../utils/prospectYears";
 import {
-  DEPARTURES, ROSTER_GROUPS, WANT_LABEL, fetchPortalBoard, fetchPortalLocks, fetchPortalManual, fetchPortalStats, fetchPortalTargets, fetchPortalTeamPage,
+  DEPARTURES, ROSTER_GROUPS, WANT_LABEL, fetchPortalBoard, fetchPortalLeaving, fetchPortalLocks, fetchPortalManual, fetchPortalStats, fetchPortalTargets, fetchPortalTeamPage,
   manualStands, sortRecommendations, starsWithLocks, teamRecommendations,
 } from "../utils/portalData";
 import { SUB_TABS, inSubTab } from "../utils/subPositions";
@@ -87,6 +90,9 @@ import PortalVideo, { usePortalVideo } from "../components/portal/PortalVideo";
 import TeamIncoming, { leadGraphic, useIncoming } from "../components/portal/TeamIncoming";
 import { COMMITS_DOC, commitNoteAt, joinNames, teamPortalSummary } from "../utils/portalCommits";
 import { classOf } from "../utils/portalPress";
+import { leavingText } from "../utils/portalLeaving";
+import { averageGradesFor } from "../utils/communityGrades";
+import { classSlugs, draftEligible, groupKey, isFirstRound, nextSchool, nextYearRoster, withSpecialists } from "../utils/rosterYear";
 import PortalDirectory from "../components/portal/PortalDirectory";
 import { loadPortalNewsBoard } from "../utils/portalNews";
 
@@ -94,6 +100,9 @@ const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
 const INK = "#0f1b2d";
 const SEASON = activePortalSeason();
+const NEXT_SEASON = SEASON + 1;
+const GROUPS = withSpecialists(ROSTER_GROUPS);
+const CONF_LABEL = { "Big 10": "Big Ten", "Pac 12": "Pac-12", AAC: "American", CUSA: "Conference USA", Independent: "Independents" };
 // Localhost-only preview of the Targets tab with 3 sample targets (?demo=1).
 // The same switch fills the Transfers tab with a made-up class (below, all).
 // Localhost ?demo=1: a school whose sample class is these players only (user,
@@ -258,7 +267,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const { isAdmin } = useIsAdmin();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
-  const { position: posParam, tab: tabParam } = useParams();
+  const { position: posParam, tab: tabParam, year: yearParam } = useParams();
   const [params, setParams] = useSearchParams();
   const position = POSITIONS.includes(String(posParam || "").toUpperCase()) ? String(posParam).toUpperCase() : "";
   const sub = SUB_TABS[position]?.some(([k]) => k === params.get("sub")) ? params.get("sub") : "";
@@ -275,6 +284,13 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const TEAM_TABS = [["", "Transfers"], ["targets", "Targets"], ["roster", "Depth Chart"]];
   const teamTab = TEAM_TABS.some(([k]) => k && k === tabParam) ? tabParam : "";
   const isTeam = !!teamSlug;
+  // The depth chart a season ahead (/roster/2028). Any other year → /roster.
+  const isNext = teamTab === "roster" && yearParam === String(NEXT_SEASON);
+  const rosterSeason = isNext ? NEXT_SEASON : SEASON;
+  const tabPath = `${teamTab}${isNext ? `/${NEXT_SEASON}` : ""}`;
+  useEffect(() => {
+    if (teamSlug && yearParam && !isNext) navigate(`/portal/${teamSlug}${teamTab ? `/${teamTab}` : ""}`, { replace: true });
+  }, [teamSlug, yearParam, isNext, teamTab, navigate]);
   // An old team tab: Team Needs is part of Targets now (user, 2026-12-27);
   // activity / additions / losses → Transfers.
   useEffect(() => {
@@ -400,6 +416,37 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     fetchPortalTeamPage(teamSlug).then((d) => { if (!c) setTeamPage(d); }).catch(() => { if (!c) setTeamPage(null); });
     return () => { c = true; };
   }, [needsTeamPage, teamSlug]);
+  // The depth charts' "Likely in the NFL" (user, 2026-12-30): this season's
+  // draft prospects with a first-round community grade, by page slug.
+  // undefined = loading: the chart shows
+  // at once, and they move when the grades arrive.
+  // Every school's confirmed departures, for where this one ranks.
+  const [leavingCounts, setLeavingCounts] = useState(null);
+  useEffect(() => {
+    if (teamTab !== "roster" || isNext) return undefined;
+    let c = false;
+    fetchPortalLeaving().then((d) => { if (!c) setLeavingCounts(d); }).catch(() => {});
+    return () => { c = true; };
+  }, [teamTab, isNext]);
+  // The school whose "All Teams" list is open (another school starts closed).
+  const [allTeamsAt, setAllTeamsAt] = useState("");
+  const [firstRounders, setFirstRounders] = useState(undefined);
+  useEffect(() => {
+    if (teamTab !== "roster" || !teamPage) return undefined;
+    let c = false;
+    setFirstRounders(undefined);
+    (async () => {
+      const slugs = classSlugs(teamPage.roster || [], SEASON);
+      const found = [];
+      for (let i = 0; i < slugs.length; i += 30) {
+        found.push(...(await getDocs(query(collection(db, "players"), where("Slug", "in", slugs.slice(i, i + 30))))).docs);
+      }
+      const grades = await averageGradesFor(found.map((d) => d.id));
+      return new Set(found.filter((d) => isFirstRound(grades[d.id])).map((d) => d.data().Slug));
+    })().then((s) => { if (!c) setFirstRounders(s); })
+      .catch((e) => { console.error("Community grades load error:", e); if (!c) setFirstRounders(new Set()); });
+    return () => { c = true; };
+  }, [teamTab, teamPage]);
   useEffect(() => {
     if (!teamSlug || teamTab === "roster") return undefined;
     let c = false;
@@ -597,41 +644,47 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   // to: the team page — the logo and the big name link there (user,
   // 2026-11-18: they replace the old Team Page button).
   // titleTag: the depth chart tab's h1 is its own heading (below), so its hero name is a div.
-  const heroShell = ({ c1, c2, mark, watermark, kicker, title: h, sub, links, buttons, to, toLabel, titleTag: TitleTag = "h1" }) => (
+  const win = [portalWindow()].find((w) => w && w.state !== "closed") || null;
+  // One slim size on every /portal page (user, 2026-12-30), Portal News
+  // included (utils/portalWindow.js HERO_H); the transfer window is a line in it.
+  const heroShell = ({ c1, c2, mark, watermark, title: h, sub, links, team: simTeam = "", school = "", to, toLabel }) => (
     <div style={{
-      position: "relative", overflow: "hidden", borderRadius: "14px", border: `2px solid ${c2}`, marginBottom: isMobile ? "10px" : "14px",
-      boxShadow: "0 10px 28px rgba(0,0,0,0.22)", padding: isMobile ? "18px 14px" : "26px 30px",
+      position: "relative", overflow: "hidden", boxSizing: "border-box", minHeight: isMobile ? HERO_H.phone : HERO_H.desktop, display: "flex", alignItems: "center",
+      borderRadius: "14px", border: `2px solid ${c2}`, marginBottom: isMobile ? "10px" : "14px", boxShadow: "0 10px 28px rgba(0,0,0,0.22)", padding: isMobile ? "10px 12px" : "8px 22px",
       background: ["linear-gradient(rgba(0,0,0,0.38), rgba(0,0,0,0.38))", `linear-gradient(120deg, ${c1} 0%, ${c1} 40%, ${c2} 100%)`].join(", "),
     }}>
       <div aria-hidden="true" style={{ position: "absolute", inset: "-20%", zIndex: 0, pointerEvents: "none", background: "repeating-linear-gradient(115deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 2px, transparent 2px, transparent 40px)", animation: "tpHeroDrift 18s linear infinite" }} />
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, zIndex: 0, pointerEvents: "none", background: "radial-gradient(circle at 20% 30%, rgba(255,255,255,0.18), transparent 55%)", animation: "tpHeroSpotlight 5s ease-in-out infinite" }} />
       {watermark && !isMobile && <img src={watermark} alt="" aria-hidden="true" style={{ position: "absolute", top: "50%", right: "-4%", transform: "translateY(-50%)", width: "60%", maxWidth: "560px", maxHeight: "170%", objectFit: "contain", opacity: 0.14, zIndex: 0, pointerEvents: "none" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />}
-      <div style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: isMobile ? "14px" : "26px", flexWrap: isMobile ? "wrap" : "nowrap" }}>
+      <div style={{ position: "relative", zIndex: 1, flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: isMobile ? "10px" : "18px" }}>
         {mark && (() => {
-          const img = <img src={mark} alt={to ? toLabel || "" : ""} style={{ display: "block", flexShrink: 0, width: isMobile ? 72 : 130, height: isMobile ? 72 : 130, objectFit: "contain", filter: "drop-shadow(0 4px 10px rgba(0,0,0,0.45))" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />;
+          const size = isMobile ? 46 : 80;
+          const img = <img src={mark} alt={to ? toLabel || "" : ""} style={{ display: "block", flexShrink: 0, width: size, height: size, objectFit: "contain", filter: "drop-shadow(0 4px 10px rgba(0,0,0,0.45))" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />;
           return to ? <Link to={to} className="tp-hero-home" title={toLabel} style={{ flexShrink: 0 }}>{img}</Link> : img;
         })()}
         <div style={{ flex: 1, minWidth: 0 }}>
-          {kicker && <div style={{ fontSize: isMobile ? "10px" : "12px", fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: "rgba(255,255,255,0.82)", marginBottom: "2px" }}>{kicker}</div>}
-          <TitleTag style={{ margin: 0, fontWeight: 900, color: "#fff", lineHeight: 1.05, letterSpacing: "0.02em", textTransform: "uppercase", textShadow: "0 2px 8px rgba(0,0,0,0.4)", fontSize: isMobile ? "24px" : "clamp(28px, 3.2vw, 48px)", overflowWrap: "break-word" }}>
+          <h1 style={{ margin: 0, fontWeight: 900, color: "#fff", lineHeight: 1.05, letterSpacing: "0.02em", textTransform: "uppercase", textShadow: "0 2px 8px rgba(0,0,0,0.4)", fontSize: isMobile ? "18px" : "32px", overflowWrap: "break-word" }}>
             {to ? <Link to={to} className="tp-hero-home" title={toLabel} style={{ color: "inherit", textDecoration: "none" }}>{h}</Link> : h}
-          </TitleTag>
-          {sub && <div style={{ marginTop: "2px", fontWeight: 900, color: "rgba(255,255,255,0.88)", lineHeight: 1.1, letterSpacing: "0.02em", textTransform: "uppercase", textShadow: "0 2px 8px rgba(0,0,0,0.4)", fontSize: isMobile ? "15px" : "clamp(16px, 1.8vw, 26px)" }}>{sub}</div>}
-          {links && <div style={{ marginTop: "8px", display: "flex", gap: "14px", flexWrap: "wrap", fontSize: "12px", fontWeight: 800 }}>{links}</div>}
+            {sub && <> <span style={{ display: "block", fontSize: isMobile ? "12px" : "19px", color: "rgba(255,255,255,0.9)", marginTop: 2 }}>{sub}</span></>}
+          </h1>
+          <div style={{ marginTop: "4px", display: "flex", gap: isMobile ? "2px 10px" : "14px", flexWrap: "wrap", fontSize: isMobile ? "11px" : "12px", fontWeight: 800 }}>
+            {links}
+            {win && <Link to="/events" title="Draft events calendar" style={{ color: "rgba(255,255,255,0.92)", textDecoration: "none" }}>{isMobile && links ? win.status : `Transfer portal ${win.status.charAt(0).toLowerCase()}${win.status.slice(1)}`}</Link>}
+          </div>
         </div>
-        {buttons && <div style={{ flexShrink: 0, display: "flex", flexDirection: isMobile ? "row" : "column", alignItems: "stretch", gap: "8px", ...(isMobile ? { flexBasis: "100%" } : {}) }}>{buttons}</div>}
+        {/* The Portal Sim, the portal's "on the clock" button; a small pill on a phone. */}
+        {isMobile ? (
+          <Link to={`/portalsim${simTeam ? `/${simTeam}` : ""}`} aria-label={school ? `Run ${school} in the Transfer Portal Sim` : "Start the Transfer Portal Sim"} style={{ flexShrink: 0, padding: "8px 12px", borderRadius: 12, background: "#fff", color: inkOn(c1) === "#fff" ? c1 : INK, border: `2px solid ${c2}`, textAlign: "center", textDecoration: "none", fontSize: 11, fontWeight: 900, lineHeight: 1.2, letterSpacing: "0.05em", textTransform: "uppercase" }}>Portal<br />Sim →</Link>
+        ) : <PortalSimButton team={simTeam} school={school} c1={c1} c2={c2} />}
       </div>
     </div>
   );
   const heroLink = (to, label) => <Link key={to} to={to} style={{ color: "#fff", textDecoration: "underline", textUnderlineOffset: "3px", textDecorationColor: "rgba(255,255,255,0.5)" }}>{label}</Link>;
   const Hero = heroShell({
     c1: BLUE, c2: GOLD, mark: "/logos/transfer-portal-white.svg", watermark: "",
-    kicker: isUpdates ? "Entries · Commitments · Withdrawals" : "College Football",
     title: isUpdates ? <>{SEASON} <span style={{ color: GOLD }}>Portal</span> Updates</> : <>{SEASON} <span style={{ color: GOLD }}>{posLabel || "Transfer"}</span> Portal</>,
-    sub: isUpdates ? "Every move, newest first" : "Rankings · Eligibility · Commitments",
+    sub: isUpdates ? "Every move, newest first" : isMobile ? "Rankings · Commitments" : "Rankings · Eligibility · Commitments",
     links: isUpdates ? heroLink("/portal", "← Portal board") : null,
-    // The Transfer Portal Sim, the portal's "on the clock" button.
-    buttons: <PortalSimButton c1={BLUE} c2={GOLD} isMobile={isMobile} wide={isMobile} />,
   });
 
   const posPill = (key, label, count) => {
@@ -1306,18 +1359,16 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const tc2 = team?.Color2 || GOLD;
 
   // The page's own name, under the school's: together, its h1 ("Ohio State
-  // Transfer Portal 2027") — the depth chart's h1 is its own heading, below.
-  const PAGE_NAME = { "": `Transfer Portal ${SEASON}`, roster: `Projected ${SEASON} Roster & Depth Chart`, targets: `Transfer Portal Targets ${SEASON}` };
+  // Transfer Portal 2027"; the depth chart's is "Ohio State Football Roster &
+  // Depth Chart 2027").
+  const PAGE_NAME = { "": `Transfer Portal ${SEASON}`, roster: `Football Roster & Depth Chart ${rosterSeason}`, targets: `Transfer Portal Targets ${SEASON}` };
   // The team's header: the CFB team page's hero in its colors — its logo and
   // name go to the team page — and its Portal Sim (the sim started as this
   // team; PortalSimButton, the portal's "on the clock").
   const TeamHero = team && heroShell({
     c1: tc1, c2: tc2, mark: team.LogoDark || team.Logo1, watermark: team.WordmarkDark || team.Wordmark || "",
-    kicker: [team.Mascot, team.Conference].filter(Boolean).join(" · "),
-    title: <>{T} <span style={{ display: "block", fontSize: isMobile ? "0.6em" : "0.52em", color: "rgba(255,255,255,0.9)", marginTop: 2 }}>{PAGE_NAME[teamTab]}</span></>, sub: "", titleTag: teamTab === "roster" ? "div" : "h1",
-    links: [heroLink("/portal", "← Full portal")],
+    title: T, sub: PAGE_NAME[teamTab], links: heroLink("/portal", "← Full portal"), team: teamSlug, school: T,
     to: team.teamSlug ? `/team/${team.teamSlug}` : null, toLabel: `${T} team page`,
-    buttons: <PortalSimButton team={teamSlug} school={T} c1={tc1} c2={tc2} isMobile={isMobile} wide={isMobile} />,
   });
   // The Portal Sim, in the school's colors (the window bar up top has the dates).
   const SimPromo = team && (
@@ -1437,8 +1488,13 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     id: x.poolId, n: fullName(x), pos: x.Position, sub: typeof x.SubPosition === "string" ? x.SubPosition : "", s: x.stars, e: x.elig, role: "", ht: x.HeightInches, wt: x.Weight, st: stateCode(x), slug: x.Slug || "", f: "a", o: x.from,
   }));
   const rosterRows = [...withLive, ...liveAdds].map((r) => ({ ...r, s: starsWithLocks(locks, { id: r.id, stars: r.s }) }));
-  const staying = rosterRows.filter((r) => r.f === "r" || r.f === "a");
-  const departing = rosterRows.filter((r) => !(r.f === "r" || r.f === "a"));
+  // Likely first-round picks who haven't declared come off this season's chart
+  // too (user, 2026-12-30): listed with the departures, on both years' pages.
+  const isLikelyPro = (r) => !!firstRounders?.has(r.slug);
+  const here = rosterRows.filter((r) => r.f === "r" || r.f === "a");
+  const likelyPros = here.filter(isLikelyPro).map((r) => ({ ...r, f: "n", likely: true, base: r }));
+  const staying = here.filter((r) => !isLikelyPro(r));
+  const departing = [...likelyPros, ...rosterRows.filter((r) => !(r.f === "r" || r.f === "a"))];
   const signees = teamPage?.signees || [];
   const ROLE_ORDER = { starter: 0, rotation: 1, reserve: 2, none: 3 };
   const byDepth = (a, b) => (b.s || 0) - (a.s || 0) || (ROLE_ORDER[a.role] ?? 4) - (ROLE_ORDER[b.role] ?? 4) || (a.e ?? 9) - (b.e ?? 9) || String(a.n).localeCompare(String(b.n));
@@ -1449,6 +1505,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   // still order the roster). A render function, not an inner component, so
   // the headshots aren't remounted on every render.
   // noYears: a position view — the class headers already say it.
+  // On the 2028 chart a row was aged (r.base = today's): his card opens as of today.
   const rosterChip = (r, kind, { noYears = false } = {}) => {
     const [first, last] = nameParts(r.n);
     const gone = kind === "gone";
@@ -1456,26 +1513,30 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     const portal = gone && r.f === "p";
     const viaPortal = !hs && ["p", "t", "a"].includes(r.f);
     // (Out of eligibility: no "0 YRS" — the section says it.)
-    const tags = [r.pos && (r.sub || r.pos), noYears ? "" : hs ? `'${String(SEASON).slice(2)} HS` : classOf(r) != null && r.f !== "x" ? `${r.e} ${r.e === 1 ? "YR" : "YRS"}` : ""].filter(Boolean);
+    const tags = [r.pos && (r.sub || r.pos), noYears ? "" : hs ? `'${String(SEASON).slice(2)} HS` : classOf(r) != null && r.f !== "x" && !(isNext && r.f === "n") ? `${r.e} ${r.e === 1 ? "YR" : "YRS"}` : ""].filter(Boolean);
     const other = r.o;
-    const asPlayer = () => {
+    const asPlayer = (r, hs) => {
+      const other = r.o;
       const [fn, ...ln] = String(r.n || "").split(" ");
       return {
         First: fn, Last: ln.join(" "), Position: r.pos, SubPosition: r.sub, poolId: hs ? null : r.id || null, stars: hs ? null : r.s, elig: hs ? null : classOf(r), HeightInches: r.ht, Weight: r.wt, State: r.st, Slug: r.slug,
         from: r.f === "a" ? other : hs ? "" : T, to: r.f === "a" || hs ? T : r.f === "t" ? other : "", status: r.f === "p" ? "uncommitted" : r.f === "a" || r.f === "t" ? "committed" : "",
       };
     };
+    const now = r.base || r;
+    const nowHs = hs || !!r.signee;
+    const open = () => openCard(asPlayer(now, nowHs), { ...now, hsRow: nowHs });
     const title = hs
       ? [r.hs, r.st, r.rr ? `No. ${r.rr} nationally` : ""].filter(Boolean).join(" · ")
       : r.f === "a" ? `Transfer from ${other}` : r.f === "t" ? `Transferred to ${other}` : r.f === "p" ? "In the transfer portal — uncommitted" : undefined;
     return (
-      <div key={`${hs ? "hs" : kind || "r"}-${r.id}`} role="button" tabIndex={0} title={title} onClick={() => openCard(asPlayer(), { ...r, hsRow: hs })}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCard(asPlayer(), { ...r, hsRow: hs }); } }} style={{
+      <div key={`${hs ? "hs" : kind || "r"}-${r.id}`} role="button" tabIndex={0} title={title} onClick={open}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }} style={{
         containerType: "inline-size", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: "inherit", display: "flex", alignItems: "center", gap: isMobile ? 8 : 10, minWidth: 0,
         padding: isMobile ? "8px" : "9px 10px", borderRadius: 12, background: gone && !portal ? "#f6f7f9" : "#fff",
         boxShadow: portal ? "0 0 0 1.5px #f3d39b" : "0 1px 3px rgba(0,0,0,0.07), 0 0 0 1px #e6ebf2",
       }}>
-        <RosterFace id={hs ? "" : r.id} name={r.n} size={isMobile ? 38 : 44} color={tc1} logo={team?.Logo1 || ""} muted={gone && !portal} dashed={portal} />
+        <RosterFace id={nowHs ? "" : r.id} name={r.n} size={isMobile ? 38 : 44} color={tc1} logo={team?.Logo1 || ""} muted={gone && !portal} dashed={portal} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: isMobile ? 9 : 10, fontWeight: 700, color: "#6b7685", textTransform: "uppercase", letterSpacing: "0.05em", lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{first}</div>
           <div style={{ fontSize: isMobile ? 13 : 15, fontWeight: 900, color: gone && !portal ? "#6b7685" : INK, textTransform: "uppercase", letterSpacing: "0.02em", lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -1486,7 +1547,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
             {tags.map((x, i) => (
               <span key={x} style={{ flexShrink: 0, fontSize: 9, fontWeight: 900, letterSpacing: "0.05em", borderRadius: 4, padding: "1px 5px", whiteSpace: "nowrap", ...(i === 0 ? { color: "#fff", background: gone && !portal ? "#aab3bf" : tc1 } : { color: "#5b6b84", background: "#eef1f5" }) }}>{x}</span>
             ))}
-            {r.f === "a" && <span style={{ flexShrink: 0, fontSize: 9, fontWeight: 900, letterSpacing: "0.05em", borderRadius: 4, padding: "1px 5px", color: "#2e7d32", background: "#e8f5e9" }}>NEW</span>}
+            {r.f === "a" && !isNext && <span style={{ flexShrink: 0, fontSize: 9, fontWeight: 900, letterSpacing: "0.05em", borderRadius: 4, padding: "1px 5px", color: "#2e7d32", background: "#e8f5e9" }}>NEW</span>}
           </div>
         </div>
         {/* Stars only where they fit (the card always has them). */}
@@ -1514,25 +1575,33 @@ export default function TransferPortal({ view = "board", embedded = false }) {
       <span style={{ fontSize: "12px", fontWeight: 900, color: "#5b6b84" }}>{n}</span>
     </div>
   );
-  const knownPos = new Set(ROSTER_GROUPS.map(([k]) => k));
-  const groups = [...ROSTER_GROUPS, ["", "Other"]].map(([pos, label]) => {
-    const inPos = (r) => (pos ? r.pos === pos : !knownPos.has(r.pos));
-    return { pos, label, players: staying.filter(inPos).sort(byDepth), hs: signees.filter(inPos) };
+  // Who the chart shows: this season's, or everyone a year older with the
+  // likely first-round picks and the graduates as its only departures (utils/rosterYear.js).
+  const ahead = isNext ? nextYearRoster(here, signees, isLikelyPro) : null;
+  const onChart = ahead ? ahead.players : staying;
+  const newClass = ahead ? [] : signees;
+  const offChart = ahead ? [...ahead.pros, ...ahead.graduates] : departing;
+  const knownPos = new Set(GROUPS.map(([k]) => k));
+  const groups = [...GROUPS, ["", "Other"]].map(([pos, label]) => {
+    const inPos = (r) => (pos ? groupKey(r.pos) === pos : !knownPos.has(groupKey(r.pos)));
+    return { pos, label, players: onChart.filter(inPos).sort(byDepth), hs: newClass.filter(inPos) };
   }).filter((g) => g.players.length || g.hs.length);
   const added = staying.filter((r) => r.f === "a").length;
   // Position tabs (user, 2026-11-17): All, then one per position the roster
   // has — ?pos=qb. A position shows its returning players, transfers,
   // signees and its own departures.
-  const departingAt = (pos) => departing.filter((r) => r.pos === pos).length;
+  const departingAt = (pos) => offChart.filter((r) => groupKey(r.pos) === pos).length;
   // (A position everyone left still gets a tab — its departures.)
-  const posTabs = ROSTER_GROUPS.map(([pos]) => groups.find((g) => g.pos === pos) || { pos, players: [], hs: [] })
+  const posTabs = GROUPS.map(([pos]) => groups.find((g) => g.pos === pos) || { pos, players: [], hs: [] })
     .filter((g) => g.players.length || g.hs.length || departingAt(g.pos));
-  const rosterPos = posTabs.some((g) => g.pos.toLowerCase() === String(params.get("pos") || "").toLowerCase()) ? String(params.get("pos")).toUpperCase() : "";
+  // (?pos=k and ?pos=p, from before the SPC tab, still land on it.)
+  const askedPos = groupKey(String(params.get("pos") || "").toUpperCase());
+  const rosterPos = posTabs.some((g) => g.pos === askedPos) ? askedPos : "";
   const shownGroups = rosterPos ? groups.filter((g) => g.pos === rosterPos) : groups;
-  const shownDeparting = rosterPos ? departing.filter((r) => r.pos === rosterPos) : departing;
+  const shownDeparting = rosterPos ? offChart.filter((r) => groupKey(r.pos) === rosterPos) : offChart;
   const PosTabs = (
     <div style={{ display: "flex", flexWrap: isMobile ? "nowrap" : "wrap", overflowX: isMobile ? "auto" : "visible", gap: isMobile ? "5px" : "6px", justifyContent: isMobile ? "flex-start" : "center", margin: "0 0 12px", paddingBottom: isMobile ? "2px" : 0 }}>
-      {[["", "All", staying.length + signees.length], ...posTabs.map((g) => [g.pos, g.pos, g.players.length + g.hs.length])].map(([k, label, n]) => {
+      {[["", "All", onChart.length + newClass.length], ...posTabs.map((g) => [g.pos, g.pos, g.players.length + g.hs.length])].map(([k, label, n]) => {
         const on = rosterPos === k;
         return (
           <button key={k || "all"} type="button" aria-pressed={on} onClick={() => setParam("pos", k.toLowerCase())} style={{
@@ -1544,8 +1613,9 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     </div>
   );
   // Who's leaving, by kind — only the kinds that have someone.
-  const departureGroups = DEPARTURES.map(([f, label, hint]) => {
-    const list = shownDeparting.filter((r) => r.f === f).sort(byDepth);
+  const LIKELY_NFL = ["likely", "Likely in the NFL", `First-round community grade for the ${SEASON} draft`];
+  const departureGroups = (isNext ? [LIKELY_NFL, ["x", "Graduation List", `Out of eligibility after the ${SEASON} season`]] : [LIKELY_NFL, ...DEPARTURES]).map(([f, label, hint]) => {
+    const list = shownDeparting.filter((r) => (f === "likely" ? r.f === "n" && (isNext || r.likely) : r.f === f && !r.likely)).sort(byDepth);
     if (!list.length) return null;
     return (
       <div key={f}>
@@ -1557,37 +1627,113 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   });
   const rosterSummary = (() => {
     if (!team || !teamPage) return "";
-    const n = (k) => departing.filter((r) => r.f === k).length;
+    if (ahead) {
+      const eligible = onChart.filter((r) => draftEligible(classOf(r))).length;
+      const unknown = onChart.filter((r) => classOf(r) == null).length;
+      return `${onChart.length} players on ${T}'s projected ${SEASON} roster could be back in ${NEXT_SEASON}${unknown ? `, including ${unknown} whose class isn't on file` : ""}. ${ahead.pros.length ? `${ahead.pros.length} more ${ahead.pros.length === 1 ? "has" : "have"} a first-round community grade for the ${SEASON} NFL Draft and ${ahead.pros.length === 1 ? "is" : "are"} likely to be in the NFL. ` : ""}${ahead.graduates.length} ${ahead.graduates.length === 1 ? "is" : "are"} in ${ahead.graduates.length === 1 ? "his" : "their"} final season in ${SEASON}. ${eligible} of the returning players will be juniors or older in ${NEXT_SEASON}, which makes them draft eligible.`;
+    }
+    const n = (k) => departing.filter((r) => r.f === k && !r.likely).length;
     const plural = (c, one, many = `${one}s`) => `${c} ${c === 1 ? one : many}`;
     const returning = staying.length - added;
     // (Players whose first season isn't on file are left out: their count is a guess.)
     const lastYear = staying.filter((r) => classOf(r) === 1).length;
     const parts = [
       `${T}'s projected ${SEASON} roster has ${plural(staying.length + signees.length, "player")}: ${returning} returning, ${plural(added, "transfer portal addition")} and ${plural(signees.length, "signee")} in the ${SEASON} class.`,
-      departing.length ? `${plural(departing.length, "player is", "players are")} leaving: ${[
-        n("n") && `${n("n")} to the NFL Draft`, (n("p") + n("t")) && `${n("p") + n("t")} to the transfer portal`, n("x") && `${n("x")} out of eligibility`,
-      ].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1")}.` : `No departures so far.`,
+      leavingText({
+        school: T, slug: teamSlug, own: [n("p") + n("t"), n("n"), n("x")], saved: leavingCounts,
+        confOf: Object.fromEntries(Object.entries(teams || {}).map(([k, t]) => [k, t.Conference])),
+      }),
+      likelyPros.length ? `${plural(likelyPros.length, "more has", "more have")} a first-round community grade and ${likelyPros.length === 1 ? "is" : "are"} likely to be in the NFL.` : "",
       lastYear ? `${plural(lastYear, "player is", "players are")} in ${lastYear === 1 ? "his" : "their"} final season of eligibility.` : "",
     ];
     return parts.filter(Boolean).join(" ");
   })();
+  // 2027 | 2028 — two pages that read as a switch; it keeps the position.
+  const keepPos = rosterPos ? `?pos=${rosterPos.toLowerCase()}` : "";
+  const YearSwitch = (
+    <nav aria-label="Roster season" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 3, padding: 3, margin: isMobile ? "0 0 10px" : "0 0 12px", width: isMobile ? "auto" : 270,  borderRadius: 12, background: "#fff", border: `1.5px solid ${tc1}` }}>
+      {[SEASON, NEXT_SEASON].map((y) => {
+        const on = y === rosterSeason;
+        return (
+          <Link key={y} to={`/portal/${teamSlug}/roster${y === NEXT_SEASON ? `/${y}` : ""}${keepPos}`} state={{ keepScroll: true }} aria-current={on ? "page" : undefined} style={{
+            display: "flex", alignItems: "center", justifyContent: "center", minHeight: isMobile ? 36 : 32, borderRadius: 9, textDecoration: "none", background: on ? tc1 : "transparent", color: on ? inkOn(tc1) : tc1, fontWeight: 900, fontSize: 13, letterSpacing: "0.04em",
+          }}>{y} Roster</Link>
+        );
+      })}
+    </nav>
+  );
+  // The rest of the conference, one tap from this roster to theirs (user,
+  // 2026-12-30: another school's roster is where most readers go next).
+  const confName = CONF_LABEL[team?.Conference] || team?.Conference;
+  const confTeams = Object.entries(teams || {}).filter(([k, t]) => team && k !== teamSlug && t.Conference === team.Conference).sort((a, b) => a[1].School.localeCompare(b[1].School));
+  // All Teams, at its end, opens every school in place (on a phone it stays
+  // put while the logos scroll).
+  const allOpen = !!teamSlug && allTeamsAt === teamSlug;
+  const AllTeamsButton = (
+    <button type="button" aria-expanded={allOpen} aria-controls="all-team-rosters" onClick={() => setAllTeamsAt(allOpen ? "" : teamSlug)} style={{ flexShrink: 0, height: isMobile ? 40 : 36, padding: "0 11px", borderRadius: 10, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase", whiteSpace: "nowrap", background: allOpen ? tc1 : "#fff", color: allOpen ? inkOn(tc1) : tc1, boxShadow: `0 0 0 1.5px ${tc1}` }}>
+      All Teams <span aria-hidden="true">{allOpen ? "▴" : "▾"}</span>
+    </button>
+  );
+  const ConfRow = team && (
+    <>
+    <nav aria-label={`${confName} rosters`} style={{ margin: "0 0 10px", display: "flex", alignItems: "flex-start", justifyContent: "center", gap: isMobile ? 8 : 6 }}>
+      <div style={{ minWidth: 0, padding: 1, display: "flex", flexWrap: isMobile ? "nowrap" : "wrap", justifyContent: isMobile ? "flex-start" : "center", gap: 6, overflowX: isMobile ? "auto" : "visible", paddingBottom: isMobile ? 4 : 1 }}>
+        {confTeams.map(([k, t]) => (
+          <Link key={k} to={`/portal/${k}/${tabPath}`} title={`${t.School} ${rosterSeason} roster`} aria-label={`${t.School} ${rosterSeason} roster`} style={{ flexShrink: 0, width: isMobile ? 40 : 36, height: isMobile ? 40 : 36, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 10, background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,0.07), 0 0 0 1px #e6ebf2", textDecoration: "none", color: INK, fontSize: 11, fontWeight: 900 }}>
+            {t.Logo1 ? <img src={t.Logo1} alt="" loading="lazy" style={{ width: 26, height: 26, objectFit: "contain" }} /> : t.Short || t.School.slice(0, 4)}
+          </Link>
+        ))}
+      </div>
+      <div style={{ padding: "1px 2px 1px 0" }}>{AllTeamsButton}</div>
+    </nav>
+    {allOpen && <PortalDirectory id="all-team-rosters" title={`Every Team's ${rosterSeason} Roster`} teams={teams} current={teamSlug} mine={team.Conference} tab={tabPath} color={tc1} isMobile={isMobile} style={{ margin: "0 0 14px", maxHeight: "60vh", overflowY: "auto", ...(isMobile ? { padding: "14px 6px" } : {}) }} />}
+    </>
+  );
+  // The foot of the chart: one more roster to read, the rival's if there is one.
+  const upNext = team ? nextSchool(teamSlug, teams) : null;
+  const upTeam = upNext && teams[upNext.slug];
+  const NextUp = upTeam && (
+    <Link to={`/portal/${upNext.slug}/${tabPath}`} style={{ display: "flex", alignItems: "center", gap: isMobile ? 12 : 18, margin: "24px 0 4px", padding: isMobile ? "14px" : "18px 24px", borderRadius: 14, textDecoration: "none", background: upTeam.Color1 || BLUE, color: inkOn(upTeam.Color1 || BLUE) }}>
+      {(upTeam.LogoDark || upTeam.Logo1) && <img src={upTeam.LogoDark || upTeam.Logo1} alt="" loading="lazy" style={{ width: isMobile ? 48 : 64, height: isMobile ? 48 : 64, objectFit: "contain", flexShrink: 0 }} />}
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 11, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", opacity: 0.85 }}>{upNext.rival ? "Check on the rival" : "Next up"}</span>
+        <span style={{ display: "block", marginTop: 2, fontSize: isMobile ? 17 : 24, fontWeight: 900, textTransform: "uppercase", lineHeight: 1.1 }}>{upTeam.School} {rosterSeason} Roster</span>
+      </span>
+      <span aria-hidden="true" style={{ flexShrink: 0, fontSize: 24, fontWeight: 900 }}>→</span>
+    </Link>
+  );
+  // The last rebuild, or a portal move since.
+  const rosterUpdated = Math.max(toMs(teamPage?.builtAt), 0, ...teamMoves.map((m) => m.ms || 0));
+  const Counts = (
+    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: isMobile ? "2px 12px" : "4px 20px", margin: isMobile ? "0 0 -4px" : "-2px 0 -4px", fontSize: isMobile ? 11 : 13, fontWeight: 800, color: "#5b6b84" }}>
+      {(isNext ? [[onChart.length, "could return", INK], ...(ahead.pros.length ? [[ahead.pros.length, "likely NFL", tc1]] : []), [ahead.graduates.length, "graduating", "#c0392b"]]
+        : [[staying.length - added, "returning", INK], [added, isMobile ? "portal adds" : "portal additions", "#2e7d32"], [signees.length, isMobile ? "signees" : `${SEASON} signees`, tc1], [departing.length, "departures", "#c0392b"]])
+        .map(([n, label, color]) => <span key={label}><b style={{ color }}>{n}</b> {label}</span>)}
+      {rosterUpdated > 0 && <time dateTime={new Date(rosterUpdated).toISOString()} style={{ color: "#66758c", fontWeight: 700 }}>Updated {new Date(rosterUpdated).toLocaleDateString("en-US", { month: "short", day: "numeric", year: isMobile ? undefined : "numeric", timeZone: "America/New_York" })}</time>}
+    </div>
+  );
+  // The chart in a sentence or two — numbers only, no names (user,
+  // 2026-12-21): crawlable, quotable, unique to each school. At the foot, so
+  // the players come first (user, 2026-12-30).
+  const AboutRoster = teamPage && (
+    <div style={{ marginTop: 24 }}>
+      {teamCard(`About This ${rosterSeason} Roster`, `${onChart.length + newClass.length} players`, (
+        <div style={{ padding: isMobile ? "10px 12px" : "12px 18px", fontFamily: "Arial, sans-serif" }}>
+          <p style={{ margin: 0, fontSize: isMobile ? 13 : 14, fontWeight: 600, lineHeight: 1.55, color: "#3d4b63" }}>{rosterSummary}</p>
+          <p style={{ margin: "6px 0 0", fontSize: 12, fontWeight: 600, lineHeight: 1.5, color: "#66758c" }}>
+            {isNext
+              ? `Everyone on the ${SEASON} roster, one year older. Prospects with a first-round community grade for the ${SEASON} draft are listed as likely in the NFL; other early entries, future transfers and the ${NEXT_SEASON} signing class aren't projected.`
+              : `Ordered by our transfer grades; stars show for players who came through the portal. Eligibility counts the ${SEASON} season. Tap a player for his career path.`}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
   const RosterView = team && (teamPage === undefined ? <LoadingSpinner label="Loading roster" size={32} minHeight="240px" /> : !teamPage ? notBuilt : (
     <>
-      {teamCard(`${T} Football Roster & Depth Chart ${SEASON}`, `${staying.length + signees.length} players`, (
-        <div style={{ padding: isMobile ? "10px 12px" : "12px 18px", display: "flex", flexWrap: "wrap", gap: isMobile ? "6px 14px" : "8px 22px", fontSize: isMobile ? "12px" : "13px", fontWeight: 800, color: "#5b6b84" }}>
-          <span><b style={{ color: INK }}>{staying.length - added}</b> returning</span>
-          <span><b style={{ color: "#2e7d32" }}>{added}</b> portal additions</span>
-          <span><b style={{ color: tc1 }}>{signees.length}</b> {SEASON} signees</span>
-          <span><b style={{ color: "#c0392b" }}>{departing.length}</b> departures</span>
-          {/* The depth chart in a sentence or two — numbers only, no names
-              (user, 2026-12-21): crawlable, quotable, unique to each school. */}
-          <p style={{ flexBasis: "100%", margin: "4px 0 0", fontSize: isMobile ? "13px" : "14px", fontWeight: 600, lineHeight: 1.55, color: "#3d4b63", fontFamily: "Arial, sans-serif" }}>{rosterSummary}</p>
-          <span style={{ flexBasis: "100%", fontSize: "11px", fontWeight: 700, color: "#8a97ab" }}>
-            Ordered by our transfer grades; stars show for players who came through the portal. Eligibility counts the {SEASON} season. Tap a player for his career path.
-          </span>
-        </div>
-      ), { tag: "h1" })}
+      {ConfRow}
       {PosTabs}
+      {Counts}
       {rosterPos ? (() => {
         // A position (user, 2026-11-17): returning players and transfers by
         // seasons left — 1, then 2, 3… (stars still order each group, never
@@ -1614,18 +1760,18 @@ export default function TransferPortal({ view = "board", embedded = false }) {
               const list = g.players.filter((r) => yearOf(r) === y).sort(byDepth);
               return (
                 <div key={y}>
-                  {groupTitle(classLabel(y), list.length)}
+                  {groupTitle(isNext && draftEligible(y) ? <>{classLabel(y)} <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: 999, background: GOLD, color: INK, fontSize: isMobile ? 10 : 11, letterSpacing: "0.06em", verticalAlign: "middle", whiteSpace: "nowrap" }}>Draft Eligible</span></> : classLabel(y), list.length)}
                   {list.length ? chipGrid(list.map((r) => rosterChip(r, undefined, { noYears: true }))) : <div aria-hidden="true" style={{ height: isMobile ? 30 : 38 }} />}
                 </div>
               );
             })}
-            <div style={{ marginTop: ath && !g.players.length ? 0 : "22px" }}>
+            {!isNext && <div style={{ marginTop: ath && !g.players.length ? 0 : "22px" }}>
               {groupTitle(ath ? `${SEASON} Commits` : `Freshman (${SEASON} Commits)`, g.hs.length)}
               {g.hs.length ? chipGrid(g.hs.map((r) => rosterChip(r, "hs", { noYears: true }))) : <div aria-hidden="true" style={{ height: isMobile ? 30 : 38 }} />}
-            </div>
+            </div>}
             {!(ath && !shownDeparting.length) && <div id="departures" style={{ marginTop: "28px" }}>
-              {teamCard(`${rosterPos} Departures`, `${shownDeparting.length} player${shownDeparting.length === 1 ? "" : "s"}`, null, { head: "#5b6b84" })}
-              {shownDeparting.length ? departureGroups : none("No departures.")}
+              {teamCard(isNext ? `${rosterPos} Off the ${NEXT_SEASON} Roster` : `${rosterPos} Departures`, `${shownDeparting.length} player${shownDeparting.length === 1 ? "" : "s"}`, null, { head: "#5b6b84" })}
+              {shownDeparting.length ? departureGroups : none(isNext ? "No one leaves." : "No departures.")}
             </div>}
           </>
         );
@@ -1638,11 +1784,13 @@ export default function TransferPortal({ view = "board", embedded = false }) {
             </div>
           ))}
           <div id="departures" style={{ marginTop: "28px" }}>
-            {teamCard("Departures", `${shownDeparting.length} player${shownDeparting.length === 1 ? "" : "s"}`, null, { head: "#5b6b84" })}
-            {shownDeparting.length ? departureGroups : <div style={{ padding: "10px 14px", borderRadius: 12, background: "#fff", boxShadow: "0 0 0 1px #e6ebf2", fontSize: "13px", fontWeight: 800, color: "#8a97ab" }}>No departures.</div>}
+            {teamCard(isNext ? `Off the ${NEXT_SEASON} Roster` : "Departures", `${shownDeparting.length} player${shownDeparting.length === 1 ? "" : "s"}`, null, { head: "#5b6b84" })}
+            {shownDeparting.length ? departureGroups : <div style={{ padding: "10px 14px", borderRadius: 12, background: "#fff", boxShadow: "0 0 0 1px #e6ebf2", fontSize: "13px", fontWeight: 800, color: "#8a97ab" }}>{isNext ? "No one leaves." : "No departures."}</div>}
           </div>
         </>
       )}
+      {AboutRoster}
+      {NextUp}
     </>
   ));
 
@@ -1826,18 +1974,16 @@ export default function TransferPortal({ view = "board", embedded = false }) {
       {!team ? <LoadingSpinner label="Loading" size={40} minHeight="300px" /> : (
         <>
           {TeamHero}
-          <PortalWindowBar isMobile={isMobile} />
-          {TeamTabs}
+          {teamTab === "roster" ? <div style={isMobile ? undefined : { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: "0 18px" }}>{TeamTabs}{YearSwitch}</div> : TeamTabs}
           {TeamBody}
           {!loading && ConfCard}
-          <PortalDirectory teams={teams} current={teamSlug} mine={team.Conference} tab={teamTab} color={tc1} isMobile={isMobile} />
+          <PortalDirectory teams={teams} current={teamSlug} mine={team.Conference} tab={tabPath} color={tc1} isMobile={isMobile} />
         </>
       )}
     </div>
   ) : (
     <div style={{ fontFamily: "'Arial Black', Arial, sans-serif" }}>
       {Hero}
-      <PortalWindowBar isMobile={isMobile} />
       {isUpdates ? <>{MoveBar}{Feed}</> : <>{Filters}{ViewBar}{statsView ? StatsTable : List}</>}
     </div>
   );
@@ -1997,10 +2143,14 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     const base = "https://we-draft.com/portal";
     if (isTeam) {
       const name = T || teamSlug.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-      const url = `${base}/${teamSlug}${teamTab ? `/${teamTab}` : ""}`;
+      const url = `${base}/${teamSlug}${tabPath ? `/${tabPath}` : ""}`;
       if (teamTab === "targets") return {
         url, title: `${name} Transfer Portal Targets ${SEASON} and Team Needs | We-Draft.com`,
         description: `${name} transfer portal targets for ${SEASON}: ${recList.length ? `${joinNames([...recList.slice(0, 3).map((t) => t.n), ...(recList.length > 3 ? ["more"] : [])])}, with` : "recommended targets with"} transfer star ratings, plus the team needs they would fill, position by position.`,
+      };
+      if (isNext) return {
+        url, title: `${name} Football Roster ${NEXT_SEASON}: Returning Players & Depth Chart | We-Draft.com`,
+        description: `Who could be back for ${name} in ${NEXT_SEASON}: the projected football roster by position and class, which players are draft eligible, and everyone in their final season in ${SEASON}.`,
       };
       if (teamTab === "roster") return {
         // "{team} football roster" leads, "depth chart" second (user,
@@ -2041,11 +2191,11 @@ export default function TransferPortal({ view = "board", embedded = false }) {
       { "@type": "CollectionPage", "@id": `${seo.url}#webpage`, url: seo.url, name: seo.title.replace(/ \| We-Draft\.com$/, ""), description: seo.description, inLanguage: "en-US",
         isPartOf: { "@type": "WebSite", "@id": `${site}/#website`, url: `${site}/`, name: "We-Draft.com" }, breadcrumb: { "@id": `${seo.url}#breadcrumb` },
         about: { "@type": "SportsTeam", name: `${T} ${team.Mascot || ""}`.trim(), sport: "American Football" },
-        ...(teamUpdated ? { dateModified: new Date(teamUpdated).toISOString() } : {}), ...(list.length ? { mainEntity: { "@id": `${seo.url}#list` } } : {}),
+        ...((teamTab === "roster" ? rosterUpdated : teamUpdated) ? { dateModified: new Date(teamTab === "roster" ? rosterUpdated : teamUpdated).toISOString() } : {}), ...(list.length ? { mainEntity: { "@id": `${seo.url}#list` } } : {}),
         ...(teamImage ? { primaryImageOfPage: { "@type": "ImageObject", url: teamImage.url, width: 1080, height: 1350 } } : {}) },
       ...(list.length ? [{ "@type": "ItemList", "@id": `${seo.url}#list`, name: teamTab ? `${T} transfer portal targets` : `${T} incoming transfers`, numberOfItems: list.length,
         itemListElement: list.map((x, i) => ({ "@type": "ListItem", position: i + 1, name: x.name, description: x.description, ...(pageOf({ Slug: x.slug }) ? { url: `${site}/player/${x.slug}` } : {}) })) }] : []),
-      { "@type": "BreadcrumbList", "@id": `${seo.url}#breadcrumb`, itemListElement: [["Home", "/"], ["Transfer Portal", "/portal"], [T, `/portal/${teamSlug}`], ...(teamTab ? [[teamTab === "targets" ? "Targets" : "Depth Chart", `/portal/${teamSlug}/${teamTab}`]] : [])]
+      { "@type": "BreadcrumbList", "@id": `${seo.url}#breadcrumb`, itemListElement: [["Home", "/"], ["Transfer Portal", "/portal"], [T, `/portal/${teamSlug}`], ...(teamTab ? [[teamTab === "targets" ? "Targets" : "Depth Chart", `/portal/${teamSlug}/${teamTab}`]] : []), ...(isNext ? [[String(NEXT_SEASON), `/portal/${teamSlug}/${tabPath}`]] : [])]
         .map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: `${site}${path}` })) },
     ] };
   })();
@@ -2104,7 +2254,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
           {Sidebars && <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>{Sidebars}</div>}
         </div>
       ) : (
-        <div className="wdb" style={{ maxWidth: homageRetired() ? "1648px" : "1900px", margin: "0 auto", padding: "6px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? "minmax(0, 1300px) 280px" : "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
+        <div className="wdb" style={{ maxWidth: homageRetired() ? "1648px" : "1900px", margin: "0 auto", padding: "10px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? "minmax(0, 1300px) 280px" : "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
           {/* The left ad column goes once a network runs (Mediavine dual edge rails, user 2026-12-21: "we can go rail") — the open space either side is theirs. */}
           {!homageRetired() && <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>}
           {Main}

@@ -32,6 +32,8 @@
 //   compSnapshots/_portal_press  every team's position-room ratings, portal
 //                           counts and class makeup, for the writers' kits
 //                           (utils/portalPress.js)
+//   compSnapshots/_portal_leaving  every team's confirmed departures, small —
+//                           the roster pages' ranks (utils/portalLeaving.js)
 //   compSnapshots/_portal_stats  { season (the stats' season), rows: { [poolId]:
 //                           packed season stats } } for every player in the
 //                           portal — the board's position Stats view
@@ -504,8 +506,11 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
   // Packed as one string: as fields it's past Firestore's 40,000 index
   // entries a doc (utils/portalPress.js unpackPress reads it).
   const { buildPortalPress, packPress, PRESS_DOC } = await load("portalPress.js");
-  const press = { ...packPress(buildPortalPress(teamDocs.map((t) => t.data), boardEntries, manualSnap.data()?.entries)), builtAt: FieldValue.serverTimestamp() };
-  const writes = [[PRESS_DOC, press], ...teamDocs.map((t) => [`_portal_${t.slug}`, t.data]), ...boardDocs.map((b) => [b.id, b.data]), ...statDocs.map((b) => [b.id, b.data])];
+  const { LEAVING_DOC, packLeaving } = await load("portalLeaving.js");
+  const counts = buildPortalPress(teamDocs.map((t) => t.data), boardEntries, manualSnap.data()?.entries);
+  const press = { ...packPress(counts), builtAt: FieldValue.serverTimestamp() };
+  const leaving = { ...packLeaving(counts), builtAt: FieldValue.serverTimestamp() };
+  const writes = [[PRESS_DOC, press], [LEAVING_DOC, leaving], ...teamDocs.map((t) => [`_portal_${t.slug}`, t.data]), ...boardDocs.map((b) => [b.id, b.data]), ...statDocs.map((b) => [b.id, b.data])];
   for (let i = 0; i < writes.length; i += 100) {
     const batch = db.batch();
     writes.slice(i, i + 100).forEach(([id, data]) => batch.set(db.collection("compSnapshots").doc(id), data));

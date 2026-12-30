@@ -707,6 +707,7 @@ for (const doc of allTeams) {
     // The main page of the three since 2026-12-27 (Team Needs is on /targets).
     { path: `/portal/${slug}`, priority: 0.7, lastmod: portalDay(slug) },
     { path: `/portal/${slug}/roster`, priority: 0.6, lastmod: portalDay(slug) },
+    { path: `/portal/${slug}/roster/${activePortalSeason() + 1}`, priority: 0.5, lastmod: portalDay(slug) },
     { path: `/portal/${slug}/targets`, priority: 0.6, lastmod: portalDay(slug) },
   ]);
   const allUrls = [...staticPages, ...communityBoardPages, ...teamPages, ...nflPages, ...portalSimPages, ...portalPages, ...hsPages, ...(MAPS_RELEASED ? mapPages : []), ...weeklyMockPages, ...riserPages, ...prospectPages, ...playerNewsPages, ...portalNewsPages, ...staffPages, ...playerPages, ...comparisonPages, ...newsPages, ...gamePages];
