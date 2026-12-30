@@ -59,6 +59,8 @@ export const NO_AD_ROUTES = [
   /^\/(terms|privacy|guidelines|cookies)(\/|$)/,
   // The writers' kits (pages/PressKit.jsx — user, 2026-12-26: no ads).
   /^\/press(\/|$)/,
+  // We-Draft Hoops (src/hoops), while it's closed to the public.
+  /^\/hoops(\/|$)/,
 ];
 
 export const routeAllowsAds = (pathname) => !NO_AD_ROUTES.some((re) => re.test(pathname || "/"));

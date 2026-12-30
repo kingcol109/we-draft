@@ -574,7 +574,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   }));
   // No more rounds than the class's board can fill (2028 is thin).
   // (A dynasty draft's rounds are already capped to its own board — pages/DynastySim.jsx.)
-  const rounds = data.dynasty ? config.rounds : Math.min(config.rounds, classRounds(data.year, data.board));
+  const rounds = data.dynasty || data.hoops ? config.rounds : Math.min(config.rounds, classRounds(data.year, data.board));
   // Mock Draft mode: the same sim, no pause between picks (useDraftSim quick).
   const mock = config.mode === "mock";
   // Usage counts (Admin → Mock Draft → Statistics): this run once START THE
@@ -587,7 +587,8 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   const { user, profile } = useAuth();
   // A re-draft counts for nothing: no usage stats, streak, Sim Profile or badges.
   // (A dynasty draft too — utils/dynastySim: nothing counted, saved or badged.)
-  const redraft = isRedraft(data.year) || !!data.dynasty;
+  // (Nor is a We-Draft Hoops draft — hoops/HoopsSim.jsx: football's records only.)
+  const redraft = isRedraft(data.year) || !!data.dynasty || !!data.hoops;
   // (Embedded — a video being recorded: counted nowhere either.)
   const quiet = redraft || !!embed || !!challenge;
   const uid = quiet ? null : user?.uid || null;
@@ -663,7 +664,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // mid-run. One log a run, kept through the results.
   // Creators too (user, 2026-12-10): the frame with their @, no REC.
   // Admins can run it as Creator Sim too — exactly what creators see.
-  const [videoKind] = useState(() => (embed || isMobile ? "off" : readVideoMode({ admin: profile?.role === "admin", creator: isCreator(profile) })));
+  const [videoKind] = useState(() => (embed || isMobile || data.hoops ? "off" : readVideoMode({ admin: profile?.role === "admin", creator: isCreator(profile) })));
   const [video, setVideo] = useState(videoKind !== "off");
   const videoCreator = videoKind === "creator";
   // Creator Sim's end: the recap (CreatorRecap.jsx), the full results a click away.

@@ -37,6 +37,7 @@ import { canUseBinder } from "../utils/printLayouts";
 import { countUnreadMessages } from "../utils/userMessages";
 import SettingsTab from "../components/profileHub/SettingsTab";
 import { isCreator } from "../utils/creators";
+import { useHoopsAccess } from "../hoops/lib/access";
 
 // The article editor (Tiptap, ~400 KB) loads only for writers who have the
 // My Articles section, not on every profile visit.
@@ -114,6 +115,8 @@ export default function UserProfile() {
   const [simBeta, setSimBeta] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth < 768);
 
+  // We-Draft Hoops: admins and its contributors only, for now.
+  const { allowed: showHoops } = useHoopsAccess();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   // Beta testers (and admins) get a Beta tab, just ahead of Settings.
@@ -338,6 +341,9 @@ export default function UserProfile() {
           </div>
           {showCreator && (
             <button onClick={() => navigate("/plus?mode=creator")} style={{ flexShrink: 0, background: "rgba(246,162,29,.14)", color: GOLD, border: `2px solid ${GOLD}`, borderRadius: 999, padding: "6px 14px", fontWeight: 900, fontSize: 11, letterSpacing: "0.08em", cursor: "pointer", whiteSpace: "nowrap" }}>CREATOR STUDIO</button>
+          )}
+          {showHoops && (
+            <button onClick={() => navigate("/hoops")} style={{ flexShrink: 0, background: "#ff7e00", color: "#fff", border: "none", borderRadius: 999, padding: "8px 14px", fontWeight: 900, fontSize: 11, letterSpacing: "0.08em", cursor: "pointer" }}>HOOPS</button>
           )}
           {role === "admin" && (
             <button onClick={() => { window.location.href = "/admin"; }} style={{ flexShrink: 0, background: GOLD, color: "#0b2545", border: "none", borderRadius: 999, padding: "8px 14px", fontWeight: 900, fontSize: 11, letterSpacing: "0.08em", cursor: "pointer" }}>ADMIN</button>

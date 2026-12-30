@@ -43,7 +43,9 @@ const POST_MIN_PICKS = 3;
 // udfa: the UDFA Frenzy's signings (UdfaFrenzy.jsx udfaSummary) — under each report card.
 
 const BLUE = "#0055a5";
-const GOLD = "#f6a21d";
+const GOLD_HEX = "#f6a21d";
+// The accent: gold, or a sister site's own (We-Draft Hoops' orange).
+const GOLD = "var(--wd-sim-accent, #f6a21d)";
 const BODY = "Arial, sans-serif";
 const PANEL = { background: "#0e1626", border: "1px solid #1f2b42", borderRadius: 16, overflow: "hidden" };
 const HEAD = { padding: "10px 14px", color: "#fff", fontWeight: 900, fontSize: 12, letterSpacing: "0.14em", borderBottom: "1px solid #1f2b42" };
@@ -78,14 +80,17 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
   const brand = (t) => data.branding[t] || {};
   const userHauls = useMemo(() => sim.userTeams.map((t) => teamHaul(sim, t)), [sim]);
   // Isaac's line per team, picked once (it draws on the desk's rng).
-  const takes = useMemo(() => Object.fromEntries(userHauls.map((h) => [h.team, gradeTake(h, ctx)])), [userHauls, ctx]);
-  const league = useMemo(() => NFL_TEAM_ABBRS.map((t) => teamHaul(sim, t)).filter((h) => h.rows.length).sort((a, b) => b.score - a.score), [sim]);
+  const takes = useMemo(() => Object.fromEntries(userHauls.map((h) => [h.team, data.gradeTake ? data.gradeTake(h) : gradeTake(h, ctx)])), [userHauls, ctx, data]);
+  const league = useMemo(() => (data.league?.teams || NFL_TEAM_ABBRS).map((t) => teamHaul(sim, t)).filter((h) => h.rows.length).sort((a, b) => b.score - a.score), [sim, data]);
   const hasMine = userHauls.some((h) => h.rows.length);
   // A re-draft or a dynasty draft isn't saved, shared or posted as a mock.
   const redraft = isRedraft(data.year) && !data.dynasty;
   const dynasty = !!data.dynasty;
-  const quiet = redraft || dynasty;
-  const title = dynasty ? `${data.year} DYNASTY DRAFT` : redraft ? `${data.year} RE-DRAFT` : `${data.year} NFL ${mock ? "MOCK DRAFT" : "DRAFT SIM"}`;
+  // A sister site's sim (Hoops): the report cards and the draft, nothing saved, shared or posted.
+  const solo = dynasty || !!data.hoops;
+  const quiet = redraft || solo;
+  const showAds = !data.hoops && (ads.live || ads.preview);
+  const title = dynasty ? `${data.year} DYNASTY DRAFT` : redraft ? `${data.year} RE-DRAFT` : `${data.year} ${data.league?.name || "NFL"} ${mock ? "MOCK DRAFT" : "DRAFT SIM"}`;
 
   // What's next, as tiles side by side (user, 2026-12-16): the UDFA Frenzy,
   // the carry-over, and (signed in, Draft Sim) their Sim Profile.
@@ -95,7 +100,7 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
   const tiles = [
     onUdfa && <UdfaPanel key="udfa" onUdfa={onUdfa} isMobile={isMobile} />,
     onCarry && carryYear && <CarryPanel key="carry" year={carryYear} onCarry={onCarry} busy={carrying} isMobile={isMobile} />,
-    !mock && !dynasty && user && <SimProfileTile key="profile" branding={data.branding} year={data.year} counted={counted} wide={profileWide} names={teamNamer(data.branding).teamName}>{badges.length ? <TileBadges badges={badges} max={isMobile ? 4 : profileWide ? 8 : 5} /> : null}</SimProfileTile>,
+    !mock && !solo && user && <SimProfileTile key="profile" branding={data.branding} year={data.year} counted={counted} wide={profileWide} names={teamNamer(data.branding).teamName}>{badges.length ? <TileBadges badges={badges} max={isMobile ? 4 : profileWide ? 8 : 5} /> : null}</SimProfileTile>,
   ].filter(Boolean);
   const carry = tiles.length ? (
     <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : `repeat(${tiles.length}, minmax(0, 1fr))`, gap: 12, marginBottom: 12 }}>{tiles}</div>
@@ -141,14 +146,14 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
           <div style={{ flexBasis: "100%", display: "grid", gridTemplateColumns: "1fr", gap: 8 }}>
             {hasMine && !quiet && <div style={{ display: "grid" }}><SaveButton sim={sim} data={data} hauls={userHauls} speed={speed} full /></div>}
             <button onClick={onNew} style={{ ...btn, padding: "12px 16px", fontSize: 13, background: GOLD, color: "#fff" }}>NEW SIM</button>
-            {!dynasty && <Link to={RECENT_PATH} style={{ ...btn, textAlign: "center", textDecoration: "none", background: "#1a2438", color: "#fff" }}>SEE USER DRAFTS →</Link>}
+            {!solo && <Link to={RECENT_PATH} style={{ ...btn, textAlign: "center", textDecoration: "none", background: "#1a2438", color: "#fff" }}>SEE USER DRAFTS →</Link>}
             <PostNotice sim={sim} makeRec={makePostRec} enabled={postsHere} />
           </div>
         ) : (
           <>
             {hasMine && !quiet && <SaveButton sim={sim} data={data} hauls={userHauls} speed={speed} />}
             <button onClick={onNew} style={{ ...btn, background: "#1a2438", color: "#fff" }}>NEW SIM</button>
-            {!dynasty && <Link to={RECENT_PATH} style={{ ...btn, textDecoration: "none", background: "#1a2438", color: "#fff" }}>USER DRAFTS</Link>}
+            {!solo && <Link to={RECENT_PATH} style={{ ...btn, textDecoration: "none", background: "#1a2438", color: "#fff" }}>USER DRAFTS</Link>}
             <PostNotice sim={sim} makeRec={makePostRec} enabled={postsHere} full />
           </>
         )}
@@ -156,18 +161,18 @@ function ResultsBody({ sim, data, ctx, speed, isMobile, onRerun, onNew, mock = f
       {carry}
 
       {/* Signed in, the right column is only the ad now — no ads, no column. */}
-      <div style={{ display: "grid", gridTemplateColumns: isMobile || ((user || redraft) && !dynasty && !(ads.live || ads.preview)) ? "1fr" : "minmax(0, 1fr) 400px", gap: 12, alignItems: "start", marginBottom: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile || ((user || redraft || data.hoops) && !dynasty && !showAds) ? "1fr" : "minmax(0, 1fr) 400px", gap: 12, alignItems: "start", marginBottom: 12 }}>
         <div style={{ display: "grid", gap: 12, minWidth: 0 }}>
           {userHauls.map((h, i) => <ReportCard key={h.team} h={h} b={brand(h.team)} take={takes[h.team]} isMobile={isMobile}
-            action={i === 0 && !dynasty && <SimShare sim={sim} data={data} hauls={userHauls} isMobile={isMobile} />} />)}
+            action={i === 0 && !solo && <SimShare sim={sim} data={data} hauls={userHauls} isMobile={isMobile} />} />)}
           {udfa && userHauls.map((h) => udfa[h.team] && <UdfaClassCard key={`udfa-${h.team}`} team={h.team} summary={udfa[h.team]} sim={sim} data={data} isMobile={isMobile} />)}
           {userHauls.length === 0 && <FullDraft sim={sim} data={data} isMobile={isMobile} cols={isMobile ? 1 : 3}
-            action={dynasty ? null : <SimShare sim={sim} data={data} hauls={userHauls} isMobile={isMobile} size="big" />} />}
+            action={solo ? null : <SimShare sim={sim} data={data} hauls={userHauls} isMobile={isMobile} size="big" />} />}
         </div>
         {/* The user's Sim Profile beside their report card; every team's grade at the bottom. */}
         {dynasty ? (
           <FullDraft sim={sim} data={data} isMobile={isMobile} cols={1} />
-        ) : user || redraft ? ((ads.live || ads.preview) &&
+        ) : user || redraft || data.hoops ? (showAds &&
           <div style={{ display: "grid", gap: 12, minWidth: 0 }}>
             {/* An ad where the Sim Profile was — it's a tile up top now (user, 2026-12-16). */}
             {/* The page's one sim-results container (ads/SimAdDock.jsx) is laid over this. */}
@@ -194,7 +199,7 @@ const names = (list) => list.map(needLabel).join(", ");
 // action: the Share button, beside the grade (the first card only).
 function ReportCard({ h, b, take, isMobile, action }) {
   const c1 = b.Color1 || BLUE;
-  const c2 = b.Color2 || GOLD;
+  const c2 = b.Color2 || GOLD_HEX;
   return (
     <div style={PANEL}>
       <div style={{ display: "flex", alignItems: "center", gap: 14, padding: isMobile ? 12 : "14px 18px", background: `linear-gradient(115deg, ${c1}, ${c1} 60%, ${c2} 160%)`, color: textOn(c1, c2) }}>
@@ -210,7 +215,7 @@ function ReportCard({ h, b, take, isMobile, action }) {
         </div>
       </div>
       {take && (
-        <div style={{ display: "flex", gap: 10, padding: "12px 16px", borderBottom: "1px solid #1f2b42", background: "rgba(246,162,29,0.06)" }}>
+        <div style={{ display: "flex", gap: 10, padding: "12px 16px", borderBottom: "1px solid #1f2b42", background: "rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.06)" }}>
           <Avatar analyst={take.analyst} size={34} />
           <div style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", color: "#fff", fontWeight: 900, fontSize: 12 }}>{take.analyst.name}{take.analyst.verified && <Verified />} <span style={{ color: "#6f7f99", fontWeight: 700, fontFamily: BODY }}>{take.analyst.handle}</span></div>
@@ -275,7 +280,7 @@ function LeagueGrades({ league, sim, brand, cols = 2 }) {
       <div style={HEAD}>EVERY TEAM&apos;S GRADE</div>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, auto)`, gridAutoFlow: "column" }}>
         {league.map((h, i) => (
-          <div key={h.team} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 10px", borderBottom: "1px solid #18233a", minWidth: 0, background: sim.userTeams.includes(h.team) ? "rgba(246,162,29,0.1)" : "transparent" }}>
+          <div key={h.team} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 10px", borderBottom: "1px solid #18233a", minWidth: 0, background: sim.userTeams.includes(h.team) ? "rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.1)" : "transparent" }}>
             <span style={{ color: "#6f7f99", fontWeight: 900, fontSize: 11, width: 16, textAlign: "right", flexShrink: 0 }}>{i + 1}</span>
             {teamLogo(brand(h.team)) && <img src={teamLogo(brand(h.team))} alt="" style={{ width: 20, height: 20, objectFit: "contain", flexShrink: 0 }} />}
             <span style={{ flex: 1, minWidth: 0, color: "#dbe4f0", fontWeight: 800, fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{brand(h.team).Team || h.team}</span>
@@ -526,7 +531,7 @@ function ShareFlow({ card, text, xText = text, fileName, title, isMobile, size, 
   };
 
   const trigger = size === "big"
-    ? { ...btn, background: GOLD, color: "#fff", padding: isMobile ? "10px 22px" : "12px 30px", fontSize: isMobile ? 14 : 16, letterSpacing: "0.08em", boxShadow: "0 4px 14px rgba(246,162,29,0.35)" }
+    ? { ...btn, background: GOLD, color: "#fff", padding: isMobile ? "10px 22px" : "12px 30px", fontSize: isMobile ? 14 : 16, letterSpacing: "0.08em", boxShadow: "0 4px 14px rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.35)" }
     : { ...btn, background: "rgba(0,0,0,0.3)", color: "#fff", border: "2px solid rgba(255,255,255,0.55)", padding: isMobile ? "8px 12px" : "12px 22px", fontSize: isMobile ? 12 : 15 };
   return (
     <>
@@ -658,7 +663,7 @@ function UdfaPanel({ onUdfa }) {
 // Under a finished class's results: draft the next class on top of it.
 function CarryPanel({ year, onCarry, busy }) {
   return (
-    <ActionTile hue={GOLD} kicker="KEEP IT GOING" figure={year} title="CARRY IT OVER"
+    <ActionTile hue={GOLD_HEX} kicker="KEEP IT GOING" figure={year} title="CARRY IT OVER"
       line="Same teams and settings. Every team keeps its picks; needs move a year on."
       button={busy ? `LOADING ${year}…` : `DRAFT ${year} →`} onClick={onCarry} disabled={busy} />
   );
@@ -683,7 +688,7 @@ export function DoubleResults({ legs, isMobile, onRerun, onNew, onUndo }) {
   const grade = (i) => (hauls[i].length === 1 && hauls[i][0].rows.length ? hauls[i][0].letter : "");
   const leg = legs[at];
   const tab = (on) => ({
-    border: `2px solid ${on ? GOLD : "#24324d"}`, background: on ? "rgba(246,162,29,0.14)" : "#0e1626", color: "#fff", borderRadius: 999,
+    border: `2px solid ${on ? GOLD : "#24324d"}`, background: on ? "rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.14)" : "#0e1626", color: "#fff", borderRadius: 999,
     padding: "8px 16px", cursor: "pointer", fontFamily: "inherit", fontWeight: 900, fontSize: 12, letterSpacing: "0.08em",
   });
   return (
@@ -732,7 +737,7 @@ export function DoubleResults({ legs, isMobile, onRerun, onNew, onUndo }) {
 const NEED_GROUPS = [
   { key: "answered", label: "ANSWERED", color: "#4ade80", test: (c) => c.to.includes("Set") },
   { key: "need", label: "NOW A NEED", color: "#ff8a9a", test: (c) => c.to.includes("Upgrade Needed") },
-  { key: "shifted", label: "SHIFTED", color: GOLD, test: () => true },
+  { key: "shifted", label: "SHIFTED", color: GOLD_HEX, test: () => true },
 ];
 const stripes = "repeating-linear-gradient(115deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 22px)";
 
@@ -758,7 +763,7 @@ export function CarryInterlude({ leg, nextYear, prepare, onBegin, isMobile }) {
   const team = lead?.team || sim.userTeams[0] || null;
   const b = team ? brand(team) : {};
   const c1 = b.Color1 || BLUE;
-  const c2 = b.Color2 || GOLD;
+  const c2 = b.Color2 || GOLD_HEX;
   const onC1 = team ? textOn(c1, c2) : "#fff";
   const top = sim.picks.filter((p) => p.round === 1 && p.selection).slice(0, 10);
 
@@ -794,7 +799,7 @@ export function CarryInterlude({ leg, nextYear, prepare, onBegin, isMobile }) {
     <button onClick={() => next && onBegin(next)} disabled={!next} className={next ? "wd-sim-in" : undefined} style={{
       ...btn, padding: big ? "16px 28px" : "13px 22px", fontSize: big ? 17 : 14, letterSpacing: "0.08em",
       background: next ? `linear-gradient(90deg, ${GOLD}, #ffcc66)` : "#1a2438", color: next ? "#111" : "#9fb0c8",
-      boxShadow: next ? "0 10px 30px rgba(246,162,29,0.3)" : "none", cursor: next ? "pointer" : "wait", width: isMobile ? "100%" : "auto",
+      boxShadow: next ? "0 10px 30px rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.3)" : "none", cursor: next ? "pointer" : "wait", width: isMobile ? "100%" : "auto",
     }}>
       {next ? `BEGIN THE ${nextYear} DRAFT ▶` : `SHUFFLING THE ${nextYear} ORDER…`}
     </button>
@@ -925,7 +930,7 @@ export function CarryInterlude({ leg, nextYear, prepare, onBegin, isMobile }) {
                     <div key={p.Pick} className="wd-sim-in" style={{
                       display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 10, minWidth: 0, animationDelay: `${i * 18}ms`,
                       background: mine ? `linear-gradient(120deg, ${oc1}, ${oc1}aa)` : "#121c2f", border: `1px solid ${mine ? GOLD : "#1a2640"}`,
-                      boxShadow: mine ? "0 0 0 1px rgba(246,162,29,0.35), 0 6px 18px rgba(0,0,0,0.3)" : "none",
+                      boxShadow: mine ? "0 0 0 1px rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.35), 0 6px 18px rgba(0,0,0,0.3)" : "none",
                     }}>
                       <span style={{ color: mine ? "#fff" : "#6f7f99", fontWeight: 900, fontSize: 13, width: 22, textAlign: "right", flexShrink: 0 }}>{p.Pick}</span>
                       {teamLogo(ob) && <img src={teamLogo(ob)} alt="" style={{ width: 32, height: 32, objectFit: "contain", flexShrink: 0 }} />}
@@ -948,7 +953,7 @@ export function CarryInterlude({ leg, nextYear, prepare, onBegin, isMobile }) {
                       return (
                         <span key={i} title={`${teamName(m.to)} hold ${m.original === m.to ? "their own" : `the ${nickname(m.original)}'`} round ${m.round} pick${m.from !== m.original ? `, from the ${nickname(m.from)}` : ""}`} style={{
                           display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 9px", borderRadius: 999, fontSize: 11, fontWeight: 900, fontFamily: BODY,
-                          background: mine ? "rgba(246,162,29,0.16)" : "#0b1322", color: mine ? GOLD : "#c9d4e5", border: `1px solid ${mine ? GOLD : "#24324d"}`,
+                          background: mine ? "rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.16)" : "#0b1322", color: mine ? GOLD : "#c9d4e5", border: `1px solid ${mine ? GOLD : "#24324d"}`,
                         }}>
                           {logo(m.from)}<span style={{ opacity: 0.7 }}>→</span>{logo(m.to)}
                           <span>{m.to} · R{m.round}{m.original !== m.to ? ` (${m.original})` : ""}</span>

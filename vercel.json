@@ -37,6 +37,7 @@
     "api/shop-admin.js": { "maxDuration": 60 },
     "api/ai-writeups.js": { "maxDuration": 300, "includeFiles": "server/ai/**" },
     "api/creators.js": { "maxDuration": 15 },
+    "api/hoops.js": { "maxDuration": 60 },
     "api/stripe-webhook.js": { "maxDuration": 60 },
     "api/printify-webhook.js": { "maxDuration": 30 },
     "api/player-og.js": { "maxDuration": 30, "includeFiles": "{server/playerOgImage.mjs,server/firstPickImage.mjs,server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png,src/utils/instagram/*.js,src/utils/*.js}" },

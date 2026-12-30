@@ -31,7 +31,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useVideoLog } from "../../utils/draftSim/videoLog";
 import { Link } from "react-router-dom";
-import { gradeLabel, gradeLook } from "../../utils/communityGrades";
+import { gradeOf, posRankOf } from "./gradeOf";
 import { useSchools } from "../DraftArchiveList";
 import { statTiles } from "../portalSim/PlayerCard";
 import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
@@ -61,7 +61,7 @@ function useSimStats(year, id) {
 // The card's scrollbars (the overlay on desktop, the card itself on phones):
 // slim, gold into blue, like the sim's rails.
 const SCROLL_CSS = `
-.wd-pc-scroll{scrollbar-width:thin;scrollbar-color:rgba(246,162,29,.6) transparent}
+.wd-pc-scroll{scrollbar-width:thin;scrollbar-color:rgba(var(--wd-sim-accent-rgb, 246, 162, 29), .6) transparent}
 .wd-pc-scroll::-webkit-scrollbar{width:8px}
 .wd-pc-scroll::-webkit-scrollbar-track{background:transparent}
 .wd-pc-scroll::-webkit-scrollbar-thumb{background:linear-gradient(#f6a21d,#0055a5);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
@@ -73,6 +73,7 @@ const playerCache = new Map();
 function usePlayerRecord(id) {
   const [rec, setRec] = useState(() => playerCache.get(id)?.done || null);
   useEffect(() => {
+    if (!id) return undefined;
     let live = true;
     if (!playerCache.has(id)) {
       const entry = {};
@@ -142,7 +143,9 @@ function CareerStop({ r, last, isMobile }) {
 }
 
 const BLUE = "#0055a5";
-const GOLD = "#f6a21d";
+const GOLD_HEX = "#f6a21d";
+// The accent: gold, or a sister site's own (We-Draft Hoops' orange).
+const GOLD = "var(--wd-sim-accent, #f6a21d)";
 const INK = "#eef2f8";
 const SUB = "#8b9bb4";
 const LINE = "#1f2b42";
@@ -213,8 +216,11 @@ const NflLogo = ({ b, team, size }) => {
 
 function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
   const headshot = useHeadshot(p.id);
-  const schools = useSchools(p.School ? [p.School] : []);
-  const school = schools[p.School] || {};
+  // A sister site's prospect (Hoops) carries his own card: { colors, bio,
+  // tiles, season, path } — none of football's players data is read for him.
+  const own = p.card || null;
+  const schools = useSchools(p.School && !own ? [p.School] : []);
+  const school = own?.colors || schools[p.School] || {};
   // On the school-color fill: the dark logo (LogoDark), else the main one.
   const fillLogo = school.LogoDark || school.Logo1 || p.logo || p.logoDark;
   const panelLogo = p.logoDark || p.logo;
@@ -234,24 +240,24 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
   // 2026-12-20), his school's before. The school's logo stays by its name.
   const nfl = pickBrand?.Color1 ? pickBrand : null;
   const c1 = nfl ? nfl.Color1 : school.Color1 || BLUE;
-  const c2 = nfl ? nfl.Color2 || GOLD : school.Color2 || GOLD;
+  const c2 = nfl ? nfl.Color2 || GOLD_HEX : school.Color2 || GOLD_HEX;
   const markLogo = nfl ? nfl.LogoDark || nfl.Logo1 || fillLogo : fillLogo;
   const canDraft = !pick && !!onDraft;
-  const label = gradeLabel(p.avg);
-  const look = label ? gradeLook(label) : null;
-  const posRank = p.positionRank ? `${p.Position}${p.positionRank}` : null;
+  const look = gradeOf(p);
+  const label = look?.label;
+  const posRank = posRankOf(p);
   // The sim's stats cover the national top 50s only; anyone else (most
   // defenders) gets his roster row's.
-  const simTiles = statTiles(p.Position, p.stats?.lines);
-  const rosterStats = useRosterStats(p.School, p.Slug, simTiles.length > 0);
-  const tiles = simTiles.length ? simTiles : statTiles(p.Position, rosterStats);
+  const simTiles = own ? own.tiles : statTiles(p.Position, p.stats?.lines);
+  const rosterStats = useRosterStats(p.School, p.Slug, !!own || simTiles.length > 0);
+  const tiles = own || simTiles.length ? simTiles : statTiles(p.Position, rosterStats);
   const leaders = (p.stats?.leaders || []).slice().sort((a, b) => a.rank - b.rank).slice(0, 4);
   // His players doc: the career path, hometown and age. (No sim pick on the
   // path — the status box above has it.)
-  const rec = usePlayerRecord(p.id);
-  const simStats = useSimStats(data.year, p.id);
+  const rec = usePlayerRecord(own ? null : p.id);
+  const simStats = useSimStats(data.year, own ? null : p.id);
   const career = useCareerPath(rec?.player || null, rec?.espnId || "", null);
-  const bio = [
+  const bio = own ? own.bio : [
     p.height || p.weight ? ["Height / Weight", [ft(p.height), p.weight ? `${p.weight} lbs` : null].filter(Boolean).join(" · ")] : null,
     career.age ? ["Age", String(career.age)] : null,
     career.hometown ? ["Hometown", career.hometown] : null,
@@ -284,10 +290,10 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
                 <span style={{ fontSize: isMobile ? 13 : 15, fontWeight: 900 }}>{p.School}</span>
                 <span style={{ fontSize: 11, fontWeight: 900, background: "rgba(0,0,0,0.35)", borderRadius: 6, padding: "3px 7px" }}>{p.Position}</span>
                 {look && (
-                  <span title={`${p.mine ? "My Grade" : "Community grade"}: ${label}`} style={{ display: "inline-flex", alignItems: "center", gap: 4, background: look.bg, border: `2px solid ${look.border}`, borderRadius: 6, padding: "1px 6px", color: "#fff" }}>
+                  <span title={`${p.mine ? "My Grade" : "Community grade"}: ${label}`} style={{ display: "inline-flex", alignItems: "center", gap: 4, background: look.bg, border: `2px solid ${look.border}`, borderRadius: 6, padding: "1px 6px", color: look.fg || "#fff" }}>
                     {look.qualifier && <span style={{ fontSize: 8, fontWeight: 900, letterSpacing: "0.06em" }}>{look.qualifier}</span>}
                     <span style={{ fontSize: 12, fontWeight: 900, lineHeight: 1.2 }}>{look.short}</span>
-                    <span style={{ fontSize: 8, fontWeight: 900, letterSpacing: "0.06em" }}>RD</span>
+                    {look.unit && <span style={{ fontSize: 8, fontWeight: 900, letterSpacing: "0.06em" }}>{look.unit}</span>}
                   </span>
                 )}
               </div>
@@ -305,7 +311,7 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
               <>
                 <NflLogo b={pickBrand} team={pick.owner} size={34} />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 900, fontSize: 14 }}>Drafted by {NFL_TEAMS[pick.owner] || pick.owner}{sim.userTeams?.includes(pick.owner) ? " — your pick" : ""}</div>
+                  <div style={{ fontWeight: 900, fontSize: 14 }}>Drafted by {(own && pickBrand?.Team ? `the ${pickBrand.City} ${pickBrand.Team}` : NFL_TEAMS[pick.owner]) || pick.owner}{sim.userTeams?.includes(pick.owner) ? " — your pick" : ""}</div>
                   <div style={{ fontSize: 12, fontWeight: 800, color: SUB }}>Round {pick.round} · No. {pick.overall}{pick.via ? ` · via ${pick.via}` : ""}{p.rank ? ` · Board #${p.rank}` : ""}</div>
                 </div>
               </>
@@ -338,7 +344,7 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "stretch" }}>
                 {look && (
                   <div style={{ flex: "0 0 auto", minWidth: 150, background: "#111a2b", border: `1px solid ${LINE}`, borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "center", gap: 12 }}>
-                    <div style={{ background: look.bg, border: `2px solid ${look.border}`, borderRadius: 10, padding: "6px 12px", fontWeight: 900, fontSize: 22, lineHeight: 1, textAlign: "center" }}>
+                    <div style={{ background: look.bg, color: look.fg || "#fff", border: `2px solid ${look.border}`, borderRadius: 10, padding: "6px 12px", fontWeight: 900, fontSize: 22, lineHeight: 1, textAlign: "center" }}>
                       {look.qualifier && <div style={{ fontSize: 9, letterSpacing: "0.12em", marginBottom: 3 }}>{look.qualifier}</div>}{look.short}
                     </div>
                     <div style={{ fontSize: 14, fontWeight: 900 }}>{label}</div>
@@ -361,7 +367,7 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
           {/* This season — only when there's something. */}
           {(tiles.length > 0 || leaders.length > 0) && (
             <>
-              <H>{data.season ? `${data.season} season` : "This season"}</H>
+              <H>{own ? own.season : data.season ? `${data.season} season` : "This season"}</H>
               {tiles.length > 0 && (
                 <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? 92 : 104}px, 1fr))`, gap: 8 }}>
                   {tiles.map(([k, v]) => (
@@ -375,7 +381,7 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
               {leaders.length > 0 && (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: tiles.length ? 8 : 0 }}>
                   {leaders.map((l) => (
-                    <span key={l.key} style={{ fontSize: 12, fontWeight: 900, borderRadius: 999, padding: "4px 10px", border: `1px solid ${GOLD}66`, color: GOLD }}>
+                    <span key={l.key} style={{ fontSize: 12, fontWeight: 900, borderRadius: 999, padding: "4px 10px", border: "1px solid rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.4)", color: GOLD }}>
                       {l.tied ? "T-" : "#"}{l.rank} nationally · {l.title}
                     </span>
                   ))}
@@ -393,7 +399,7 @@ function ProspectCard({ p, sim, data, isMobile, onDraft, onClose }) {
             </>
           )}
 
-          {p.Slug && <a href={`/player/${p.Slug}`} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", marginTop: 16, fontSize: 12, fontWeight: 900, color: GOLD }}>Full We-Draft.com profile ↗</a>}
+          {p.Slug && <a href={own ? own.path : `/player/${p.Slug}`} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", marginTop: 16, fontSize: 12, fontWeight: 900, color: GOLD }}>Full We-Draft.com profile ↗</a>}
         </div>
       </div>
     </div>

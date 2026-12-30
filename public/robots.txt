@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
 Disallow: /sim
+Disallow: /hoops
 Sitemap: https://we-draft.com/sitemap.xml

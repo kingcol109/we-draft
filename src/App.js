@@ -41,6 +41,7 @@ prefetchPlayerFromUrl();
 // libraries — code they'd never run. Each of these now ships as its own
 // chunk, fetched only when its route is actually visited.
 const Home = lazy(() => import("./pages/Home"));
+const HoopsApp = lazy(() => import("./hoops/HoopsApp"));
 const News = lazy(() => import("./pages/News"));
 const NewsArticle = lazy(() => import("./pages/NewsArticle"));
 const CommunityBoard = lazy(() => import("./pages/CommunityBoard"));
@@ -281,6 +282,10 @@ function App() {
             <Route path="/terminal" element={<TerminalRedirect />} />
             {/* A creator's personal pitch — full-bleed, no site navbar. */}
             <Route path="/creators/join/:code" element={<><ScrollToTop /><AuthModal /><CreatorPitch /></>} />
+
+            {/* We-Draft Hoops — its own nav, data and admin; closed to all but
+                admins and its contributors (src/hoops/HoopsApp.jsx). */}
+            <Route path="/hoops/*" element={<><ScrollToTop /><AuthModal /><HoopsApp notFound={<RouteNotFound />} /></>} />
 
             {/* All other routes — wrapped with Navbar */}
             <Route path="*" element={<MainLayout />} />

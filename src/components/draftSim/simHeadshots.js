@@ -21,12 +21,15 @@ export function setHeadshotOverrides(map = {}) {
     resolvedHeadshots.set(id, url);
   });
 }
+// Photos a sim already has ({ [prospect id]: url, "" for none } — We-Draft
+// Hoops, whose players aren't in playerPhotos).
+const given = new Map();
+export const setHeadshotUrls = (map = {}) => Object.entries(map).forEach(([id, url]) => given.set(id, url || ""));
 export function loadHeadshot(id) {
   if (!id) return Promise.resolve("");
   if (!headshots.has(id)) {
     // The same read as his pick graphic's placed shots (utils/photoDocs.js).
-    headshots.set(id, loadPhotosDoc(id)
-      .then((ph) => ph?.headshot?.url || "")
+    headshots.set(id, (given.has(id) ? Promise.resolve(given.get(id)) : loadPhotosDoc(id).then((ph) => ph?.headshot?.url || ""))
       .catch(() => "")
       .then((url) => {
         if (url) new Image().src = url;

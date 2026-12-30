@@ -63,7 +63,7 @@ function withRoom(state, event) {
 // initial: a ready engine state to start from instead of initSim's (the
 // Prospect Sim's draft night — the real class with its prospect slotted in).
 export default function useDraftSim(data, { userTeams, rounds, speed: initialSpeed = DEFAULT_SPEED, chatter = DEFAULT_CHATTER, seed, cpuTrades, variance, fanPull = "off", quick = false, onUserPick, initial = null }) {
-  const [sim, setSim] = useState(() => initial || initSim({ order: data.order, futureOrder: data.futureOrder, futureYear: data.futureYear, board: data.board, chart: data.chart, staff: data.staff, needs: data.needs, userTeams, rounds, seed, cpuTrades, variance, qbTeams: data.qbTeams || null, posRules: data.posRules || null, noTrades: !!data.noTrades, locks: data.locks || null, chooser: data.chooser || null, gradeByValue: !!data.gradeByValue, fan: data.fanPull || null, fanPull }));
+  const [sim, setSim] = useState(() => initial || initSim({ order: data.order, futureOrder: data.futureOrder, futureYear: data.futureYear, board: data.board, chart: data.chart, staff: data.staff, needs: data.needs, userTeams, rounds, seed, cpuTrades, variance, qbTeams: data.qbTeams || null, posRules: data.posRules || null, noTrades: !!data.noTrades, locks: data.locks || null, likes: data.likes, chooser: data.chooser || null, gradeByValue: !!data.gradeByValue, fan: data.fanPull || null, fanPull }));
   const [phase, setPhase] = useState("intro");
   const [reveal, setReveal] = useState(null);
   const [feed, setFeed] = useState([]);
@@ -118,11 +118,12 @@ export default function useDraftSim(data, { userTeams, rounds, speed: initialSpe
   }, []);
 
   const announce = useCallback((events, now = false) => {
-    events.forEach((e) => publish(reactTo(e, ctx), {
+    // data.react: a sim's own desk in place of football's (Hoops — hoops/lib/desk.js).
+    events.forEach((e) => publish((data.react || reactTo)(e, ctx), {
       overall: e.pick?.overall, round: e.pick?.round, kind: e.type,
       teams: e.type === "trade" ? [e.to, e.from] : [e.team], userInvolved: e.isUser || e.userInvolved,
     }, now));
-  }, [ctx, publish]);
+  }, [ctx, publish, data]);
 
   // Opening posts, once.
   const opened = useRef(false);
@@ -136,11 +137,12 @@ export default function useDraftSim(data, { userTeams, rounds, speed: initialSpe
   // Each drafted player's standout game, into ctx.games. Resolves when
   // they're in or after `wait` ms, whichever's first.
   const loadGames = useCallback((events, wait) => {
+    if (data.hoops) return Promise.resolve(); // (football's game logs)
     const loads = events.filter((e) => e.type === "pick").map((e) => loadBestGame(e.prospect.id, data.season)
       .then((g) => { if (g) ctx.games[e.prospect.id] = g; })
       .catch(() => {}));
     return Promise.race([Promise.all(loads), new Promise((r) => { setTimeout(r, wait); })]);
-  }, [ctx, data.season]);
+  }, [ctx, data.season, data.hoops]);
 
   // The desk posts once the game lookup's had a moment (a CPU pick's
   // started back at the end of the clock, so it's usually in already).

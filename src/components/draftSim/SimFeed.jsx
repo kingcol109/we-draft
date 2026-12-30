@@ -34,7 +34,9 @@ export const Verified = () => (
 );
 
 const SITE_BLUE = "#0055a5";
-const GOLD = "#f6a21d";
+const GOLD_HEX = "#f6a21d";
+// The accent: gold, or a sister site's own (We-Draft Hoops' orange).
+const GOLD = "var(--wd-sim-accent, #f6a21d)";
 const inchesText = (h) => (typeof h === "number" ? `${Math.floor(h / 12)}'${h % 12}"` : h || "");
 
 // One stat in the card's strip: small label over the value, hairline
@@ -67,9 +69,9 @@ function nameWidth100(text) {
 // the site's colors.
 function ProfileShot({ card, brand = {} }) {
   const headshot = useHeadshot(card.id);
-  const look = card.grade ? gradeLook(card.grade) : null;
+  const look = card.badge || (card.grade ? gradeLook(card.grade) : null);
   const c1 = brand.Color1 || SITE_BLUE;
-  const c2 = brand.Color2 || GOLD;
+  const c2 = brand.Color2 || GOLD_HEX;
   const teamLogo = brand.LogoDark || brand.Logo1 || "";
   // The accent on dark: whichever team color reads there, primary first.
   const accent = [c1, c2].find((c) => isReadable(c, "#0b1220", 3)) || "#ffffff";
@@ -128,14 +130,14 @@ function ProfileShot({ card, brand = {} }) {
       <div style={{ display: "flex", alignItems: "stretch", padding: "10px 12px", borderTop: `2px solid ${accent}` }}>
         <StatCell label="Grade" first>
           {look ? (
-            <span style={{ display: "inline-flex", alignItems: "baseline", gap: 3, borderRadius: 5, background: look.bg, border: `1.5px solid ${look.border}`, color: "#fff", padding: "2px 6px", lineHeight: 1 }}>
+            <span style={{ display: "inline-flex", alignItems: "baseline", gap: 3, borderRadius: 5, background: look.bg, border: `1.5px solid ${look.border}`, color: look.fg || "#fff", padding: "2px 6px", lineHeight: 1 }}>
               {look.qualifier && <span style={{ fontSize: 7, fontWeight: 900, letterSpacing: "0.04em" }}>{look.qualifier}</span>}
               <b style={{ fontSize: 12, fontFamily: "'Arial Black', Arial, sans-serif" }}>{look.short}</b>
             </span>
           ) : <span style={{ ...STAT_VALUE, fontSize: 12, color: "rgba(255,255,255,0.45)" }}>—</span>}
         </StatCell>
         {card.rank && <StatCell label="Board"><span style={STAT_VALUE}>#{card.rank}</span></StatCell>}
-        {card.posRank && <StatCell label={card.pos}><span style={STAT_VALUE}>#{card.posRank}</span></StatCell>}
+        {card.posRank && <StatCell label={card.posRankOf || card.pos}><span style={STAT_VALUE}>#{card.posRank}</span></StatCell>}
         {size && <StatCell label="Size"><span style={{ ...STAT_VALUE, fontSize: 12 }}>{size}</span></StatCell>}
       </div>
 
@@ -174,7 +176,7 @@ function UserPickShot({ card, brand, year }) {
   const [big, setBig] = useState(false);
   if (has !== true) return <ProfileShot card={card} brand={brand} />;
   const c1 = brand?.Color1 || SITE_BLUE;
-  const c2 = brand?.Color2 || GOLD;
+  const c2 = brand?.Color2 || GOLD_HEX;
   return (
     <>
       <button ref={box} type="button" onClick={() => src && setBig(true)} title={src ? "See the card full size" : undefined} style={{
@@ -246,7 +248,7 @@ export default function SimFeed({ feed, height, isMobile, branding = {}, filters
   const renderPost = (p) => (
           <article key={p.id} className="wd-sim-post" style={{
             display: "flex", gap: 10, padding: "12px 14px", borderBottom: "1px solid #18233a",
-            background: p.userInvolved ? "rgba(246,162,29,0.07)" : "transparent",
+            background: p.userInvolved ? "rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.07)" : "transparent",
           }}>
             <Avatar analyst={p.analyst} />
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -282,7 +284,7 @@ export default function SimFeed({ feed, height, isMobile, branding = {}, filters
                 <ul style={{ margin: "6px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 5 }}>
                   {p.lines.map((l, i) => (
                     <li key={i} style={{ display: "flex", gap: 7, color: "#c9d4e5", fontSize: 13, lineHeight: 1.45, fontFamily: "Arial, sans-serif" }}>
-                      <span aria-hidden="true" style={{ color: p.analyst.id === "wedraft" ? "#f6a21d" : p.analyst.color, fontWeight: 900 }}>›</span>
+                      <span aria-hidden="true" style={{ color: p.analyst.id === "wedraft" ? GOLD : p.analyst.color, fontWeight: 900 }}>›</span>
                       <span style={{ overflowWrap: "anywhere" }}>{l}</span>
                     </li>
                   ))}
@@ -312,7 +314,7 @@ export default function SimFeed({ feed, height, isMobile, branding = {}, filters
           {filters.map(([k, label]) => (
             <button key={k} onClick={() => setFilter(k)} aria-pressed={filter === k} style={{
               border: "none", borderRadius: 999, padding: "4px 10px", cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 900, letterSpacing: "0.04em",
-              background: filter === k ? "#f6a21d" : "#1a2438", color: filter === k ? "#111" : "#9fb0c8",
+              background: filter === k ? GOLD : "#1a2438", color: filter === k ? "#111" : "#9fb0c8",
             }}>{label}</button>
           ))}
         </div>

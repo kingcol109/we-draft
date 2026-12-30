@@ -15,7 +15,7 @@
 // above the console. Desktop: the bar on top, the desk down the right side.
 // State comes from useDraftSim.js.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { gradeLabel, gradeLook } from "../../utils/communityGrades";
+import { gradeOf, posRankOf } from "./gradeOf";
 import { SLOT_TITLE, POS_WORD, needPhrase, starLine, agreeLine, frontOfficeLine } from "../../utils/draftSim/warRoomLines";
 import { openNeeds, currentPick, available, pickName, pickByKey, pickStance, pickInterest, counterOffer, subsOf, SIM_POSITIONS, SPECIALISTS, tradeablePicks, evaluateProposal, warRoomFor, sideOf, rngNext, needName, needGroup, needWord, NEED_LABELS } from "../../utils/draftSim/engine";
 import { davinSuggestion, otherSchools } from "../../utils/draftSim/analysts";
@@ -51,8 +51,15 @@ function deskAdOf(s) {
   // ad must stay put (dropping out for a beat would reload it).
   return { onClock: cp && !cp.future && cp.owner === team ? cp.overall : null, done };
 }
+// The Desk's props. Hoops: only We-Draft.com posts there, with no ads and no
+// football pick graphics.
+const deskProps = (s, data) => (data.hoops
+  ? { lineup: false }
+  : { cardPick: { teams: s.sim.userTeams, year: data.year }, deskAd: deskAdOf(s) });
 const BLUE = "#0055a5";
-const GOLD = "#f6a21d";
+const GOLD_HEX = "#f6a21d";
+// The accent: gold, or a sister site's own (We-Draft Hoops' orange).
+const GOLD = "var(--wd-sim-accent, #f6a21d)";
 const PANEL = { background: "#0e1626", border: "1px solid #1f2b42", borderRadius: 16, overflow: "hidden" };
 const BODY = "Arial, sans-serif";
 
@@ -132,11 +139,11 @@ export const SIM_CSS = `
   html.wd-sim-dark footer .text-gray-500 { color: #8b9bb4; }
   html.wd-sim-dark footer .text-gray-400 { color: #6f7f99; }
   .wd-sim-bar-row::-webkit-scrollbar { display: none; }
-  .wd-sim-scroll { scrollbar-width: thin; scrollbar-color: #f6a21d #0b1322; }
+  .wd-sim-scroll { scrollbar-width: thin; scrollbar-color: var(--wd-sim-accent, #f6a21d) #0b1322; }
   .wd-sim-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
   .wd-sim-scroll::-webkit-scrollbar-track { background: #0b1322; }
-  .wd-sim-scroll::-webkit-scrollbar-thumb { background: linear-gradient(#f6a21d, #0055a5); border-radius: 999px; border: 2px solid #0b1322; }
-  .wd-sim-scroll::-webkit-scrollbar-thumb:hover { background: #f6a21d; }
+  .wd-sim-scroll::-webkit-scrollbar-thumb { background: linear-gradient(var(--wd-sim-accent, #f6a21d), #0055a5); border-radius: 999px; border: 2px solid #0b1322; }
+  .wd-sim-scroll::-webkit-scrollbar-thumb:hover { background: var(--wd-sim-accent, #f6a21d); }
   @media (prefers-reduced-motion: reduce) {
     .wd-sim-live-dot, .wd-sim-post, .wd-sim-in, .wd-sim-flip, .wd-sim-cardflip, .wd-sim-envelope, .wd-sim-cardglow { animation: none !important; }
     .wd-sim-sweep { display: none; }
@@ -144,11 +151,15 @@ export const SIM_CSS = `
 `;
 
 const brandOf = (data, team) => data.branding[team] || {};
+// The league being drafted for. A sim for another one (We-Draft Hoops —
+// hoops/lib/simData.js) brings its own: { name, teams }.
+const NFL = { name: "NFL", teams: NFL_TEAM_ABBRS };
+const leagueOf = (data) => data.league || NFL;
 
 // Prospects' school logos for dark panels and team colors — LogoBlack,
 // else LogoDark, else Logo1, already resolved when the sim loads (data.js).
 const logoOf = (p) => p.logoDark || p.logo;
-const colors = (b) => ({ c1: b.Color1 || BLUE, c2: b.Color2 || GOLD });
+const colors = (b) => ({ c1: b.Color1 || BLUE, c2: b.Color2 || GOLD_HEX });
 
 function TeamLogo({ brand, team, size, dark = true }) {
   const src = dark ? brand.LogoDark || brand.Logo1 : brand.Logo1 || brand.LogoDark;
@@ -293,7 +304,7 @@ function BroadcastBar({ s, data, isMobile, onSettings }) {
       <span style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "#c8102e", color: "#fff", borderRadius: 6, padding: "3px 9px", fontWeight: 900, fontSize: 11, letterSpacing: "0.14em" }}>
         <span className="wd-sim-live-dot" style={{ background: "#fff" }} /> LIVE
       </span>
-      <span style={{ color: "#fff", fontWeight: 900, fontSize: isMobile ? 13 : 15, letterSpacing: "0.08em" }}>{s.barTitle || `${data.year} ${data.dynasty ? "DYNASTY DRAFT" : "NFL DRAFT SIM"}`}</span>
+      <span style={{ color: "#fff", fontWeight: 900, fontSize: isMobile ? 13 : 15, letterSpacing: "0.08em" }}>{s.barTitle || `${data.year} ${data.dynasty ? "DYNASTY DRAFT" : `${leagueOf(data).name} DRAFT SIM`}`}</span>
       {/* No round · pick · number here — the stage shows it, and the
           controls (with "Are You Sure?" on Skip To) need the room. */}
       <span style={{ flex: 1 }} />
@@ -774,7 +785,7 @@ function CardStat({ label, value, sub, subColor, first = false, isMobile }) {
 // grade and his board and position ranks.
 function RevealFace({ event, data, isMobile, look, headshot }) {
   const p = event.prospect;
-  const label = gradeLabel(p.avg);
+  const badge = gradeOf(p);
   // The dark-background logo: the card is dark glass.
   const schoolLogo = logoOf(p);
   const accent = cardAccent(look);
@@ -783,7 +794,7 @@ function RevealFace({ event, data, isMobile, look, headshot }) {
   const valueText = event.value === 0 ? null : event.value > 0 ? `+${event.value} value` : `${event.value} reach`;
   const valueColor = event.value > 0 ? "#5fd38a" : "#ffb86b";
   const gradeName = p.mine ? "My Grade" : "Comm. Grade";
-  const posRank = p.positionRank ? `${p.Position}${p.positionRank}` : null;
+  const posRank = posRankOf(p);
   // Desktop: on a wide card (full screen) the name grows into the room
   // instead of leaving a gap before the headshot (user, 2026-12-15).
   const nameRef = useRef(null);
@@ -820,7 +831,7 @@ function RevealFace({ event, data, isMobile, look, headshot }) {
           <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
             {posChip}
             {school}
-            {label && <GradeBadge label={label} small />}
+            {badge && <GradeBadge badge={badge} small />}
           </div>
           <span style={{ marginTop: 7, alignSelf: "flex-start", fontSize: 11, fontWeight: 800, fontFamily: BODY, color: "rgba(255,255,255,0.75)", whiteSpace: "nowrap", ...(headshot ? { background: "rgba(10,15,28,0.72)", borderRadius: 999, padding: "2px 8px", marginLeft: -2 } : null) }}>
             Board #{p.rank}{posRank ? ` · ${posRank}` : ""}{valueText && <span style={{ color: valueColor }}> · {valueText}</span>}
@@ -843,7 +854,7 @@ function RevealFace({ event, data, isMobile, look, headshot }) {
         <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0, flexShrink: 0 }}>
           {posChip}
           {school}
-          {label && <span title={`${gradeName}: ${label}`} style={{ display: "flex" }}><GradeBadge label={label} small /></span>}
+          {badge && <span title={`${gradeName}: ${badge.label}`} style={{ display: "flex" }}><GradeBadge badge={badge} small /></span>}
         </div>
       </div>
       {/* Board and position rank — kept short so they stop before his face. */}
@@ -857,23 +868,23 @@ function RevealFace({ event, data, isMobile, look, headshot }) {
 
 // A community (or My Board) grade as player pages brand it: the round in
 // its color, EARLY / MIDDLE / LATE over a 1st, ROUND under it.
-function GradeBadge({ label, small = false }) {
-  const { short, bg, border, qualifier } = gradeLook(label);
-  const tiny = { fontWeight: 900, color: "rgba(255,255,255,0.85)", textTransform: "uppercase", letterSpacing: "0.06em", lineHeight: 1 };
+function GradeBadge({ badge, small = false }) {
+  const { label, short, bg, border, qualifier, unit, fg = null } = badge;
+  const tiny = { fontWeight: 900, color: fg || "rgba(255,255,255,0.85)", textTransform: "uppercase", letterSpacing: "0.06em", lineHeight: 1 };
   if (small) {
     return (
-      <span title={label} style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, background: bg, border: `2px solid ${border}`, borderRadius: 6, padding: "1px 6px", color: "#fff" }}>
+      <span title={label} style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, background: bg, border: `2px solid ${border}`, borderRadius: 6, padding: "1px 6px", color: fg || "#fff" }}>
         {qualifier && <span style={{ ...tiny, fontSize: 8 }}>{qualifier}</span>}
         <span style={{ fontSize: 12, fontWeight: 900, lineHeight: 1.2 }}>{short}</span>
-        <span style={{ ...tiny, fontSize: 8 }}>RD</span>
+        {unit && <span style={{ ...tiny, fontSize: 8 }}>{unit}</span>}
       </span>
     );
   }
   return (
     <span title={label} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, flexShrink: 0, minWidth: 50, background: bg, border: `3px solid ${border}`, borderRadius: 6, padding: "4px 7px" }}>
       {qualifier && <span style={{ ...tiny, fontSize: 7 }}>{qualifier}</span>}
-      <span style={{ fontSize: 20, fontWeight: 900, color: "#fff", lineHeight: 1, letterSpacing: "-0.02em" }}>{short}</span>
-      <span style={{ ...tiny, fontSize: 7, color: "rgba(255,255,255,0.8)" }}>ROUND</span>
+      <span style={{ fontSize: 20, fontWeight: 900, color: fg || "#fff", lineHeight: 1, letterSpacing: "-0.02em" }}>{short}</span>
+      {unit && <span style={{ ...tiny, fontSize: 7, color: fg || "rgba(255,255,255,0.8)" }}>{unit === "RD" ? "ROUND" : unit}</span>}
     </span>
   );
 }
@@ -989,9 +1000,11 @@ const andList = (xs) => (xs.length < 3 ? xs.join(" & ") : `${xs.slice(0, -1).joi
 // The intro's headline for the teams the user drafts as → { tag, title }:
 // one team or two or three by name, a conference or whole divisions by
 // name, all 32 as the league, anything else as a count.
-export function introHeadline(teams, nickname, year) {
-  if (!teams.length) return { tag: "THE DRAFT IS ABOUT TO BEGIN", title: `${year} NFL Draft` };
-  if (teams.length >= 32) return { tag: "YOU'RE RUNNING THE WHOLE LEAGUE", title: "All 32 Teams" };
+export function introHeadline(teams, nickname, year, league = NFL) {
+  const size = league.teams.length;
+  if (!teams.length) return { tag: "THE DRAFT IS ABOUT TO BEGIN", title: `${year} ${league.name} Draft` };
+  if (teams.length >= size) return { tag: "YOU'RE RUNNING THE WHOLE LEAGUE", title: `All ${size} Teams` };
+  if (league !== NFL) return teams.length <= 3 ? { tag: "DRAFTING AS THE", title: andList(teams.map(nickname)) } : { tag: "DRAFTING FOR", title: `${teams.length} Teams` };
   const has = (list) => list.every((t) => teams.includes(t));
   const divs = Object.entries(DIVISIONS).filter(([, list]) => has(list));
   const covered = divs.flatMap(([, list]) => list);
@@ -1010,10 +1023,11 @@ const groupLogo = (n, isMobile) => (n <= 3 ? (isMobile ? 44 : 56) : n <= 8 ? (is
 function IntroContent({ s, data, isMobile, onPickTeam }) {
   const teams = s.sim.userTeams;
   const one = teams.length === 1 ? teams[0] : null;
-  const all = teams.length >= 32;
+  const league = leagueOf(data);
+  const all = teams.length >= league.teams.length;
   // The Dynasty Draft Sim's teams are "Team 4", not a nickname to say "the" before.
   const head = data.dynasty && one ? { tag: `${data.year} DYNASTY DRAFT · YOU'RE`, title: brandOf(data, one).Team || one }
-    : introHeadline(teams, (t) => brandOf(data, t).Team || t, data.year);
+    : introHeadline(teams, (t) => brandOf(data, t).Team || t, data.year, league);
   // Several teams: all their logos, in pick order of their first pick.
   const firstOf = (t) => s.sim.picks.find((p) => p.owner === t)?.overall ?? Infinity;
   const ordered = [...teams].sort((a, b) => firstOf(a) - firstOf(b));
@@ -1031,7 +1045,7 @@ function IntroContent({ s, data, isMobile, onPickTeam }) {
       START THE DRAFT ▶
     </button>
   );
-  const firstLine = !first ? "All 32 teams on the CPU."
+  const firstLine = !first ? `All ${data.dynasty ? 32 : league.teams.length} teams on the CPU.`
     : all ? "Every pick is yours — you're on the clock from No. 1."
       : teams.length > 1 ? `First up: No. ${first.overall} (Round ${first.round}), the ${brandOf(data, first.owner).Team || first.owner}.`
         : `Your first pick: No. ${first.overall} (Round ${first.round}).`;
@@ -1225,7 +1239,7 @@ function Stage({ s, data, isMobile, onPickTeam, strip = null }) {
   // …and a user pick's card (its Desk post's graphic), so it's drawn by the
   // time the post is in — queued, drawn when the browser's idle.
   useEffect(() => {
-    if (pendingPick && s.sim.userTeams.includes(pendingPick.team)) {
+    if (pendingPick && !data.hoops && s.sim.userTeams.includes(pendingPick.team)) {
       const p = pendingPick.prospect;
       startSimPickCard({ id: p.id, first: p.First, last: p.Last, pos: p.Position, school: p.School, logo: p.logo, pick: pendingPick.pick.overall, round: pendingPick.pick.round, team: pendingPick.team, year: data.year });
     }
@@ -1382,7 +1396,7 @@ function DraftTab({ s, data, isMobile, onTradePick, fit = false }) {
               title={tradeable ? `Trade ${mine ? "this pick" : `for No. ${p.overall}`}` : undefined} style={{
               display: "flex", alignItems: "center", gap: fit ? FIT.gap : 7, padding: fit ? FIT.pad : "7px 8px", borderRadius: 10, minWidth: 0, minHeight: 0, overflow: "hidden", cursor: tradeable ? "pointer" : "default",
               ...(fit ? { containerType: "size" } : {}),
-              background: live ? "rgba(246,162,29,0.16)" : pl ? "#121c2f" : "#0b1322",
+              background: live ? "rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.16)" : pl ? "#121c2f" : "#0b1322",
               border: `1px solid ${live ? GOLD : mine ? "#3a5a8c" : "#1a2640"}`,
             }}>
               <span style={{ color: "#6f7f99", fontWeight: 900, fontSize: fit ? FIT.num : 11, width: fit ? "1.9em" : 22, textAlign: "right", flexShrink: 0 }}>{p.overall}</span>
@@ -1427,7 +1441,7 @@ function MobileDraftList({ s, data, rounds, shownRound, setRound, picks, current
           <div key={p.overall} onClick={tradeable ? () => onTradePick(p) : undefined} role={tradeable ? "button" : undefined} style={{
             display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", minWidth: 0, cursor: tradeable ? "pointer" : "default",
             borderBottom: "1px solid #18233a", borderLeft: `3px solid ${live ? GOLD : mine ? "#3a5a8c" : "transparent"}`,
-            background: live ? "rgba(246,162,29,0.14)" : "transparent",
+            background: live ? "rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.14)" : "transparent",
           }}>
             <span style={{ color: live ? GOLD : "#6f7f99", fontWeight: 900, fontSize: 13, width: 26, textAlign: "right", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{p.overall}</span>
             <TeamLogo brand={b} team={p.owner} size={30} />
@@ -1503,9 +1517,9 @@ function MyPicksTab({ s, data, isMobile }) {
                   <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 900, color: value > 0 ? "#4ade80" : value < 0 ? "#ff8a9a" : "#9fb0c8", width: 64, textAlign: "right" }}>
                     {value > 0 ? `+${value} value` : value < 0 ? `${value} reach` : "on the board"}
                   </span>
-                  <span style={{ flexShrink: 0, minWidth: 170, fontSize: 11, fontWeight: 800, fontFamily: BODY, color: p.need ? "#ffb3bf" : "#55657e" }}>
+                  {data.hoops ? <span style={{ flexShrink: 0, minWidth: 92, display: "flex", justifyContent: "flex-end" }}>{gradeOf(pl) && <GradeBadge badge={gradeOf(pl)} small />}</span> : <span style={{ flexShrink: 0, minWidth: 170, fontSize: 11, fontWeight: 800, fontFamily: BODY, color: p.need ? "#ffb3bf" : "#55657e" }}>
                     {p.need ? (p.need.label === "Crowded Room" ? `Into a crowded room: ${needName(p.need.key)}` : `Filled: ${needLine(p.need)}`) : "No need filled"}
-                  </span>
+                  </span>}
                 </div>
               );
             })}
@@ -1516,7 +1530,7 @@ function MyPicksTab({ s, data, isMobile }) {
               const away = s.sim.picks.indexOf(p) - s.sim.idx;
               const live = away === 0 && s.phase !== "done";
               return (
-                <div key={p.overall} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", borderBottom: "1px solid #18233a", background: live ? "rgba(246,162,29,0.1)" : "transparent" }}>
+                <div key={p.overall} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", borderBottom: "1px solid #18233a", background: live ? "rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.1)" : "transparent" }}>
                   <span style={{ color: live ? GOLD : "#6f7f99", fontWeight: 900, fontSize: 11, width: 52, flexShrink: 0, lineHeight: 1.25, textAlign: "center", whiteSpace: "nowrap" }}>R{p.round}<br />No. {p.overall}</span>
                   <span style={{ flex: 1, minWidth: 0, color: live ? "#fff" : "#9fb0c8", fontSize: 13, fontWeight: 900 }}>
                     {live ? "On the clock" : away === 1 ? "Next pick" : `In ${away} picks`}
@@ -1570,13 +1584,17 @@ function DraftBoardTab({ s, data, isMobile }) {
   const [q, setQ] = useState("");
   const onClock = s.phase === "user";
   const subKeys = SUB_TABS[pos]?.find(([k]) => k === sub)?.[1] || null;
+  // A sim's own positions (data.positions — Hoops: guards, forwards and
+  // centers, each opening into its positions; a player can be at several).
+  const own = data.positions || null;
+  const subTabs = own ? own.subs[pos] : SUB_TABS[pos]?.map(([k]) => k);
   const rows = useMemo(() => available(s.sim)
-    .filter((p) => (pos === "ALL" || p.Position === pos) && (!subKeys || subsOf(p).some((k) => subKeys.includes(k)))
+    .filter((p) => (own ? pos === "ALL" || own.match(p, sub || pos) : (pos === "ALL" || p.Position === pos) && (!subKeys || subsOf(p).some((k) => subKeys.includes(k))))
       && (!q || `${p.First} ${p.Last} ${p.School}`.toLowerCase().includes(q.toLowerCase())))
-    .slice(0, 100), [s.sim, pos, subKeys, q]);
+    .slice(0, 100), [s.sim, pos, sub, subKeys, own, q]);
   const subChip = (on) => ({
     border: `1px solid ${on ? GOLD : "#24324d"}`, borderRadius: 999, padding: "4px 10px", cursor: "pointer", fontFamily: "inherit", fontSize: 11, fontWeight: 900,
-    background: on ? "rgba(246,162,29,0.15)" : "transparent", color: on ? GOLD : "#9fb0c8",
+    background: on ? "rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.15)" : "transparent", color: on ? GOLD : "#9fb0c8",
   });
 
   return (
@@ -1586,24 +1604,24 @@ function DraftBoardTab({ s, data, isMobile }) {
           style={{ flex: "1 1 140px", minWidth: 0, background: "#121c2f", border: "1px solid #24324d", borderRadius: 999, color: "#fff", padding: "6px 12px", fontSize: 13, fontFamily: BODY, outline: "none" }} />
         {/* Phones: every position on one line, sharing the width (user, 2026-12-21). */}
         <div style={isMobile ? { display: "flex", gap: 3, flex: "1 1 100%", minWidth: 0 } : { display: "flex", gap: 4, flexWrap: "wrap" }}>
-          {["ALL", ...SIM_POSITIONS, ...SPECIALISTS].map((k) => (
+          {(own ? ["ALL", ...own.groups] : ["ALL", ...SIM_POSITIONS, ...SPECIALISTS]).map((k) => (
             <button key={k} onClick={() => { setPos(k); setSub(""); }} aria-pressed={pos === k} style={{
               border: "none", borderRadius: 999, padding: isMobile ? "6px 3px" : "5px 9px", cursor: "pointer", fontFamily: "inherit", fontSize: isMobile ? 10 : 11, fontWeight: 900,
               ...(isMobile ? { flex: "1 1 auto", minWidth: 0, whiteSpace: "nowrap", letterSpacing: "-0.02em" } : null),
               background: pos === k ? GOLD : "#1a2438", color: pos === k ? "#fff" : "#9fb0c8",
-            }}>{isMobile && k === "EDGE" ? "ED" : k}</button>
+            }}>{own ? own.names[k] || k : isMobile && k === "EDGE" ? "ED" : k}</button>
           ))}
         </div>
       </div>
-      {SUB_TABS[pos] && (
+      {subTabs?.length > 1 && (
         <div role="tablist" aria-label={`${pos} positions`} style={{ display: "flex", gap: 6, padding: "8px 12px", borderBottom: "1px solid #1f2b42", background: "#0b1322" }}>
-          {[["", `ALL ${pos}`], ...SUB_TABS[pos].map(([k]) => [k, k])].map(([k, text]) => (
+          {[["", `ALL ${own ? own.names[pos].toUpperCase() : pos}`], ...subTabs.map((k) => [k, k])].map(([k, text]) => (
             <button key={k || "all"} role="tab" aria-selected={sub === k} onClick={() => setSub(k)} style={subChip(sub === k)}>{text}</button>
           ))}
         </div>
       )}
       {rows.map((p) => {
-        const label = gradeLabel(p.avg);
+        const label = gradeOf(p)?.label;
         return (
           <div key={p.id} className="wd-sim-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: isMobile ? "8px 10px" : "9px 14px", borderBottom: "1px solid #18233a" }}>
             <span style={{ width: 30, textAlign: "right", color: "#6f7f99", fontWeight: 900, fontSize: 13, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{p.rank}</span>
@@ -1748,9 +1766,9 @@ function FanPicks({ s, data, team, overall, nick, onClock, isMobile }) {
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         {view.open.map(({ p, share }, i) => (
           <div key={p.id} style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, padding: isMobile ? "8px 10px" : "8px 12px", borderRadius: 10, overflow: "hidden",
-            background: "#121c2f", border: `1px solid ${i === 0 ? "rgba(246,162,29,0.45)" : "#1f2b42"}` }}>
+            background: "#121c2f", border: `1px solid ${i === 0 ? "rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.45)" : "#1f2b42"}` }}>
             {/* The share, as a fill behind the row. */}
-            <span aria-hidden style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${Math.max(4, (100 * share) / best) * 0.55}%`, background: i === 0 ? "linear-gradient(90deg, rgba(246,162,29,0.22), rgba(246,162,29,0.04))" : "linear-gradient(90deg, rgba(120,150,200,0.14), rgba(120,150,200,0.02))", pointerEvents: "none" }} />
+            <span aria-hidden style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${Math.max(4, (100 * share) / best) * 0.55}%`, background: i === 0 ? "linear-gradient(90deg, rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.22), rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.04))" : "linear-gradient(90deg, rgba(120,150,200,0.14), rgba(120,150,200,0.02))", pointerEvents: "none" }} />
             <span style={{ position: "relative", width: 16, color: i === 0 ? GOLD : "#6f7f99", fontWeight: 900, fontSize: 14, textAlign: "center" }}>{i + 1}</span>
             {logoOf(p) ? <img src={logoOf(p)} alt="" style={{ position: "relative", width: 28, height: 28, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 28 }} />}
             <span style={{ position: "relative", flex: 1, minWidth: 0 }}>
@@ -1907,7 +1925,7 @@ function Confetti({ palette }) {
 // The pick, broken down → [{ label, value, note, tone }]: his value against
 // the board, the need he fills (or doesn't), where he went at his position
 // (or why the room's quiet), and how he fits the staff's draft history.
-const TONE = { good: "#3fb950", ok: GOLD, bad: "#ff7b72", flat: "#c9d4e5" };
+const TONE = { good: "#3fb950", ok: GOLD_HEX, bad: "#ff7b72", flat: "#c9d4e5" };
 const BIG_NEEDS = ["Upgrade Needed", "Expiring Contract", "Aging Talent", "Upgrade Wanted"];
 const ordinal = (n) => `${n}${(n % 100 >= 11 && n % 100 <= 13) ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th")}`;
 function pickBreakdown(ev) {
@@ -2076,17 +2094,18 @@ export function RosterTab({ s, data, isMobile, udfa = null, cols = null }) {
   // one of them is up.
   const follow = s.quick || (s.sim.userTeams.length > 1 && s.sim.userTeams.includes(onClock));
   useEffect(() => { if (follow) setChosen(null); }, [follow, onClock]);
-  const team = chosen || (follow ? onClock : s.sim.userTeams[0]) || onClock || NFL_TEAM_ABBRS[0];
+  const team = chosen || (follow ? onClock : s.sim.userTeams[0]) || onClock || leagueOf(data).teams[0];
   const brand = brandOf(data, team);
   const [loaded, setLoaded] = useState({});
+  const load = data.roster?.load || loadRoster;
   useEffect(() => {
     if (loaded[team]) return undefined;
     let live = true;
-    loadRoster(team)
+    load(team)
       .then(([roster, order]) => live && setLoaded((m) => ({ ...m, [team]: { roster, order } })))
       .catch(() => live && setLoaded((m) => ({ ...m, [team]: { roster: [], order: [], failed: true } })));
     return () => { live = false; };
-  }, [team, loaded]);
+  }, [team, loaded, load]);
   const got = loaded[team];
   // Each pick goes into his own room — a DB with a sub-position under
   // Cornerbacks or Safeties, an OL under the line by his.
@@ -2102,7 +2121,7 @@ export function RosterTab({ s, data, isMobile, udfa = null, cols = null }) {
     const pl = s.sim.byId[id];
     return { id: `udfa-${id}`, fullName: `${pl.First} ${pl.Last}`, position: subsOf(pl)[0] || pl.Position, rosterStatus: "active", udfa: amount, prospect: pl };
   });
-  const groups = got ? groupRoster([...got.roster, ...prior, ...rookies, ...udfas], got.order) : null;
+  const groups = got ? (data.roster?.group || groupRoster)([...got.roster, ...prior, ...rookies, ...udfas], got.order) : null;
   const look = colors(brand);
   const nameOf = (t) => (brandOf(data, t).Team ? `${brandOf(data, t).City || ""} ${brandOf(data, t).Team}`.trim() : t);
   return (
@@ -2110,19 +2129,19 @@ export function RosterTab({ s, data, isMobile, udfa = null, cols = null }) {
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: "1px solid #1f2b42", flexWrap: "wrap" }}>
         <TeamLogo brand={brand} team={team} size={24} />
         <span style={{ color: "#fff", fontWeight: 900, fontSize: 12, letterSpacing: "0.12em" }}>{(brand.Team || team).toUpperCase()}</span>
-        <span role="tablist" style={{ display: "inline-flex", gap: 2, padding: 2, borderRadius: 999, background: "#0b1322", border: "1px solid #24324d" }}>
+        {!data.hoops && <span role="tablist" style={{ display: "inline-flex", gap: 2, padding: 2, borderRadius: 999, background: "#0b1322", border: "1px solid #24324d" }}>
           {[["roster", "ROSTER"], ["stats", "STATS"]].map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} style={{
               border: "none", cursor: "pointer", borderRadius: 999, padding: "4px 11px", fontSize: 11, fontWeight: 900, letterSpacing: "0.1em",
               background: view === k ? GOLD : "transparent", color: view === k ? "#111" : "#c9d4e5",
             }}>{label}</button>
           ))}
-        </span>
+        </span>}
         {view === "roster" && prior.length > 0 && <span style={{ color: PRIOR, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{prior.length} FROM {data.prior.year}</span>}
         {view === "roster" && rookies.length > 0 && <span style={{ color: GOLD, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{rookies.length} DRAFTED</span>}
         {view === "roster" && udfas.length > 0 && <span style={{ color: UDFA_HUE, fontSize: 11, fontWeight: 900, letterSpacing: "0.08em" }}>+{udfas.length} UDFA</span>}
         <select value={team} onChange={(e) => setChosen(e.target.value)} aria-label="Team" style={{ ...selectStyle, marginLeft: "auto", padding: "5px 10px", fontSize: 12 }}>
-          {NFL_TEAM_ABBRS.map((t) => <option key={t} value={t}>{nameOf(t)}{s.sim.userTeams.includes(t) ? " (your team)" : t === onClock ? " (on the clock)" : ""}</option>)}
+          {leagueOf(data).teams.map((t) => <option key={t} value={t}>{nameOf(t)}{s.sim.userTeams.includes(t) ? " (your team)" : t === onClock ? " (on the clock)" : ""}</option>)}
         </select>
       </div>
       {view === "stats" ? <TeamStatsPanel team={team} teamName={brand.Team || team} c1={look.c1} />
@@ -2171,7 +2190,7 @@ function RosterChip({ pl, c1, year }) {
   return (
     <div style={{
       display: "flex", alignItems: "center", gap: 7, padding: "6px 9px", borderRadius: 10, minWidth: 0,
-      background: r ? (pl.priorYear ? "rgba(88,166,255,0.12)" : "rgba(246,162,29,0.12)") : "#121c2f", border: `1px solid ${r ? hue : "#1a2640"}`,
+      background: r ? (pl.priorYear ? "rgba(88,166,255,0.12)" : "rgba(var(--wd-sim-accent-rgb, 246, 162, 29), 0.12)") : "#121c2f", border: `1px solid ${r ? hue : "#1a2640"}`,
       borderLeft: `3px solid ${r ? hue : c1}`, opacity: tag ? 0.6 : 1,
     }}>
       <span style={{ minWidth: 0, flex: 1 }}>
@@ -2277,7 +2296,8 @@ function DealSide({ side, title, picks, chosen, onPlace }) {
 // Draft tab), else the team on the clock's pick when a CPU team's up.
 function TradesTab({ s, data, isMobile, seed = null }) {
   const god = s.quick;
-  const userTeams = god ? NFL_TEAM_ABBRS : s.sim.userTeams;
+  const league = leagueOf(data).teams;
+  const userTeams = god ? league : s.sim.userTeams;
   const pick = currentPick(s.sim);
   // The pick on the clock trades too — the user's, or a CPU team's until
   // its card is turned in (instant sims move too fast to deal mid-pick).
@@ -2295,8 +2315,8 @@ function TradesTab({ s, data, isMobile, seed = null }) {
 
   const byName = (a, b) => (brandOf(data, a).Team || a).localeCompare(brandOf(data, b).Team || b);
   const mine = team ? tradeablePicks(s.sim, team, { includeCurrent }) : [];
-  const partners = NFL_TEAM_ABBRS.filter((t) => t !== team && (god || !userTeams.includes(t)) && tradeablePicks(s.sim, t, { includeCurrent }).length).sort(byName);
-  const sides = god ? NFL_TEAM_ABBRS.filter((t) => tradeablePicks(s.sim, t, { includeCurrent }).length).sort(byName) : userTeams;
+  const partners = league.filter((t) => t !== team && (god || !userTeams.includes(t)) && tradeablePicks(s.sim, t, { includeCurrent }).length).sort(byName);
+  const sides = god ? league.filter((t) => tradeablePicks(s.sim, t, { includeCurrent }).length).sort(byName) : userTeams;
   const theirs = partner ? tradeablePicks(s.sim, partner, { includeCurrent }) : [];
   // The partner's word on its pick, when it's the one on the clock (engine pickStance).
   const stance = !god && includeCurrent ? pickStance(s.sim, partner) : null;
@@ -2519,7 +2539,7 @@ function Console({ s, data, isMobile, fill = false, compact = false, onCompact =
       // Phones, Skip To → My Next Pick: The Desk, and it stays up once
       // they're on the clock, so the Desk's ad is seen (user, 2026-12-27).
       // Dynasty has no ads, so it keeps going to the board.
-      toDesk.current = isMobile && !data.dynasty && s.skipToUser;
+      toDesk.current = isMobile && !data.dynasty && !data.hoops && s.skipToUser;
       setTab(toDesk.current ? "desk" : "draft");
     }
     if (s.phase === "user") {
@@ -2536,7 +2556,7 @@ function Console({ s, data, isMobile, fill = false, compact = false, onCompact =
     ["board", "Draft Board"],
     // The War Room is only for the user's own teams — none when watching.
     // The Dynasty Draft Sim has no staffs or NFL rosters: My Picks only.
-    ...(s.sim.userTeams.length ? [...(data.dynasty ? [] : [["warroom", "War Room"]]), ["mypicks", "My Picks"]] : []),
+    ...(s.sim.userTeams.length ? [...(data.dynasty || data.hoops ? [] : [["warroom", "War Room"]]), ["mypicks", "My Picks"]] : []),
     ...(data.dynasty ? [] : [["roster", "Roster"]]),
     // A re-draft has no trades (engine noTrades).
     ...(s.sim.noTrades || game ? [] : [["trades", "Trades", s.sim.offers.length]]),
@@ -2581,7 +2601,7 @@ function Console({ s, data, isMobile, fill = false, compact = false, onCompact =
     )
     : null;
   const body = game && tab === game.key ? game.node : {
-    desk: <SimFeed feed={s.feed} branding={data.branding} height={isMobile ? "auto" : consoleHeight(isMobile)} isMobile={isMobile} cardPick={{ teams: s.sim.userTeams, year: data.year }} deskAd={deskAdOf(s)} />,
+    desk: <SimFeed feed={s.feed} branding={data.branding} height={isMobile ? "auto" : consoleHeight(isMobile)} isMobile={isMobile} {...deskProps(s, data)} />,
     draft: <DraftTab s={s} data={data} isMobile={isMobile} onTradePick={s.quick || s.sim.noTrades ? null : tradePick} fit={fill && !isMobile} />,
     board: <DraftBoardTab s={s} data={data} isMobile={isMobile} />,
     warroom: <WarRoomTab s={s} data={data} isMobile={isMobile} onTrade={s.sim.noTrades ? null : () => { setTradeSeed(null); setTab("trades"); }} />,
@@ -2676,7 +2696,7 @@ function BroadcastBody({ s, data, isMobile, onSettings, onPickTeam, fill = false
             </div>
             <Console s={s} data={data} isMobile={false} fill />
           </div>
-          <SimFeed feed={s.feed} branding={data.branding} height="100%" isMobile={false} cardPick={{ teams: s.sim.userTeams, year: data.year }} deskAd={deskAdOf(s)} />
+          <SimFeed feed={s.feed} branding={data.branding} height="100%" isMobile={false} {...deskProps(s, data)} />
         </div>
       </div>
     );
@@ -2691,7 +2711,7 @@ function BroadcastBody({ s, data, isMobile, onSettings, onPickTeam, fill = false
         </div>
         {!isMobile && (
           <div style={{ position: "sticky", top: 12 }}>
-            <SimFeed feed={s.feed} branding={data.branding} height="calc((100vh - var(--wd-anchor, 0px)) / var(--pz, 1) - 120px)" isMobile={false} cardPick={{ teams: s.sim.userTeams, year: data.year }} deskAd={deskAdOf(s)} />
+            <SimFeed feed={s.feed} branding={data.branding} height="calc((100vh - var(--wd-anchor, 0px)) / var(--pz, 1) - 120px)" isMobile={false} {...deskProps(s, data)} />
           </div>
         )}
       </div>

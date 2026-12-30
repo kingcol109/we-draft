@@ -36,6 +36,50 @@ service cloud.firestore {
             && (a.kind in ["wd", "draft"] || (a.get("id", null) is string && a.id.size() <= 60
                 && a.get("dark", false) is bool && a.get("alt", false) is bool)))));
     }
+    // ── We-Draft Hoops (src/hoops): admins, plus the contributors an admin
+    // has added (hoopsContributors/{uid}). To open Hoops to the public, its
+    // reads below become `if true` and an evaluation needs only signedIn().
+    function isHoops() {
+      return isAdmin() || (request.auth != null
+        && exists(/databases/$(database)/documents/hoopsContributors/$(request.auth.uid)));
+    }
+    match /hoopsContributors/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if isAdmin();
+    }
+    match /hoopsPlayers/{playerId} {
+      allow read, create, update: if isHoops();
+      allow delete: if isAdmin();
+    }
+    // One per player and author. Same privacy rule as players/{id}/evaluations:
+    // a private one's writing stays on the author's own copy.
+    match /hoopsEvaluations/{evalId} {
+      allow read: if isHoops();
+      allow create, update: if isHoops() && request.resource.data.uid == request.auth.uid
+        && evalId == request.resource.data.playerId + "_" + request.auth.uid
+        && request.resource.data.get("email", "") == ""
+        && (request.resource.data.get("visibility", "") == "public"
+            || (request.resource.data.get("evaluation", "") == "" && request.resource.data.get("gameNotes", []).size() == 0));
+      allow delete: if isAdmin() || (isHoops() && evalId.matches(".*_" + request.auth.uid));
+    }
+    match /hoopsBoards/{year} {
+      allow read, write: if isHoops();
+    }
+    match /hoopsMocks/{mockId} {
+      allow read: if isAdmin() || (isHoops() && resource.data.status == "published");
+      allow write: if isAdmin();
+    }
+    match /hoopsConfig/{docId} {
+      allow read: if isHoops();
+      allow write: if isAdmin();
+    }
+    match /users/{uid}/hoopsEvaluations/{playerId} {
+      allow read, write: if isHoops() && request.auth.uid == uid;
+    }
+    match /users/{uid}/hoopsBoards/{year} {
+      allow read, write: if isHoops() && request.auth.uid == uid;
+    }
+
     function isAdminOrWriter() {
       return request.auth != null
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ["admin", "writer"];

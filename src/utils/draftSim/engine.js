@@ -663,8 +663,10 @@ export function swapTeams(to, a, b) {
 // that always stand: 2026's Raiders and Fernando Mendoza). chooser:
 // (state, pick) → prospect — a sim's own CPU pick rule in place of the
 // NFL one (the Dynasty Draft Sim's — utils/dynastySim/engine.js); locks
-// and MUST_PICKS still come first.
-export function initSim({ order, board, chart = {}, userTeams = [], rounds = 1, seed = Date.now(), chaos = 1, staff = {}, needs = {}, futureOrder = [], futureYear = null, cpuTrades = "normal", variance = DEFAULT_VARIANCE, qbTeams = null, posRules = null, noTrades = false, locks = null, chooser = null, gradeByValue = false, fan = null, fanPull = "off" }) {
+// and MUST_PICKS still come first. likes: (state, team, prospect) → 0–1, how
+// much a team wants a player, for a league with no needs or staff fits to
+// read it from (Hoops); it counts in trades as a need does. null: no such read.
+export function initSim({ order, board, chart = {}, userTeams = [], rounds = 1, seed = Date.now(), chaos = 1, staff = {}, needs = {}, futureOrder = [], futureYear = null, cpuTrades = "normal", variance = DEFAULT_VARIANCE, qbTeams = null, posRules = null, noTrades = false, locks = null, chooser = null, likes = null, gradeByValue = false, fan = null, fanPull = "off" }) {
   if (noTrades) cpuTrades = "off";
   // Picks in rounds the sim doesn't draft still change hands in trades —
   // a one-round sim's teams can trade up with their 2nd-rounders — and so
@@ -694,7 +696,7 @@ export function initSim({ order, board, chart = {}, userTeams = [], rounds = 1, 
     }));
   const teams = [...new Set([...picks, ...capital].flatMap((p) => [p.owner, p.original]))];
   return {
-    picks, capital, board, chart, staff, chaos, needs, cpuTrades, variance, qbTeams: qbTeams ? [...qbTeams] : null, posRules, noTrades: !!noTrades, locks: locks || null, chooser, gradeByValue: !!gradeByValue,
+    picks, capital, board, chart, staff, chaos, needs, cpuTrades, variance, qbTeams: qbTeams ? [...qbTeams] : null, posRules, noTrades: !!noTrades, locks: locks || null, chooser, likes, gradeByValue: !!gradeByValue,
     // Only CPU teams get a board of their own: the user's teams (their
     // staff's Sim Pick, suggestions, value) go off the community's.
     teamBoards: buildTeamBoards(board, teams.filter((t) => !userTeams.includes(t)), seed | 0, chaos * varianceScale(variance), fan, fan ? fanScale(fanPull) : 0),
@@ -1142,12 +1144,13 @@ function bundleFor(state, team, target, maxValue) {
   return { picks: bundle, total };
 }
 
+const wants = (state, team, p, overall) => (state.likes ? state.likes(state, team, p) : needPull(state, team, p, overall));
 // How much a team loves a prospect at a pick: value (its own board has
 // him better than the pick), its needs and its staff's fit — 0 to about 1.8.
 function love(state, team, p, overall) {
   const value = Math.max(0, Math.min(1, (overall - teamRank(state, team, p)) / (6 + overall * 0.25)));
   const fit = Math.max(0, ((fitFor(p, team) || 0) - 70) / 30);
-  return 0.6 * value + 0.6 * needPull(state, team, p, overall) + 0.6 * fit;
+  return 0.6 * value + 0.6 * wants(state, team, p, overall) + 0.6 * fit;
 }
 // A team's love for its best option on the board at a pick.
 function bestLove(state, team, overall) {
@@ -1162,7 +1165,7 @@ function desire(state, team, p, theirPick) {
   const wontLast = p.rank < theirPick ? Math.min(1, (theirPick - p.rank) / 12) : 0;
   // Its needs: an Upgrade Needed is worth moving up for; a position it's
   // set at (or already drafted) isn't.
-  const need = needPull(state, team, p, theirPick) * 0.6;
+  const need = wants(state, team, p, theirPick) * 0.6;
   return fitDesire * 0.8 + wontLast * 0.6 + need + qbChase(state, team, p, theirPick);
 }
 // A team with an Upgrade Needed at QB goes after one it rates (qbGate)
@@ -1301,7 +1304,9 @@ export function acceptOffer(state, offer) {
 // also lets a team that only fairly wants its guy call), capped at
 // CPU_TRADE_CAP. Off: no CPU–CPU deals — the user's own offers still come.
 // Less isn't on the setup screen (hidden) — the Weekly Mock's later rounds.
-// A sim's cpuTrades is a key, or by round: { [round]: key, late: key }.
+// A sim's cpuTrades is a key, by round ({ [round]: key, late: key }), or a
+// level of its own ({ rate, threshold, offers } — Hoops; offers: the bar for
+// a call to the user).
 export const CPU_TRADES = {
   off: { label: "Off", rate: 0, note: "No trades between CPU teams — offers to you still come in." },
   less: { label: "Less", rate: 0.4, threshold: 0.9, hidden: true, note: "The odd trade — well under a real draft's." },
@@ -1313,7 +1318,7 @@ function maybeCpuTrade(state) {
   const pick = currentPick(state);
   if (!pick) return null;
   const key = state.cpuTrades && typeof state.cpuTrades === "object" ? state.cpuTrades[pick.round] ?? state.cpuTrades.late : state.cpuTrades;
-  const level = CPU_TRADES[key] || CPU_TRADES.normal;
+  const level = state.cpuTrades?.rate != null ? state.cpuTrades : CPU_TRADES[key] || CPU_TRADES.normal;
   if (!level.rate) return null;
   const work = { seed: state.seed };
   const roll = random(work);
@@ -1334,7 +1339,7 @@ function maybeCpuTrade(state) {
 // User's pick on the clock: the trade offers waiting for them.
 export function withOffers(state) {
   if (!isUserOnClock(state) || state.noTrades) return state;
-  return { ...state, offers: findTradeUpOffers(state) };
+  return { ...state, offers: findTradeUpOffers(state, { threshold: state.cpuTrades?.offers }) };
 }
 
 // ── Grades ──

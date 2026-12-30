@@ -97,3 +97,10 @@ export function chatProblem(text) {
   }
   return null;
 }
+
+// The same word rules with no length or link limit, for longer writing (a
+// We-Draft Hoops evaluation, src/hoops).
+export function hasBlockedWords(text) {
+  const t = String(text || "");
+  return words(t).some((w) => RULES.some((r) => r.re.test(w))) || pairs(t).some((w) => RULES.some((r) => r.long && r.re.test(w)));
+}
