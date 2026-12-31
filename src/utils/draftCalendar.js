@@ -28,12 +28,12 @@ export const DRAFT_EVENTS = [
   {
     id: "portal-open", type: "championship", date: "2027-01-04",
     title: "Transfer Portal Opens", short: "Portal Opens", logo: PORTAL_LOGO,
-    blurb: "The college football (FBS/FCS) transfer window opens.",
+    blurb: "The college football (FBS/FCS) transfer window opens. It runs five weeks, through Feb 8.",
   },
   {
-    id: "portal-close", type: "championship", date: "2027-01-13",
+    id: "portal-close", type: "championship", date: "2027-02-08",
     title: "Transfer Portal Closes", short: "Portal Closes", logo: PORTAL_LOGO,
-    blurb: "The college football (FBS/FCS) transfer window closes.",
+    blurb: "The last day for college football (FBS/FCS) players to enter the transfer portal.",
   },
   {
     id: "cfp-title", type: "championship", date: "2027-01-25",

@@ -8,29 +8,25 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import MarginAds from "../components/MarginAds";
-import { TopProspectsRail, RecentVideosRail } from "../components/DraftSideRails";
-import { viewportCssWidth } from "../utils/pageZoom";
 import { useAccoladeIcons } from "../utils/accoladeIcons";
-import { EVENT_TYPES, DRAFT_START, allEvents, eventsByDay, dayKey } from "../utils/draftCalendar";
+import { EVENT_TYPES, DRAFT_START, DRAFT_EVENTS, parseDay, allEvents, eventsByDay, dayKey } from "../utils/draftCalendar";
 import { Link } from "react-router-dom";
 import { fetchDraft, UPCOMING_DRAFTS } from "../components/UpcomingPicks";
 import { fetchNflBranding } from "../utils/draftProfileData";
 import { NFL_TEAMS } from "../utils/coachHistory";
 import { GENERIC_PRO_DAY } from "../utils/proDayIcon";
-import { EVENT_PAGES, eventPath, eventDates, proDaySchedule, useEventYear } from "../utils/events";
+import { EventsNav, EventHero } from "../components/events/EventsHeader";
+import { EVENT_PAGES, eventPath, proDaySchedule, useEventYear } from "../utils/events";
 import {
-  BLUE, NAVY, GOLD, BODY_FONT, WEEKDAYS, MONTHS, MON, DAY_MS, BadgeFont, Icon, ICON_FOR, EventMark, ProDayBadge,
+  BLUE, NAVY, GOLD, BODY_FONT, WEEKDAYS, MONTHS, MON, BadgeFont, Icon, ICON_FOR, EventMark, ProDayBadge,
   startOfToday, sameDay, rangeLabel, status, SectionHead, useProDayBadges,
 } from "../components/events/EventKit";
 
 const DRAFT_YEAR = 2027;
+const DRAFT = { name: "NFL Draft", logo: "/logos/nfl-draft-2027.png" };
+const DRAFT_END = parseDay(DRAFT_EVENTS.filter((e) => e.type === "draft").map((e) => e.end || e.date).sort().pop());
 
 const COLUMN_WIDTH = 1000;
-const RAIL_WIDTH = 220;
-const RAIL_GAP = 16;
-const SIDE = RAIL_WIDTH + RAIL_GAP;
-const railsFit = () => viewportCssWidth() >= COLUMN_WIDTH + 2 * SIDE + 32;
-
 
 // A calendar entry's page: the event's own, the portal, the draft order.
 const PAGE_OF = {
@@ -43,22 +39,17 @@ const pageOf = (e) => (e.type === "proday" ? eventPath("pro-days") : PAGE_OF[e.i
 
 export default function DraftCalendar() {
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth < 768);
-  const [showRails, setShowRails] = useState(() => typeof window !== "undefined" && railsFit());
-  const [now, setNow] = useState(() => new Date());
   const contentRef = useRef(null);
 
   useEffect(() => {
-    const onResize = () => { setIsMobile(window.innerWidth < 768); setShowRails(railsFit()); };
+    const onResize = () => { setIsMobile(window.innerWidth < 768); };
     window.addEventListener("resize", onResize);
     window.addEventListener("pagezoomchange", onResize);
-    const tick = setInterval(() => setNow(new Date()), 1000);
     return () => {
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pagezoomchange", onResize);
-      clearInterval(tick);
     };
   }, []);
-  const rails = showRails && !isMobile;
 
   // Whoever holds the 2027 No. 1 pick (draftOrders — the /draftorder data).
   const [firstPick, setFirstPick] = useState(null);
@@ -134,151 +125,70 @@ export default function DraftCalendar() {
       </Helmet>
 
       <BadgeFont />
-      <MarginAds contentRef={contentRef} isMobile={isMobile} horizontalPadding={rails ? 0 : 24} watch={[rails]} />
+      <MarginAds contentRef={contentRef} isMobile={isMobile} horizontalPadding={24} />
 
-      <div ref={contentRef} style={{ position: "relative", maxWidth: rails ? COLUMN_WIDTH + 2 * SIDE : COLUMN_WIDTH, margin: "0 auto", padding: rails ? `0 ${SIDE}px` : 0, boxSizing: "border-box" }}>
-        {rails && (
-          <>
-            <div style={{ position: "absolute", top: 24, bottom: 60, left: 0, width: RAIL_WIDTH }}>
-              <div style={{ position: "sticky", top: 16 }}><TopProspectsRail year={DRAFT_YEAR} /></div>
-            </div>
-            <div style={{ position: "absolute", top: 24, bottom: 60, right: 0, width: RAIL_WIDTH }}>
-              <div style={{ position: "sticky", top: 16 }}><RecentVideosRail /></div>
-            </div>
-          </>
+      {/* The side margins stay open for ads (user, 2026-12-31: no side columns).
+          wd-content: the column Mediavine places its in-content ads in. */}
+      <div ref={contentRef} className="wd-content wd-events" style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "10px 10px 60px" : "16px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
+        <EventsNav current="calendar" isMobile={isMobile} />
+        <EventHero ev={DRAFT} year={DRAFT_YEAR} isMobile={isMobile} title={`${DRAFT_YEAR} Draft Calendar`} sub={`Road to the ${DRAFT_YEAR} NFL Draft`}
+          start={DRAFT_START} end={DRAFT_END} startLabel="Round 1 · Thu, Apr 29"
+          line={firstPick && <Link to={`/nfl/${firstPick.abbr.toLowerCase()}`} style={{ color: "inherit", textDecoration: "none" }}>The {firstPick.nick} are on the clock</Link>} />
+        <p style={{ margin: isMobile ? "0 2px 12px" : "0 2px 14px", fontSize: isMobile ? 13 : 14, fontWeight: 600, color: "#3a4352", lineHeight: 1.5, fontFamily: BODY_FONT }}>
+          The national title game, the transfer window, the all-star games, the Combine, every pro day and all three days of the draft.
+        </p>
+
+        {month && (
+          <MonthGrid
+            isMobile={isMobile} month={month} byDay={byDay} today={today}
+            selected={selected} onSelect={setSelected}
+            canPrev={monthIdx > 0} canNext={monthIdx < months.length - 1}
+            onPrev={() => setMonthIdx((i) => i - 1)} onNext={() => setMonthIdx((i) => i + 1)}
+            months={months} monthIdx={monthIdx} onMonth={setMonthIdx}
+          />
         )}
 
-        <div style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
-          <Hero isMobile={isMobile} now={now} firstPick={firstPick} />
+        {/* ── Legend ── */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+          {Object.entries(EVENT_TYPES).filter(([, t]) => !t.noLegend).map(([k, t]) => (
+            <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 11px 5px 8px", borderRadius: 999, background: t.tint, color: t.color, fontSize: 11, fontWeight: 900, letterSpacing: "0.05em", textTransform: "uppercase" }}>
+              <Icon name={ICON_FOR[k]} size={15} />{t.label}
+            </span>
+          ))}
+        </div>
 
-          {month && (
-            <MonthGrid
-              isMobile={isMobile} month={month} byDay={byDay} today={today}
-              selected={selected} onSelect={setSelected}
-              canPrev={monthIdx > 0} canNext={monthIdx < months.length - 1}
-              onPrev={() => setMonthIdx((i) => i - 1)} onNext={() => setMonthIdx((i) => i + 1)}
-              months={months} monthIdx={monthIdx} onMonth={setMonthIdx}
-            />
-          )}
-
-          {/* ── Legend ── */}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
-            {Object.entries(EVENT_TYPES).filter(([, t]) => !t.noLegend).map(([k, t]) => (
-              <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 11px 5px 8px", borderRadius: 999, background: t.tint, color: t.color, fontSize: 11, fontWeight: 900, letterSpacing: "0.05em", textTransform: "uppercase" }}>
-                <Icon name={ICON_FOR[k]} size={15} />{t.label}
-              </span>
-            ))}
+        {selected && byDay[selected] && (
+          <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
+            {byDay[selected].map((e) => <EventCard key={e.id} e={e} today={today} isMobile={isMobile} compact href={pageOf(e)} />)}
           </div>
+        )}
 
-          {selected && byDay[selected] && (
-            <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
-              {byDay[selected].map((e) => <EventCard key={e.id} e={e} today={today} isMobile={isMobile} compact href={pageOf(e)} />)}
-            </div>
-          )}
-
-          {/* ── Timeline ── */}
-          <SectionHead icon="calendar" title="Every Key Date" isMobile={isMobile} />
-          <div style={{ position: "relative", paddingLeft: isMobile ? 0 : 6 }}>
-            {events.map((e, i) => {
-              const showMonth = i === 0 || events[i - 1].start.getMonth() !== e.start.getMonth();
-              return (
-                <div key={e.id}>
-                  {showMonth && (
-                    <div style={{ margin: i === 0 ? "0 0 8px" : "18px 0 8px", fontSize: 12, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: "#8a94a6" }}>
-                      {MONTHS[e.start.getMonth()]} {e.start.getFullYear()}
-                    </div>
-                  )}
-                  <div style={{ marginBottom: 10 }}>
-                    <EventCard e={e} today={today} isMobile={isMobile} highlight={next && next.id === e.id} href={pageOf(e)} onClick={() => {
-                      setSelected(dayKey(e.start));
-                      const mi = months.findIndex((m) => m.getFullYear() === e.start.getFullYear() && m.getMonth() === e.start.getMonth());
-                      if (mi >= 0) setMonthIdx(mi);
-                      window.scrollTo({ top: 0, behavior: "smooth" });
-                    }} />
+        {/* ── Timeline ── */}
+        <SectionHead icon="calendar" title="Every Key Date" isMobile={isMobile} />
+        <div style={{ position: "relative", paddingLeft: isMobile ? 0 : 6 }}>
+          {events.map((e, i) => {
+            const showMonth = i === 0 || events[i - 1].start.getMonth() !== e.start.getMonth();
+            return (
+              <div key={e.id}>
+                {showMonth && (
+                  <div style={{ margin: i === 0 ? "0 0 8px" : "18px 0 8px", fontSize: 12, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: "#8a94a6" }}>
+                    {MONTHS[e.start.getMonth()]} {e.start.getFullYear()}
                   </div>
+                )}
+                <div style={{ marginBottom: 10 }}>
+                  <EventCard e={e} today={today} isMobile={isMobile} highlight={next && next.id === e.id} href={pageOf(e)} onClick={() => {
+                    setSelected(dayKey(e.start));
+                    const mi = months.findIndex((m) => m.getFullYear() === e.start.getFullYear() && m.getMonth() === e.start.getMonth());
+                    if (mi >= 0) setMonthIdx(mi);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }} />
                 </div>
-              );
-            })}
-          </div>
-
-          {/* ── Event pages ── */}
-          <SectionHead icon="calendar" title="Event Pages" isMobile={isMobile} />
-          <EventPagesGrid isMobile={isMobile} today={today} proDayCount={schedule.length} />
+              </div>
+            );
+          })}
         </div>
       </div>
     </>
-  );
-}
-
-// ── Hero, with the countdown to Round 1 and who's on the clock ──
-function Hero({ isMobile, now, firstPick }) {
-  const ms = Math.max(0, DRAFT_START - now);
-  const started = ms === 0;
-  const parts = [
-    ["Days", Math.floor(ms / DAY_MS)],
-    ["Hrs", Math.floor((ms % DAY_MS) / 3600000)],
-    ["Min", Math.floor((ms % 3600000) / 60000)],
-    ["Sec", Math.floor((ms % 60000) / 1000)],
-  ];
-  return (
-    <div style={{
-      position: "relative", borderRadius: 16, padding: isMobile ? "20px 16px" : "30px 32px", marginBottom: 18, overflow: "hidden",
-      background: `linear-gradient(120deg, ${NAVY} 0%, ${BLUE} 60%, #1d6fc0 100%)`, boxShadow: "0 10px 28px rgba(0,0,0,0.2)",
-      display: "flex", flexDirection: isMobile ? "column" : "row", gap: isMobile ? 18 : 28, alignItems: isMobile ? "stretch" : "center",
-    }}>
-      <div style={{ position: "absolute", right: -30, top: -30, color: "rgba(255,255,255,0.06)", pointerEvents: "none" }}>
-        <Icon name="calendar" size={isMobile ? 160 : 240} stroke={1.4} />
-      </div>
-      <div style={{ flex: 1, position: "relative" }}>
-        <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: GOLD }}>Road to the {DRAFT_YEAR} NFL Draft</div>
-        <h1 style={{ margin: "6px 0 10px", fontSize: isMobile ? 28 : 42, fontWeight: 900, color: "#fff", textTransform: "uppercase", lineHeight: 1.05 }}>
-          {DRAFT_YEAR} Draft Calendar
-        </h1>
-        <p style={{ margin: 0, maxWidth: 480, fontSize: isMobile ? 13 : 15, fontWeight: 600, color: "rgba(255,255,255,0.88)", lineHeight: 1.55, fontFamily: BODY_FONT }}>
-          The national title game, the all-star games, the Combine, every pro day and all three days of the draft — the whole
-          pre-draft process in one place.
-        </p>
-      </div>
-
-      <div style={{ position: "relative", background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 14, padding: "14px 18px", minWidth: isMobile ? 0 : 320, backdropFilter: "blur(4px)" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <img src="/logos/nfl-draft-2027.png" alt="" style={{ width: 44, height: 44, objectFit: "contain", flexShrink: 0 }} />
-          <div>
-            <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: GOLD }}>Round 1 · {DRAFT_YEAR} NFL Draft</div>
-            <div style={{ color: "rgba(255,255,255,0.85)", fontSize: 12, fontWeight: 700, fontFamily: BODY_FONT, marginTop: 2 }}>Thu, Apr 29 · 8:00 PM ET</div>
-          </div>
-        </div>
-
-        {/* Who's on the clock */}
-        {firstPick && (
-          <Link to={`/nfl/${firstPick.abbr.toLowerCase()}`} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12, padding: "8px 10px", borderRadius: 10, background: "rgba(0,0,0,0.22)", textDecoration: "none" }}>
-            {firstPick.logo && <img src={firstPick.logo} alt="" style={{ width: 36, height: 36, objectFit: "contain", flexShrink: 0 }} />}
-            <div style={{ minWidth: 0 }}>
-              <div style={{ color: "#fff", fontSize: isMobile ? 15 : 17, fontWeight: 900, lineHeight: 1.15 }}>
-                {started ? `The ${firstPick.nick} are picking` : `The ${firstPick.nick} are on the clock`}
-              </div>
-              <div style={{ color: "rgba(255,255,255,0.7)", fontSize: 11, fontWeight: 700, fontFamily: BODY_FONT, marginTop: 2 }}>No. 1 overall pick</div>
-            </div>
-          </Link>
-        )}
-
-        {started ? (
-          <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8, color: "#fff", fontSize: 16, fontWeight: 900 }}>
-            <span style={{ width: 9, height: 9, borderRadius: 999, background: "#2ecc71", boxShadow: "0 0 0 3px rgba(46,204,113,0.3)" }} />
-            The draft is underway
-          </div>
-        ) : (
-          <div style={{ display: "flex", gap: 6, marginTop: 12 }}>
-            {parts.map(([label, n]) => (
-              <div key={label} style={{ flex: 1, textAlign: "center", background: "rgba(0,0,0,0.22)", borderRadius: 10, padding: "8px 2px" }}>
-                <div style={{ color: "#fff", fontSize: isMobile ? 22 : 26, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{label === "Days" ? n : String(n).padStart(2, "0")}</div>
-                <div style={{ color: "rgba(255,255,255,0.65)", fontSize: 9, fontWeight: 900, letterSpacing: "0.14em", textTransform: "uppercase", marginTop: 4 }}>{label}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
   );
 }
 
@@ -468,39 +378,3 @@ function EventCard({ e, today, isMobile, compact, highlight, onClick, href }) {
     </div>
   );
 }
-
-// ── The event pages, one card each (+ the transfer portal) ──
-function EventPagesGrid({ isMobile, today, proDayCount }) {
-  const cards = [
-    ...Object.values(EVENT_PAGES).map((ev) => {
-      const { start, end } = eventDates(ev.slug);
-      return { key: ev.slug, to: eventPath(ev.slug), name: ev.name, logo: ev.logo, color: ev.color, start, end,
-        note: ev.slug === "pro-days" ? (proDayCount ? `${proDayCount} pro day${proDayCount === 1 ? "" : "s"} scheduled` : "Schedule coming soon") : ev.tracker ? "Early entrants tracker" : ev.location || "" };
-    }),
-    { key: "portal", to: "/portal", name: "Transfer Portal", logo: "/logos/transfer-portal.svg", color: EVENT_TYPES.championship.color, ...portalWindow(), note: "Transfer window" },
-  ].sort((a, b) => (a.start || 0) - (b.start || 0));
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(auto-fill, minmax(180px, 1fr))", gap: 10 }}>
-      {cards.map((c) => {
-        const days = c.start ? Math.round((c.start - today) / DAY_MS) : null;
-        const when = !c.start ? "" : today > c.end ? "Completed" : today >= c.start ? "Happening now" : days === 1 ? "Tomorrow" : `In ${days} days`;
-        return (
-          <Link key={c.key} to={c.to} style={{ textDecoration: "none", background: "#fff", border: "1px solid #e2e7ef", borderTop: `4px solid ${c.color}`, borderRadius: 14, padding: "14px 12px", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 6, boxShadow: "0 2px 10px rgba(0,30,70,0.05)" }}>
-            {c.logo ? <img src={c.logo} alt="" style={{ height: 54, maxWidth: "80%", objectFit: "contain" }} /> : <ProDayBadge badge={GENERIC_PRO_DAY} id="grid" size={58} />}
-            <div style={{ fontSize: 14, fontWeight: 900, color: "#1c2330", lineHeight: 1.15 }}>{c.name}</div>
-            {c.start && <div style={{ fontSize: 12, fontWeight: 700, color: "#5a6475", fontFamily: BODY_FONT }}>{rangeLabel({ start: c.start, finish: c.end })}</div>}
-            {c.note && <div style={{ fontSize: 11, fontWeight: 600, color: "#8a94a6", fontFamily: BODY_FONT }}>{c.note}</div>}
-            {when && <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", color: c.color }}>{when}</div>}
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
-
-// The transfer window's open and close days (draftCalendar.js).
-function portalWindow() {
-  const evs = allEvents([]).filter((e) => e.id === "portal-open" || e.id === "portal-close");
-  return evs.length ? { start: evs[0].start, end: evs[evs.length - 1].finish } : {};
-}
-

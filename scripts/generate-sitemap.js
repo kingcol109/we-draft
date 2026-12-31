@@ -39,6 +39,7 @@ const REDRAFT_RELEASED = "2026-12-26";
 // Unreleased draft classes — admin-only, kept out of the sitemap. Keep in sync
 // with src/utils/prospectYears.js UNRELEASED_YEARS.
 const UNRELEASED_YEARS = ["2030"];
+const DYNASTY_RELEASED = false; // same switch as src/utils/dynasty/release.js
 
 /**
  * SAFETY:
@@ -373,6 +374,11 @@ for (const doc of allTeams) {
     // The Combine hub: all-time position averages + records, each position's profile, every year.
     { path: "/events/combine", priority: 0.7, lastmod: today },
     { path: "/events/combine/years", priority: 0.5, lastmod: today },
+    // Each drill's all-time top 10 across every position.
+    ...["40-yard-dash", "vertical-jump", "broad-jump", "bench-press", "3-cone-drill", "20-yard-shuttle"]
+      .map((d) => ({ path: `/events/combine/${d}`, priority: 0.65, lastmod: today })),
+    // Every past Combine since 2000: its results page.
+    ...Array.from({ length: 27 }, (_, i) => 2026 - i).map((y) => ({ path: `/events/combine/${y}`, priority: y >= 2020 ? 0.55 : 0.45, lastmod: today })),
     ...["qb", "rb", "wr", "te", "ol", "edge", "dl", "lb", "db"].map((pos) => ({ path: `/events/combine/${pos}`, priority: 0.6, lastmod: today })),
     // Each drill's all-time ranking at each position (components/events/CombineProfiles.jsx DRILL_PAGES).
     ...["qb", "rb", "wr", "te", "ol", "edge", "dl", "lb", "db"].flatMap((pos) => ["40-yard-dash", "vertical-jump", "broad-jump", "bench-press", "3-cone-drill", "20-yard-shuttle"]
@@ -382,6 +388,8 @@ for (const doc of allTeams) {
     // Re-drafts of past classes: their data only changes when it's rebuilt.
     ...REDRAFT_YEARS.map((y) => ({ path: `/draftsim/${y}`, priority: 0.5, lastmod: REDRAFT_RELEASED })),
     // What fans draft (rebuilt every 3 hours — scripts/buildSimInsights.mjs).
+    // Dynasty rookie rankings (src/utils/dynasty/rankings.js DYNASTY_RANK_YEARS).
+    ...(DYNASTY_RELEASED ? [...["2027", "2028", "2029", "2030"].map((y) => ({ path: `/dynasty/${y}`, priority: y === "2027" ? 0.8 : 0.65, lastmod: today })), { path: "/devy", priority: 0.8, lastmod: today }] : []),
     { path: "/draftsim/community", priority: 0.7, lastmod: today },
     // Dynasty Draft Sim (fantasy rookie drafts), each class.
     ...["2027", "2028", "2029"].map((y) => ({ path: `/draftsim/dynasty/${y}`, priority: y === "2027" ? 0.7 : 0.55, lastmod: today })),

@@ -1,4 +1,4 @@
-import { mergeCombineInvites, combineProfiles, normName, buildCombineSnapshotDocs, schoolResolver } from "./combineData";
+import { mergeCombineInvites, combineProfiles, normName, buildCombineSnapshotDocs, schoolResolver, combineOverall, withLiveResults, allTimeRank } from "./combineData";
 
 const ours = (name, extra = {}) => ({ id: name, name, position: "WR", school: "Boston College", slug: "", round: 2, pick: 40, team: "", results: { forty: 4.5, height: 72, weight: 200, ...extra } });
 
@@ -114,4 +114,46 @@ test("a searched player's card matches how the best performers are scored", () =
   expect(card.score).toBe(p3.score);
   expect(card.drills.forty.pct).toBe(p3.drills.forty.pct);
   expect(combineCardFor(combinePools(byYear), { ...rows[0], results: { forty: 4.3, bench: 20 } }, "2020").score).toBeNull();
+});
+
+describe("the invite file's mistakes", () => {
+  const hist = (o) => ({ id: o.Player, Round: "2", Pick: "40", "NFL Team": "X", ...o });
+  it("takes a drafted player's position and slot from our records", () => {
+    const out = mergeCombineInvites({}, { 2005: [
+      { name: "Matt Jones", pos: "TE", weight: 242, pfr: "m", round: 1, pick: 21, team: "Jaguars", forty: 4.37 },
+      { name: "Derrick Johnson", pos: "OLB", weight: 242, pfr: "j", round: 1, pick: 15, team: "Chiefs", shuttle: 3.87 },
+      { name: "Derrick Johnson", pos: "CB", weight: 197, pfr: "j", round: 1, pick: 15, team: "Chiefs", shuttle: 4.1 },
+    ] }, [
+      hist({ Year: "2005", Player: "Matt Jones", Position: "WR", Pick: "21" }), hist({ Year: "2005", Player: "Derrick Johnson", Position: "LB", Pick: "15", School: "Texas" }),
+      hist({ Year: "2005", Player: "Derrick Johnson", Position: "DB", Pick: "205", Round: "6", School: "Washington" }),
+    ]);
+    expect(out[2005].map((r) => [r.position, r.pick, r.results.shuttle])).toEqual([["WR", 21, undefined], ["LB", 15, 3.87], ["DB", 205, 4.1]]);
+  });
+  it("counts a player listed twice once, but keeps two players with one name", () => {
+    const row = { ...ours("Jamin Davis", { weight: 234 }), position: "LB" };
+    const out = mergeCombineInvites({ 2021: [row] }, { 2021: [{ name: "Jamin Davis", pos: "LB", weight: 234 }, { name: "Jamin Davis", pos: "LB", weight: 234, pfr: "d", bench: 21 }] });
+    expect(out[2021]).toHaveLength(1);
+    expect(out[2021][0].results.bench).toBe(21);
+    const two = mergeCombineInvites({ 2023: [{ ...ours("Byron Young", { weight: 250 }), position: "EDGE", pick: 77 }] }, { 2023: [{ name: "Byron Young", pos: "OLB", weight: 250, pick: 77, pfr: "a" }, { name: "Byron Young", pos: "DT", weight: 294, pick: 70, pfr: "b", forty: 5.1 }] });
+    expect(two[2023]).toHaveLength(2);
+  });
+  it("overrides a number both sources get wrong", () => {
+    const docs = buildCombineSnapshotDocs({ invites: { 2012: [{ name: "Robert Griffin", pos: "QB", pfr: "g", forty: 4.33 }] }, latestDraftYear: 2026, version: 1 });
+    expect(docs.find((d) => d.id === "_combine_2012").data.rows[0].results.forty).toBe(4.41);
+  });
+});
+
+test("live results join the records, typos don't, and ties share a rank", () => {
+  const top = Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, name: `T${i}`, year: 2010, value: 4.3 + i / 100 }));
+  const profiles = { WR: { forty: { avg: 4.5, n: 100, top } }, RB: { forty: { avg: 4.5, n: 5, top: [{ id: "r", name: "R", year: 2011, value: 4.295 }] } } };
+  const live = withLiveResults(profiles, [
+    { id: "n", name: "New", position: "WR", results: { forty: 4.31 } }, { id: "x", name: "Typo", position: "WR", results: { forty: 0.44 } },
+  ], 2027);
+  expect(live.WR.forty.n).toBe(101);
+  expect(live.WR.forty.top).toHaveLength(10);
+  expect(live.WR.forty.top.slice(0, 3).map((t) => t.name)).toEqual(["T0", "T1", "New"]);
+  expect(profiles.WR.forty.top).toEqual(top);
+  expect(allTimeRank(live, "WR", "forty", 4.31)).toBe(2);
+  expect(allTimeRank(live, "WR", "forty", 4.6)).toBeNull();
+  expect(combineOverall(live).forty.top[0]).toMatchObject({ name: "R", position: "RB" });
 });

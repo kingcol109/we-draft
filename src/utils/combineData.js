@@ -97,6 +97,16 @@ const BAD_RESULTS = {
   "Eric Johnson|2022": "*", // 215 lbs, 4.16 forty — another player's numbers
   "Lonnie Johnson Jr.|2019": "*", // 281 lbs, 5.12 forty — another player's numbers
 };
+// Numbers both sources can have wrong, set to the official one ("Name|year|
+// position" → metrics): they override our rows and the invite file.
+const CORRECTIONS = {
+  "Robert Griffin|2012|QB": { forty: 4.41 }, // the official time; 4.33 was never his
+  "Micah Parsons|2021|LB": { forty: 4.39 }, // Penn State's pro day timing
+  "Will Fries|2021|OL": { vertical: 31 }, // 37" on our row; 31" at his pro day
+};
+// The 2021 Combine had no workouts: that class tested at pro days.
+export const PRO_DAY_YEARS = [2021];
+export const isProDayYear = (year) => PRO_DAY_YEARS.includes(Number(year));
 const isBad = (r, year, k) => { const b = BAD_RESULTS[`${r.name}|${year}`]; return b === "*" || (Array.isArray(b) && b.includes(k)); };
 export function combineProfiles(byYear) {
   const acc = {};
@@ -235,7 +245,24 @@ function invitePosition(pos, weight) {
   return p;
 }
 
-export function mergeCombineInvites(byYear, invites) {
+const OFFENSE = new Set(["QB", "RB", "WR", "TE", "OL"]);
+// historical: every drafted player's doc. An invite we have no tested row for
+// (most of 2000–2012) takes his position, school and draft slot from there:
+// the invite file lists Matt Jones, a receiver, at tight end, and gives both
+// 2005 Derrick Johnsons the same pick.
+export function mergeCombineInvites(byYear, invites, historical = []) {
+  const drafted = new Map(); // "year|name" → [doc]
+  historical.forEach((h) => {
+    const k = `${h.Year}|${normName(h.Player || `${h.First || ""} ${h.Last || ""}`)}`;
+    if (!drafted.has(k)) drafted.set(k, []);
+    drafted.get(k).push(h);
+  });
+  const draftedAs = (year, inv) => {
+    const list = drafted.get(`${year}|${normName(inv.name)}`) || [];
+    const pos = invitePosition(inv.pos, inv.weight);
+    // By position, else by pick — never across the ball (2007's Buster Davises, a receiver and a linebacker).
+    return list.find((h) => h.Position === pos) || (inv.pick ? list.find((h) => Number(h.Pick) === Number(inv.pick) && OFFENSE.has(h.Position) === OFFENSE.has(pos)) : null) || null;
+  };
   const out = {};
   const unmatched = []; // [year, invite]
   const schoolVotes = {}; // their school → { our school: n }
@@ -253,6 +280,12 @@ export function mergeCombineInvites(byYear, invites) {
         match = ours.find((r) => !used.has(r) && lastName(r.name) === ln
           && (inv.weight == null || r.results.weight == null || Math.abs(inv.weight - r.results.weight) <= 4)
           && (inv.height == null || r.results.height == null || Math.abs(inv.height - r.results.height) <= 1));
+      }
+      if (!match) {
+        // The file lists some players twice: the second only fills in the first.
+        const twin = (byName.get(normName(inv.name)) || []).find((r) => (!inv.pick || !r.pick || Number(inv.pick) === Number(r.pick))
+          && inv.weight != null && r.results.weight != null && Math.abs(inv.weight - r.results.weight) <= 4);
+        if (twin) { INVITE_KEYS.forEach((k) => { if (inv[k] != null && twin.results[k] == null) twin.results[k] = inv[k]; }); return; }
       }
       if (!match) { if (inv.pfr || !ID_ONLY_YEARS.includes(Number(year))) unmatched.push([year, inv]); return; }
       used.add(match);
@@ -273,11 +306,12 @@ export function mergeCombineInvites(byYear, invites) {
     const results = {};
     INVITE_KEYS.forEach((k) => { if (inv[k] != null) results[k] = inv[k]; });
     if (!TESTED_KEYS.some((k) => k in results)) return;
+    const h = draftedAs(year, inv);
     out[year].push({
       id: `inv-${inv.pfr || normName(inv.name).replace(/ /g, "-")}-${year}`,
-      name: inv.name, position: invitePosition(inv.pos, inv.weight), school: schoolName[inv.school] || inv.school || "", slug: "",
-      round: inv.round || null, pick: inv.pick || null, team: inv.team || "",
-      ...(inv.round ? {} : { undrafted: true }),
+      name: inv.name, position: h?.Position || invitePosition(inv.pos, inv.weight), school: h?.School || schoolName[inv.school] || inv.school || "", slug: "",
+      round: Number(h?.Round) || inv.round || null, pick: Number(h?.Pick) || inv.pick || null, team: h?.["NFL Team"] || inv.team || "",
+      ...(h || inv.round ? {} : { undrafted: true }),
       results,
     });
   });
@@ -343,7 +377,8 @@ export function buildCombineSnapshotDocs({ historical = [], players = [], invite
     const pk = latestPicks[p.Slug];
     add(String(latestDraftYear), pk ? { ...row, round: pk.round, pick: pk.pick, team: pk.team } : { ...row, undrafted: true });
   });
-  if (invites && Object.keys(invites).length) byYear = mergeCombineInvites(byYear, invites);
+  if (invites && Object.keys(invites).length) byYear = mergeCombineInvites(byYear, invites, historical);
+  Object.entries(byYear).forEach(([year, rows]) => rows.forEach((r) => Object.assign(r.results, CORRECTIONS[`${r.name}|${year}|${r.position}`])));
   if (schools?.length) {
     const ours = schoolResolver(schools);
     Object.values(byYear).forEach((rows) => rows.forEach((r) => { r.school = ours(r.school); }));
@@ -357,6 +392,50 @@ export function buildCombineSnapshotDocs({ historical = [], players = [], invite
   });
   docs.push({ id: "_combineIndex", data: { version, years, averages: combineAverages(Object.values(byYear).flat()), ...combineProfiles(byYear) } });
   return docs;
+}
+
+// ── Rankings on top of the profiles ──
+const TESTS = ["forty", "vertical", "broad", "bench", "threeCone", "shuttle"];
+const better = (key) => (a, b) => (METRIC[key]?.lowerIsBetter ? a.value - b.value : b.value - a.value) || a.year - b.year;
+// Every position together: each drill's top 10 (it can only hold players from
+// the positions' own top 10s). → { [drill]: { n, top } }
+export function combineOverall(profiles) {
+  return Object.fromEntries(TESTS.map((key) => {
+    const all = Object.entries(profiles || {}).filter(([, m]) => m[key]);
+    return [key, {
+      n: all.reduce((t, [, m]) => t + m[key].n, 0),
+      top: all.flatMap(([position, m]) => m[key].top.map((t) => ({ ...t, position }))).sort(better(key)).slice(0, PROFILE_TOP),
+    }];
+  }));
+}
+// Results being entered by hand (events/{year}.combine): a number outside
+// these is a typo, never a record.
+const PLAUSIBLE = { height: [64, 84], weight: [150, 420], arm: [27, 39], hand: [7, 12.5], forty: [4.1, 6.5], vertical: [15, 50], broad: [72, 155], bench: [1, 55], threeCone: [6.2, 9.5], shuttle: [3.6, 6] };
+export const plausibleResult = (key, v) => Number.isFinite(v) && !!PLAUSIBLE[key] && v >= PLAUSIBLE[key][0] && v <= PLAUSIBLE[key][1];
+// The profiles with this year's results so far added to the averages and the
+// top 10s. people: participants with numeric results.
+export function withLiveResults(profiles, people, year) {
+  const out = { ...profiles };
+  (people || []).forEach((p) => {
+    if (!out[p.position]) return;
+    Object.entries(p.results || {}).forEach(([key, v]) => {
+      const m = out[p.position][key];
+      if (!m || !plausibleResult(key, v)) return;
+      out[p.position] = { ...out[p.position], [key]: {
+        avg: Math.round(((m.avg * m.n + v) / (m.n + 1)) * 1000) / 1000, n: m.n + 1,
+        top: [...m.top, { ...who(p, Number(year)), value: v }].sort(better(key)).slice(0, PROFILE_TOP),
+      } };
+    });
+  });
+  return out;
+}
+// Where a result ranks all time at his position, when it's in the top 10
+// (ties share a place). The profiles may already include it.
+export function allTimeRank(profiles, pos, key, v) {
+  const top = profiles?.[pos]?.[key]?.top;
+  if (!top || top.length < PROFILE_TOP || !TESTS.includes(key) || !plausibleResult(key, v)) return null;
+  const rank = top.filter((t) => (METRIC[key]?.lowerIsBetter ? t.value < v : t.value > v)).length + 1;
+  return rank <= PROFILE_TOP ? rank : null;
 }
 
 // ── Display ──

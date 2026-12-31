@@ -1,3 +1,4 @@
+import { pageName } from "./suggestions";
 import { community, groupsOf, matchesPosition, parseHeight, heightText, ageOf, NBA_TEAMS } from "./constants";
 import { orderPlayers, rankPlayers } from "./board";
 import { lotteryField, drawLottery, buildPicks, mulberry32, slotsOf, DEFAULT_LIMITS } from "./draftOrder";
@@ -389,4 +390,13 @@ describe("Admin → Upkeep traits", () => {
     expect(() => renameTrait(deleteTrait(start, "Offense", "driving"), "Offense", "driving", "Slashing")).toThrow("already deleted");
     expect(renameTrait(start, "Offense", "driving", "DRIVING")[0].traits[4].name).toBe("DRIVING");
   });
+});
+
+test("a suggestion names the page it came from", () => {
+  const players = [{ Slug: "sam-lee", First: "Sam", Last: "Lee" }];
+  expect(pageName("/hoops")).toBe("Hoops home");
+  expect(pageName("/hoops/board/2027/G")).toBe("2027 G Board");
+  expect(pageName("/hoops/player/sam-lee?x=1", players)).toBe("Sam Lee");
+  expect(pageName("/hoops/player/gone", players)).toBe("gone");
+  expect(pageName("/hoops/admin")).toBe("Admin: To Do");
 });

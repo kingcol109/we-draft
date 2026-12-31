@@ -643,39 +643,62 @@ function useWidth() {
 // AP month short forms, for the card's date line.
 const AP_MONTH = { January: "Jan.", February: "Feb.", August: "Aug.", September: "Sept.", October: "Oct.", November: "Nov.", December: "Dec." };
 const shortDate = (d) => String(d || "").replace(/^([A-Z][a-z]+)/, (m) => AP_MONTH[m] || m);
+// A name's width in ems at the card's bold weight (measured once a name).
+let nameRuler = null;
+const nameEms = (name) => {
+  try {
+    nameRuler = nameRuler || document.createElement("canvas").getContext("2d");
+    nameRuler.font = `900 100px ${BODY_FONT}`;
+    return nameRuler.measureText(name).width / 100 || name.length * 0.62;
+  } catch { return name.length * 0.62; }
+};
+const NAME_MIN = 0.8; // the whole card's names shrink together to here; past it, only the longest do
 function RecapCard({ year, nick, date, picks, logos, darkLogos, headshots, brand, th }) {
   const [ref, w] = useWidth();
   const u = (w || 420) / 100;
   const logo = brand.LogoDark || brand.Logo1 || "";
   const n = Math.max(picks.length, 1);
   // 125 units tall: ~33 header, ~9 footer, the rest the picks.
-  const rowH = Math.min(14, 80 / n);
+  // (77: a full card's row lines and rounding need the slack.)
+  const rowH = Math.min(14, 77 / n);
+  const pad = 5; // the sides
   const k = Math.min(rowH / 9, 1.2); // type scale, set for a 9-unit row
+  // The row, left to right, in units: pick number (as wide as its digits),
+  // headshot, name, school logo. Names get everything that's left and are
+  // sized to fit it — never cut off (user, 2026-12-31).
+  const gap = 1.5 * k;
+  const pickW = Math.max(2, ...picks.map((p) => String(p.overall).length)) * 3.45 * k;
+  const headW = rowH * 0.78;
+  const logoW = 6.6 * k;
+  const nameRoom = (100 - 2 * pad - pickW - headW - logoW - 3 * gap) * 0.98;
+  const nameBase = Math.min(4.3 * k, 0.4 * rowH);
+  const fitSize = (name) => nameRoom / nameEms(name);
+  const cardSize = Math.max(nameBase * NAME_MIN, Math.min(nameBase, ...picks.map((p) => fitSize(`${p.player.First} ${p.player.Last}`))));
   const nickSize = Math.min(12, 88 / (String(nick).length * 0.82));
   return (
     <div ref={ref} style={{ position: "relative", width: "100%", aspectRatio: "4 / 5", overflow: "hidden", borderRadius: 2.5 * u, color: "#fff", fontFamily: BODY_FONT,
       background: `linear-gradient(160deg, ${th.mid} 0%, ${th.deep} 58%, #05080f 100%)`, boxShadow: "0 14px 34px rgba(0,0,0,0.3)", display: "flex", flexDirection: "column" }}>
       {logo && <img src={logo} alt="" aria-hidden="true" style={{ position: "absolute", right: -12 * u, top: -4 * u, height: 50 * u, opacity: 0.1, pointerEvents: "none" }} />}
-      <div style={{ position: "relative", padding: `${6 * u}px ${6 * u}px ${3 * u}px`, flexShrink: 0 }}>
+      <div style={{ position: "relative", padding: `${6 * u}px ${pad * u}px ${3 * u}px`, flexShrink: 0 }}>
         <div style={{ fontFamily: ARIAL_BLACK, fontSize: nickSize * u, lineHeight: 0.95, textTransform: "uppercase", whiteSpace: "nowrap" }}>{nick}</div>
         <div style={{ marginTop: 0.8 * u, fontFamily: ARIAL_BLACK, fontSize: 6.4 * u, lineHeight: 1, textTransform: "uppercase", color: th.accent, whiteSpace: "nowrap" }}>Community Mock</div>
         <div style={{ marginTop: 2 * u, fontSize: 2.9 * u, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(255,255,255,0.75)", whiteSpace: "nowrap" }}>
           {year} NFL Draft{date ? ` · ${shortDate(date)}` : ""}
         </div>
       </div>
-      <ol style={{ position: "relative", listStyle: "none", margin: `0 ${6 * u}px`, padding: 0, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "center", borderTop: `${0.6 * u}px solid ${th.edge}` }}>
+      <ol style={{ position: "relative", listStyle: "none", margin: `0 ${pad * u}px`, padding: 0, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "center", borderTop: `${0.6 * u}px solid ${th.edge}` }}>
         {picks.map((p) => {
           const pl = p.player;
           const lg = darkLogos[pl.School] || pl.logo || logos[pl.id] || "";
           const name = `${pl.First} ${pl.Last}`;
-          const nameStyle = { display: "block", color: "#fff", textDecoration: "none", fontSize: Math.min(4.3 * k, 0.4 * rowH) * u, fontWeight: 900, lineHeight: 1.1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+          const nameStyle = { display: "block", color: "#fff", textDecoration: "none", fontSize: Math.min(cardSize, fitSize(name)) * u, fontWeight: 900, lineHeight: 1.1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
           return (
-            <li key={p.overall} style={{ flex: `0 0 ${rowH * u}px`, overflow: "hidden", display: "flex", alignItems: "center", gap: 2.6 * u * k, borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
-              <span style={{ width: 12 * u * k, flexShrink: 0, lineHeight: 1 }}>
+            <li key={p.overall} style={{ flex: `0 0 ${rowH * u}px`, overflow: "hidden", display: "flex", alignItems: "center", gap: gap * u, borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+              <span style={{ width: pickW * u, flexShrink: 0, lineHeight: 1, whiteSpace: "nowrap" }}>
                 <span style={{ display: "block", fontSize: 2.1 * u * k, fontWeight: 900, letterSpacing: "0.1em", color: "rgba(255,255,255,0.55)" }}>RD {p.round}</span>
                 <span style={{ display: "block", fontFamily: ARIAL_BLACK, fontSize: 5 * u * k, color: th.accent, fontVariantNumeric: "tabular-nums" }}>{p.overall}</span>
               </span>
-              <RecapHead src={headshots[pl.id] || ""} size={rowH * u * 0.78} ring="rgba(255,255,255,0.3)" />
+              <RecapHead src={headshots[pl.id] || ""} size={headW * u} ring="rgba(255,255,255,0.3)" />
               <span style={{ flex: 1, minWidth: 0 }}>
                 {pl.Slug ? <Link to={`/player/${pl.Slug}`} style={nameStyle}>{name}</Link> : <span style={nameStyle}>{name}</span>}
                 <span style={{ marginTop: 0.03 * rowH * u, display: "flex", alignItems: "center", gap: 1.4 * u, fontSize: Math.min(2.6 * k, 0.25 * rowH) * u, lineHeight: 1.15, fontWeight: 800, color: "rgba(255,255,255,0.68)", whiteSpace: "nowrap", overflow: "hidden" }}>
@@ -684,12 +707,12 @@ function RecapCard({ year, nick, date, picks, logos, darkLogos, headshots, brand
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{pl.School}</span>
                 </span>
               </span>
-              {lg ? <img src={lg} alt="" aria-hidden="true" loading="lazy" style={{ width: 7 * u * k, height: 7 * u * k, objectFit: "contain", flexShrink: 0 }} /> : null}
+              {lg ? <img src={lg} alt="" aria-hidden="true" loading="lazy" style={{ width: logoW * u, height: logoW * u, objectFit: "contain", flexShrink: 0 }} /> : null}
             </li>
           );
         })}
       </ol>
-      <div style={{ position: "relative", flexShrink: 0, padding: `${2.4 * u}px ${6 * u}px ${3.6 * u}px`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 3 * u, whiteSpace: "nowrap" }}>
+      <div style={{ position: "relative", flexShrink: 0, padding: `${2.4 * u}px ${pad * u}px ${3.6 * u}px`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 3 * u, whiteSpace: "nowrap" }}>
         <span style={{ fontSize: 2.4 * u, fontWeight: 900, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(255,255,255,0.6)" }}>Picked by the fans</span>
         <span style={{ fontFamily: ARIAL_BLACK, fontSize: 3.6 * u, color: th.accent }}>We-Draft.com</span>
       </div>
@@ -759,9 +782,11 @@ function ClassRecap({ team, year, nick, date, picks, text, cards, logos, darkLog
     ? <Link to={`/player/${pl.slug}`} style={{ color: "#fff", textDecoration: "none" }}>{pl.name}</Link>
     : <span>{pl.name}</span>);
   const tiles = cards ? [
-    cards.most && { k: "most", label: "Most picked", c: cards.most, stat: `${cards.most.n} picks · ${cards.most.share}% of ${nick} fans' picks${cards.most.before != null ? (cards.most.before ? ` (up from ${cards.most.before}%)` : " (none the week before)") : ""}` },
+    cards.most && { k: "most", label: "Most picked", c: cards.most, stat: `${cards.most.share}% of ${nick} fans' picks${cards.most.before != null ? (cards.most.before ? ` (up from ${cards.most.before}%)` : " (none the week before)") : ""}` },
     cards.riser && { k: "riser", label: "Biggest riser", c: cards.riser, stat: `${cards.riser.before}% → ${cards.riser.now}% of picks` },
-    cards.late && { k: "late", label: `${cards.late.label} favorite`, c: cards.late, stat: `${cards.late.n} ${cards.late.label} picks` },
+    // Shares, never counts (user, 2026-12-31). recapFacts leaves this tile
+    // out on too few picks; a week from before then has no share: no number.
+    cards.late && { k: "late", label: `${cards.late.label} favorite`, c: cards.late, stat: cards.late.share != null ? `${cards.late.share}% of ${cards.late.label} picks` : "" },
   ].filter(Boolean) : [];
   const para = (t, i, first, dark) => <p key={i} style={{ margin: first ? 0 : "12px 0 0", fontSize: isMobile ? 15 : 17, lineHeight: 1.62, color: dark ? "#1f2937" : "rgba(255,255,255,0.92)", fontFamily: "Georgia, 'Times New Roman', serif" }}>{t}</p>;
   const kicker = (t, color) => <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color }}>{t}</div>;

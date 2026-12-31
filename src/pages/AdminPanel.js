@@ -63,6 +63,7 @@ import AdminResearch from "../components/AdminResearch";
 import AdminProspectResearch from "../components/AdminProspectResearch";
 import AdminPhotos from "../components/AdminPhotos";
 import AdminRisers from "../components/AdminRisers";
+import AdminDynasty from "../components/AdminDynasty";
 import AdminSeniorBowlPerf from "../components/AdminSeniorBowlPerf";
 import AdminClassIntro from "../components/AdminClassIntro";
 import AdminEarlyLook from "../components/AdminEarlyLook";
@@ -482,6 +483,8 @@ const WX_TABS = [
   { key: "risers", label: "Rising Page" },
   // Senior Bowl Top Performers (components/AdminSeniorBowlPerf.jsx).
   { key: "seniorbowl", label: "Senior Bowl" },
+  // Hand-ranks the dynasty rookie rankings, /dynasty/{year}.
+  { key: "dynasty", label: "Dynasty" },
   // "Meet the Class of 2030" (components/AdminClassIntro.jsx) and the high
   // school prospects page (components/AdminEarlyLook.jsx — working name).
   { key: "classintro", label: "Class of 2030" },
@@ -602,6 +605,7 @@ function ContentSection({ initialTab }) {
           </div>
           {wxTab === "risers" && <AdminRisers />}
           {wxTab === "seniorbowl" && <AdminSeniorBowlPerf />}
+          {wxTab === "dynasty" && <AdminDynasty />}
           {wxTab === "classintro" && <AdminClassIntro />}
           {wxTab === "earlylook" && <AdminEarlyLook />}
           {wxTab === "playernews" && <AdminPlayerHubs />}

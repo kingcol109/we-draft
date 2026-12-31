@@ -46,6 +46,15 @@ const OUT = path.resolve(arg.out || path.join(__dirname, ".tmp", "weeklyNotes"))
 const FROM = Number(arg.from || 7);
 const OL = /^(T|G|C|OT|OG|IOL|OL|LT|RT|LG|RG)$/;
 const name = (t) => TEAM_NAMES?.[t] || t;
+// Fewer fan picks than this and a share means nothing (one pick is 5%+).
+const THIN = 20;
+// Draft Sim write-ups talk in percentages, never counts (user, 2026-12-31).
+// A number in a recap's sim part that isn't a percentage, pick number, round,
+// day, year or team name → the sentences it's in.
+const simCounts = (text) => (String(text).split(/^---$/m)[1] || "").split(/(?<=[.!?])\s+(?=[A-Z])/).filter((s) => {
+  const t = s.replace(/\b49ers\b|\b20\d\d\b|\bNo\. \d+|\b(Round|Day)s? \d( and \d)?|\d+(\.\d+)?( to \d+(\.\d+)?)?(%| percent)/gi, "");
+  return /\b(\d+|once|twice|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(t);
+}).map((s) => s.trim());
 
 async function weeksOf(year) {
   const s = await db.collection("weeklyMocks").where("year", "==", String(year)).get();
@@ -131,7 +140,7 @@ async function facts() {
     const pf = pff[l.id];
     if (pf && pf.sn >= 150) c.pffOL = { season: pf.season, pos: pf.pos, grade: pf.g, snaps: pf.sn, rank: pf.rk ? `${pf.rk} of ${pf.of}` : null, sacksAllowed: pf.st?.sacks_allowed, pressuresAllowed: pf.st?.pressures_allowed };
     const f = fp?.mock?.[p.pick], pl = f && fp.players[f.id];
-    if (pl) c.fans = { timesDrafted: pl.n, fanADP: pl.adp, teamFansTookHimThisRound: f.tn, teamFansPicksThisRound: f.tOf, teamFansTopPick: f.tRank === 1 };
+    if (pl) c.fans = { timesDraftedNeverQuote: pl.n, fanADP: pl.adp, teamFansTookHimThisRound: f.tOf ? `${Math.round((f.tn / f.tOf) * 100)}% of their picks this round${f.tOf < THIN ? " (THIN sample — leave it out)" : ""}` : null, teamFansTopPick: f.tRank === 1 };
     const pc = priorClassFacts({ ...l, year: y, originalTeam: raw[p.pick]?.originalTeam }, prior);
     if (pc) c.priorClassMock = pc;
     if (portal[l.id]) c.transferPortal = portal[l.id];
@@ -191,6 +200,8 @@ async function dump() {
 async function intros() {
   if (!arg.file) throw new Error("--file=<intros.json> required");
   const f = JSON.parse(fs.readFileSync(path.resolve(arg.file), "utf8"));
+  const counts = Object.entries(f.recaps || {}).flatMap(([t, x]) => simCounts(x).map((s) => `${t}: ${s}`));
+  if (counts.length && !arg["counts-ok"]) throw new Error(`Not saved. Draft Sim counts instead of percentages (--counts-ok if none of these is a count of picks):\n${counts.join("\n")}`);
   const w = (await db.collection("weeklyMocks").doc(String(arg.week)).get()).data();
   if (f.main != null) await db.collection("mockDrafts").doc(String(w.mockId)).update({ weeklyIntro: String(f.main).trim(), updatedAt: Timestamp.now() });
   if (f.teams) await db.collection("weeklyMocks").doc(String(arg.week)).update({ teamIntros: f.teams });
@@ -280,6 +291,7 @@ async function recapFacts() {
       .map(([id, v]) => ({ id, n: v.n, now: pct(v.n, cur.total), before: pct(prev.ids[id]?.n || 0, prev.total) }))
       .map((r) => ({ ...r, delta: r.now - r.before })).filter((r) => r.delta >= 1).sort((p, q) => q.delta - p.delta).slice(0, 3);
     const days = Object.fromEntries([1, 2, 3].map((dd) => [dd, top(cur.day[dd].ids, 3).map(([id, n]) => ({ id, n, of: cur.day[dd].of }))]));
+    const dayShare = (x, dd) => `${who(x.id)}: ${pct(x.n, x.of)}% of their Day ${dd} picks${x.of < THIN || x.n < 5 ? " (THIN — don't call him a favorite)" : ""}`;
     // The late-round tile: the top Day 3 name not already on another tile.
     const riserPick = risers.find((x) => x.id !== most[0]?.id);
     const late = days[3].find((x) => x.id !== most[0]?.id && x.id !== riserPick?.id);
@@ -289,11 +301,14 @@ async function recapFacts() {
       mockPicks: lines.filter((l) => l.team === team).map((l) => `No. ${l.pick} (R${l.round}) ${l.player}, ${l.pos}, ${l.school}${l.via ? ` (via ${l.via})` : ""}`),
       lastWeek: {
         window: `${pulse.from} to ${pulse.to}`, sims: pulse.teams?.[team]?.sims || 0, picks: cur.total,
-        mostPicked: most.map((m) => `${who(m.id)}: ${m.n} picks, ${m.share}% of the team's fan picks, avg pick ${m.avg}`),
+        // Shares only, never counts (user, 2026-12-31: "the Day 3 favorite
+        // with three" read silly). A share of a thin sample says so.
+        thin: cur.total < THIN ? "THIN week — say it was quiet, name no favorites" : null,
+        mostPicked: most.map((m) => `${who(m.id)}: ${m.share}% of the team's fan picks, avg pick ${m.avg}`),
         surge: most.length > 1 ? `top player ${Math.round((most[0].n / (most[1].n || 1)) * 10) / 10}x the next` : null,
-        day1: days[1].map((x) => `${who(x.id)} ${x.n} of ${x.of}`),
-        day2: days[2].map((x) => `${who(x.id)} ${x.n} of ${x.of}`),
-        day3: days[3].map((x) => `${who(x.id)} ${x.n} of ${x.of}`),
+        day1: days[1].map((x) => dayShare(x, 1)),
+        day2: days[2].map((x) => dayShare(x, 2)),
+        day3: days[3].map((x) => dayShare(x, 3)),
         risers: risers.map((r) => `${who(r.id)}: ${r.now}% of picks last week vs ${r.before}% the week before`),
       },
     });
@@ -304,7 +319,7 @@ async function recapFacts() {
       // the riser tile then goes to the next riser, never the same face twice.
       ...(most[0] ? { most: card(most[0].id, { n: most[0].n, share: most[0].share, ...(risers.find((r) => r.id === most[0].id) ? { before: risers.find((r) => r.id === most[0].id).before } : {}) }) } : {}),
       ...(riserPick ? { riser: card(riserPick.id, { now: riserPick.now, before: riserPick.before }) } : {}),
-      ...(late && late.n >= 3 ? { late: card(late.id, { n: late.n, label: rounds <= 3 ? "Round 3" : "Day 3" }) } : {}),
+      ...(late && late.n >= 5 && late.of >= THIN ? { late: card(late.id, { n: late.n, share: pct(late.n, late.of), label: rounds <= 3 ? "Round 3" : "Day 3" }) } : {}),
     };
   }
   fs.mkdirSync(OUT, { recursive: true });

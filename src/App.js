@@ -24,6 +24,7 @@ import PlayerHeaderShell from "./components/PlayerHeaderShell";
 import { NFL_PLAYER_PAGES } from "./utils/nflPlayerSlugs";
 import { prefetchPlayerFromUrl } from "./utils/playerPrefetch";
 import { isUnreleasedYear, isUnreleasedSlug, useIsAdmin } from "./utils/prospectYears";
+import { DYNASTY_RELEASED } from "./utils/dynasty/release";
 import { classIntroPath } from "./utils/classIntro";
 import { EARLY_LOOK } from "./utils/earlyLook";
 import { PreviewContext, usePreviewLink } from "./utils/previewLinks";
@@ -45,6 +46,7 @@ const HoopsApp = lazy(() => import("./hoops/HoopsApp"));
 const News = lazy(() => import("./pages/News"));
 const NewsArticle = lazy(() => import("./pages/NewsArticle"));
 const CommunityBoard = lazy(() => import("./pages/CommunityBoard"));
+const DynastyRankings = lazy(() => import("./pages/DynastyRankings"));
 const PlayerProfile = lazy(() => import("./pages/PlayerProfile"));
 // NFL player pages (concept) — a drafted player at his prospect slug; which
 // slugs: utils/nflPlayerSlugs.js.
@@ -345,6 +347,10 @@ function MainLayout() {
             {COMBINE_PROFILE_POSITIONS.map((p) => (
               <Route key={p} path={`/events/combine/${p.toLowerCase()}/:drill?`} element={<EventPage hub section="averages" hubPos={p} />} />
             ))}
+            {/* One drill across every position (/events/combine/40-yard-dash). */}
+            {["40-yard-dash", "vertical-jump", "broad-jump", "bench-press", "3-cone-drill", "20-yard-shuttle"].map((d) => (
+              <Route key={d} path={`/events/combine/${d}`} element={<EventPage hub drill={d} />} />
+            ))}
             <Route path="/events/combine/years" element={<EventPage hub section="years" />} />
             <Route path="/events/:event" element={<EventLatestYear />} />
             <Route path="/events/:event/:year/:tab?/:pos?" element={<EventPage />} />
@@ -358,6 +364,10 @@ function MainLayout() {
             <Route path="/news/:id" element={<NewsArticle />} />
             {/* Same gate as the year/position routes (it passes the
                 current class through) so a position chip doesn't remount the page. */}
+            {/* Dynasty rookie rankings: the community board for fantasy (2027–2030), and /devy, 2028–2030 in one list. */}
+            <Route path="/dynasty" element={<Navigate to="/dynasty/2027" replace />} />
+            <Route path="/devy" element={<DynastyGate><DynastyRankings devy /></DynastyGate>} />
+            <Route path="/dynasty/:year" element={<DynastyGate><DynastyRankings /></DynastyGate>} />
             <Route path="/community" element={<UnreleasedGate><CommunityBoard /></UnreleasedGate>} />
             <Route path="/community/:year" element={<UnreleasedGate><CommunityBoard /></UnreleasedGate>} />
             {/* Position-specific rankings pages, e.g. /community/2027/qb —
@@ -565,6 +575,14 @@ function UnreleasedGate({ children }) {
   const wrap = (node) => <PreviewContext.Provider value={preview.status === "ok" ? preview.link : null}>{node}</PreviewContext.Provider>;
   if (!hidden || isAdmin || preview.status === "ok") return wrap(children);
   if (!authReady || preview.status === "checking") return <LoadingSpinner size={48} minHeight="calc(60vh / var(--pz, 1))" />;
+  return <RouteNotFound />;
+}
+
+// The dynasty and devy rankings, admin-only until released (utils/dynasty/release.js).
+function DynastyGate({ children }) {
+  const { isAdmin, authReady } = useIsAdmin();
+  if (DYNASTY_RELEASED || isAdmin) return children;
+  if (!authReady) return <LoadingSpinner size={48} minHeight="calc(60vh / var(--pz, 1))" />;
   return <RouteNotFound />;
 }
 

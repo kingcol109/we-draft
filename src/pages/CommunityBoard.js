@@ -6,6 +6,7 @@ import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { Helmet } from "react-helmet-async";
 import { useAuth } from "../context/AuthContext";
+import { DYNASTY_RELEASED } from "../utils/dynasty/release";
 import { useMobileStuckPageWatchdog } from "../hooks/useMobileStuckPageWatchdog";
 import { canonicalEvalData } from "../utils/evaluationCopies";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
@@ -449,7 +450,7 @@ function CommunityBoardPage() {
   const adCol = homageRetired() && (ads.live || ads.mount || ads.preview);
   const adColHidden = adCol && ads.hold && !ads.preview;
   const adColShown = adCol && !adColHidden;
-  const { user, login } = useAuth();
+  const { user, profile, login } = useAuth();
   const navigate = useNavigate();
   const { year, position, round } = useParams();
 
@@ -1103,6 +1104,12 @@ function CommunityBoardPage() {
   // search or filters change the list.
   const introTop = sortedPlayers.filter((p) => p.Slug).slice(0, 3);
   const pageAsDefined = !searchQuery.trim() && selectedSchools.length === 0 && selectedMyGrades.length === 0 && !showAvailableOnly;
+  // Phones: the dynasty rankings (the desktop menu lists them; the phone menu doesn't).
+  const dynastyLink = (DYNASTY_RELEASED || (user && profile?.role === "admin")) && ["2027", "2028", "2029", "2030"].includes(eligibleYear) ? (
+    <Link to={"/dynasty/" + eligibleYear} style={{ display: "block", margin: "0 0 10px", padding: "11px 14px", borderRadius: 12, border: "1px solid #e3e8ef", background: "#fff", color: BLUE, fontSize: 14, fontWeight: 900, textDecoration: "none" }}>
+      {eligibleYear} Dynasty Rookie Rankings →
+    </Link>
+  ) : null;
   const boardIntro = !listLoading && pageAsDefined && introTop.length > 0 ? (() => {
     const n = sortedPlayers.length;
     const names = introTop.map((p, i) => (
@@ -1270,6 +1277,7 @@ function CommunityBoardPage() {
       {/* Draft Sim strip — mobile only, between the class header and the
           filters; desktop has the full card above Videos in the right rail. */}
       {isMobile && <div style={{ marginBottom: "10px" }}><SimAdCard year={eligibleYear} compact /></div>}
+      {isMobile && dynastyLink}
 
       {/* Draft Year — desktop only up here now; on mobile the year filter
           moved down into the 2x2 filter grid (in Position's old slot, as a
@@ -1748,6 +1756,7 @@ function CommunityBoardPage() {
         years={heroYears} year={eligibleYear} yearHref={(y) => yearPath(y)}
       />
       {boardIntro && <div style={{ margin: "12px 0 0" }}>{boardIntro}</div>}
+      {dynastyLink}
       {is2029Empty ? (
         <div style={{ margin: "16px 0", padding: "36px 20px", textAlign: "center", background: "#fff", borderRadius: 16, border: "1px solid #e3e8ef" }}>
           <div style={{ fontSize: 18, fontWeight: 900, color: BLUE, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>{eligibleYear} Players Coming Soon</div>

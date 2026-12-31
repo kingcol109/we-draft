@@ -31,6 +31,11 @@ function playerYear(path) {
   return y ? Number(y[1]) : null;
 }
 
+// Combine week (Feb 28 – Mar 9, 2027): results are entered live, so its
+// pages are re-rendered every 3 hours; otherwise every 3 days.
+const COMBINE_WEEK = [Date.UTC(2027, 1, 28), Date.UTC(2027, 2, 10)];
+const inCombineWeek = (now = Date.now()) => now >= COMBINE_WEEK[0] && now < COMBINE_WEEK[1];
+
 // First match wins. clear: Prerender.io cache patterns (SQL-like, % wildcards).
 const TYPES = [
   { type: "mocks", days: 7, test: (p) => /^\/mocks(\/|$)/.test(p), clear: ["/mocks%"] },
@@ -41,15 +46,20 @@ const TYPES = [
   { type: "sim", days: 7, test: (p) => /^\/draftsim(\/|$)/.test(p), clear: ["/draftsim%"] },
   { type: "nfl", days: 30, test: (p) => /^\/(nfl|staff)\//.test(p), clear: ["/nfl/%", "/staff/%"] },
   { type: "college", days: 90, test: (p) => /^\/(team\/|cfb(\/|$))/.test(p), clear: ["/team/%", "/cfb%"] },
+  // Past Combines (/events/combine/2015): settled.
+  { type: "combinePast", days: 60, test: (p) => { const y = /^\/events\/combine\/(\d{4})(\/|$)/.exec(p); return !!y && Number(y[1]) < FIRST_PROSPECT_YEAR; }, clear: [] },
+  { type: "combine", get days() { return inCombineWeek() ? 0.125 : 3; }, test: (p) => /^\/events\/combine(\/|$)/.test(p), clear: ["/events/combine%"] },
+  { type: "events", days: 2, test: (p) => /^\/events(\/|$)/.test(p), clear: ["/events%"] },
+  { type: "dynasty", days: 3, test: (p) => /^\/(dynasty|devy)(\/|$)/.test(p), clear: ["/dynasty%", "/devy%"] },
   { type: "article", days: Infinity, test: (p) => /^\/news\/[^/]+/.test(p), clear: ["/news/%"] },
   { type: "game", days: Infinity, test: (p) => /^\/(game|live)\/[^/]+/.test(p), clear: ["/game/%", "/live/%"] },
 ];
 
-const ENABLED = new Set(["playerPast", "college", "article", "game", "sim"]);
+const ENABLED = new Set(["playerPast", "college", "article", "game", "sim", "combine", "combinePast", "events"]); // "dynasty" goes in at its release (src/utils/dynasty/release.js): a 404 saved before then would linger
 
 const typeOf = (path) => TYPES.find((t) => t.test(path)) || null;
 
 // Prerender.io cache-clear queries for the live types.
 const clearQueries = () => TYPES.filter((t) => ENABLED.has(t.type)).flatMap((t) => t.clear.map((c) => `%${SITE_HOST}${c}`));
 
-module.exports = { TYPES, ENABLED, typeOf, clearQueries, playerYear, SITE_HOST };
+module.exports = { TYPES, ENABLED, typeOf, clearQueries, inCombineWeek, playerYear, SITE_HOST };

@@ -15,8 +15,8 @@
 //           (events/{year}.seniorBowl), editable,
 //     days: ["d1", "d2", "d3", "game"] — the days he stood out (SBP_DAYS),
 //     note: the admin's write-up (blank lines split paragraphs),
-//     order: 0…, shot: the placed action shot his graphic uses (chosen on
-//     Save), addedAt (ms),
+//     order: 0…, addedAt (ms), (the page shows his headshot; shot, an action
+//     shot for his graphic, is no longer saved)
 //   }
 // Every admin Save also publishes the list as a dated edition, like the
 // risers (one a day, a second Save that day replaces it):

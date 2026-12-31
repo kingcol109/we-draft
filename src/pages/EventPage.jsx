@@ -20,14 +20,13 @@
 // fetchDeclarations).
 // Participants and results: events/{year} (Admin → Events). Dates:
 // utils/draftCalendar.js. Each player links to his page, each school to its.
-import { useRef, useState, useEffect, useLayoutEffect } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import MarginAds from "../components/MarginAds";
 import { useSchools } from "../components/DraftArchiveList";
 import { DRAFT_EVENTS, COMBINE_SCHEDULE, parseDay } from "../utils/draftCalendar";
 import { STAT_METRICS, toNumber } from "../utils/historicalStats";
-import { GENERIC_PRO_DAY } from "../utils/proDayIcon";
 import { portalTeamSlug } from "../utils/portalTeams";
 import SeniorBowlPerformances from "../components/events/SeniorBowlPerformances";
 import EventPlayerCards from "../components/events/EventPlayerCards";
@@ -36,11 +35,12 @@ import {
   fetchCombineIndex, fetchCombineYear, isPastCombineYear, useAsync, fetchDeclarations, yearsForgone,
 } from "../utils/events";
 import { ELIGIBILITY_DISCLAIMER } from "../utils/eligibility";
-import { formatCombine, COMBINE_EVENT_YEAR, COMBINE_FIRST_YEAR } from "../utils/combineData";
-import { PositionTabs, CombineAllPositions, CombinePositionProfile, useCombineProfiles, PROFILE_POSITIONS, POSITION_NAMES, combinePosPath, combineDrillPath, combineHeadline, drillFromSlug, DRILL_PAGES } from "../components/events/CombineProfiles";
+import { formatCombine, withLiveResults, combineOverall, allTimeRank, COMBINE_EVENT_YEAR, COMBINE_FIRST_YEAR } from "../utils/combineData";
+import { PositionTabs, CombineAllPositions, CombineOverallDrill, CombinePositionProfile, useCombineProfiles, PROFILE_POSITIONS, POSITION_NAMES, combinePosPath, combineDrillPath, combineHeadline, drillFromSlug, DRILL_PAGES } from "../components/events/CombineProfiles";
+import { EventsNav, EventHero, EventTabs, siteColors, pillStyle } from "../components/events/EventsHeader";
 import {
-  NAVY, GOLD, BODY_FONT, WEEKDAYS, MONTHS, MON, BadgeFont, Icon, ProDayBadge, startOfToday, sameDay, rangeLabel,
-  Countdown, useNow, CombineSchedule, SectionHead, useProDayBadges,
+  GOLD, BODY_FONT, WEEKDAYS, MONTHS, MON, BadgeFont, Icon, ProDayBadge, startOfToday, sameDay, rangeLabel,
+  CombineSchedule, SectionHead, useProDayBadges,
 } from "../components/events/EventKit";
 
 const COLUMN_WIDTH = 1000;
@@ -54,6 +54,8 @@ const TABS = {
   "pro-days": [["", "Schedule"], ["participants", "Participants"]],
   declarations: [["", "Early Entrants"], ["out-of-eligibility", "Out of Eligibility"]],
 };
+// Combine participants with their results as numbers (Admin saves what's typed).
+const numericResults = (people) => people.map((p) => ({ ...p, results: Object.fromEntries(Object.entries(p.results || {}).filter(([, v]) => v !== "" && v != null).map(([k, v]) => [k, toNumber(v)])) }));
 // The results table's columns (historicalStats STAT_METRICS, by key).
 const RESULT_COLS = ["height", "weight", "arm", "hand", "forty", "vertical", "broad", "bench", "threeCone", "shuttle"]
   .map((k) => STAT_METRICS.find((m) => m.key === k)).filter(Boolean);
@@ -65,16 +67,15 @@ function useIsMobile() {
   return m;
 }
 
-export default function EventPage({ hub = false, section = "", hubPos = "" }) {
+export default function EventPage({ hub = false, section = "", hubPos = "", drill = "" }) {
   const params = useParams();
   const event = hub ? "combine" : params.event;
   const { year: yearParam, tab = "", pos: posParam } = params;
-  const ev = EVENT_PAGES[event];
+  const ev = siteColors(EVENT_PAGES[event]);
   const year = Number(yearParam);
   const tabs = TABS[event] || [];
   const pos = posParam ? String(posParam).toUpperCase() : "";
   const isMobile = useIsMobile();
-  const now = useNow();
   const isCombine = event === "combine";
   // A past Combine (before the first Admin → Events year): its results from the snapshots.
   const past = isCombine && !hub && year >= COMBINE_FIRST_YEAR && year < COMBINE_EVENT_YEAR;
@@ -86,7 +87,7 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
   const contentRef = useRef(null);
   const badgeFor = useProDayBadges(event === "pro-days");
 
-  if (hub) return <CombineHub index={combineIndex} isMobile={isMobile} now={now} section={section} pos={hubPos} drillSlug={hub ? params.drill : undefined} />;
+  if (hub) return <CombineHub index={combineIndex} isMobile={isMobile} section={section} pos={hubPos} drillSlug={params.drill || drill} />;
   if (!ev || (!EVENT_YEARS.includes(year) && !past)) return <Navigate to={isCombine ? "/events/combine" : "/events"} replace />;
   if (past && combineIndex !== undefined && !isPastCombineYear(year, combineIndex)) return <Navigate to="/events/combine" replace />;
   // (Top Performers takes an edition date where the others take a position.)
@@ -190,35 +191,25 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
       <MarginAds contentRef={contentRef} isMobile={isMobile} horizontalPadding={24} />
 
       {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
-      <div ref={contentRef} className="wd-content" style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
-        {/* Breadcrumb */}
-        <nav style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", color: "#8a94a6", marginBottom: 10, flexWrap: "wrap" }}>
-          <Link to="/events" style={{ color: ev.color, textDecoration: "none" }}>Events</Link><span>›</span>
-          {isCombine && <><Link to="/events/combine" style={{ color: ev.color, textDecoration: "none" }}>Combine</Link><span>›</span></>}
-          <Link to={eventPath(event, year)} style={{ color: tab ? ev.color : "#5a6475", textDecoration: "none" }}>{isCombine ? year : `${ev.short} ${year}`}</Link>
-          {tab && <><span>›</span><span style={{ color: "#5a6475" }}>{tabs.find(([k]) => k === tab)?.[1]}{pos ? ` · ${pos}` : ""}</span></>}
-        </nav>
-
+      <div ref={contentRef} className="wd-content wd-events" style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "10px 10px 60px" : "16px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
+        <EventsNav current={event} isMobile={isMobile} />
         {isDecl ? (
-          <Hero ev={ev} year={year} now={now} isMobile={isMobile} kicker={`Road to the ${year} NFL Draft`} title={`${year} Draft Declarations`}
-            note="Early entrants and players out of eligibility"
-            pills={decl ? [`${decl.early.length} declared early`, `${decl.out.length} out of eligibility`] : []} />
-        ) : <Hero ev={ev} year={year} start={start} end={end} now={now} isMobile={isMobile} count={people.length} schools={schedule.length} past={past} />}
-
-        {/* Tabs */}
-        {/* Phones: the tabs share the width (three fit — Senior Bowl's Top Performers used to run off). */}
-        <div style={{ display: "flex", gap: isMobile ? 0 : 6, margin: "14px 0 16px", boxShadow: "inset 0 -2px 0 #e2e7ef", overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" }}>
-          {tabs.map(([k, label]) => {
-            const on = k === tab;
-            return (
-              <Link key={k || "overview"} to={eventPath(event, year, k)} style={{
-                padding: isMobile ? "9px 6px" : "10px 18px", fontSize: isMobile ? 11.5 : 13, fontWeight: 900, letterSpacing: isMobile ? "0.02em" : "0.06em", textTransform: "uppercase",
-                ...(isMobile ? { flex: "1 0 auto", textAlign: "center" } : {}),
-                textDecoration: "none", whiteSpace: "nowrap", color: on ? ev.color : "#5a6475", borderBottom: `3px solid ${on ? ev.color : "transparent"}`,
-              }}>{label}{k === "participants" && people.length ? ` (${people.length})` : ""}{isDecl && decl ? ` (${(k ? decl.out : decl.early).length})` : ""}</Link>
-            );
-          })}
-        </div>
+          <EventHero ev={ev} year={year} isMobile={isMobile} title={`${year} Draft Declarations`}
+            sub={`Road to the ${year} NFL Draft`} line="Early entrants and players out of eligibility" />
+        ) : (
+          <EventHero ev={ev} year={year} start={start} end={end} isMobile={isMobile} title={`${year} ${ev.name}`}
+            sub={past ? `${year} NFL Draft class` : `${start ? rangeLabel({ start, finish: end || start }) : "Dates to come"}${ev.location ? ` · ${ev.location}` : ""}`}
+            line={past ? `${people.length ? `${people.length} players tested, ` : "Every player tested, "}drafted and undrafted`
+              : [people.length ? `${people.length} ${isCombine ? "invited" : "players"}` : "", schedule.length ? `${schedule.length} schools` : ""].filter(Boolean).join(" · ")} />
+        )}
+        <EventTabs current={tab} isMobile={isMobile} tabs={[
+          ...tabs.map(([key, label]) => ({
+            key, label, to: eventPath(event, year, key),
+            count: isDecl ? (decl ? (key ? decl.out : decl.early).length : 0) : key === "participants" ? people.length : 0,
+          })),
+          // Every Combine's averages and records: the hub.
+          ...(isCombine ? [{ key: "all-time", label: "All-Time", to: "/events/combine" }] : []),
+        ]} />
 
         {past && <YearSwitch ev={ev} year={year} tab={tab} pos={pos} index={combineIndex} />}
 
@@ -227,7 +218,7 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
         ) : isDecl ? (
           <Declarations key={tab} ev={ev} year={year} tab={tab} people={people} isMobile={isMobile} />
         ) : tab === "results" ? (
-          <Results ev={ev} year={year} people={people} pos={pos} isMobile={isMobile} past={past} />
+          <Results ev={ev} year={year} people={people} pos={pos} isMobile={isMobile} past={past} profiles={past ? null : combineIndex?.profiles} />
         ) : tab === "performances" ? (
           <SeniorBowlPerformances year={year} edition={perfEdition} isMobile={isMobile} />
         ) : tab === "participants" ? (
@@ -240,82 +231,12 @@ export default function EventPage({ hub = false, section = "", hubPos = "" }) {
           <Overview ev={ev} year={year} people={people} dates={dates} isMobile={isMobile} />
         )}
 
-        <MoreEvents current={event} year={year} isMobile={isMobile} />
+        {/* Again under the long pages (a bowl's overview is short). */}
+        {!(ev.teams && !tab) && <EventsNav current={event} isMobile={isMobile} bottom />}
       </div>
     </>
   );
 }
-
-// ── Hero: logo, name, dates, countdown to the first day ──
-function Hero({ ev, year, start, end, now, isMobile, count, schools, past, title, kicker, note, pills = [], titleAs = "h1" }) {
-  const today = startOfToday();
-  const over = end && today > end;
-  const live = start && !over && now >= start;
-  return (
-    <div style={{
-      position: "relative", borderRadius: 16, padding: isMobile ? "18px 16px" : "26px 30px", overflow: "hidden",
-      background: `linear-gradient(120deg, ${ev.dark} 0%, ${ev.color} 75%, ${ev.accent} 140%)`, boxShadow: "0 10px 28px rgba(0,0,0,0.2)",
-      display: "flex", flexDirection: isMobile ? "column" : "row", gap: isMobile ? 16 : 26, alignItems: isMobile ? "stretch" : "center",
-    }}>
-      <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: "center", textAlign: isMobile ? "center" : "left", gap: isMobile ? 10 : 22, flex: 1, minWidth: 0 }}>
-        <div style={{ width: isMobile ? 90 : 128, height: isMobile ? 90 : 128, flexShrink: 0, display: "grid", placeItems: "center", filter: "drop-shadow(0 4px 10px rgba(0,0,0,0.35))" }}>
-          {ev.logo ? <img src={ev.logo} alt={`${ev.name} logo`} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} /> : <ProDayBadge badge={GENERIC_PRO_DAY} id="hero" size={isMobile ? 84 : 128} year={year} />}
-        </div>
-        <div style={{ flex: 1, minWidth: 0, alignSelf: "stretch", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-          <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: GOLD }}>{kicker || (past ? `${year} NFL Draft Class` : `Road to the ${year} NFL Draft`)}</div>
-          <FitTitle text={title || `${year} ${ev.name}`} max={isMobile ? 28 : 38} min={isMobile ? 16 : 22} as={titleAs} />
-          <div style={{ fontSize: isMobile ? 13 : 15, fontWeight: 800, color: "rgba(255,255,255,0.92)", fontFamily: BODY_FONT }}>
-            {note || (past ? "Every player tested, drafted and undrafted" : `${start ? rangeLabel({ start, finish: end || start }) : "Dates to come"}${ev.location ? ` · ${ev.location}` : ""}`)}
-          </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, justifyContent: isMobile ? "center" : "flex-start" }}>
-            {count > 0 && <Pill>{count} {ev.slug === "combine" && !past ? "invited" : "players"}</Pill>}
-            {schools > 0 && <Pill>{schools} schools</Pill>}
-            {pills.map((t) => <Pill key={t}>{t}</Pill>)}
-          </div>
-        </div>
-      </div>
-      {start && (
-        <div style={{ background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 14, padding: "12px 14px", minWidth: isMobile ? 0 : 290 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 10, fontWeight: 900, letterSpacing: "0.16em", textTransform: "uppercase", color: GOLD, marginBottom: 10 }}>
-            {live && <span style={{ width: 8, height: 8, borderRadius: 999, background: "#2ecc71", boxShadow: "0 0 0 3px rgba(46,204,113,0.3)" }} />}
-            {over ? "Completed" : live ? "Happening now" : `Starts ${WEEKDAYS[start.getDay()]}, ${MON(start)} ${start.getDate()}`}
-          </div>
-          {!over && !live ? <Countdown target={start} now={now} isMobile={isMobile} /> : (
-            <div style={{ color: "#fff", fontSize: 15, fontWeight: 900 }}>{over ? `Wrapped ${MON(end)} ${end.getDate()}` : `Through ${MON(end || start)} ${(end || start).getDate()}`}</div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-// The event's name on one line: as big as max, shrunk to the room its
-// column has ("2027 NFL Scouting Combine" would otherwise stack).
-let measureCtx = null;
-function FitTitle({ text, max, min, as: Tag = "h1" }) {
-  const ref = useRef(null);
-  const [size, setSize] = useState(max);
-  useLayoutEffect(() => {
-    const fit = () => {
-      const h = ref.current;
-      if (!h) return;
-      if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
-      measureCtx.font = `900 ${max}px "Arial Black", Arial, sans-serif`;
-      const need = measureCtx.measureText(text.toUpperCase()).width;
-      const room = h.clientWidth * 0.97;
-      setSize(room && need > room ? Math.max(min, Math.floor((max * room) / need)) : max);
-    };
-    fit();
-    window.addEventListener("resize", fit);
-    window.addEventListener("pagezoomchange", fit);
-    return () => { window.removeEventListener("resize", fit); window.removeEventListener("pagezoomchange", fit); };
-  }, [text, max, min]);
-  return (
-    <Tag ref={ref} style={{ margin: "4px 0 6px", fontSize: size, fontWeight: 900, color: "#fff", textTransform: "uppercase", lineHeight: 1.05, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-      {text}
-    </Tag>
-  );
-}
-const Pill = ({ children }) => <span style={{ padding: "4px 11px", borderRadius: 999, background: "rgba(255,255,255,0.16)", color: "#fff", fontSize: 11, fontWeight: 900, letterSpacing: "0.05em", textTransform: "uppercase" }}>{children}</span>;
 
 // ── Overview (Combine, all-star games) ──
 function Overview({ ev, year, people, dates, isMobile }) {
@@ -339,9 +260,9 @@ function Overview({ ev, year, people, dates, isMobile }) {
 
       {ev.teams ? (
         // The rosters live on the Participants tab.
-        <div style={{ marginTop: 18 }}>
+        <div style={{ marginTop: 18, display: "flex", flexWrap: "wrap", gap: 8 }}>
           <Link to={eventPath(ev.slug, year, "participants")} style={ctaStyle(ev)}>{people.length ? `See all ${people.length} participants →` : "Participants →"}</Link>
-          {ev.slug === "senior-bowl" && <Link to={eventPath(ev.slug, year, "performances")} style={{ ...ctaStyle(ev), marginLeft: 8 }}>Top Performers →</Link>}
+          {ev.slug === "senior-bowl" && <Link to={eventPath(ev.slug, year, "performances")} style={ctaStyle(ev)}>Top Performers →</Link>}
         </div>
       ) : (
         <>
@@ -493,12 +414,9 @@ function PositionTiles({ ev, year, people, tab, isMobile }) {
 // onPick: pick in place (buttons) instead of linking to each position's tab page.
 function PosChips({ ev, year, tab, pos, people, onPick }) {
   const present = EVENT_POSITIONS.filter((p) => people.some((x) => x.position === p));
-  const chip = (on) => ({
-    padding: "6px 12px", borderRadius: 999, fontSize: 12, fontWeight: 900, letterSpacing: "0.04em", textDecoration: "none",
-    background: on ? ev.color : "#fff", color: on ? "#fff" : "#3a4352", border: `2px solid ${on ? ev.color : "#d8dee8"}`,
-  });
+  const chip = (on) => pillStyle(on, true);
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
+    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 6, marginBottom: 14 }}>
       {onPick ? (
         <>
           <button type="button" onClick={() => onPick("")} aria-pressed={!pos} style={{ ...chip(!pos), cursor: "pointer", fontFamily: "inherit" }}>All</button>
@@ -519,14 +437,21 @@ function Participants({ ev, year, people, pos, isMobile, schedule, badgeFor }) {
   if (!people.length) {
     return <Empty ev={ev}>{ev.slug === "pro-days" ? "Participants post here as each school sets its pro day." : ev.slug === "combine" ? <>The invite list posts here once the NFL sends it out.<ClassButton ev={ev} year={year} /></> : "Rosters post here as invitations go out."}</Empty>;
   }
+  // The all-star games: everyone is "Team TBA", listed first, until the teams
+  // are announced (user, 2026-12-31); best on the board first.
+  const brand = EVENT_PAGES[ev.slug];
+  const announced = people.some((p) => ev.teams?.includes(p.team));
+  const unassigned = ev.teams ? shown.filter((p) => !ev.teams.includes(p.team)) : [];
+  const tba = unassigned.length > 0 && <TeamColumn key="tba" ev={ev} team="" people={unassigned} accent={ev.color} year={year} isMobile={isMobile} />;
   return (
     <>
       <PosChips ev={ev} year={year} tab="participants" pos={pos} people={people} />
       {ev.teams ? (
         // One team after the other, full width — a card per row (user, 2026-12-04).
         <div style={{ display: "grid", gap: isMobile ? 18 : 24 }}>
-          {ev.teams.map((team, i) => <TeamColumn key={team} ev={ev} team={team} people={shown.filter((p) => p.team === team)} accent={i ? ev.accent : ev.accent2 || ev.color} year={year} isMobile={isMobile} />)}
-          {shown.some((p) => !ev.teams.includes(p.team)) && <TeamColumn ev={ev} team="" people={shown.filter((p) => !ev.teams.includes(p.team))} accent="#8a94a6" year={year} isMobile={isMobile} />}
+          {!announced && tba}
+          {ev.teams.map((team, i) => <TeamColumn key={team} ev={ev} team={team} people={shown.filter((p) => p.team === team)} accent={i ? brand.accent : brand.accent2 || brand.color} year={year} isMobile={isMobile} />)}
+          {announced && tba}
         </div>
       ) : ev.slug === "pro-days" ? (
         <div style={{ display: "grid", gap: 12 }}>
@@ -570,7 +495,7 @@ function TeamColumn({ ev, team, people, accent, limit = 0, year, isMobile }) {
         <span style={{ fontSize: isMobile ? 20 : 28, fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.02em", flex: 1, lineHeight: 1 }}>{team ? `${team} Team` : "Team TBA"}</span>
         <span style={{ fontSize: isMobile ? 12 : 13, fontWeight: 900, background: light ? "rgba(0,0,0,0.12)" : "rgba(0,0,0,0.22)", borderRadius: 999, padding: "5px 12px", whiteSpace: "nowrap" }}>{people.length} player{people.length === 1 ? "" : "s"}</span>
       </div>
-      {list.length ? <EventPlayerCards people={list} year={year} isMobile={isMobile} accent={accent} /> : <div style={{ padding: 14, fontSize: 13, fontWeight: 700, color: "#8a94a6", fontFamily: BODY_FONT, background: "#fff", border: "1px solid #e2e7ef", borderRadius: 14 }}>Roster to come.</div>}
+      {list.length ? <EventPlayerCards people={list} year={year} isMobile={isMobile} accent={accent} byRank /> : <div style={{ padding: 14, fontSize: 13, fontWeight: 700, color: "#8a94a6", fontFamily: BODY_FONT, background: "#fff", border: "1px solid #e2e7ef", borderRadius: 14 }}>Roster to come.</div>}
       {limit > 0 && people.length > limit && (
         <Link to={eventPath(ev.slug, year, "participants")} style={{ display: "block", padding: "10px 14px", fontSize: 12, fontWeight: 900, color: ev.color, textDecoration: "none", borderTop: "1px solid #eef1f5" }}>
           All {people.length} →
@@ -733,7 +658,9 @@ function ProDayWall({ year, schedule, isMobile, badgeFor, color }) {
 
 // ── Combine results ──
 const hasVal = (v) => v !== "" && v != null && Number.isFinite(toNumber(v));
-function Results({ ev, year, people, pos, isMobile, past, onPick }) {
+// profiles: the all-time top 10s (a result that makes his position's list says where).
+function Results({ ev, year, people, pos, isMobile, past, onPick, profiles }) {
+  const allTime = useMemo(() => (profiles ? withLiveResults(profiles, numericResults(people), year) : null), [profiles, people, year]);
   const [sort, setSort] = useState({ key: "forty", dir: 0 });
   const metric = RESULT_COLS.find((m) => m.key === sort.key);
   const asc = sort.dir ? sort.dir > 0 : !!metric?.lowerIsBetter;
@@ -805,6 +732,10 @@ function Results({ ev, year, people, pos, isMobile, past, onPick }) {
                       return (
                         <td key={m.key} style={{ padding: "8px", textAlign: "center", fontSize: 13, fontWeight: sort.key === m.key ? 900 : 700, color: sort.key === m.key ? ev.color : "#1c2330", background: sort.key === m.key ? `${ev.color}0d` : "transparent", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                           {hasVal(v) ? formatCombine(m.key, toNumber(v)) : "—"}
+                          {allTime && hasVal(v) && (() => {
+                            const rank = allTimeRank(allTime, p.position, m.key, toNumber(v));
+                            return rank ? <Link to={combineDrillPath(p.position, m.key)} style={{ display: "block", marginTop: 1, fontSize: 10, fontWeight: 900, color: "#9a5b00", textDecoration: "none" }}>#{rank} {p.position} ever</Link> : null;
+                          })()}
                         </td>
                       );
                     })}
@@ -886,15 +817,18 @@ function PastCombineOverview({ ev, year, people, isMobile }) {
 }
 
 // ── /events/combine — the all-time hub ──
-// One link to the current Combine, then two tabs: Position Averages (All, or
+// Tabs: the current Combine's page, then Position Averages (All, or
 // a position's profile — components/events/CombineProfiles.jsx) and Every
 // Combine (each year with results).
-const HUB_TABS = [["", "Position Averages", "/events/combine"], ["years", "Every Combine", "/events/combine/years"]];
-function CombineHub({ index, isMobile, now, section, pos, drillSlug }) {
+const HUB_TABS = [["current", `${COMBINE_EVENT_YEAR} Combine`, eventPath("combine", COMBINE_EVENT_YEAR)], ["", "Position Averages", "/events/combine"], ["years", "Every Combine", "/events/combine/years"]];
+function CombineHub({ index, isMobile, section, pos, drillSlug }) {
   const ev = EVENT_PAGES.combine;
   const contentRef = useRef(null);
   const data = useCombineProfiles(index);
-  const profiles = data?.profiles;
+  // This year's results join the averages and top 10s as they're entered (Admin → Events).
+  const thisYear = useEventYear(COMBINE_EVENT_YEAR);
+  const profiles = useMemo(() => (data?.profiles && !index?.years?.[COMBINE_EVENT_YEAR]
+    ? withLiveResults(data.profiles, numericResults(participantsOf(thisYear, "combine")), COMBINE_EVENT_YEAR) : data?.profiles), [data?.profiles, thisYear, index]);
   const next = eventDates("combine");
   const years = Object.entries(index?.years || {}).map(([y, v]) => ({ year: Number(y), ...v })).sort((a, b) => b.year - a.year);
   const firstYear = years.length ? years[years.length - 1].year : null;
@@ -909,24 +843,26 @@ function CombineHub({ index, isMobile, now, section, pos, drillSlug }) {
   if (section === "averages" && !PROFILE_POSITIONS.includes(pos)) return <Navigate to="/events/combine" replace />;
   // A drill ranking: /events/combine/qb/40-yard-dash (an unknown slug → the position's page).
   const drill = drillSlug ? drillFromSlug(drillSlug) : null;
+  // (No position: the drill's list across every position.)
   if (pos && drillSlug && !drill) return <Navigate to={combinePosPath(pos)} replace />;
 
   const posName = pos ? POSITION_NAMES[pos] : "";
   const since = firstYear ? ` since ${firstYear}` : "";
   // Position pages and drill rankings: "Best Quarterback Combine Performances | All Time Player Rankings".
-  const ranking = !!pos;
+  const ranking = !!pos || !!drill;
   const title = tab === "years" ? `Every NFL Combine: Results by Year${span ? ` (${span})` : ""}`
-    : pos ? `${combineHeadline(pos, drill)} | All Time Player Rankings`
+    : drill ? `${combineHeadline(pos, drill)} in NFL Combine History`
+      : pos ? `${combineHeadline(pos)} | All Time Player Rankings`
       : `NFL Combine Averages and Records by Position${span ? ` (${span})` : ""}`;
   const plural = posName ? (/ Line$/.test(posName) ? posName.replace(/ Line$/, " linemen") : `${posName}s`).toLowerCase() : "";
   const description = tab === "years"
     ? `Every NFL Scouting Combine we have on file${since}: each year's 40 times, jumps, bench and measurements for every player tested, plus the ${COMBINE_EVENT_YEAR} Combine.`
-    : pos && drill ? `The ${DRILL_PAGES[drill].what} by ${plural} in NFL Combine history — the all-time top 10, with each player's school, year and where he was drafted. Every Combine${since}.`
+    : drill ? `The ${DRILL_PAGES[drill].what}${plural ? ` by ${plural}` : ""} in NFL Combine history — the all-time top 10, with each player's school, year and where he was drafted${pos ? "" : ", plus the record at every position"}. Every Combine${since}.`
       : pos ? `The best ${posName.toLowerCase()} Combine performances of all time, ranked by Combine score — plus the all-time top 10 ${plural} in the 40-yard dash, vertical, broad jump, bench, 3-cone and shuttle, and the average ${posName.toLowerCase()}'s measurements. Every Combine${since}.`
         : `Average NFL Combine results by position — 40 times, verticals, broad jumps, bench and measurements — and the best ever at every position in every drill${firstYear ? `, since ${firstYear}` : ""}.`;
-  const url = `${SITE}${tab === "years" ? "/events/combine/years" : pos && drill ? combineDrillPath(pos, drill) : pos ? combinePosPath(pos) : "/events/combine"}`;
+  const url = `${SITE}${tab === "years" ? "/events/combine/years" : drill ? combineDrillPath(pos, drill) : pos ? combinePosPath(pos) : "/events/combine"}`;
   // The ranking itself, for search: the drill's all-time top 10, or the position's best performers.
-  const rankList = !ranking || !data ? [] : drill ? (data.profiles?.[pos]?.[drill]?.top || []) : (data.performers?.[pos] || []);
+  const rankList = !ranking || !data ? [] : drill ? ((pos ? profiles?.[pos]?.[drill] : combineOverall(profiles)[drill])?.top || []) : (data.performers?.[pos] || []);
   const jsonLd = rankList.length ? {
     "@context": "https://schema.org", "@type": "ItemList", name: combineHeadline(pos, drill), url, numberOfItems: rankList.length,
     itemListElement: rankList.map((p, i) => ({
@@ -946,41 +882,26 @@ function CombineHub({ index, isMobile, now, section, pos, drillSlug }) {
         <meta property="og:description" content={description} />
         <meta property="og:url" content={url} />
         <meta property="og:site_name" content="We-Draft.com" />
-        <meta property="og:image" content={`${SITE}${ev.logo}`} />
-        <meta name="twitter:card" content="summary" />
+        <meta property="og:image" content={ranking ? `${SITE}/api/combine-og?${new URLSearchParams({ ...(pos ? { pos } : {}), ...(drill ? { drill: DRILL_PAGES[drill].slug } : {}) })}` : `${SITE}${ev.logo}`} />
+        <meta name="twitter:card" content={ranking ? "summary_large_image" : "summary"} />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />
         {jsonLd && <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>}
       </Helmet>
       <MarginAds contentRef={contentRef} isMobile={isMobile} horizontalPadding={24} />
       {/* wd-content: the column Mediavine places its in-content ads in (Ben, 2026-12-21). */}
-      <div ref={contentRef} className="wd-content" style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "12px 10px 60px" : "24px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
-        <nav style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase", color: "#8a94a6", marginBottom: 10, flexWrap: "wrap" }}>
-          <Link to="/events" style={{ color: ev.color, textDecoration: "none" }}>Events</Link><span>›</span>
-          {tab || pos ? <><Link to="/events/combine" style={{ color: ev.color, textDecoration: "none" }}>Combine</Link><span>›</span>
-            {pos && drill ? <><Link to={combinePosPath(pos)} style={{ color: ev.color, textDecoration: "none" }}>{pos}</Link><span>›</span><span style={{ color: "#5a6475" }}>{DRILL_PAGES[drill].name}</span></>
-              : <span style={{ color: "#5a6475" }}>{tab === "years" ? "Every Combine" : pos}</span>}</>
-            : <span style={{ color: "#5a6475" }}>Combine</span>}
-        </nav>
+      <div ref={contentRef} className="wd-content wd-events" style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto", padding: isMobile ? "10px 10px 60px" : "16px 24px 60px", fontFamily: "'Arial Black', Arial, sans-serif" }}>
+        <EventsNav current="combine" isMobile={isMobile} />
         {/* On a ranking page the position header holds the page's h1. */}
-        <Hero ev={ev} year={COMBINE_EVENT_YEAR} start={next.start} end={next.end} now={now} isMobile={isMobile} titleAs={ranking ? "div" : "h1"}
-          title="NFL Scouting Combine" kicker={firstYear ? `Every Combine since ${firstYear}` : "Every Combine"}
-          note={`Averages, records and results by position${span ? ` · ${span}` : ""}`} />
-
-        <NextCombineLink ev={ev} start={next.start} end={next.end} isMobile={isMobile} />
-
-        {/* Tabs */}
-        <div style={{ display: "flex", gap: 6, margin: "18px 0 14px", boxShadow: "inset 0 -2px 0 #e2e7ef", overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" }}>
-          {HUB_TABS.map(([k, label, to]) => {
-            const on = k === tab;
-            return (
-              <Link key={k || "averages"} to={to} style={{
-                padding: isMobile ? "9px 12px" : "10px 18px", fontSize: isMobile ? 12 : 13, fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase",
-                textDecoration: "none", whiteSpace: "nowrap", color: on ? ev.color : "#5a6475", borderBottom: `3px solid ${on ? ev.color : "transparent"}`,
-              }}>{label}</Link>
-            );
-          })}
-        </div>
+        <EventHero ev={ev} year={COMBINE_EVENT_YEAR} start={next.start} end={next.end} isMobile={isMobile} titleAs={ranking ? "div" : "h1"}
+          title="NFL Scouting Combine" sub={firstYear ? `Every Combine since ${firstYear}` : "Every Combine"} line="Averages, records and results by position" />
+        <EventTabs current={tab} isMobile={isMobile} tabs={HUB_TABS.map(([key, label, to]) => ({ key, label, to }))} />
+        {drill && (
+          <nav aria-label="Breadcrumb" style={{ display: "flex", gap: 6, fontSize: 12, fontWeight: 700, color: "#5a6475", fontFamily: BODY_FONT, marginBottom: 10, flexWrap: "wrap" }}>
+            <Link to="/events/combine" style={{ color: ev.color, textDecoration: "none" }}>Combine</Link><span>›</span>
+            {pos && <><Link to={combinePosPath(pos)} style={{ color: ev.color, textDecoration: "none" }}>{pos}</Link><span>›</span></>}<span>{DRILL_PAGES[drill].name}</span>
+          </nav>
+        )}
 
         {tab === "years" ? (
           <>
@@ -1006,6 +927,8 @@ function CombineHub({ index, isMobile, now, section, pos, drillSlug }) {
               <div style={{ padding: 30, textAlign: "center", color: "#8a94a6", fontWeight: 800 }}>Loading…</div>
             ) : !Object.keys(profiles).length ? (
               <Empty ev={ev}>All-time averages are being compiled.</Empty>
+            ) : drill && !pos ? (
+              <CombineOverallDrill ev={ev} drill={drill} profiles={profiles} isMobile={isMobile} span={span} />
             ) : pos ? (
               <CombinePositionProfile ev={ev} pos={pos} profiles={profiles} performers={data.performers} isMobile={isMobile} span={span} drill={drill} />
             ) : (
@@ -1014,7 +937,7 @@ function CombineHub({ index, isMobile, now, section, pos, drillSlug }) {
           </>
         )}
 
-        <MoreEvents current="combine" year={COMBINE_EVENT_YEAR} isMobile={isMobile} />
+        <EventsNav current="combine" isMobile={isMobile} bottom />
       </div>
     </>
   );
@@ -1036,51 +959,5 @@ function DataCoverage({ ev, span, gaps, players, years, withUndrafted, isMobile 
           : <> · drafted players only</>}
       </span>
     </div>
-  );
-}
-
-// The one link to the current Combine's page (schedule, invites, results).
-function NextCombineLink({ ev, start, end, isMobile }) {
-  return (
-    <Link to={eventPath("combine", COMBINE_EVENT_YEAR)} style={{
-      display: "flex", alignItems: "center", gap: isMobile ? 10 : 16, marginTop: 12, padding: isMobile ? "12px 14px" : "14px 20px", borderRadius: 14,
-      background: "#fff", border: "1px solid #e2e7ef", borderLeft: `6px solid ${GOLD}`, boxShadow: "0 4px 16px rgba(0,30,70,0.08)", textDecoration: "none",
-    }}>
-      <img src={ev.logo} alt="" style={{ width: isMobile ? 38 : 46, height: isMobile ? 38 : 46, objectFit: "contain", flexShrink: 0 }} />
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: isMobile ? 15 : 18, fontWeight: 900, color: ev.dark, textTransform: "uppercase" }}>The {COMBINE_EVENT_YEAR} Combine</span>
-        <span style={{ display: "block", fontSize: isMobile ? 12 : 13, fontWeight: 700, color: "#5a6475", fontFamily: BODY_FONT }}>
-          {start ? `${rangeLabel({ start, finish: end || start })} · ` : ""}{ev.location} · Schedule, invites and results
-        </span>
-      </span>
-      <span style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4, padding: isMobile ? "7px 10px" : "8px 16px", borderRadius: 999, background: ev.color, color: "#fff", fontSize: 12, fontWeight: 900, letterSpacing: "0.05em", textTransform: "uppercase" }}>
-        {isMobile ? null : "Go"}<Icon name="right" size={14} stroke={3} />
-      </span>
-    </Link>
-  );
-}
-
-// ── The other events + the calendar ──
-function MoreEvents({ current, year, isMobile }) {
-  return (
-    <>
-      <SectionHead icon="calendar" title="More Draft Events" isMobile={isMobile} color={NAVY} />
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(5, minmax(0, 1fr))", gap: 10 }}>
-        {Object.values(EVENT_PAGES).filter((e) => e.slug !== current).map((e) => (
-          <Link key={e.slug} to={eventPath(e.slug, year)} style={{ textDecoration: "none", background: "#fff", border: "1px solid #e2e7ef", borderTop: `4px solid ${e.color}`, borderRadius: 12, padding: "12px 8px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-            {e.logo ? <img loading="lazy" src={e.logo} alt="" style={{ height: 44, maxWidth: "80%", objectFit: "contain" }} /> : <ProDayBadge badge={GENERIC_PRO_DAY} id={`more-${e.slug}`} size={48} year={year} />}
-            <span style={{ fontSize: 12, fontWeight: 900, color: "#1c2330" }}>{e.name}</span>
-          </Link>
-        ))}
-        <Link to="/portal" style={{ textDecoration: "none", background: "#fff", border: "1px solid #e2e7ef", borderTop: "4px solid #b8860b", borderRadius: 12, padding: "12px 8px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-          <img src="/logos/transfer-portal.svg" alt="" style={{ height: 40 }} />
-          <span style={{ fontSize: 12, fontWeight: 900, color: "#1c2330" }}>Transfer Portal</span>
-        </Link>
-        <Link to="/events" style={{ textDecoration: "none", background: NAVY, borderRadius: 12, padding: "12px 8px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, color: "#fff" }}>
-          <Icon name="calendar" size={30} />
-          <span style={{ fontSize: 12, fontWeight: 900 }}>Full Calendar</span>
-        </Link>
-      </div>
-    </>
   );
 }

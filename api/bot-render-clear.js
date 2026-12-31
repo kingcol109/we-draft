@@ -11,7 +11,7 @@
 // GET with Authorization: Bearer $CRON_SECRET. Needs PRERENDER_TOKEN.
 
 const crypto = require("crypto");
-const { clearQueries } = require("./_botCachePolicy");
+const { clearQueries, inCombineWeek, SITE_HOST } = require("./_botCachePolicy");
 
 function cronAuthorized(header, secret) {
   if (!secret) return false;
@@ -26,7 +26,9 @@ module.exports = async function handler(req, res) {
   if (!token) return res.status(500).json({ error: "PRERENDER_TOKEN not set" });
   const queries = clearQueries();
   if (!queries.length) return res.status(200).json({ skipped: "no live types" });
-  const query = queries[new Date().getUTCHours() % queries.length];
+  // Combine week: its pages every other hour (results come in live), the rest between.
+  const hour = new Date().getUTCHours();
+  const query = inCombineWeek() ? (hour % 2 ? queries[Math.floor(hour / 2) % queries.length] : `%${SITE_HOST}/events/combine%`) : queries[hour % queries.length];
   try {
     const status = await fetch(`https://api.prerender.io/cache-clear-status/${token}`);
     if (status.status === 403) return res.status(200).json({ skipped: "a clear is still running" });

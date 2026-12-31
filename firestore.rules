@@ -73,6 +73,18 @@ service cloud.firestore {
       allow update: if isAdmin() || (isHoops() && resource.data.status == "draft" && request.resource.data.status == "draft");
       allow delete: if isAdmin();
     }
+    // The Suggestions button (src/hoops/Suggest.jsx): anyone in Hoops sends
+    // one as themselves; only an admin marks it done or deletes it.
+    match /hoopsSuggestions/{id} {
+      allow read: if isHoops();
+      allow create: if isHoops() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(["uid", "kind", "text", "page", "done", "createdAt"])
+        && request.resource.data.kind in ["layout", "content"]
+        && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
+        && request.resource.data.page is string && request.resource.data.page.size() <= 300
+        && request.resource.data.done == false && request.resource.data.createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
     match /hoopsConfig/{docId} {
       allow read: if isHoops();
       allow write: if isAdmin();
@@ -630,6 +642,16 @@ service cloud.firestore {
       allow create, update: if day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.keys().hasOnly(['runs', 'completed', 'picks'])
         && bumpedByOne('runs') && bumpedByOne('completed') && bumpedBy('picks', 12);
+    }
+    // Dynasty Draft Sim counters (src/utils/dynastySim/stats.js): drafts
+    // started and finished, by class. Anyone adds 1, admins read.
+    match /dynastyDaily/{day} {
+      allow read: if isAdmin();
+      allow create, update: if day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.keys().hasOnly(['started2027', 'done2027', 'started2028', 'done2028', 'started2029', 'done2029'])
+        && bumpedByOne('started2027') && bumpedByOne('done2027')
+        && bumpedByOne('started2028') && bumpedByOne('done2028')
+        && bumpedByOne('started2029') && bumpedByOne('done2029');
     }
     match /redraftTeams/{id} {
       allow read: if isAdmin();

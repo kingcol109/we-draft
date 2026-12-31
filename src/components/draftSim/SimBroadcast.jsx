@@ -1045,9 +1045,9 @@ function IntroContent({ s, data, isMobile, onPickTeam }) {
       START THE DRAFT ▶
     </button>
   );
-  const firstLine = !first ? `All ${data.dynasty ? 32 : league.teams.length} teams on the CPU.`
+  const firstLine = !first ? `All ${data.dynasty ? data.dynasty.teams : league.teams.length} teams on the CPU.`
     : all ? "Every pick is yours — you're on the clock from No. 1."
-      : teams.length > 1 ? `First up: No. ${first.overall} (Round ${first.round}), the ${brandOf(data, first.owner).Team || first.owner}.`
+      : teams.length > 1 ? `First up: No. ${first.overall} (Round ${first.round}), ${data.dynasty ? "" : "the "}${brandOf(data, first.owner).Team || first.owner}.`
         : `Your first pick: No. ${first.overall} (Round ${first.round}).`;
   // Mobile: the team's logo oversized behind everything at 30% (contain, so
   // a wide one like the Jets' runs the full width), the team name big over

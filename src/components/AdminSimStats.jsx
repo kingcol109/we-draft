@@ -5,6 +5,8 @@
 //   Sims by day     draftSimDaily — sims started, finished and user picks,
 //                   and combo drafts (2027 + 2028) started and finished,
 //                   for the last 30 days (Eastern time), with totals.
+//   Dynasty drafts  dynastyDaily — dynasty drafts started and finished, by
+//                   class (utils/dynastySim/stats.js), all time.
 //   Teams           draftSimTeams — which teams users draft as (every
 //                   team of a multi-team sim, plus watching the CPU), by
 //                   class and date range.
@@ -18,6 +20,7 @@ import { collection, doc, documentId, getDoc, getDocs, orderBy, query, serverTim
 import { db } from "../firebase";
 import { loadExpandedBoard, SIM_YEARS, SIM_YEAR } from "../utils/draftSim/data";
 import { statsDay, WATCH_KEY } from "../utils/draftSim/stats";
+import { DYNASTY_YEARS } from "../utils/dynastySim/engine";
 import { NFL_TEAMS } from "../utils/coachHistory";
 import { SIM_POSITIONS, SPECIALISTS } from "../utils/draftSim/engine";
 import { buildSimInsights, playerIds, withNames, boardRanks, boardPositions, BOARD_POSITIONS, INSIGHTS_DOC } from "../utils/draftSim/insights";
@@ -39,6 +42,7 @@ export default function AdminSimStats() {
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
       <PublishInsights />
       <Daily />
+      <Dynasty />
       <Teams />
       <Picks />
     </div>
@@ -155,6 +159,41 @@ function Daily() {
         </table>
       )}
       {days && !days.length && <div style={{ fontSize: "13px", color: "#888", marginTop: "10px" }}>No sims counted yet.</div>}
+    </div>
+  );
+}
+
+// Dynasty drafts (/draftsim/dynasty/{year}), a row per class.
+function Dynasty() {
+  const [days, setDays] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    getDocs(collection(db, "dynastyDaily"))
+      .then((snap) => setDays(snap.docs.map((d) => ({ day: d.id, ...d.data() }))))
+      .catch((e) => { console.error("Dynasty stats load error:", e); setError("Couldn't load — check you're signed in as an admin."); });
+  }, []);
+  const cols = [["Today", 1], ["Last 7 days", 7], [`Last ${DAYS} days`, DAYS], ["All time", ""]];
+  const sum = (years, range, what) => days.filter((d) => d.day >= rangeFrom(range)).reduce((t, d) => t + years.reduce((n, y) => n + (d[`${what}${y}`] || 0), 0), 0);
+  const rows = [...DYNASTY_YEARS.map((y) => [String(y), [y]]), ["All classes", DYNASTY_YEARS]];
+  return (
+    <div style={card}>
+      <div style={{ fontWeight: 900, color: BLUE, fontSize: "16px", textTransform: "uppercase", letterSpacing: "0.05em" }}>Dynasty drafts</div>
+      <div style={{ fontSize: "12px", color: "#777", marginTop: "4px" }}>Dynasty Draft Sims started, and how many were finished, signed in or not, except King Cold Sports&apos;. Counted from Dec. 31, 2026, and not part of the sims above.</div>
+      {error && <div style={{ color: "#b42318", fontSize: "13px", marginTop: "10px" }}>{error}</div>}
+      {!days && !error && <div style={{ fontSize: "13px", color: "#888", marginTop: "10px" }}>Loading…</div>}
+      {days && (
+        <table style={{ width: "100%", borderCollapse: "collapse", marginTop: "12px" }}>
+          <thead><tr><th style={th}>Class</th>{cols.map(([label]) => <th key={label} style={th}>{label}</th>)}</tr></thead>
+          <tbody>
+            {rows.map(([label, years]) => (
+              <tr key={label}>
+                <td style={{ ...td, fontWeight: 800, whiteSpace: "nowrap" }}>{label}</td>
+                {cols.map(([col, range]) => <td key={col} style={td}><b>{sum(years, range, "started").toLocaleString()}</b> <span style={{ color: "#777" }}>· {sum(years, range, "done").toLocaleString()} finished</span></td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }

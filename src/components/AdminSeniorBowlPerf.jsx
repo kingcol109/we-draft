@@ -5,20 +5,17 @@
 // content like Admin → Content → Rising Page (AdminRisers.jsx, the model).
 // One ranked list per year: add players (the Senior Bowl roster from Admin →
 // Events first — their team comes with them — then anyone in the class),
-// rank them, tag the days each stood out (Day 1–3, Game), write why, pick
-// the shot his graphic uses (Preview). Save writes seniorBowlPerf/{year}
+// rank them, tag the days each stood out (Day 1–3, Game), write why.
+// Save writes seniorBowlPerf/{year}
 // and publishes it as today's edition (seniorBowlPerfEditions/{year}_{date};
 // a second Save the same day replaces it) — each edition is a news item.
 //
-// Graphic: a performer gets one when he has an action shot placed for the
-// First Pick graphic (Admin → Content → Photos).
+// The page shows each player's headshot (Admin → Content → Photos).
 import { useEffect, useMemo, useState } from "react";
 import { collection, doc, getDoc, getDocs, query, setDoc, serverTimestamp, where } from "firebase/firestore";
 import { db } from "../firebase";
-import { drawPerf } from "./SeniorBowlPerfGraphic";
-import { placedShots } from "./RiserGraphic";
 import {
-  SBP_YEARS, SBP_DOC, SBP_EDITIONS, SBP_TEAMS, SBP_DAYS, SBP_THEME, perfRanked, perfShot, performancesPath,
+  SBP_YEARS, SBP_DOC, SBP_EDITIONS, SBP_TEAMS, SBP_DAYS, SBP_THEME, perfRanked, performancesPath,
   perfEditionId, perfEditionDate, perfEditionLabel,
 } from "../utils/seniorBowlPerf";
 
@@ -44,7 +41,6 @@ export default function AdminSeniorBowlPerf() {
   const [busy, setBusy] = useState(false);
   const [photos, setPhotos] = useState({});
   const [search, setSearch] = useState("");
-  const [preview, setPreview] = useState(null);
 
   useEffect(() => {
     let live = true;
@@ -99,22 +95,15 @@ export default function AdminSeniorBowlPerf() {
   async function save() {
     setBusy(true); setMsg("");
     try {
-      const missing = (list || []).map((r) => r.id).filter((id) => photos[id] === undefined);
-      const fetched = Object.fromEntries(await Promise.all(missing.map((id) => getDoc(doc(db, "playerPhotos", id)).then((d) => [id, d.exists() ? d.data() : null]).catch(() => [id, null]))));
-      const allPhotos = { ...photos, ...fetched };
-      // Fresh name / position / school from each players doc; his graphic's
-      // shot locked in (the one picked in Preview, else his first placed one).
+      // Fresh name / position / school from each players doc.
       const out = renumber(perfRanked(list || [])).map((r) => {
         const p = byId.get(r.id);
-        const shot = perfShot(r, placedShots(allPhotos[r.id]))?.url || "";
-        const base = p ? { ...r, slug: p.Slug || r.slug, first: p.First || "", last: p.Last || "", pos: p.Position || "", school: p.School || "" } : r;
-        return { ...base, shot };
+        return p ? { ...r, slug: p.Slug || r.slug, first: p.First || "", last: p.Last || "", pos: p.Position || "", school: p.School || "" } : r;
       });
       await setDoc(doc(db, SBP_DOC, year), { players: out, updatedAt: serverTimestamp() });
       const date = perfEditionDate();
       await setDoc(doc(db, SBP_EDITIONS, perfEditionId(year, date)), { year, date, publishedAt: serverTimestamp(), players: out });
       setList(out); setDirty(false);
-      if (missing.length) setPhotos((ph) => ({ ...ph, ...fetched }));
       setMsg(`Saved — ${out.length} performer${out.length === 1 ? "" : "s"} live, published as the ${perfEditionLabel(date, { month: "short", day: "numeric" })} edition.`);
     } catch (e) {
       console.error("Senior Bowl save error:", e);
@@ -122,16 +111,6 @@ export default function AdminSeniorBowlPerf() {
     } finally {
       setBusy(false);
     }
-  }
-
-  async function showPreview(r, shotUrl) {
-    const shots = placedShots(photos[r.id]);
-    const perf = shotUrl ? { ...r, shot: shotUrl } : r;
-    if (shotUrl && shotUrl !== r.shot) patch(r.id, { shot: shotUrl });
-    const shot = perfShot(perf, shots);
-    setPreview({ id: r.id, name: `${r.first} ${r.last}`, src: "", shots, shot: shot?.url || "" });
-    const src = await drawPerf({ perf, year, shots, shot }).catch(() => "");
-    setPreview((pv) => (pv?.id === r.id ? { ...pv, src, failed: !src } : pv));
   }
 
   // Search: the Senior Bowl roster first, then the rest of the class.
@@ -184,49 +163,17 @@ export default function AdminSeniorBowlPerf() {
           {ranked.map((r, i) => (
             <PerfRow key={r.id} r={r} rank={i + 1} count={ranked.length} photos={photos[r.id]} player={byId.get(r.id)}
               onMoveTo={(to) => moveTo(r.id, to)} onTeam={(team) => patch(r.id, { team })} onDay={(k) => toggleDay(r, k)}
-              onNote={(note) => patch(r.id, { note, noteUpdatedAt: Date.now() })} onPreview={() => showPreview(r)}
+              onNote={(note) => patch(r.id, { note, noteUpdatedAt: Date.now() })}
               onRemove={() => { if (window.confirm(`Take ${r.first} ${r.last} off the list?`)) remove(r.id); }} />
           ))}
-        </div>
-      )}
-
-      {preview && (
-        <div onClick={() => setPreview(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 20000, display: "grid", placeItems: "center", padding: 20 }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, padding: 12, maxWidth: 440, width: "100%" }}>
-            <div style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
-              <b style={{ color: INK }}>{preview.name}</b>
-              <button type="button" onClick={() => setPreview(null)} style={{ ...btn(BLUE), marginLeft: "auto" }}>Close</button>
-            </div>
-            {preview.src ? <img src={preview.src} alt="" style={{ width: "100%", display: "block", borderRadius: 8 }} />
-              : <div style={{ padding: 40, textAlign: "center", color: preview.failed ? RED : "#9aa4b2", fontWeight: 800 }}>{preview.failed ? "His photo wouldn't load." : "Drawing…"}</div>}
-            {preview.shots?.length > 1 && (
-              <div style={{ marginTop: 10 }}>
-                <div style={{ fontSize: 11, fontWeight: 900, color: "#7a8597", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>His shot — pick one</div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {preview.shots.map((sh) => {
-                    const on = sh.url === preview.shot;
-                    const r = (list || []).find((x) => x.id === preview.id);
-                    return (
-                      <button key={sh.url} type="button" onClick={() => r && showPreview(r, sh.url)} title={on ? "In use" : "Use this shot"}
-                        style={{ width: 56, height: 70, padding: 0, borderRadius: 6, overflow: "hidden", cursor: "pointer", background: "#f1f4f8", border: `3px solid ${on ? GOLD : "#e3e8ef"}` }}>
-                        <img src={sh.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            <div style={{ fontSize: 11, color: "#7a8597", fontWeight: 700, marginTop: 8 }}>Save locks in his shot — the page's image updates once you Save.</div>
-          </div>
         </div>
       )}
     </div>
   );
 }
 
-function PerfRow({ r, rank, count, photos, player, onMoveTo, onTeam, onDay, onNote, onPreview, onRemove }) {
+function PerfRow({ r, rank, count, photos, player, onMoveTo, onTeam, onDay, onNote, onRemove }) {
   const [noteOpen, setNoteOpen] = useState(false);
-  const shots = placedShots(photos);
   const head = photos?.headshot?.url;
   const moved = player && (player.School !== r.school || player.Position !== r.pos || player.First !== r.first || player.Last !== r.last);
   const [rankText, setRankText] = useState(String(rank));
@@ -269,11 +216,7 @@ function PerfRow({ r, rank, count, photos, player, onMoveTo, onTeam, onDay, onNo
             );
           })}
         </span>
-        <span title={shots.length ? `${shots.length} placed action shot${shots.length === 1 ? "" : "s"}` : "Place an action shot for First Pick in Content → Photos to give him a graphic"}
-          style={{ fontSize: 11, fontWeight: 900, color: shots.length ? "#15803d" : "#9aa4b2" }}>
-          {photos === undefined ? "…" : shots.length ? "✓ Graphic" : "No graphic"}
-        </span>
-        {shots.length > 0 && <button type="button" onClick={onPreview} style={btn(BLUE)}>Preview</button>}
+        {photos !== undefined && !head && <span title="Add one in Content → Photos; until then the page shows his school's logo" style={{ fontSize: 11, fontWeight: 900, color: RED }}>No headshot</span>}
         <button type="button" onClick={() => setNoteOpen(!noteOpen)} style={btn(BLUE, noteOpen)}>{r.note ? "Edit note" : "Add note"}</button>
         <button type="button" onClick={onRemove} style={btn(RED)}>Remove</button>
       </div>

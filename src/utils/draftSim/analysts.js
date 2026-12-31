@@ -52,6 +52,7 @@
 // Variables in {braces} are filled per pick; see VARIABLES. A line can be
 // { text, minPick } instead of a string — only used from that overall pick
 // on (no "he'd been sitting there a few picks" at No. 1).
+import { dynastyLines } from "../dynastySim/deskLines";
 import { gradeLabel } from "../communityGrades";
 import { pickName, SIM_POSITIONS, SPECIALISTS, needWord, MAJOR_NEED, groupedNeeds } from "./engine";
 import { starLinks, starVars } from "./stars";
@@ -1316,7 +1317,8 @@ const SINGULAR_RE = new RegExp(`(^|[^\\d.,])1 (${Object.keys(SINGULAR).sort((a, 
 export const singular = (text) => String(text).replace(SINGULAR_RE, (_, pre, word) => `${pre}1 ${SINGULAR[word]}`);
 
 function lineFrom(table, cat, vars, ctx, who) {
-  const pool = table[cat]?.lines || [];
+  // The Dynasty Draft Sim has lines of its own (dynastySim/deskLines.js).
+  const pool = (ctx.dynasty && dynastyLines(who.split(":")[0], cat)) || table[cat]?.lines || [];
   // Lines usable at this pick (a { text, minPick } line waits for its pick),
   // preferring ones whose every {variable} has a value — a line that would
   // read with a hole in it only runs if nothing else can.
@@ -2109,21 +2111,7 @@ export function reactTo(event, ctx) {
     }
   }
   guarded("record pick", () => recordPick(event, ctx));
-  // The Dynasty Draft Sim's teams are "Team 4" — one team, no "the".
-  return ctx.dynasty ? posts.map((p) => ({ ...p, text: teamGrammar(p.text), ...(p.lines ? { lines: p.lines.map(teamGrammar) } : {}) })) : posts;
-}
-
-// Lines written for NFL nicknames ("the Jets are…") said of "Team 4": no
-// "the", a possessive with its s, and singular verbs.
-const TEAM_VERBS = { are: "is", were: "was", have: "has", "don't": "doesn't", do: "does", go: "goes" };
-const TEAM_S = ["keep", "get", "take", "need", "believe", "love", "land", "grab", "add", "make", "stay", "find", "want", "say", "know", "see", "think", "pick", "draft", "nab", "snag", "steal", "trade", "build", "load", "double", "stack", "hope", "bet", "swing", "reach", "jump"];
-export function teamGrammar(text) {
-  if (typeof text !== "string") return text;
-  return text
-    .replace(/\b[Tt]he (Team \d+)/g, "$1")
-    .replace(/(Team \d+)'(?!s)/g, "$1's")
-    .replace(/(Team \d+) (are|were|have|don't|do|go)\b/g, (_, t, v) => `${t} ${TEAM_VERBS[v]}`)
-    .replace(/(Team \d+) ([a-z]+)\b/g, (m, t, v) => (TEAM_S.includes(v) ? `${t} ${v}s` : m));
+  return posts;
 }
 
 // Where a community grade (1 Early First … 10 UDFA) says a player goes:
@@ -2157,7 +2145,7 @@ export function openingPosts({ year, userTeams, ctx }) {
   const mine = userTeams.map((t) => ctx.nickname(t)).join(", ");
   if (ctx.dynasty) {
     return [
-      { analyst: ANALYSTS[0], text: `The ${year} Dynasty Draft is LIVE.`, lines: ["Quarterbacks, running backs, receivers and tight ends only. Every other team reads the board its own way.", ...(mine ? [`You're on the clock as ${mine}.`] : [])], delay: 0 },
+      { analyst: ANALYSTS[0], text: `The ${year} Dynasty Draft is LIVE.`, lines: ["Quarterbacks, running backs, receivers and tight ends only. Every other team reads the board its own way.", ...(mine ? [`You're drafting as ${mine}.`] : [])], delay: 0 },
       { analyst: byId("isaac"), text: "Rookie drafts win dynasty leagues. Don't fall in love with a name.", delay: 900 },
     ];
   }
@@ -2193,8 +2181,7 @@ function davinSuggestionFor(team, ctx) {
 // Isaac's grade comment for a user team's finished draft (results
 // screen) → { analyst, text }, or null when they made no picks.
 export function gradeTake(haul, ctx) {
-  const take = guarded("grade take", () => gradeTakeFor(haul, ctx));
-  return take && ctx.dynasty ? { ...take, text: teamGrammar(take.text) } : take;
+  return guarded("grade take", () => gradeTakeFor(haul, ctx));
 }
 // The why, most important first: an off-the-board pick, a second QB,
 // good value with the needs left open, a major need with no pick, one

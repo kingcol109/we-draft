@@ -43,7 +43,7 @@ function loadClass(year) {
   return classCache[y];
 }
 function useClassBoard(year) {
-  const [board, setBoard] = useState({});
+  const [board, setBoard] = useState(null); // null until loaded
   useEffect(() => {
     let live = true;
     if (year) loadClass(year).then((b) => live && setBoard(b));
@@ -72,13 +72,19 @@ function useHeadshot(id, ref) {
  * people: [{ id, name, position, school, slug, ... }]
  * year:   the draft class (community ranks)
  * tagsFor(p) → [{ label, tone: "gold" | "blue" | "gray", title? }] — the event's own tags
+ * byRank: best on the class's community board first (unranked last, in the
+ *         order given); else the order given
  */
-export default function EventPlayerCards({ people, year, isMobile, tagsFor, accent = "#0055a5" }) {
+export default function EventPlayerCards({ people, year, isMobile, tagsFor, byRank, accent = "#0055a5" }) {
   const brands = useSchools(people.map((p) => p.school));
   const board = useClassBoard(year);
+  // Wait for the ranks rather than reshuffle the list under the reader.
+  if (byRank && year && !board) return <div style={{ padding: 30, textAlign: "center", color: "#8a94a6", fontWeight: 800 }}>Loading…</div>;
+  const rank = (p) => board?.[p.id]?.cr ?? Infinity;
+  const list = byRank ? [...people].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b))) : people;
   return (
     <div style={{ display: "grid", gap: isMobile ? 8 : 10 }}>
-      {people.map((p) => <PlayerCard key={p.id} p={p} brand={brands[p.school]} info={board[p.id]} tags={tagsFor ? tagsFor(p) : []} isMobile={isMobile} accent={accent} />)}
+      {list.map((p) => <PlayerCard key={p.id} p={p} brand={brands[p.school]} info={board?.[p.id]} tags={tagsFor ? tagsFor(p) : []} isMobile={isMobile} accent={accent} />)}
     </div>
   );
 }

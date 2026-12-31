@@ -1,5 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { DYNASTY_RELEASED } from "../utils/dynasty/release";
 import { useEffect, useRef, useState } from "react";
 import Logo2 from "../assets/Logo2.png";
 import SiteFullscreenButton, { useSiteFullscreen } from "./SiteFullscreenButton";
@@ -35,11 +36,14 @@ const conferenceOrder = [
   "AAC", "CUSA", "MAC", "Mountain West", "Sun Belt",
 ];
 
+// dynasty: admin-only until released (utils/dynasty/release.js).
 const COMMUNITY_YEARS = [
   { label: "2027 Draft Class", path: "/community",      tile: "'27", note: "This year's class" },
   { label: "2028 Draft Class", path: "/community/2028", tile: "'28", note: "Next year's class" },
   { label: "2029 Draft Class", path: "/community/2029", tile: "'29", note: "The way-early look" },
   { label: "2026 Archive",     path: "/community/2026", icon: "archive", note: "Last year's evaluations" },
+  { label: "Dynasty Rankings", path: "/dynasty/2027",    icon: "star",    note: "Rookies for fantasy", dynasty: true },
+  { label: "Devy Rankings",    path: "/devy",            icon: "trend",   note: "2028 to 2030 in one list", dynasty: true },
 ];
 
 export default function Navbar() {
@@ -451,9 +455,9 @@ export default function Navbar() {
           {/* DESKTOP NAV */}
           <div className="hidden md:flex wd-desktop-nav">
 
-            <NavMenu label="Community Board" to="/community" linkStyle={navLink(onSection("/community"))}
+            <NavMenu label="Community Board" to="/community" linkStyle={navLink(onSection("/community", "/dynasty", "/devy"))}
               width={300} eyebrow="Draft Classes">
-              {(close) => COMMUNITY_YEARS.map((yr) => (
+              {(close) => COMMUNITY_YEARS.filter((yr) => !yr.dynasty || DYNASTY_RELEASED || (user && profile?.role === "admin")).map((yr) => (
                 <NavMenuItem key={yr.path} to={yr.path} title={yr.label} note={yr.note} tile={yr.tile} icon={yr.icon} onClick={close} />
               ))}
             </NavMenu>
@@ -538,6 +542,8 @@ export default function Navbar() {
               {(close) => (
                 <>
                   <NavMenuItem to="/events" icon="calendar" title="Draft Calendar" note="Bowls, the Combine, pro days and more" featured onClick={close} />
+                  <NavMenuItem to="/events/senior-bowl" icon="star" title="Senior Bowl" note="Players, practices and top performers" onClick={close} />
+                  <NavMenuItem to="/events/east-west-bowl" icon="star" title="East-West Shrine Bowl" note="Players and practice dates" onClick={close} />
                   <NavMenuItem to="/events/combine" icon="stopwatch" title="NFL Combine" note="Results, drill rankings, all-time bests" onClick={close} />
                   <NavMenuItem to="/events/pro-days" icon="shield" title="Pro Days" note="Every school's pro day date and results" onClick={close} />
                   <NavMenuItem to="/events/declarations" icon="doc" title="Draft Declarations" note="Underclassmen who've declared, and who's out of eligibility" onClick={close} />

@@ -45,6 +45,7 @@ import { loadSimSetup, loadSimData, loadExpandedBoard, loadMyGrades, SIM_YEAR, S
 import { applyBoardOrder, applyMyGrades, teamHaul, shuffleOrder, relabelOrder, orderTeams, randomTeamMap, swapTeams, CPU_TRADES, VARIANCE, DEFAULT_VARIANCE, FAN_PULL, DEFAULT_FAN_PULL } from "../utils/draftSim/engine";
 import { useAuth } from "../context/AuthContext";
 import { countSim, countTeams, countUserPick, flushPicks } from "../utils/draftSim/stats";
+import { countDynasty } from "../utils/dynastySim/stats";
 import { countRedraftRun, countRedraftDone, countRedraftPick, flushRedraftPicks } from "../utils/draftSim/redraftStats";
 import { recordSimProfile, extendStreak, extendGuestStreak, onDefaults, PROFILE_PATH } from "../utils/draftSim/simProfile";
 import { CHATTER, DEFAULT_CHATTER } from "../utils/draftSim/analysts";
@@ -586,7 +587,8 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // and finishes; each year still counts as a sim of its own.
   const { user, profile } = useAuth();
   // A re-draft counts for nothing: no usage stats, streak, Sim Profile or badges.
-  // (A dynasty draft too — utils/dynastySim: nothing counted, saved or badged.)
+  // (A dynasty draft too — utils/dynastySim: nothing saved or badged, and only
+  // its starts and finishes counted, in counters of its own: dynastySim/stats.js.)
   // (Nor is a We-Draft Hoops draft — hoops/HoopsSim.jsx: football's records only.)
   const redraft = isRedraft(data.year) || !!data.dynasty || !!data.hoops;
   // (Embedded — a video being recorded: counted nowhere either.)
@@ -597,6 +599,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // Still not saved, posted, streaked or badged. Never a dynasty draft, a
   // recording or a challenge.
   const tallyRedraft = isRedraft(data.year) && !data.dynasty && !embed && !challenge;
+  const tallyDynasty = !!data.dynasty && !embed && !challenge;
   const rdUid = user?.uid || null;
   // The streak (simProfile.js extendStreak): the user's first pick of the
   // run counts, and when it's the day's first, it pops up over the sim
@@ -617,7 +620,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   }, [uid, data.year, quiet, tallyRedraft, rdUid]);
   const s = useDraftSim(data, { userTeams: config.teams, rounds, speed: config.speed, chatter: config.chatter, seed: config.seed, cpuTrades: config.cpuTrades, variance: config.variance, fanPull: config.fanPull || DEFAULT_FAN_PULL, quick: mock, onUserPick });
   const started = s.phase !== "intro";
-  useEffect(() => { if (started && tallyRedraft) countRedraftRun(rdUid, data.year, config.teams, config.board); if (started && !quiet) { countSim(uid, "sims"); if (config.carry) countSim(uid, "combos"); countTeams(uid, data.year, config.teams); } }, [started]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (started && tallyDynasty) countDynasty(rdUid, data.year, "started"); if (started && tallyRedraft) countRedraftRun(rdUid, data.year, config.teams, config.board); if (started && !quiet) { countSim(uid, "sims"); if (config.carry) countSim(uid, "combos"); countTeams(uid, data.year, config.teams); } }, [started]); // eslint-disable-line react-hooks/exhaustive-deps
   const finished = s.phase === "done";
   // The UDFA Frenzy (setup option — UdfaFrenzy.jsx): once the draft's done,
   // live bidding on the undrafted, then the results with the UDFA class.
@@ -637,7 +640,7 @@ export function LiveSim({ data: communityData, config, myGrades, isMobile, conte
   // A 2027-only run the user chose to carry over from its results: the
   // screen in between, as a "2027 + 2028" run gets on its own.
   const [rolling, setRolling] = useState(false);
-  useEffect(() => { if (finished && tallyRedraft) countRedraftDone(rdUid); if (finished && !quiet) { flushPicks(); countSim(uid, "completed"); if (config.carry) countSim(uid, "combosDone"); } if (finished && !redraft) onDone?.(); if (finished && challenge) challenge.onFinish?.(s.sim, data); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (finished && tallyDynasty) countDynasty(rdUid, data.year, "done"); if (finished && tallyRedraft) countRedraftDone(rdUid); if (finished && !quiet) { flushPicks(); countSim(uid, "completed"); if (config.carry) countSim(uid, "combosDone"); } if (finished && !redraft) onDone?.(); if (finished && challenge) challenge.onFinish?.(s.sim, data); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
   // Picks are tallied and written in batches (stats.js): leaving the sim writes what's left.
   useEffect(() => () => { flushPicks(); flushRedraftPicks(); }, []);
   // The signed-in user's Sim Profile (utils/draftSim/simProfile.js), once

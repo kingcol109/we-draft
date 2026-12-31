@@ -12,10 +12,10 @@
 //                                   and where the position ranks).
 // Data: _combineIndex.profiles + .performers (utils/combineData.js combineProfiles); until
 // the snapshot is rebuilt with it, computed here from the year docs.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useSchools } from "../DraftArchiveList";
-import { combineProfiles, formatCombine } from "../../utils/combineData";
+import { combineProfiles, combineOverall, formatCombine, isProDayYear, COMBINE_EVENT_YEAR } from "../../utils/combineData";
 import { fetchCombineYear, playerHref, schoolHref } from "../../utils/events";
 import { NAVY, GOLD, BODY_FONT, Icon, SectionHead } from "./EventKit";
 import { useCombineGraphic, CombineGraphicCard } from "./CombineGraphic";
@@ -30,18 +30,23 @@ const plural = (name) => (/ Line$/.test(name) ? name.replace(/ Line$/, " Linemen
 export const combinePosPath = (pos) => `/events/combine/${String(pos).toLowerCase()}`;
 // Each drill's ranking has its own URL (/events/combine/qb/40-yard-dash) and
 // title; the measurements' leaderboards stay on the position's page.
+// word + thing: "Fastest [Quarterback] 40 Yard Dash Times".
 export const DRILL_PAGES = {
-  forty: { slug: "40-yard-dash", name: "40 Yard Dash", what: "fastest 40-yard dash times" },
-  vertical: { slug: "vertical-jump", name: "Vertical Jump", what: "highest vertical jumps" },
-  broad: { slug: "broad-jump", name: "Broad Jump", what: "longest broad jumps" },
-  bench: { slug: "bench-press", name: "Bench Press", what: "most bench press reps" },
-  threeCone: { slug: "3-cone-drill", name: "3 Cone Drill", what: "fastest 3-cone drill times" },
-  shuttle: { slug: "20-yard-shuttle", name: "20 Yard Shuttle", what: "fastest 20-yard shuttle times" },
+  forty: { slug: "40-yard-dash", name: "40 Yard Dash", word: "Fastest", thing: "40 Yard Dash Times", what: "fastest 40-yard dash times" },
+  vertical: { slug: "vertical-jump", name: "Vertical Jump", word: "Highest", thing: "Vertical Jumps", what: "highest vertical jumps" },
+  broad: { slug: "broad-jump", name: "Broad Jump", word: "Longest", thing: "Broad Jumps", what: "longest broad jumps" },
+  bench: { slug: "bench-press", name: "Bench Press", word: "Most", thing: "Bench Press Reps", what: "most bench press reps" },
+  threeCone: { slug: "3-cone-drill", name: "3 Cone Drill", word: "Fastest", thing: "3 Cone Drill Times", what: "fastest 3-cone drill times" },
+  shuttle: { slug: "20-yard-shuttle", name: "20 Yard Shuttle", word: "Fastest", thing: "20 Yard Shuttle Times", what: "fastest 20-yard shuttle times" },
 };
 export const drillFromSlug = (slug) => Object.keys(DRILL_PAGES).find((k) => DRILL_PAGES[k].slug === slug) || null;
-export const combineDrillPath = (pos, key) => `${combinePosPath(pos)}/${DRILL_PAGES[key].slug}`;
-// "Best Quarterback Combine Performances" · "Best Quarterback 40 Yard Dash Performances"
-export const combineHeadline = (pos, drill) => `Best ${person(POSITION_NAMES[pos] || pos)} ${drill ? DRILL_PAGES[drill].name : "Combine"} Performances`;
+// No position: every position together (/events/combine/40-yard-dash).
+export const combineDrillPath = (pos, key) => `${pos ? combinePosPath(pos) : "/events/combine"}/${DRILL_PAGES[key].slug}`;
+// "Best Quarterback Combine Performances" · "Fastest Quarterback 40 Yard Dash Times" · "Fastest 40 Yard Dash Times"
+export const combineHeadline = (pos, drill) => {
+  const who = pos ? `${person(POSITION_NAMES[pos] || pos)} ` : "";
+  return drill ? `${DRILL_PAGES[drill].word} ${who}${DRILL_PAGES[drill].thing}` : `Best ${who}Combine Performances`;
+};
 export const POSITION_NAMES = { QB: "Quarterback", RB: "Running Back", WR: "Wide Receiver", TE: "Tight End", OL: "Offensive Line", EDGE: "Edge Rusher", DL: "Defensive Line", LB: "Linebacker", DB: "Defensive Back" };
 const DRILLS = [
   { key: "forty", label: "40-Yard Dash", short: "40", best: "Fastest", low: true },
@@ -142,6 +147,71 @@ function DrillPicker({ ev, metrics, board, setBoard, chipsRef, isMobile }) {
   );
 }
 
+// Every position's records in one drill, a page each.
+function DrillTabs({ ev, drill = "", isMobile }) {
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div style={{ ...kicker("#5a6475"), margin: "0 2px 6px" }}>All-time top 10, every position</div>
+      <Segmented ev={ev} isMobile={isMobile}>
+        {DRILLS.map((d) => <Link key={d.key} to={combineDrillPath("", d.key)} aria-current={d.key === drill ? "page" : undefined} style={segStyle(d.key === drill, ev, isMobile, true)}>{isMobile ? d.short : DRILL_PAGES[d.key].name}</Link>)}
+      </Segmented>
+    </div>
+  );
+}
+
+// The record in a sentence or two: who holds it, who's next.
+function recordText(key, top) {
+  if (!top?.length) return "";
+  const d = DRILLS.find((x) => x.key === key);
+  const val = (v) => `${formatCombine(key, v)}${key === "bench" ? " reps" : d.low ? " seconds" : ""}`;
+  const at = (t) => `${t.name} (${t.school ? `${t.school}, ` : ""}${t.year}${isProDayYear(t.year) ? " pro day" : ""})`;
+  const and = (l) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
+  const first = top.filter((t) => t.value === top[0].value);
+  const next = top[first.length];
+  const tied = next ? top.filter((t) => t.value === next.value) : [];
+  return `${and(first.map(at))} ${first.length > 1 ? "share" : "holds"} the record at ${val(top[0].value)}.${next ? ` Next ${tied.length > 1 ? "are" : "is"} ${and(tied.map(at))} at ${val(next.value)}.` : ""}`;
+}
+const RecordText = ({ k, top, isMobile }) => (top?.length ? (
+  <p style={{ margin: isMobile ? "12px 2px" : "14px 2px", fontSize: isMobile ? 14 : 16, fontWeight: 600, color: "#3a4352", lineHeight: 1.55, fontFamily: BODY_FONT }}>{recordText(k, top)}</p>
+) : null);
+
+// ═══════════ One drill, every position (/events/combine/40-yard-dash) ═══════════
+export function CombineOverallDrill({ ev, drill, profiles, isMobile, span }) {
+  const s = useMemo(() => combineOverall(profiles)[drill], [profiles, drill]);
+  const m = DRILLS.find((d) => d.key === drill);
+  const byPos = PROFILE_POSITIONS.filter((p) => profiles[p]?.[drill]?.top?.length).map((p) => ({ ...profiles[p][drill].top[0], position: p }))
+    .sort((a, b) => (m.low ? a.value - b.value : b.value - a.value));
+  const brands = useSchools([...s.top, ...byPos].map((t) => t.school));
+  return (
+    <>
+      <div style={{ borderRadius: 14, color: "#fff", background: `linear-gradient(125deg, ${NAVY}, ${ev.color})`, padding: isMobile ? "14px 16px" : "18px 24px" }}>
+        <h1 style={{ margin: 0, fontSize: isMobile ? 21 : 27, fontWeight: 900, textTransform: "uppercase", lineHeight: 1.08 }}>{combineHeadline("", drill)}</h1>
+        <div style={{ marginTop: 4, fontSize: isMobile ? 12 : 13, fontWeight: 700, color: "rgba(255,255,255,0.88)", fontFamily: BODY_FONT }}>NFL Combine history · {s.n.toLocaleString()} players tested{span ? ` · ${span}` : ""}</div>
+      </div>
+      <RecordText k={drill} top={s.top} isMobile={isMobile} />
+      <TopList ev={ev} m={m} list={s.top} brands={brands} isMobile={isMobile} />
+      <SectionHead icon="podium" title="The Record at Each Position" isMobile={isMobile} color={ev.color} />
+      <div style={card}>
+        {byPos.map((t, i) => (
+          <Link key={t.position} to={combineDrillPath(t.position, drill)} style={{ display: "grid", gridTemplateColumns: isMobile ? "50px minmax(0, 1fr) auto 14px" : "64px minmax(0, 1fr) auto 16px", alignItems: "center", gap: isMobile ? 8 : 14, padding: isMobile ? "11px 12px" : "12px 18px", borderTop: i ? "1px solid #eef1f5" : "none", textDecoration: "none", color: "#1c2330" }}>
+            <span style={{ fontSize: isMobile ? 14 : 16, fontWeight: 900, color: ev.color }}>{t.position}</span>
+            <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              {brands[t.school]?.Logo1 && <img src={brands[t.school].Logo1} alt="" loading="lazy" style={{ width: 28, height: 28, objectFit: "contain", flexShrink: 0 }} />}
+              <span style={{ minWidth: 0 }}>
+                <span style={{ display: "block", fontSize: isMobile ? 14 : 16, fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</span>
+                <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#6b7685", fontFamily: BODY_FONT }}>{t.school} · {t.year}{isProDayYear(t.year) ? " · Pro day" : ""}</span>
+              </span>
+            </span>
+            <span style={{ fontSize: isMobile ? 17 : 20, fontWeight: 900, color: NAVY, fontVariantNumeric: "tabular-nums" }}>{fmt(drill, t.value)}</span>
+            <Icon name="right" size={14} stroke={2.6} style={{ color: "#8a94a6" }} />
+          </Link>
+        ))}
+      </div>
+      <Footnote span={span} />
+    </>
+  );
+}
+
 // ═══════════ All positions ═══════════
 export function CombineAllPositions({ ev, profiles, performers, isMobile, span }) {
   return (
@@ -149,6 +219,7 @@ export function CombineAllPositions({ ev, profiles, performers, isMobile, span }
       <p style={{ margin: "0 0 14px", fontSize: isMobile ? 14 : 16, fontWeight: 600, color: "#3a4352", lineHeight: 1.6, fontFamily: BODY_FONT }}>
         What players measured and tested at the Combine{span ? `, ${span}` : ""} — the average prospect at each position, and the best ever. Pick a position for its full profile.
       </p>
+      <DrillTabs ev={ev} isMobile={isMobile} />
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(3, minmax(0, 1fr))", gap: isMobile ? 8 : 12 }}>
         {PROFILE_POSITIONS.filter((p) => profiles[p]).map((p) => <PositionCard key={p} ev={ev} pos={p} prof={profiles[p]} profiles={profiles} best={performers?.[p]?.[0]} isMobile={isMobile} />)}
       </div>
@@ -294,7 +365,7 @@ const PlayerName = ({ p, style }) => {
 };
 const Footnote = ({ span }) => (
   <div style={{ marginTop: 8, fontSize: 12, fontWeight: 600, fontStyle: "italic", color: "#8a94a6", fontFamily: BODY_FONT }}>
-    Every Combine result on file{span ? `, ${span}` : ""}.
+    Every Combine result on file{span ? `, ${span}` : ""}. The 2021 Combine held no workouts, so that class's numbers are from pro days.
   </div>
 );
 
@@ -314,19 +385,35 @@ export function CombinePositionProfile({ ev, pos, profiles, performers, isMobile
   const players = useMemo(() => [...Object.values(profiles[pos] || {}).flatMap((m) => m.top || []), ...(performers?.[pos] || [])].map((t) => t.school), [profiles, performers, pos]);
   const brands = useSchools(players);
   const navigate = useNavigate();
+  const boardRef = useRef(null);
   const [board, setBoardState] = useState(drill || "forty");
   useEffect(() => { if (drill) setBoardState(drill); }, [drill]);
   // A drill's leaderboard is its own page; a measurement's stays on the position's.
+  // (The drill's own page leads with its leaderboard, so keep it in view.)
+  const jump = useRef(false);
+  useLayoutEffect(() => {
+    if (!jump.current) return;
+    jump.current = false;
+    boardRef.current?.scrollIntoView({ block: "start" });
+  }, [drill]);
   const setBoard = (k) => {
     setBoardState(k);
     const to = DRILL_PAGES[k] ? combineDrillPath(pos, k) : combinePosPath(pos);
-    if (window.location.pathname !== to) navigate(to, { replace: true, preventScrollReset: true });
+    if (window.location.pathname !== to) { jump.current = !drill !== !DRILL_PAGES[k]; navigate(to, { replace: true, preventScrollReset: true }); }
   };
-  const boardRef = useRef(null);
   const name = POSITION_NAMES[pos];
   const metrics = ALL_METRICS.filter((m) => prof[m.key]?.n >= 3);
   const openBoard = (k) => { setBoard(k); boardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); };
   const headline = [["height", "Height"], ["weight", "Weight"], ["forty", "40-Yard"]].filter(([k]) => prof[k]);
+
+  const leaders = (
+    <>
+      <div ref={boardRef} style={{ scrollMarginTop: 80 }}>
+        {drill ? <div style={{ height: 14 }} /> : <SectionHead icon="podium" title="Leaderboards" isMobile={isMobile} color={ev.color} />}
+      </div>
+      <Leaderboard ev={ev} m={ALL_METRICS.find((x) => x.key === board)} s={prof[board]} metrics={metrics} board={board} setBoard={setBoard} brands={brands} isMobile={isMobile} />
+    </>
+  );
 
   return (
     <>
@@ -361,16 +448,15 @@ export function CombinePositionProfile({ ev, pos, profiles, performers, isMobile
         </div>
       </div>
 
+      {drill && <>{leaders}<RecordText k={drill} top={prof[drill]?.top} isMobile={isMobile} />
+        <Link to={combineDrillPath("", drill)} style={{ display: "inline-block", margin: "0 2px", fontSize: 13, fontWeight: 900, color: ev.color }}>{combineHeadline("", drill)}, every position →</Link></>}
+
       {best.length > 0 && <BestPerformers ev={ev} pos={pos} list={best} brands={brands} isMobile={isMobile} pool={n} span={span} />}
 
       {/* Find a player: any player's whole Combine */}
       <CombineSearch ev={ev} pos={pos} isMobile={isMobile} />
 
-      {/* Leaderboards */}
-      <div ref={boardRef} style={{ scrollMarginTop: 80 }}>
-        <SectionHead icon="podium" title="Leaderboards" isMobile={isMobile} color={ev.color} />
-      </div>
-      <Leaderboard ev={ev} m={ALL_METRICS.find((x) => x.key === board)} s={prof[board]} metrics={metrics} board={board} setBoard={setBoard} brands={brands} isMobile={isMobile} />
+      {!drill && leaders}
 
       {/* The average, drill by drill */}
       <SectionHead icon="clipboard" title={`The Average ${person(name)}`} isMobile={isMobile} color={ev.color} />
@@ -429,8 +515,9 @@ export function CombinePositionProfile({ ev, pos, profiles, performers, isMobile
   );
 }
 
-// The all-time top 10 in one drill: a podium for the top three (1-2-3, left
-// to right), then the rest as ranked rows — school, class and draft slot.
+// The all-time top 10 in one drill, a full-width row each (user, 2026-12-31:
+// three cards side by side wasted their space): the top three in their
+// schools' colors with a medal, then the rest — school, class, draft slot.
 const MEDAL = [
   { name: "Gold", bg: "radial-gradient(circle at 35% 30%, #fff1b8, #f6a21d 60%, #b8770a)", ring: "#ffd56b", ink: "#5a3a00" },
   { name: "Silver", bg: "radial-gradient(circle at 35% 30%, #ffffff, #b8c2cf 60%, #7d8896)", ring: "#dfe5ec", ink: "#2c3440" },
@@ -444,7 +531,6 @@ function stageColor(c1, c2) {
   const pick = [hexOk(c1), hexOk(c2)].find((c) => c && lumOf(c) < 0.6 && lumOf(c) > 0.04) || hexOk(c1) || "#0055a5";
   return lumOf(pick) > 0.45 ? shade(pick, 0.45) : pick;
 }
-const ROW_COLS = "44px minmax(0, 1fr) minmax(0, 0.8fr) 100px";
 // NFL teams' logos by abbreviation (the _nflBranding snapshot, else the nfl collection).
 function useNflLogos() {
   const [teams, setTeams] = useState({});
@@ -480,115 +566,61 @@ function Leaderboard({ ev, m, s, metrics, board, setBoard, brands, isMobile }) {
     const on = row?.querySelector("[aria-pressed='true']");
     if (row && on) row.scrollTo({ left: on.offsetLeft - row.clientWidth / 2 + on.offsetWidth / 2, behavior: "smooth" });
   }, [board]);
-  const nflLogos = useNflLogos();
-  const list = s?.top || [];
-  const podium = list.slice(0, 3);
-  const rest = list.slice(3);
   return (
     <>
       <DrillPicker ev={ev} metrics={metrics} board={board} setBoard={setBoard} chipsRef={chips} isMobile={isMobile} />
+      <TopList ev={ev} m={m} list={s?.top || []} brands={brands} isMobile={isMobile} />
+    </>
+  );
+}
 
-      <div style={{ ...card, overflow: "hidden" }}>
-        {/* Title bar */}
-        <div style={{ background: `linear-gradient(120deg, ${NAVY}, ${ev.color})`, color: "#fff", padding: isMobile ? "12px 14px" : "14px 20px", display: "flex", alignItems: "center", gap: 10 }}>
-          <Icon name="podium" size={20} stroke={2.2} style={{ color: GOLD }} />
-          <span style={{ fontSize: isMobile ? 16 : 20, fontWeight: 900, textTransform: "uppercase", flex: 1, minWidth: 0 }}>{m.label}</span>
-          <span style={{ ...kicker(GOLD), whiteSpace: "nowrap" }}>All-time top {list.length}</span>
-        </div>
-
-        {/* Podium: 1-2-3 left to right, each card in his school's colors */}
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, minmax(0, 1fr))", gap: isMobile ? 8 : 12, padding: isMobile ? 10 : 16, background: "#f6f8fb" }}>
-          {podium.map((t, i) => {
-            const md = MEDAL[i];
-            const brand = brands[t.school];
-            const c = stageColor(brand?.Color1, brand?.Color2);
-            const logo = brand?.LogoDark || brand?.Logo1;
-            const medal = <span style={{ width: 30, height: 30, borderRadius: 999, background: md.bg, color: md.ink, display: "grid", placeItems: "center", fontSize: 14, fontWeight: 900, boxShadow: "0 2px 6px rgba(0,0,0,0.25)", flexShrink: 0 }}>{i + 1}</span>;
-            const nameBlock = (
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: isMobile ? 15 : String(t.name || "").length > 20 ? 15 : 17, fontWeight: 900, lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}><PlayerName p={t} /></div>
-                <div style={{ fontSize: 12, fontWeight: 700, color: "rgba(255,255,255,0.8)", fontFamily: BODY_FONT, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {t.school ? <Link to={schoolHref(t.school)} style={{ color: "inherit", textDecoration: "none" }}>{t.school}</Link> : null} · {t.year}
-                </div>
-              </div>
-            );
-            const cardStyle = {
-              borderRadius: 14, color: "#fff", background: `linear-gradient(160deg, ${c}, ${shade(c, 0.45)})`,
-              border: i === 0 ? `2px solid ${GOLD}` : "2px solid transparent", boxShadow: "0 6px 16px rgba(0,30,70,0.14)",
-            };
-            // Phone: one row — medal, name and draft, the result.
-            if (isMobile) {
-              return (
-                <div key={`${t.name}-${t.year}`} style={{ ...cardStyle, padding: "11px 14px", display: "flex", alignItems: "center", gap: 12 }}>
-                  {medal}
-                  <div style={{ flex: 1, minWidth: 0 }}>{nameBlock}<div style={{ marginTop: 6 }}><DraftMark t={t} logos={nflLogos} dark small /></div></div>
-                  <div style={{ fontSize: 26, fontWeight: 900, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmt(m.key, t.value)}</div>
-                </div>
-              );
-            }
-            // Desktop: medal and his school's logo on top; the result with
-            // where he was drafted beside it; his name across the full width
-            // at the bottom (user 2026-11-21: names were cut off sharing a
-            // column with the draft pick).
-            return (
-              <div key={`${t.name}-${t.year}`} style={{ ...cardStyle, padding: "16px 16px 14px 18px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 8, minHeight: 168, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
-                  {medal}
-                  <span style={{ width: 56, height: 56, flexShrink: 0, display: "grid", placeItems: "center", background: "rgba(255,255,255,0.1)", borderRadius: 14 }}>
-                    {logo ? <img src={logo} alt="" style={{ width: 42, height: 42, objectFit: "contain" }} /> : null}
-                  </span>
-                </div>
-                <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
-                  <div style={{ fontSize: 40, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmt(m.key, t.value)}</div>
-                  <DraftMark t={t} logos={nflLogos} dark />
-                </div>
-                {nameBlock}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* 4 – 10 */}
-        {rest.length > 0 && !isMobile && (
-          <div style={{ display: "grid", gridTemplateColumns: ROW_COLS, gap: 12, padding: "9px 18px", borderTop: "1px solid #e2e7ef", ...kicker("#5a6475") }}>
-            <span>Rank</span><span>Player</span><span>Draft</span><span style={{ textAlign: "right" }}>{m.short}</span>
-          </div>
-        )}
-        {rest.map((t, j) => {
-          const i = j + 3;
-          const logo = brands[t.school]?.Logo1;
-          const player = (
-            <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-              <span style={{ width: 28, height: 28, flexShrink: 0, display: "grid", placeItems: "center" }}>
-                {logo ? <img src={logo} alt="" loading="lazy" style={{ width: 28, height: 28, objectFit: "contain" }} /> : null}
+// list: [player & { value, position? }] — with a position, it's shown (every position together).
+function TopList({ ev, m, list, brands, isMobile }) {
+  const nflLogos = useNflLogos();
+  const cols = isMobile ? "30px minmax(0, 1fr) auto" : "44px minmax(0, 1fr) 150px 120px";
+  return (
+    <div style={{ ...card, overflow: "hidden" }}>
+      {/* Title bar */}
+      <div style={{ background: `linear-gradient(120deg, ${NAVY}, ${ev.color})`, color: "#fff", padding: isMobile ? "12px 14px" : "14px 20px", display: "flex", alignItems: "center", gap: 10 }}>
+        <Icon name="podium" size={20} stroke={2.2} style={{ color: GOLD }} />
+        <span style={{ fontSize: isMobile ? 16 : 20, fontWeight: 900, textTransform: "uppercase", flex: 1, minWidth: 0 }}>{m.label}</span>
+        <span style={{ ...kicker(GOLD), whiteSpace: "nowrap" }}>All-time top {list.length}</span>
+      </div>
+      {list.map((t, i) => {
+        const md = MEDAL[i];
+        const brand = brands[t.school];
+        const c = md && stageColor(brand?.Color1, brand?.Color2);
+        const logo = md ? brand?.LogoDark || brand?.Logo1 : brand?.Logo1;
+        const first = i === 0;
+        const size = isMobile ? (md ? 38 : 28) : first ? 60 : md ? 48 : 30;
+        return (
+          <div key={`${t.id || t.name}-${t.year}`} style={{
+            display: "grid", gridTemplateColumns: cols, alignItems: "center", gap: isMobile ? 10 : 14, minWidth: 0,
+            padding: isMobile ? (md ? "12px" : "10px 12px") : first ? "16px 20px" : md ? "12px 20px" : "10px 20px",
+            borderTop: md ? "1px solid rgba(255,255,255,0.22)" : "1px solid #eef1f5",
+            background: md ? `linear-gradient(90deg, ${c}, ${shade(c, 0.4)})` : i % 2 ? "#fafbfd" : "#fff", color: md ? "#fff" : "#1c2330",
+          }}>
+            {md ? <span style={{ width: isMobile ? 28 : 34, height: isMobile ? 28 : 34, borderRadius: 999, background: md.bg, color: md.ink, display: "grid", placeItems: "center", fontSize: isMobile ? 14 : 16, fontWeight: 900, boxShadow: "0 2px 6px rgba(0,0,0,0.25)" }}>{i + 1}</span>
+              : <span style={{ fontSize: isMobile ? 15 : 18, fontWeight: 900, color: "#6b7685", textAlign: "center" }}>{i + 1}</span>}
+            <span style={{ display: "flex", alignItems: "center", gap: isMobile ? 10 : 14, minWidth: 0 }}>
+              <span style={{ width: isMobile ? 38 : 60, flexShrink: 0, display: "grid", placeItems: "center" }}>
+                {logo ? <img src={logo} alt="" loading="lazy" style={{ width: size, height: size, objectFit: "contain" }} /> : null}
               </span>
               <span style={{ minWidth: 0 }}>
-                <span style={{ display: "block", fontSize: 14, fontWeight: 900, color: "#1c2330", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}><PlayerName p={t} /></span>
-                <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#6b7685", fontFamily: BODY_FONT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {t.school ? <Link to={schoolHref(t.school)} style={{ color: "inherit", textDecoration: "none" }}>{t.school}</Link> : null}
-                  {` · ${t.year}`}
+                <span style={{ display: "block", fontSize: isMobile ? (md ? 16 : 14) : first ? 26 : md ? 21 : 15, fontWeight: 900, lineHeight: 1.12, ...(isMobile ? { overflowWrap: "anywhere" } : { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }) }}><PlayerName p={t} /></span>
+                <span style={{ display: "block", fontSize: md && !isMobile ? 13 : 12, fontWeight: 700, color: md ? "rgba(255,255,255,0.88)" : "#6b7685", fontFamily: BODY_FONT, marginTop: 2 }}>
+                  {t.position ? `${t.position} · ` : ""}{t.school ? <Link to={schoolHref(t.school)} style={{ color: "inherit", textDecoration: "none" }}>{t.school}</Link> : null} · {t.year}{isProDayYear(t.year) ? " · Pro day" : ""}
+                  {t.year === COMBINE_EVENT_YEAR && <span style={{ marginLeft: 6, padding: "1px 6px", borderRadius: 5, background: GOLD, color: "#2b1a00", fontSize: 10, fontWeight: 900, textTransform: "uppercase" }}>New</span>}
                 </span>
-                {isMobile && <span style={{ display: "block", marginTop: 3 }}><DraftMark t={t} logos={nflLogos} small /></span>}
+                {isMobile && (t.round || t.undrafted) && <span style={{ display: "block", marginTop: 4 }}><DraftMark t={t} logos={nflLogos} dark={!!md} small /></span>}
               </span>
             </span>
-          );
-          const result = <span style={{ fontSize: isMobile ? 17 : 19, fontWeight: 900, color: NAVY, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", textAlign: "right" }}>{fmt(m.key, t.value)}</span>;
-          return isMobile ? (
-            <div key={`${t.name}-${t.year}`} style={{ display: "grid", gridTemplateColumns: "26px minmax(0, 1fr) auto", alignItems: "center", gap: 8, padding: "10px 12px", borderTop: "1px solid #eef1f5" }}>
-              <span style={{ fontSize: 15, fontWeight: 900, color: "#8a94a6", textAlign: "center" }}>{i + 1}</span>
-              {player}{result}
-            </div>
-          ) : (
-            <div key={`${t.name}-${t.year}`} style={{ display: "grid", gridTemplateColumns: ROW_COLS, alignItems: "center", gap: 12, padding: "10px 18px", borderTop: "1px solid #eef1f5", background: j % 2 ? "#fafbfd" : "#fff" }}>
-              <span style={{ fontSize: 18, fontWeight: 900, color: "#8a94a6" }}>{i + 1}</span>
-              {player}
-              <DraftMark t={t} logos={nflLogos} />
-              {result}
-            </div>
-          );
-        })}
-      </div>
-    </>
+            {!isMobile && <DraftMark t={t} logos={nflLogos} dark={!!md} />}
+            <span style={{ fontSize: isMobile ? (md ? 24 : 17) : first ? 44 : md ? 32 : 19, fontWeight: 900, lineHeight: 1, color: md ? "#fff" : NAVY, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", textAlign: "right" }}>{fmt(m.key, t.value)}</span>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

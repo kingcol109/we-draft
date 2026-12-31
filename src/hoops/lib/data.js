@@ -7,11 +7,12 @@
 //   users/{uid}/hoopsBoards/{year}    My Board's own order
 //   hoopsMocks/{id}                   weekly mocks (draft | published)
 //   hoopsConfig/traits · hoopsConfig/order_{year}
+//   hoopsSuggestions/{id}             { uid, kind, text, page, done } — the Suggestions button
 //   hoopsContributors/{uid}           who gets in, besides admins
 //
 // Its own collections: nothing here reads or writes football's.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { collection, deleteDoc, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { auth, db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 import { canonicalEvalData } from "../../utils/evaluationCopies";
@@ -155,6 +156,12 @@ export async function saveMock(mock) {
   return ref.id;
 }
 export const deleteMock = (id) => deleteDoc(doc(db, "hoopsMocks", id));
+
+// ── Suggestions ── anyone in Hoops sends them, an admin checks them off.
+export const addSuggestion = (uid, { kind, text, page }) => addDoc(collection(db, "hoopsSuggestions"), { uid, kind, text, page: page.slice(0, 300), done: false, createdAt: serverTimestamp() });
+export const fetchSuggestions = async () => rows(await getDocs(collection(db, "hoopsSuggestions"))).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+export const setSuggestionDone = (id, done) => updateDoc(doc(db, "hoopsSuggestions", id), { done });
+export const deleteSuggestion = (id) => deleteDoc(doc(db, "hoopsSuggestions", id));
 
 // ── Contributors ── (admins)
 export const fetchContributors = async () => rows(await getDocs(collection(db, "hoopsContributors")));

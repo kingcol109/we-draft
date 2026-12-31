@@ -12,6 +12,7 @@ import HoopsLogo from "../assets/HoopsLogo.png";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { HoopsProvider, useHoops } from "./lib/data";
 import { useHoopsAccess } from "./lib/access";
+import Suggest from "./Suggest";
 import { MAIN_CLASS } from "./lib/constants";
 import { Empty, HEAD, HoopsCss, ORANGE, Page, useIsMobile } from "./kit";
 
@@ -32,7 +33,7 @@ export default function HoopsApp({ notFound }) {
   const head = <Helmet><title>We-Draft Hoops</title><meta name="robots" content="noindex, nofollow" /></Helmet>;
   if (!access.ready) return <>{head}<Spinner /></>;
   if (!access.allowed) return <>{head}{notFound}</>;
-  return <HoopsProvider access={access}>{head}<HoopsCss /><HoopsNav /><div className="hp" style={{ paddingTop: top }}><HoopsRoutes /></div></HoopsProvider>;
+  return <HoopsProvider access={access}>{head}<HoopsCss /><HoopsNav /><div className="hp" style={{ paddingTop: top }}><HoopsRoutes /></div><Suggest /></HoopsProvider>;
 }
 
 function HoopsRoutes() {
