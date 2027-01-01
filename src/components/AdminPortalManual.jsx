@@ -7,7 +7,10 @@
 //   Add      search any player in the Portal Sim pool (every FBS player,
 //            graded FCS) — or type one in by hand — and put him in the
 //            portal: entered (date), committed to a school, or withdrew
-//   Update   each entry: Commit to…, Withdrew, Back to uncommitted, Remove
+//   Update   each entry: Commit to…, Withdrew, Back to uncommitted, or
+//            Remove completely (no trail: his own record is cleared too —
+//            utils/portalManualStore.js removeCompletely). Clear entry drops
+//            only the manual entry, once CFBD or his record has the move
 //
 // Saved to config/portalManual (public read, admin write): the public portal
 // reads it live — the board, the updates feed, team Movement, and the
@@ -24,8 +27,8 @@
 // 2026-12-01: Drake Lindsey's page didn't say he was in the portal) — the
 // same utils/portalMoves.js writes the player editor's buttons make:
 // Uncommitted → enterPortal, Committed → resolvePortal (School moves, class
-// bumps), Withdrew → withdrawPortal, dated from the entry. Remove leaves his
-// record alone. "Sync player pages" re-applies every entry (older ones).
+// bumps), Withdrew → withdrawPortal, dated from the entry. Clear entry leaves
+// his record alone. "Sync player pages" re-applies every entry (older ones).
 import { useEffect, useMemo, useState } from "react";
 import { doc, getDoc, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
@@ -33,7 +36,7 @@ import { activePortalSeason } from "../utils/eligibility";
 import { enterPortal, resolvePortal, withdrawPortal } from "../utils/portalMoves";
 import { fetchPortalBoard, lastNameOf, loadPortalPool, manualKey, starsWithLocks } from "../utils/portalData";
 import TransferStars from "./TransferStars";
-import { saveManual } from "../utils/portalManualStore";
+import { removeCompletely, saveManual } from "../utils/portalManualStore";
 import { portalMovePages, recachePages } from "../utils/recachePage";
 
 const BLUE = "#0055a5";
@@ -160,6 +163,22 @@ export default function AdminPortalManual({ allPlayers = [] }) {
     } catch (e) {
       setError(`Save failed: ${e.message || e}`);
       return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeAll = async (key, e, c) => {
+    const still = c && !e.wd ? `\n\nCFBD lists him too, so its entry will still show.` : "";
+    if (!window.confirm(`Remove ${e.n} from the portal completely? No trail: no entry, no withdrawal.${still}`)) return;
+    setBusy(true); setError(""); setNote("");
+    try {
+      const gone = await removeCompletely({ wd: e.wd, key });
+      setEntries((prev) => { const n = { ...prev }; gone.forEach((k) => delete n[k]); return n; });
+      setNote(`${e.n} removed from the portal.`);
+      recachePages(portalMovePages({ from: e.from, to: "", pos: e.pos, news: true }));
+    } catch (err) {
+      setError(`Couldn't remove ${e.n}: ${err.message || err}`);
     } finally {
       setBusy(false);
     }
@@ -304,7 +323,8 @@ export default function AdminPortalManual({ allPlayers = [] }) {
                   <button type="button" disabled={busy} onClick={() => { setCommitFor(key); setCommitTo(e.st === "c" ? e.to : ""); }} style={btn(GREEN)}>{e.st === "c" ? "Change school" : "Commit to…"}</button>
                   {e.st !== "w" && <button type="button" disabled={busy} onClick={() => update(key, { st: "w", to: e.from, cd: Date.now() })} style={btn("#8a5a00")}>Withdrew</button>}
                   {e.st !== "u" && <button type="button" disabled={busy} onClick={() => update(key, { st: "u" })} style={btn()}>Uncommitted</button>}
-                  <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Remove the manual entry for ${e.n}?`)) save(key, null); }} style={btn("#c0392b")}>Remove</button>
+                  {(c || e.st === "c") && <button type="button" disabled={busy} title="Drops only this manual entry — CFBD's or his own record still shows" onClick={() => { if (window.confirm(`Clear the manual entry for ${e.n}? His portal move stays if CFBD or his player record has it.`)) save(key, null); }} style={btn("#8a97ab")}>Clear entry</button>}
+                  {e.st !== "c" && <button type="button" disabled={busy} title="As if he was never in the portal" onClick={() => removeAll(key, e, c)} style={btn("#c0392b")}>Remove completely</button>}
                 </span>
               )}
             </div>

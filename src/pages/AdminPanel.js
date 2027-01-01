@@ -39,7 +39,8 @@ import AdminEligibility from "../components/AdminEligibility";
 import AdminBoardManager from "../components/AdminBoardManager";
 import { sendVerifiedMessage, VERIFIED_MESSAGE } from "../utils/userMessages";
 import { currentDraftClass, classTag, firstClassFor } from "../utils/eligibility";
-import { enterPortal, withdrawPortal, resolvePortal, applyMove } from "../utils/portalMoves";
+import { enterPortal, withdrawPortal, resolvePortal, removeFromPortal, applyMove } from "../utils/portalMoves";
+import { removeCompletely } from "../utils/portalManualStore";
 import AdminGo, { useAdminMobile } from "../components/AdminGo";
 import AdminTalkReports from "../components/AdminTalkReports";
 import AdminUniverseTeams from "../components/AdminUniverseTeams";
@@ -1505,33 +1506,20 @@ function PlayerDataSection() {
     }
   };
 
-  // Backs out of a portal move made by mistake — leaves School/PriorSchool
-  // untouched, just clears the in-portal state itself.
+  // As if he was never in the portal: clears his portal fields, his manual
+  // entry and CFBD's suggestion (utils/portalManualStore.js). School and
+  // PriorSchool are untouched.
   const handleCancelPortal = async () => {
     if (!selectedPlayer || isNew) return;
+    if (!window.confirm(`Remove ${selectedPlayer.First || ""} ${selectedPlayer.Last || ""} from the portal completely? No trail: no entry, no withdrawal.`)) return;
     setSaving(true);
     setSaveMessage("");
     try {
-      const fields = {
-        InPortal: false,
-        PortalEnteredAt: deleteField(),
-        PortalOriginalSchool: deleteField(),
-        PortalSeasonYear: deleteField(),
-        PortalCycle: deleteField(),
-      };
-      await updateDoc(doc(db, "players", selectedPlayer.id), fields);
-      const localFields = { InPortal: false };
-      setAllPlayers((prev) => prev.map((p) => {
-        if (p.id !== selectedPlayer.id) return p;
-        const next = { ...p, ...localFields };
-        delete next.PortalEnteredAt; delete next.PortalOriginalSchool; delete next.PortalSeasonYear; delete next.PortalCycle;
-        return next;
-      }));
-      setSelectedPlayer((prev) => {
-        const next = { ...prev, ...localFields };
-        delete next.PortalEnteredAt; delete next.PortalOriginalSchool; delete next.PortalSeasonYear; delete next.PortalCycle;
-        return next;
-      });
+      await removeCompletely({ wd: selectedPlayer.id });
+      const move = removeFromPortal();
+      setAllPlayers((prev) => prev.map((p) => (p.id === selectedPlayer.id ? applyMove(p, move) : p)));
+      setSelectedPlayer((prev) => applyMove(prev, move));
+      recachePages(portalMovePages({ from: selectedPlayer.School, to: "", pos: selectedPlayer.Position, news: true }));
       setSaveMessage("Removed from the Transfer Portal.");
     } catch (e) {
       console.error("Admin cancel-portal error:", e);
@@ -2096,18 +2084,19 @@ function PlayerDataSection() {
                           type="button"
                           onClick={handleCancelPortal}
                           disabled={saving}
-                          title="Undo a mistake — removes every trace of this portal entry"
+                          title="As if he was never in the portal — no trail"
                           style={{
                             background: "#fff", color: "#999", border: "2px solid #ddd",
                             borderRadius: "6px", padding: "8px 12px", fontWeight: 900, fontSize: "12px",
                             textTransform: "uppercase", letterSpacing: "0.04em", cursor: saving ? "default" : "pointer",
                           }}
                         >
-                          Cancel
+                          Remove completely
                         </button>
                       </div>
                     </div>
                   ) : (
+                    <>
                     <button
                       type="button"
                       onClick={handleEnterPortal}
@@ -2120,6 +2109,12 @@ function PlayerDataSection() {
                     >
                       🔄 Move to Transfer Portal
                     </button>
+                    {selectedPlayer?.PortalWithdrawnAt && (
+                      <button type="button" onClick={handleCancelPortal} disabled={saving} title="He's listed as withdrew — clears it, as if he was never in the portal" style={{ marginLeft: "8px", background: "#fff", color: "#999", border: "2px solid #ddd", borderRadius: "6px", padding: "8px 12px", fontWeight: 900, fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.04em", cursor: saving ? "default" : "pointer" }}>
+                        Withdrew · Remove completely
+                      </button>
+                    )}
+                    </>
                   )}
                 </FieldRow>
               )}

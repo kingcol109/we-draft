@@ -136,8 +136,9 @@ const MOBILE_SORTS = [
   ["Elig:desc", "Most Eligibility"],
   ["Player:asc", "Name"],
 ];
-// Status: everyone this cycle, still in the portal, committed, or withdrawn.
-const STATUSES = [["", "All"], ["uncommitted", "Uncommitted"], ["committed", "Committed"], ["withdrawn", "Withdrawn"]];
+// Status: everyone this cycle, still in the portal, or committed. A player who
+// withdrew isn't on the board (user, 2027-01-01) — only in the updates feed.
+const STATUSES = [["", "All"], ["uncommitted", "Uncommitted"], ["committed", "Committed"]];
 // The updates feed's move types.
 const MOVES = [["", "All Moves"], ["entered", "Entered"], ["committed", "Committed"], ["withdrew", "Withdrew"]];
 const MOVE_STYLE = {
@@ -555,6 +556,8 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const confOptions = [...new Set(all.map(confOf).filter(Boolean))].sort();
 
   const inFilters = (p, { skipPos = false, skipStatus = false, withUnrated = showUnrated } = {}) => {
+    // Withdrew: not in the portal, so not on the board.
+    if (p.withdrawn) return false;
     // Unrated FCS players: only after "Show more", or when searched by name.
     if (p.unrated && !withUnrated && !search.trim()) return false;
     if (!skipStatus && status && p.status !== status) return false;
@@ -577,8 +580,8 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     const dir = sortOrder === "asc" ? 1 : -1;
     const cmp = {
       Stars: (a, b) => (a.stars || 0) - (b.stars || 0),
-      // Uncommitted first, then committed (by school), then withdrawn.
-      Status: (a, b) => (["uncommitted", "committed", "withdrawn"].indexOf(a.status) - ["uncommitted", "committed", "withdrawn"].indexOf(b.status)) || (a.to || "").localeCompare(b.to || ""),
+      // Uncommitted first, then committed (by school).
+      Status: (a, b) => (["uncommitted", "committed"].indexOf(a.status) - ["uncommitted", "committed"].indexOf(b.status)) || (a.to || "").localeCompare(b.to || ""),
       Elig: (a, b) => (a.elig ?? -1) - (b.elig ?? -1),
       Entered: (a, b) => a.enteredMs - b.enteredMs,
       From: (a, b) => (a.from || "").localeCompare(b.from || ""),
@@ -607,7 +610,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   // Counts per status under the other filters (the status pills show them).
   const statusCounts = useMemo(() => {
     const list = all.filter((p) => inFilters(p, { skipStatus: true }));
-    const c = { "": list.length, uncommitted: 0, committed: 0, withdrawn: 0 };
+    const c = { "": list.length, uncommitted: 0, committed: 0 };
     list.forEach((p) => { c[p.status] += 1; });
     return c;
   }, [all, position, sub, states, eligs, confs, starPicks, search, schools, showUnrated]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -713,10 +716,10 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   // Status — All / Uncommitted (in the portal, yet to transfer) / Committed.
   const StatusBar = (
     <div role="tablist" aria-label="Portal status" style={{ display: "flex", justifyContent: "center", marginBottom: isMobile ? "8px" : "12px" }}>
-      {/* Phones: four equal cells across the screen, the count under each
+      {/* Phones: equal cells across the screen, the count under each
           label — it used to run off the right edge (user, 2026-11-18). */}
       <div style={isMobile
-        ? { display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", width: "100%", boxSizing: "border-box", padding: "3px", borderRadius: "14px", background: "#fff", border: "1px solid #e3e8ef", gap: "2px" }
+        ? { display: "grid", gridTemplateColumns: `repeat(${STATUSES.length}, minmax(0, 1fr))`, width: "100%", boxSizing: "border-box", padding: "3px", borderRadius: "14px", background: "#fff", border: "1px solid #e3e8ef", gap: "2px" }
         : { display: "inline-flex", padding: "3px", borderRadius: "999px", background: "#fff", border: "1px solid #e3e8ef", gap: "2px" }}>
         {STATUSES.map(([k, label]) => {
           const on = status === k;
@@ -1337,11 +1340,20 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     return () => { c = true; };
   }, [teamSlug, teamTab]);
   const incoming = useIncoming({ rows: teamTab ? null : incomingRows, news, commits, teamRows: teamPage === undefined ? undefined : teamPage?.roster || [] });
-  // The newest video of an incoming transfer: top of the side column, or
-  // under the first player when there's no column.
+  // The newest video of an incoming transfer: top of the side column on every
+  // tab. No column (phones): under the first player on the main page, above
+  // the list on Targets and the roster (user, 2027-01-01).
   const rail = usePortalRail(isMobile);
   const incomingIds = useMemo(() => incomingRows?.map((r) => r.wd || r.id), [incomingRows]);
   const teamVideo = usePortalVideo(isTeam ? incomingIds : []);
+  // The board's (user, 2027-01-01): the newest Mediavine video of a player in
+  // the portal this cycle — on a position's page, one at that position. By
+  // position only: the other filters don't swap the player mid-watch.
+  const videoRows = useMemo(() => (isTeam || isUpdates ? [] : loading ? undefined : all.filter((p) => !p.withdrawn && !p.unrated)), [isTeam, isUpdates, loading, all]);
+  const videoIds = useMemo(() => videoRows?.map((p) => p.wd || p.id), [videoRows]);
+  const posVideoIds = useMemo(() => videoRows?.filter((p) => !position || p.Position === position).map((p) => p.wd || p.id), [videoRows, position]);
+  const boardFound = usePortalVideo(videoIds, posVideoIds);
+  const boardVideo = boardFound?.video.mediavineId ? boardFound : null;
   // Prerender.io: a team page is ready once its class and data are in (10s cap).
   const teamReady = !isTeam || (!loading && teamPage !== undefined && (!!teamTab || incoming !== undefined));
   useEffect(() => {
@@ -1907,7 +1919,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const summary = team && incomingRows ? teamPortalSummary({ school: T, season: SEASON, incoming: incomingRows, leaving: leavingRows, needs: topNeeds }) : "";
   const videoRow = teamVideo && incomingRows?.find((r) => (r.wd || r.id) === teamVideo.pid);
   const teamInk = inkOn(tc1);
-  const VideoInline = !rail && !teamTab && teamVideo ? (
+  const VideoInline = !rail && teamVideo ? (
     <PortalVideo found={teamVideo} isMobile={isMobile} color={tc1} gold={tc2} ink={teamInk}
       player={videoRow && { name: fullName(videoRow), slug: pageOf(videoRow) ? videoRow.Slug : "", line: `${videoRow.Position}, ${videoRow.from} to ${T}` }} />
   ) : null;
@@ -1975,6 +1987,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
         <>
           {TeamHero}
           {teamTab === "roster" ? <div style={isMobile ? undefined : { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: "0 18px" }}>{TeamTabs}{YearSwitch}</div> : TeamTabs}
+          {teamTab && VideoInline}
           {TeamBody}
           {!loading && ConfCard}
           <PortalDirectory teams={teams} current={teamSlug} mine={team.Conference} tab={tabPath} color={tc1} isMobile={isMobile} />
@@ -1984,6 +1997,7 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   ) : (
     <div style={{ fontFamily: "'Arial Black', Arial, sans-serif" }}>
       {Hero}
+      {isMobile && boardVideo && <PortalVideo found={boardVideo} isMobile color={BLUE} gold={GOLD} />}
       {isUpdates ? <>{MoveBar}{Feed}</> : <>{Filters}{ViewBar}{statsView ? StatsTable : List}</>}
     </div>
   );
@@ -2254,11 +2268,14 @@ export default function TransferPortal({ view = "board", embedded = false }) {
           {Sidebars && <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>{Sidebars}</div>}
         </div>
       ) : (
-        <div className="wdb" style={{ maxWidth: homageRetired() ? "1648px" : "1900px", margin: "0 auto", padding: "10px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? "minmax(0, 1300px) 280px" : "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
+        <div className="wdb" style={{ maxWidth: homageRetired() ? "1648px" : "1900px", margin: "0 auto", padding: "10px 24px 60px", display: "grid", gridTemplateColumns: homageRetired() ? `minmax(0, 1300px) ${boardVideo ? 320 : 280}px` : "280px minmax(0, 1300px) 280px", gap: "20px", alignItems: "start" }}>
           {/* The left ad column goes once a network runs (Mediavine dual edge rails, user 2026-12-21: "we can go rail") — the open space either side is theirs. */}
           {!homageRetired() && <div style={{ position: "sticky", top: "20px" }}><SideRailAd isMobile={isMobile} /></div>}
           {Main}
-          <div className="wd-sticky-fit" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>{Sidebars}</div>
+          <div className="wd-sticky-fit" style={{ position: "sticky", top: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>
+            {boardVideo && <PortalVideo rail found={boardVideo} color={BLUE} gold={GOLD} />}
+            {Sidebars}
+          </div>
         </div>
       )}
     </>

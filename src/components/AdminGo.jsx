@@ -48,9 +48,9 @@ import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { gradeLabel } from "../utils/gradeScale";
 import { loadBlurbs, saveBlurb } from "../utils/prospectBlurbs";
 import { NFL_TARGETS_DOC } from "../utils/nflTargets";
-import { enterPortal, withdrawPortal, resolvePortal, applyMove } from "../utils/portalMoves";
+import { enterPortal, withdrawPortal, resolvePortal, removeFromPortal, applyMove } from "../utils/portalMoves";
 import { loadPortalPool } from "../utils/portalData";
-import { loadManual, manualCommit, manualEnter, manualKey, manualWithdraw, poolBase, saveManual } from "../utils/portalManualStore";
+import { loadManual, manualCommit, manualEnter, manualKey, manualWithdraw, poolBase, removeCompletely, saveManual } from "../utils/portalManualStore";
 import { igApi, cleanUsername } from "../utils/instagram/api";
 import { loadStats } from "../utils/printLayouts";
 import { useCareerPath } from "./PlayerEligibilityInfo";
@@ -305,6 +305,20 @@ function PortalTask({ players, update, flash }) {
   };
   const enter = (p) => { if (window.confirm(`Move ${nameOf(p)} (${p.School}) into the Transfer Portal?`)) run(p, enterPortal(p)); };
   const withdraw = (p) => { if (window.confirm(`${nameOf(p)} withdrew — stays at ${p.School}?`)) run(p, withdrawPortal(p)); };
+  // As if he was never in (user, 2027-01-01) — utils/portalManualStore.js.
+  const removeAll = async ({ p = null, key = "", e = null }) => {
+    const name = p ? nameOf(p) : e.n;
+    if (!window.confirm(`Remove ${name} from the portal completely? No trail: no entry, no withdrawal.`)) return;
+    setBusy(p ? p.id : key);
+    try {
+      const gone = await removeCompletely({ wd: p?.id || e?.wd || "", key });
+      if (p) update(p.id, (x) => applyMove(x, removeFromPortal()));
+      setManual((m) => { const n = { ...(m || {}) }; gone.forEach((k) => delete n[k]); return n; });
+      flash(`${name}: removed from the portal`);
+      recachePages(portalMovePages({ from: p ? p.School : e.from, to: "", pos: p ? p.Position : e.pos, news: true }));
+    } catch (err) { flash(`Couldn't remove: ${err.message}`); } finally { setBusy(""); }
+  };
+  const removeBtn = (id, args) => <button type="button" disabled={busy === id} onClick={() => removeAll(args)} style={big(RED, false)}>Remove completely</button>;
   const commit = (p, school) => {
     const move = resolvePortal(p, school);
     setPicking(null);
@@ -347,6 +361,7 @@ function PortalTask({ players, update, flash }) {
         <div style={{ fontSize: 17, fontWeight: 900, color: INK }}>{nameOf(p)}</div>
         <div style={{ fontSize: 13, fontWeight: 700, color: "#5f6b7a" }}>{p.Position} · {p.School} · {p.Eligible}</div>
         {p.InPortal && chip(`IN THE PORTAL${p.PortalOriginalSchool ? ` · from ${p.PortalOriginalSchool}` : ""}`, GOLD)}
+        {!p.InPortal && p.PortalWithdrawnAt && chip(`WITHDREW · stays at ${p.School}`, "#8a5a00")}
       </div>
       {p.InPortal ? (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -356,6 +371,7 @@ function PortalTask({ players, update, flash }) {
       ) : (
         <button type="button" disabled={busy === p.id} onClick={() => enter(p)} style={big(BLUE)}>{busy === p.id ? "Saving…" : "Move to portal"}</button>
       )}
+      {(p.InPortal || p.PortalWithdrawnAt) && removeBtn(p.id, { p })}
     </div>
   );
   // A manual entry (or a pool player without one yet).
@@ -384,6 +400,7 @@ function PortalTask({ players, update, flash }) {
         ) : (
           <button type="button" disabled={busy === id || !poolData} onClick={() => enterPool(poolP)} style={big(BLUE)}>{busy === id ? "Saving…" : "Move to portal"}</button>
         )}
+        {e && e.st !== "c" && removeBtn(key, { key, e })}
       </div>
     );
   };

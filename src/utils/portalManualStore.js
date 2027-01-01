@@ -9,6 +9,8 @@
 //   key   manualKey(entry) — the pool id, else "m:name|school".
 import { deleteField, doc, FieldPath, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
+import { activePortalSeason } from "./eligibility";
+import { removeFromPortal } from "./portalMoves";
 import { manualKey, starsWithLocks } from "./portalData";
 
 export const MANUAL_REF = () => doc(db, "config", "portalManual");
@@ -23,6 +25,25 @@ export async function loadManual() {
 export async function saveManual(key, entry) {
   if (!(await getDoc(MANUAL_REF())).exists()) await setDoc(MANUAL_REF(), { entries: {} });
   await updateDoc(MANUAL_REF(), new FieldPath("entries", key), entry === null ? deleteField() : entry);
+}
+
+/** Out of the portal as if he was never in it: his manual entry, his We-Draft record's portal fields,
+ *  and CFBD's suggestion to move him in (dismissed, so Accept all can't put him back). Not for a
+ *  committed player — his School has already moved. wd: his We-Draft id, key: his manual entry's;
+ *  either or both. Returns the keys of the manual entries it removed. */
+export async function removeCompletely({ wd = "", key = "" }) {
+  if (wd) {
+    const ref = doc(db, "players", wd);
+    const p = (await getDoc(ref)).data();
+    if (p?.PortalCommittedAt && !p.InPortal) throw new Error("he's committed to a new school — undo that in the player editor first");
+    const tp = doc(db, "transferPortal", String(activePortalSeason()));
+    const keys = ((await getDoc(tp)).data()?.matches || []).filter((m) => (m.playerIds || []).includes(wd)).map((m) => `${m.key}#${wd}`);
+    if (keys.length) await updateDoc(tp, ...keys.flatMap((k) => [new FieldPath("dismissed", k), true]));
+    if (p) await updateDoc(ref, removeFromPortal().write);
+  }
+  const gone = Object.entries(await loadManual()).filter(([k, e]) => k === key || (wd && e.wd === wd)).map(([k]) => k);
+  for (const k of gone) await saveManual(k, null);
+  return gone;
 }
 
 /** A Portal Sim pool player → an entry's player part. ctx: { schoolOf (team slug → school), locks, slugOfWd? }. */

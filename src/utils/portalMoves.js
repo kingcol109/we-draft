@@ -12,6 +12,12 @@
 //   enterPortal(p, school)     → in the portal (a new cycle starts clean)
 //   withdrawPortal(p)          → withdrew, stays at his school — a real move
 //                                 the public Transfer Portal lists
+//   removeFromPortal(p)        → was never in: every portal field goes, no
+//                                 trail on the public portal (user,
+//                                 2027-01-01: before it opens, an entry is
+//                                 only a projection). Use removeCompletely in
+//                                 utils/portalManualStore.js — it also clears
+//                                 his manual entry and CFBD's suggestion
 //   resolvePortal(p, school)   → committed to {school}: School moves, the old
 //                                 one goes to PriorSchool; a current-class
 //                                 player (2027 now) moves to the next class
@@ -53,6 +59,16 @@ export function withdrawPortal(p) {
     local: { InPortal: false, PortalWithdrawnAt: new Date(), PortalCycle: cycle },
     removed: ["PortalOriginalSchool", "PortalSeasonYear"],
     message: `Withdrew from the portal — stays at ${p.School || "their school"}.`,
+  };
+}
+
+const PORTAL_FIELDS = ["PortalEnteredAt", "PortalCommittedAt", "PortalWithdrawnAt", "PortalOriginalSchool", "PortalSeasonYear", "PortalCycle"];
+export function removeFromPortal() {
+  return {
+    write: { InPortal: false, ...Object.fromEntries(PORTAL_FIELDS.map((k) => [k, deleteField()])), updatedAt: serverTimestamp() },
+    local: { InPortal: false },
+    removed: PORTAL_FIELDS,
+    message: "Removed from the portal completely — no trail.",
   };
 }
 
