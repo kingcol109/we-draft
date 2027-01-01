@@ -2096,9 +2096,10 @@ function ImportTab({ games, setGames, wdPeople, gamePaths }) {
   );
 }
 
-export default function FilmManager() {
+// start: a player to open on (Videos → Portal Videos).
+export default function FilmManager({ start = null }) {
   // Progress first (user, 2026-11-29): how much film every player has, who needs it.
-  const [tab, setTab] = useState("progress");
+  const [tab, setTab] = useState(start ? "players" : "progress");
   const [root, setRoot] = useState(null);
   const [whyNoRoot, setWhyNoRoot] = useState("");
   const [access, setAccess] = useState("none");
@@ -2106,7 +2107,7 @@ export default function FilmManager() {
   const [games, setGames] = useState([]);
   const [schools, setSchools] = useState([]);
   const [wdPeople, setWdPeople] = useState([]);
-  const [who, setWho] = useState(null);
+  const [who, setWho] = useState(start);
   const [msg, setMsg] = useState("");
   const [schedules, setSchedules] = useState({});
   // Everyone with film (filmGames/_players) — the Players search's first list.

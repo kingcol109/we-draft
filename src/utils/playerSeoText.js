@@ -6,6 +6,11 @@
 // facts the page already has, never an evaluation's text; a missing fact is
 // left out.
 const TITLE_LENGTH = 60;
+// "NFL draft" and "draft projection" are what people search with a
+// prospect's name, far more than "scouting report" (user, 2027-01-01).
+// These classes lead with them; the rest keep the older wording.
+const PROJECTION_YEARS = ["2027", "2028"];
+const PROJECTION_TITLE_LENGTH = 65;
 
 const NOUNS = {
   QB: "quarterback", RB: "running back", FB: "fullback", WR: "wide receiver", TE: "tight end",
@@ -16,12 +21,20 @@ const NOUNS = {
 
 const text = (v) => String(v ?? "").trim();
 const yearOf = (v) => (/^\d{4}$/.test(text(v)) ? text(v) : "");
+const possessive = (n) => (n.endsWith("s") ? `${n}'` : `${n}'s`);
 const article = (s) => (/^[aeiou]/i.test(s) ? "an" : "a");
 
-// "Julian Armella Scouting Report: 2027 NFL Draft, UCLA OL" — a long name
+// "Trinidad Chambliss NFL Draft 2027: Projection & Scouting Report" for the
+// PROJECTION_YEARS (a long name drops the scouting report). Other classes:
+// "Jared Curtis Scouting Report: 2029 NFL Draft, Vanderbilt QB" — a long name
 // or school drops the school first, then the position, to fit ~60 characters.
 export function buildPlayerTitle({ name, school, position, classYear } = {}) {
   const year = yearOf(classYear);
+  if (PROJECTION_YEARS.includes(year)) {
+    const short = `${text(name)} NFL Draft ${year}: Projection`;
+    const full = `${short} & Scouting Report`;
+    return full.length <= PROJECTION_TITLE_LENGTH ? full : short;
+  }
   const lead = `${text(name)} Scouting Report: ${year ? `${year} ` : ""}NFL Draft`.trim();
   const tails = [[text(school), text(position)].filter(Boolean).join(" "), text(position)].filter(Boolean);
   return tails.map((t) => `${lead}, ${t}`).find((t) => t.length <= TITLE_LENGTH) || lead;
@@ -46,6 +59,10 @@ export function buildPlayerSummary({ name, school, position, classYear, height, 
   if (drafted) out.push(`The ${drafted.teamName} took him in round ${drafted.round}, No. ${drafted.pick} overall${year ? `, in the ${year} NFL Draft` : ""}.`);
   else if (mock && !past) out.push(`We-Draft.com's latest weekly mock has him going No. ${mock.overall} to the ${mock.teamName}.`);
   const grade = text(communityGrade);
-  if (grade && grade !== "Watchlist") out.push(`The We-Draft.com community grade is ${grade}.`);
+  if (grade && grade !== "Watchlist") {
+    out.push(PROJECTION_YEARS.includes(year) && !past && !drafted
+      ? `${possessive(who)} NFL Draft projection is ${grade}, based on We-Draft.com community grades.`
+      : `The We-Draft.com community grade is ${grade}.`);
+  }
   return out.join(" ");
 }

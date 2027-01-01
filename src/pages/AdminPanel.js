@@ -107,6 +107,7 @@ import { mediavineIdFrom } from "../utils/mediavineVideo";
 import { rebuildClassVideos } from "../utils/video/classVideosData";
 import MediavinePrep from "../components/admin/MediavinePrep";
 import HolderVideos from "../components/admin/HolderVideos";
+import AdminPortalVideos from "../components/AdminPortalVideos";
 
 // Admin → Football Sim: playbook AI map + the admin's notes, general rules, Motion Lab (components/simAdmin/FootballSimAdmin.jsx).
 const FootballSimAdmin = lazy(() => import("../components/simAdmin/FootballSimAdmin"));
@@ -8451,6 +8452,8 @@ const VIDEO_TAGS = ["Draft", "Recruiting", "CFB"];
 // sub-tabs. A group without tabs is a single tab of its own.
 const VIDEO_GROUPS = [
   { key: "manage", label: "Video Management" },
+  // Who in the transfer portal to make a video on, with his Film Manager play count (user, 2027-01-01).
+  { key: "portalvideos", label: "Portal Videos" },
   // Holder Videos: generated player videos for Mediavine until a KC Video replaces them (user, 2026-12-25).
   { key: "generate", label: "Generate" },
   { key: "youtube", label: "YouTube Analytics" },
@@ -8497,7 +8500,9 @@ const VIDEO_GROUPS = [
   },
 ];
 
-function VideosSection({ initialTab }) {
+function VideosSection({ initialTab, onOpenFilm }) {
+  // Portal Videos → Breakdown: the player Portal Breakdowns opens on.
+  const [breakdownId, setBreakdownId] = useState(null);
   const [videos, setVideos] = useState([]);
   const [allPlayers, setAllPlayers] = useState([]);
   // Recruits (high schoolers with no player page yet) are taggable too —
@@ -8959,13 +8964,13 @@ function VideosSection({ initialTab }) {
 
   return (
     <>
-    <div style={{ display: "flex", gap: "8px", marginBottom: "16px" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "16px" }}>
       {VIDEO_GROUPS.map((g) => {
         const active = g.key === activeVideoGroup.key;
         return (
           <button
             key={g.key}
-            onClick={() => setVideoTab(g.tabs ? (activeVideoGroup.key === g.key ? videoTab : g.tabs[0].key) : g.key)}
+            onClick={() => { setBreakdownId(null); setVideoTab(g.tabs ? (activeVideoGroup.key === g.key ? videoTab : g.tabs[0].key) : g.key); }}
             style={{
               padding: "8px 18px", fontWeight: 900, fontSize: "13px",
               textTransform: "uppercase", letterSpacing: "0.05em",
@@ -8997,7 +9002,7 @@ function VideosSection({ initialTab }) {
         {activeVideoGroup.tabs.map((t) => (
           <button
             key={t.key}
-            onClick={() => setVideoTab(t.key)}
+            onClick={() => { setBreakdownId(null); setVideoTab(t.key); }}
             style={{
               padding: "5px 14px", fontWeight: 900, fontSize: "12px",
               textTransform: "uppercase", letterSpacing: "0.05em",
@@ -9027,13 +9032,14 @@ function VideosSection({ initialTab }) {
     )}
     {videoTab === "workshop" && <VideoWorkshop players={allPlayers} focusId={workshopFocus} onCreateVideo={startSuggestedVideo} />}
     {videoTab === "concepts" && <VideoConcepts players={allPlayers} onCreateVideo={startConceptVideo} />}
+    {videoTab === "portalvideos" && <AdminPortalVideos players={allPlayers} videos={videos} ready={!loading} onOpenFilm={onOpenFilm} onBreakdown={(id) => { setBreakdownId(id); setVideoTab("portalbreakdowns"); }} />}
     {videoTab === "generate" && <HolderVideos />}
     {videoTab === "youtube" && <AdminYouTubeAnalytics />}
     {videoTab === "thumbnail" && <AdminYouTubeGraphics key="thumbnail" kind="thumbnail" />}
     {videoTab === "outline" && <AdminYouTubeGraphics key="outline" kind="outline" />}
     {videoTab === "sidegraphics" && <AdminSideGraphics />}
     {videoTab === "breakdowns" && <AdminDraftBreakdowns key="draft" kind="draft" />}
-    {videoTab === "portalbreakdowns" && <AdminDraftBreakdowns key="portal" kind="portal" />}
+    {videoTab === "portalbreakdowns" && <AdminDraftBreakdowns key="portal" kind="portal" startId={breakdownId} />}
     {videoTab === "reactions" && <AdminDraftBreakdowns key="reaction" kind="reaction" />}
     {videoTab === "classbreakdowns" && <AdminClassBreakdowns />}
     {videoTab === "icecutups" && <AdminYouTubeGraphics key="icecutups" pkg="icecold" kind="outline" />}
@@ -15966,6 +15972,8 @@ export default function AdminPanel() {
     return { section: SECTIONS.some((s) => s.key === k) ? k : fallback, tab: null };
   });
   const [activeSection, setActiveSection] = useState(opened.section);
+  // A player opened in the Film Manager from Videos → Portal Videos; the Videos tab goes back to that list, any other tab clears him.
+  const [filmWho, setFilmWho] = useState(null);
   const [unreadRequestCount, setUnreadRequestCount] = useState(0);
 
   // ── Sidebar badge for the Requests section — lives up here (not inside
@@ -16010,15 +16018,15 @@ export default function AdminPanel() {
               Signed in as {user?.email || "—"}
             </div>
           </div>
-          <AdminTabs active={activeSection} setActive={setActiveSection} badgeCounts={{ requests: unreadRequestCount }} />
+          <AdminTabs active={activeSection} setActive={(k) => { if (k !== "videos") setFilmWho(null); setActiveSection(k); }} badgeCounts={{ requests: unreadRequestCount }} />
         </div>
 
         <div style={{ marginTop: "22px" }}>
           <div>
             {activeSection === "go" && <AdminGo />}
             {activeSection === "players" && <PlayerDataSection />}
-            {activeSection === "videos" && <VideosSection initialTab={opened.section === "videos" ? opened.tab : null} />}
-            {activeSection === "film" && <FilmManager />}
+            {activeSection === "videos" && <VideosSection initialTab={filmWho ? "portalvideos" : opened.section === "videos" ? opened.tab : null} onOpenFilm={(p) => { setFilmWho(p); setActiveSection("film"); }} />}
+            {activeSection === "film" && <FilmManager start={filmWho} />}
             {activeSection === "content" && <ContentSection initialTab={opened.section === "content" ? opened.tab : null} />}
             {activeSection === "social" && <AdminSocial />}
             {activeSection === "analytics" && <AnalyticsSection />}

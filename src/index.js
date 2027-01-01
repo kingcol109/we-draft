@@ -5,8 +5,10 @@ import App from "./App";
 import { AuthProvider } from "./context/AuthContext"; // ✅ import provider
 import { initPageZoom } from "./utils/pageZoom";
 import { installImageOptimizer } from "./utils/imgOptimize";
+import { installStaleReload } from "./utils/staleReload";
 
 initPageZoom();
+installStaleReload(); // a tab from before a deploy reloads instead of going blank
 installImageOptimizer(); // resized ESPN/Imgur images on public pages (utils/imgOptimize.js)
 
 // "ResizeObserver loop completed with undelivered notifications" is the

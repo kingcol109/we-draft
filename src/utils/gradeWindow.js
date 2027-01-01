@@ -17,6 +17,10 @@
 // whenever it was saved. Matched on the evaluation's uid field (every
 // evaluation stores its grader's uid; the public copy drops the email).
 //
+// IGNORED_GRADES: single grades left out of the average by hand (a joke or a
+// misclick). The evaluation itself stays, traits included. Matched on uid and
+// playerId, so a reader that picks fields must ask for both.
+//
 // No imports, so the snapshot builder (run by Node scripts) and the site
 // share it.
 export const FRESH_GRADE_CLASSES = ["2027", "2028"];
@@ -24,6 +28,12 @@ export const FRESH_GRADE_SINCE = Date.UTC(2026, 7, 1);
 export const NEVER_EXPIRE_UIDS = [
   "pYSpX6IRyHdAlYpFP5NNbQ19ARI3", // nycsportstalk1@gmail.com (King Cold Sports)
 ];
+
+export const IGNORED_GRADES = [
+  // Dae'Quan Wright (2027 TE), Early First Round (user, 2027-01-01)
+  { uid: "zfCNNhksYaVaIhjSDSXwHy5QLEe2", playerId: "row_403" },
+];
+const isIgnored = (e) => IGNORED_GRADES.some((g) => g.uid === e?.uid && g.playerId === e?.playerId);
 
 // An evaluation's last-saved time in ms (Firestore Timestamp from either
 // SDK, a { seconds } object, a precomputed updatedAtMs, a date string), or null.
@@ -41,6 +51,7 @@ export function savedMs(e) {
 // Is this evaluation's grade fresh — saved since the cutoff, or by an exempt
 // grader? (Ignores class; see gradeCounts.)
 export function gradeIsFresh(evaluation) {
+  if (isIgnored(evaluation)) return false;
   if (NEVER_EXPIRE_UIDS.includes(evaluation?.uid)) return true;
   const ms = savedMs(evaluation);
   return ms != null && ms >= FRESH_GRADE_SINCE;
@@ -49,6 +60,7 @@ export function gradeIsFresh(evaluation) {
 // Does this evaluation's grade count toward the community grade of a player
 // in class `eligible`?
 export function gradeCounts(evaluation, eligible) {
+  if (isIgnored(evaluation)) return false;
   if (!FRESH_GRADE_CLASSES.includes(String(eligible))) return true;
   return gradeIsFresh(evaluation);
 }

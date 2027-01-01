@@ -1,4 +1,4 @@
-import { gradeCounts, communityAverage, countedGrades, FRESH_GRADE_SINCE, NEVER_EXPIRE_UIDS } from "./gradeWindow";
+import { gradeCounts, communityAverage, countedGrades, FRESH_GRADE_SINCE, NEVER_EXPIRE_UIDS, IGNORED_GRADES } from "./gradeWindow";
 
 const SCALE = { "Early First Round": 1, "Second Round": 4, "Fifth Round": 7 };
 const at = (iso, grade) => ({ grade, updatedAt: { seconds: Date.parse(iso) / 1000 } });
@@ -31,4 +31,12 @@ test("an exempt grader's old grades always count", () => {
   expect(gradeCounts(old, "2027")).toBe(true);
   expect(gradeCounts({ ...old, uid: "someoneElse" }, "2027")).toBe(false);
   expect(communityAverage([old, evals[1]], "2028", SCALE)).toBe(4);
+});
+
+test("a grade ignored by hand is left out for that player only, in any class", () => {
+  const bad = { ...at("2026-12-27", "Early First Round"), ...IGNORED_GRADES[0] };
+  const ok = at("2026-10-01", "Second Round");
+  expect(communityAverage([bad, ok], "2027", SCALE)).toBe(4);
+  expect(communityAverage([bad, ok], "2029", SCALE)).toBe(4);
+  expect(communityAverage([{ ...bad, playerId: "someoneElse" }, ok], "2027", SCALE)).toBe(2.5);
 });

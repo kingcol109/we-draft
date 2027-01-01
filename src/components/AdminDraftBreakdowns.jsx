@@ -5079,7 +5079,8 @@ const editedDot = <span title="Edited here — not live" style={{ color: UI_GOLD
 // kind: "draft" (Videos → Graphics → Draft Breakdowns) or "portal" (its
 // own tab, Portal Breakdowns — user, 2026-11-24). Each keeps its own saved
 // edits: config/draftBreakdowns.players / .portal.
-export default function AdminDraftBreakdowns({ kind = "draft" }) {
+// startId: a player to open on (Videos → Portal Videos).
+export default function AdminDraftBreakdowns({ kind = "draft", startId = null }) {
   const portalTab = kind === "portal";
   const reactionTab = kind === "reaction";
   const SAVE_KEY = portalTab ? "portal" : reactionTab ? "reaction" : "players";
@@ -5309,6 +5310,13 @@ export default function AdminDraftBreakdowns({ kind = "draft" }) {
       setMsg(`Couldn't load him: ${e.message}`);
     }
   };
+  const started = useRef(false);
+  useEffect(() => {
+    if (!startId || !players || started.current) return;
+    started.current = true;
+    const p = players.find((x) => x.id === startId);
+    if (p) pick(p);
+  }, [startId, players]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = async () => {
     if (!player) return;
     setMsg("Refreshing…");
