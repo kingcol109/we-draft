@@ -19,6 +19,10 @@
 //   By Player  pick a player: every school he's recommended to — add him to
 //              as many as you like
 //
+// The public list (user, 2027-01-02): these hand-added players first, then
+// the players users sign most for the school in the Portal Sim (By Team shows
+// them: Add pins one to the top, Hide takes one off the page — skip, below).
+//
 // Storage: config/portalTargets (public read, admin write)
 //   { teams: { [slug]: { [playerId]: rank } }, players: { [playerId]: info },
 //     skip: { [slug]: { [playerId]: true } }   skipped suggestions
@@ -31,7 +35,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { deleteField, doc, FieldPath, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
-import { lastNameOf, loadPortalPool, sortRecommendations, starsWithLocks } from "../utils/portalData";
+import { fetchPortalTeamPage, lastNameOf, loadPortalPool, sortRecommendations, starsWithLocks } from "../utils/portalData";
 import TransferStars from "./TransferStars";
 
 const BLUE = "#0055a5";
@@ -124,6 +128,16 @@ export default function AdminPortalTargets({ allPlayers = [] }) {
   useEffect(() => {
     setSim(!team ? null : simAll ? simAll[team] || [] : null);
   }, [team, simAll]);
+
+  // Who users sign most for the picked team (server/portal/fanTargets.js).
+  const [fans, setFans] = useState(null); // { runs, list }
+  useEffect(() => {
+    if (!team) return undefined;
+    let c = false;
+    setFans(null);
+    fetchPortalTeamPage(team).then((d) => { if (!c) setFans(d?.fans || { runs: 0, list: [] }); }).catch(() => { if (!c) setFans({ runs: 0, list: [] }); });
+    return () => { c = true; };
+  }, [team]);
 
   // What the public page needs about a player — copied when he's added.
   const infoOf = (p) => JSON.parse(JSON.stringify({
@@ -276,7 +290,7 @@ export default function AdminPortalTargets({ allPlayers = [] }) {
                 <a href={`/portal/${team}/targets`} target="_blank" rel="noreferrer" style={{ marginLeft: "auto", color: GOLD, fontWeight: 900, fontSize: "12px" }}>View page ↗</a>
               </div>
               <div style={{ padding: "6px 12px", fontSize: "11px", fontWeight: 700, color: "#8a97ab" }}>
-                Always sorted by stars. Use ↑ ↓ to order players with the same stars; anyone not ordered falls in by last name.
+                These show first on the page, then the top sim players. Sorted by stars. Use ↑ ↓ to order players with the same stars; anyone not ordered falls in by last name.
               </div>
               {list.length === 0 ? <div style={{ padding: "18px 14px", color: "#8a97ab", fontStyle: "italic", fontSize: "13px" }}>No recommendations yet — search below or add from the sim&apos;s suggestions.</div>
                 : groups.map(([s, l]) => (
@@ -304,6 +318,26 @@ export default function AdminPortalTargets({ allPlayers = [] }) {
                 ))}
             </div>
             {searchBox({ pickLabel: "+ Add", isPicked: (p) => targets.teams[team]?.[p.id] != null, onPick: (p) => addTo(team, p) })}
+            <div style={{ border: "1px solid #e3e8ef", borderRadius: "10px", overflow: "hidden", background: "#fff" }}>
+              <div style={{ padding: "8px 12px", background: BLUE, color: "#fff", fontWeight: 900, fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.08em" }}>Most signed for {schoolOf[team]} <span style={{ opacity: 0.85, fontWeight: 700, textTransform: "none", letterSpacing: 0 }}>· {fans ? `${fans.runs} sims` : "loading"} · in the portal only, top 10 show on the page</span></div>
+              {fans && fans.list.length === 0 && <div style={{ padding: 12, color: "#8a97ab", fontStyle: "italic", fontSize: "13px" }}>Not enough sims yet. The page uses the sim&apos;s own fits.</div>}
+              {(fans?.list || []).map((t) => {
+                const p = byId.get(t.id);
+                if (!p) return null;
+                const hidden = !!targets.skip[team]?.[t.id];
+                return <PlayerLine key={t.id} p={p} right={(
+                  <span style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                    <span style={{ fontSize: "12px", fontWeight: 900, color: hidden ? "#8a97ab" : INK }}>{t.sims} sims</span>
+                    {targets.teams[team]?.[t.id] != null ? <span style={{ fontSize: "11px", fontWeight: 900, color: "#2e7d32" }}>✓ Added</span> : (
+                      <>
+                        <button type="button" disabled={busy} onClick={() => addTo(team, p)} style={small}>+ Add</button>
+                        <button type="button" disabled={busy} onClick={() => (hidden ? unmark("skip", team, t.id) : mark("skip", team, t.id))} style={{ ...small, color: "#8a97ab" }}>{hidden ? "Show" : "Hide"}</button>
+                      </>
+                    )}
+                  </span>
+                )} />;
+              })}
+            </div>
             <div style={{ border: "1px solid #e3e8ef", borderRadius: "10px", overflow: "hidden", background: "#fff" }}>
               <div style={{ padding: "8px 12px", background: "#334155", color: "#fff", fontWeight: 900, fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.08em" }}>Portal Sim suggestions for {schoolOf[team]} <span style={{ opacity: 0.7, fontWeight: 700, textTransform: "none", letterSpacing: 0 }}>· admin only — includes projected entrants; the public page shows them once they&apos;re in the portal</span></div>
               {sim === null ? <div style={{ padding: 12, color: "#888" }}>Loading…</div> : sim.length === 0 ? <div style={{ padding: 12, color: "#8a97ab", fontStyle: "italic", fontSize: "13px" }}>None — the team pages may need a rebuild (Team Pages tab).</div>

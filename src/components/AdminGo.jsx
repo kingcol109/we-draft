@@ -7,7 +7,11 @@
 //              write-up (utils/prospectBlurbs.js) — write it, save, next
 //   Portal     who's in the Transfer Portal now (→ committed to a school, or
 //              withdrew), and a search to move anyone else in — the same
-//              writes as the player editor (utils/portalMoves.js)
+//              writes as the player editor (utils/portalMoves.js). Its other
+//              screens (user, 2027-01-02): Inbox — moves CFBD has and fans
+//              reported, waiting on a yes (GoPortalInbox.jsx); Interest — up
+//              to five schools a player likes, for the sim
+//              (GoPortalInterest.jsx); Add a list (PortalPasteList.jsx)
 //   Sim takes  Kenneth Cold's lines on the Draft Sim desk, per player
 //              (config/draftSimAnalysis via utils/playerTakes.js — the same
 //              writes as Admin → Mock Draft → Personalities)
@@ -61,6 +65,10 @@ import GoPosts from "./GoPosts";
 import GoEvents from "./GoEvents";
 import GoCreators from "./GoCreators";
 import GoPress from "./GoPress";
+import GoPortalInbox, { usePortalInbox } from "./GoPortalInbox";
+import GoPortalInterest from "./GoPortalInterest";
+import PortalPasteList from "./PortalPasteList";
+import { useGoPortal } from "./GoPortalParts";
 import { portalMovePages, recachePages } from "../utils/recachePage";
 
 const BLUE = "#0055a5";
@@ -149,6 +157,8 @@ export default function AdminGo() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  const inbox = usePortalInbox(players);
+
   // Counts for the task buttons.
   const listed = useMemo(() => {
     const out = {};
@@ -179,7 +189,7 @@ export default function AdminGo() {
 
   const tasks = [
     { key: "desk", icon: "✍️", label: "Players", n: deskMissing, sub: "need work" },
-    { key: "portal", icon: "🔁", label: "Portal", n: inPortal, sub: "in portal" },
+    { key: "portal", icon: "🔁", label: "Portal", ...(inbox.n ? { n: inbox.n, sub: "to approve" } : { n: inPortal, sub: "in portal" }) },
     { key: "bdays", icon: "🎂", label: "Birthdays", n: bdaysMissing, sub: "missing" },
     { key: "posts", icon: "🖼️", label: "Posts", n: genericPosts, sub: "need a school" },
     { key: "events", icon: "🏟️", label: "Events", sub: "invites" },
@@ -206,7 +216,7 @@ export default function AdminGo() {
 
       {task === "press" ? <GoPress flash={flash} />
         : !players ? <div style={{ ...card, color: "#7a8597", fontWeight: 800 }}>Loading players…</div>
-        : task === "portal" ? <PortalTask players={players} update={update} flash={flash} />
+        : task === "portal" ? <PortalDesk players={players} update={update} flash={flash} inbox={inbox} />
           : task === "posts" ? <GoPosts flash={flash} />
           : task === "events" ? <GoEvents players={players} grades={grades} flash={flash} />
           : task === "creators" ? <GoCreators flash={flash} />
@@ -262,6 +272,27 @@ function BlurbCard({ r, value, onSaved, flash, bare = false }) {
 }
 
 // ── Portal ──
+// Its screens: who's in and moves by hand, the inbox, interest, a pasted list.
+function PortalDesk({ players, update, flash, inbox }) {
+  const [view, setView] = useState("moves");
+  const views = [["moves", "Moves"], ["inbox", `Inbox${inbox.n ? ` · ${inbox.n}` : ""}`], ["interest", "Interest"], ["list", "Add list"]];
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      <div role="tablist" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
+        {views.map(([k, text]) => <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} style={{ ...big(view === k ? INK : "#c3ccd8", view === k), color: view === k ? "#fff" : INK, padding: "0 4px", fontSize: 14 }}>{text}</button>)}
+      </div>
+      {view === "moves" ? <PortalTask players={players} update={update} flash={flash} />
+        : view === "list" ? <PortalPasteList onDone={(r) => r.players.forEach((p) => update(p.id, () => p))} />
+          : <PortalPool view={view} inbox={inbox} update={update} flash={flash} />}
+    </div>
+  );
+}
+function PortalPool({ view, ...rest }) {
+  const d = useGoPortal();
+  if (!d) return <div style={{ ...card, color: d === false ? RED : "#7a8597", fontWeight: 800 }}>{d === false ? "Couldn't load the rosters. Reload the page." : "Loading the portal…"}</div>;
+  return view === "inbox" ? <GoPortalInbox d={d} {...rest} /> : <GoPortalInterest d={d} flash={rest.flash} />;
+}
+
 // We-Draft players move on their own record (utils/portalMoves.js); everyone else — any FBS player in
 // the Portal Sim pool, or one typed in by hand — goes in as a manual entry (config/portalManual,
 // utils/portalManualStore.js — the desktop Manual Entries' writes), which the public portal reads live

@@ -20,6 +20,7 @@ import { db } from "../firebase";
 import { doc as fsDoc, onSnapshot as fsOnSnapshot } from "firebase/firestore";
 import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { fetchNflBranding } from "../utils/draftProfileData";
+import { usePortalBeta } from "../utils/portalRelease";
 import { NFL_DIVISIONS } from "./NFLTeamRail";
 import { countUnreadMessages } from "../utils/userMessages";
 import { cachedBadgeCount, clearBadgeCounts } from "../utils/navBadgeCache";
@@ -47,6 +48,7 @@ const COMMUNITY_YEARS = [
 ];
 
 export default function Navbar() {
+  const { on: portalBeta } = usePortalBeta();
   const { user, profile, login } = useAuth();
   const location = useLocation();
 
@@ -480,10 +482,13 @@ export default function Navbar() {
               actions={[{ to: "/cfb/stats", label: "Stats" }, { to: "/hs", label: "High Schools" }, { to: "/cfb", label: "All Teams" }]}
               lead={(close) => (
                 // The Transfer Portal's own row (user, 2026-11-20), pinned
-                // above the team scroll: the live portal and Portal News.
+                // above the team scroll: the live portal, Portal News, the
+                // mock portal and the sim.
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4, padding: "0 0 8px", marginBottom: 6, borderBottom: "1px solid #edf1f6" }}>
                   <NavMenuItem to="/portal" icon="swap" title="View the Portal" note="Every entry and commitment" featured onClick={close} />
                   <NavMenuItem to="/portal/news" icon="star" title="Top Portal Players" note="Our breakdown of the portal" onClick={close} />
+                  {portalBeta && <NavMenuItem to="/portal/mock" icon="board" title="Mock Portal" note="Where fans send everyone" onClick={close} />}
+                  {portalBeta && <NavMenuItem to="/portalsim" icon="play" title="Transfer Portal Sim" note="Run your school's portal" onClick={close} />}
                 </div>
               )}>
               {(close) => (

@@ -1,8 +1,7 @@
 // server/portal/sync.js
 //
-// Transfer portal sync — run only on demand: the admin panel's Player Data →
-// Transfer Portal tab (via api/portal-sync.js), or
-// scripts/syncTransferPortal.js. One CFBD call (/player/portal for a season).
+// Transfer portal sync — the admin panel's Player Data → Transfer Portal tab
+// and the schedule (both api/portal-sync.js), or scripts/syncTransferPortal.js. One CFBD call (/player/portal for a season).
 //
 // Writes, for one portal season:
 //   transferPortal/{year}      meta — syncedAt, total, chunk count, and
@@ -86,18 +85,27 @@ async function runPortalSync(db, { year }) {
   for (let i = 0; i < entries.length; i += CHUNK) chunks.push(entries.slice(i, i + CHUNK));
 
   const metaRef = db.collection("transferPortal").doc(String(year));
-  const prevChunks = (await metaRef.get()).data()?.chunks || 0;
+  const prev = (await metaRef.get()).data() || {};
+  const prevChunks = prev.chunks || 0;
+  // CFBD answering with (almost) nothing is CFBD having a bad minute, not
+  // everyone leaving the portal: keep what we have.
+  if (prev.total > 50 && entries.length < prev.total * 0.5) throw new Error(`CFBD sent ${entries.length} entries; we have ${prev.total}. Nothing was changed.`);
+  const sig = require("crypto").createHash("sha1").update(JSON.stringify([chunks, matches])).digest("hex");
+  if (prev.sig === sig) {
+    await metaRef.set({ syncedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return { year, total: entries.length, committed: prev.committed, matched: matches.length, changed: false, cfbdCalls: getCallCount(), durationMs: Date.now() - startedAt };
+  }
   const batch = db.batch();
   chunks.forEach((list, n) => batch.set(db.collection("transferPortal").doc(`${year}_${n}`), { year, n, entries: list }));
   for (let n = chunks.length; n < prevChunks; n++) batch.delete(db.collection("transferPortal").doc(`${year}_${n}`));
   batch.set(metaRef, {
-    year, total: entries.length, chunks: chunks.length, matches,
+    year, total: entries.length, chunks: chunks.length, matches, sig,
     committed: entries.filter((e) => e.dest).length,
     syncedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
   await batch.commit();
 
-  return { year, total: entries.length, committed: entries.filter((e) => e.dest).length, matched: matches.length, cfbdCalls: getCallCount(), durationMs: Date.now() - startedAt };
+  return { year, total: entries.length, committed: entries.filter((e) => e.dest).length, matched: matches.length, changed: true, cfbdCalls: getCallCount(), durationMs: Date.now() - startedAt };
 }
 
 module.exports = { runPortalSync, entryKey };

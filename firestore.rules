@@ -500,6 +500,9 @@ service cloud.firestore {
     match /pressWriters/{id} { allow read, write: if isAdmin(); }
     match /pressSettings/{id} { allow read, write: if isAdmin(); }
     match /pressRequests/{id} { allow read, update, delete: if isAdmin(); }
+    // Fans' "Missing someone?" reports (api/portal-report.js writes them): the
+    // admin answers each in Admin → Go → Portal.
+    match /portalReports/{id} { allow read, update, delete: if isAdmin(); }
     // Instagram posts saved from Admin → Content → Instagram
     // (src/components/AdminInstagram.jsx): admins only. Publishing is the
     // server's (api/instagram.js, server/instagram/publish.js): only it

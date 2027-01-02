@@ -20,6 +20,8 @@
 //     targets  the sim's suggested targets who are IN the portal (see
 //              scoreTargets) — the full list, projected entrants included,
 //              is admin only: offseason/portalSimTargets { teams: { [slug]: [...] } }
+//     fans     who users sign most for the school in the Portal Sim, what
+//              became of them, and the mock portal's word on each (fans.js)
 // Manual moves (config/portalManual, the admin's Manual Entries tab) count
 // as real moves here too.
 //   compSnapshots/_portal_board  { season, entries (the CFBD portal entries that
@@ -68,15 +70,16 @@
 // Transfer Portal → Team Pages "Rebuild" (api/portal-sync action "pages"),
 // and after the sim pool rebuild (scripts/buildPortalSimPool.js).
 
-const path = require("path");
-const { pathToFileURL } = require("url");
 const { FieldValue } = require("firebase-admin/firestore");
-
-const SRC = path.join(__dirname, "../../src/utils");
-const load = (rel) => import(pathToFileURL(path.join(SRC, rel)).href);
+const { fanSignings } = require("./fanTargets");
+const { fansBuilder, readBefore, saveToday } = require("./fans");
+const { settleMock } = require("./mock");
+const { loadPortalState, load, normName } = require("./state");
 
 const SEEDS = 8;
 const TARGETS_PER_TEAM = 20;
+const FITS_PER_TEAM = 20;
+const FITS_PER_POS = 2; // the sim's own fits that fill a thin list: this many a position
 // Hometown kids (user, 2026-11-21): a target whose home is near campus
 // scores extra — the full bonus within HOME.full miles, fading to nothing at
 // HOME.zero — and the bonus also lets him in a little under his commit bar
@@ -91,136 +94,22 @@ const BOARD_CHUNK = 2500;
 //   t transferred left and committed elsewhere (o: his new school)
 //   n NFL         declared for the draft (We-Draft Declared)
 //   x exhausted   out of eligibility after 2026
-const normName = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
-  .replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, "").replace(/[^a-z0-9]/g, "");
-const toMs = (ts) => (ts?.toMillis ? ts.toMillis() : ts?.toDate ? ts.toDate().getTime() : ts ? Date.parse(ts) || 0 : 0);
 const heightIn = (h) => {
   const m = String(h || "").match(/(\d+)\D+(\d+)/);
   return m ? Number(m[1]) * 12 + Number(m[2]) : null;
 };
 
-async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {} } = {}) {
+async function buildPortalPages(db, { seeds = SEEDS, dry = false, fansOnly = false, log = () => {} } = {}) {
   const startedAt = Date.now();
-  const [E, M, { expandPool }, { buildFactors }, { mergeConfig }, { attachDraftGrades, attachLocks }, { portalTeamSlug }, { STATE_ABBR }, { packStats }] = await Promise.all([
-    load("portalSim/engine.js"), load("portalSim/models.js"), load("portalSim/pool.js"), load("portalSim/factors.js"),
-    load("portalSim/config.js"), load("portalSim/attach.js"), load("portalTeams.js"), load("highSchoolMatch.js"), load("portalStats.js"),
-  ]);
-  const records = require(path.join(SRC, "portalSim/teamRecords.json"));
-  const draft = require(path.join(SRC, "draftSim/draftHistory.json"));
-
-  // ── Reads ──
-  const [teamsSnap, cfgSnap, locksSnap, gradesSnap, brandSnap] = await Promise.all([
-    db.collection("portalSimPool").doc("teams").get(),
-    db.collection("config").doc("portalSim").get(),
-    db.collection("config").doc("portalGrades").get(),
-    db.collection("compSnapshots").doc("_grades").get(),
-    db.collection("compSnapshots").doc("_cfbTeams").get(),
-  ]);
-  const teamsDoc = teamsSnap.data();
-  if (!teamsDoc) throw new Error("The Portal Sim pool hasn't been built (scripts/buildPortalSimPool.js).");
-  const chunks = await Promise.all(Array.from({ length: teamsDoc.chunks || 0 }, (_, i) => db.collection("portalSimPool").doc(`p${i}`).get().then((s) => s.data())));
-  const season = (Number(teamsDoc.season) || new Date().getFullYear()) + 1; // the portal feeds next season
-  const admin = cfgSnap.data() || {};
-  const locks = locksSnap.data()?.rows || {};
-  const fbs = brandSnap.data()?.teams || {};
-
-  const [rosterSnap, starsSnap, careersSnap, hsSnap] = await Promise.all([
+  const state = await loadPortalState(db);
+  const { E, M, STATE_ABBR, packStats, factors, season, admin, fbs, pool, bySlug, byId, wd, slugOfSchool, moves, boardEntries, moveOf, outlook, manualSnap } = state;
+  const [rosterSnap, starsSnap, careersSnap, hsSnap, recruitsSnap] = await Promise.all([
     db.collection("cfbRosters").get(),
     db.collection("portalStars").get(),
     db.collection("offseason").doc("careers").get(),
     db.collection("highSchools").select("Name", "City", "State").get(),
-  ]);
-  const [tpMeta, playersSnap, recruitsSnap, manualSnap] = await Promise.all([
-    db.collection("transferPortal").doc(String(season)).get(),
-    db.collection("players").select("First", "Last", "Slug", "School", "PriorSchool", "PortalOriginalSchool", "InPortal", "PortalCycle",
-      "PortalEnteredAt", "PortalCommittedAt", "PortalWithdrawnAt", "Declared", "Eligible", "Position", "Height", "Weight", "State", "RecruitYear", "HighSchool").get(),
     db.collection("recruits").where("RecruitClass", "==", String(season)).get(),
-    db.collection("config").doc("portalManual").get(),
   ]);
-  const meta = tpMeta.data() || {};
-  const cfbdEntries = (await Promise.all(Array.from({ length: meta.chunks || 0 }, (_, n) => db.collection("transferPortal").doc(`${season}_${n}`).get())))
-    .flatMap((s) => s.data()?.entries || []);
-  const wdMatched = new Set((meta.matches || []).map((m) => m.key));
-
-  // ── The pool, as the sim loads it ──
-  const pool = expandPool(teamsDoc, chunks);
-  attachDraftGrades(pool, gradesSnap.data()?.rows);
-  attachLocks(pool, locks);
-  const bySlug = Object.fromEntries(pool.teams.map((t) => [t.slug, t]));
-  const byId = new Map(pool.players.map((p) => [p.id, p]));
-  const byWd = new Map(pool.players.filter((p) => p.wdId).map((p) => [p.wdId, p]));
-  const byNameTeam = new Map();
-  pool.players.forEach((p) => {
-    const k = `${normName(p.name)}|${p.team}`;
-    byNameTeam.set(k, byNameTeam.has(k) ? null : p); // ambiguous → no match
-  });
-  const wd = new Map(playersSnap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
-  const slugOfSchool = (name) => (name ? portalTeamSlug(name) : "");
-
-  // ── Real moves ──
-  // { key, pid, wdId, name, pos, sub, from, to, status: u|c|w, ms, src }
-  const moves = [];
-  wd.forEach((p) => {
-    if (!p.InPortal && String(p.PortalCycle || "") !== String(season)) return;
-    const withdrawn = !p.InPortal && !!p.PortalWithdrawnAt;
-    const committed = !p.InPortal && !withdrawn;
-    const from = committed ? p.PriorSchool || "" : p.PortalOriginalSchool || p.School || "";
-    const pp = byWd.get(p.id);
-    moves.push({
-      key: `wd:${p.id}`, pid: pp?.id || null, wdId: p.id, name: `${p.First || ""} ${p.Last || ""}`.trim(), pos: pp?.pos || p.Position || "", sub: pp?.sub || "",
-      from, to: committed || withdrawn ? p.School || "" : "", status: p.InPortal ? "u" : withdrawn ? "w" : "c",
-      ms: toMs(committed ? p.PortalCommittedAt : withdrawn ? p.PortalWithdrawnAt : p.PortalEnteredAt) || toMs(p.PortalEnteredAt), src: "wd",
-    });
-  });
-  // FCS players (graded ones are on "fcs-…" pool teams, attachLocks drops
-  // any unlocked since) by name|school, either the We-Draft or CFBD name.
-  const fcsByName = new Map();
-  const fcsTeams = new Map(pool.teams.filter((t) => t.fcs).map((t) => [t.slug, t]));
-  pool.players.forEach((p) => {
-    const t = fcsTeams.get(p.team);
-    if (!t) return;
-    const k = `${normName(p.name)}|${normName(t.school)}`;
-    fcsByName.set(k, fcsByName.has(k) ? null : p);
-  });
-  const boardEntries = [];
-  cfbdEntries.forEach((e) => {
-    if (wdMatched.has(e.key)) return; // the We-Draft record speaks for him
-    const fromSlug = slugOfSchool(e.originSchool);
-    const fbsOrigin = !!(fromSlug && bySlug[fromSlug] && !bySlug[fromSlug].fcs);
-    const nk = normName(`${e.first} ${e.last}`);
-    // FCS (or unmapped) origin with no transfer stars from the admin (not a
-    // graded FCS player in the pool): on the board, but flagged x — the page
-    // keeps him behind "Show more" (user, 2026-12-03).
-    const pp = fbsOrigin ? byNameTeam.get(`${nk}|${fromSlug}`)
-      : fcsByName.get(`${nk}|${normName(e.originSchool || "")}`) || fcsByName.get(`${nk}|${normName(e.origin)}`);
-    const unrated = !fbsOrigin && !pp;
-    if (pp?.wdId && moves.some((m) => m.wdId === pp.wdId)) return;
-    const from = e.originSchool || e.origin || "";
-    const to = e.destSchool || e.dest || "";
-    const status = !to ? "u" : to === from ? "w" : "c";
-    const mv = { key: e.key, pid: pp?.id || null, wdId: pp?.wdId || "", name: `${e.first} ${e.last}`.trim(), pos: pp?.pos || e.pos || "", sub: pp?.sub || "", from, to, status, ms: toMs(e.date), src: "cfbd" };
-    moves.push(mv);
-    boardEntries.push({
-      k: e.key, n: mv.name, pos: mv.pos, sub: mv.sub, from, to, st: status, d: mv.ms, id: pp?.id || "",
-      s: pp?.stars || null, e: pp?.elig ?? null, ht: pp?.ht || null, wt: pp?.wt || null, state: pp?.state || "",
-      ...(unrated ? { x: 1 } : {}),
-    });
-  });
-  // The admin's manual entries (config/portalManual — the Manual Entries
-  // tab, for moves CFBD hasn't caught up on). Same precedence as the page
-  // (utils/portalData.js manualStands): a We-Draft record wins; CFBD wins
-  // only when it has him committed and the entry doesn't; else the entry
-  // replaces CFBD's move. Hand-entered players (no pool id) are left to the
-  // page's live overlay.
-  Object.entries(manualSnap.data()?.entries || {}).forEach(([key, m]) => {
-    if (m.wd && moves.some((x) => x.src === "wd" && x.wdId === m.wd)) return;
-    if (!m.pid) return;
-    const i = moves.findIndex((x) => x.pid === String(m.pid));
-    if (i >= 0 && moves[i].status === "c" && m.st === "u") return;
-    const mv = { key: `man:${key}`, pid: String(m.pid), wdId: m.wd || "", name: m.n, pos: m.pos, sub: m.sub || "", from: m.from || "", to: m.st === "u" ? "" : m.to || "", status: m.st, ms: m.cd || m.d || 0, src: "manual" };
-    if (i >= 0) moves[i] = mv; else moves.push(mv);
-  });
-  const moveOf = new Map(moves.filter((m) => m.pid).map((m) => [m.pid, m]));
 
   // ── Player cards: high school, recruiting, career, stat line ──
   const bio = new Map(); // CFBD id → { hs, rc }
@@ -311,7 +200,6 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
       return bySlug[dest] ? { ...p, team: dest, likely: 0 } : null; // left FBS: out of the picture
     }).filter(Boolean),
   };
-  const factors = buildFactors(records, draft, pool.teams.map((t) => t.school), mergeConfig(admin.config));
   const entered = {};
   const declared = {};
   const needSum = {};
@@ -404,6 +292,12 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
     });
     return out;
   };
+  // Who each school's users sign, and the mock portal built from it (mock.js).
+  const [fanRuns, mock, { days, before }] = await Promise.all([fanSignings(db, season), settleMock(db, state, { dry }), readBefore(db)]);
+  // Players known to like a school (portalSim/interest.js) lead its sim fits.
+  const { INTEREST_DOC, interestOfDoc, interestBySchool } = await load("portalSim/interest.js");
+  const likes = interestBySchool(interestOfDoc((await db.collection(INTEREST_DOC[0]).doc(INTEREST_DOC[1]).get()).data()));
+  const fansFor = fansBuilder({ state, fanRuns, mock, before });
   const teamDocs = Object.keys(fbs).filter((slug) => bySlug[slug]).map((slug) => {
     const needs = Object.fromEntries(Object.entries(needSum[slug] || {}).map(([k, v]) => [k, Math.round((v / seeds) * 100) / 100]));
     const wants = Object.entries(wantCount[slug] || {})
@@ -418,10 +312,9 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
       .sort((a, b) => b.score - a.score);
     const toRow = (t) => {
         const p = byId.get(t.id);
-        const m = moveOf.get(t.id);
         return {
           id: p.id, n: p.name, pos: p.pos, sub: p.sub || "", from: bySlug[p.team]?.school || "", s: p.stars, e: p.elig, ht: p.ht || null, wt: p.wt || null, st: p.state || "",
-          slug: slugOfWd(p.wdId), live: m?.status === "u" ? 1 : 0,
+          slug: slugOfWd(p.wdId), ...(p.wdId ? { wd: p.wdId } : {}), live: outlook(t.id)?.st === "u" ? 1 : 0,
           score: Math.round(t.score * 1000) / 1000, kind: t.kind, fit: t.fit,
           ...(t.mi != null && t.mi <= HOME.zero ? { mi: t.mi } : {}),
         };
@@ -430,14 +323,23 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
     // We-Draft.com doesn't project who will enter; the page folds these into
     // Recommended Targets). The sim's full list, projected entrants and
     // all, goes to the admin-only doc below.
-    const targets = scored.filter((t) => moveOf.get(t.id)?.status === "u").slice(0, 40).map(toRow);
+    const targets = scored.filter((t) => outlook(t.id)?.st === "u").slice(0, 40).map(toRow);
     simTargets[slug] = scored.slice(0, TARGETS_PER_TEAM).map(toRow);
     drops[slug] = dropsFor(slug, needs, wants);
+    const perPos = {};
+    const liked = Object.keys(likes[slug] || {}).filter((id) => byId.has(id) && byId.get(id).team !== slug);
+    const fits = [...liked.map((id) => scored.find((t) => t.id === id) || { id, score: 0 }), ...scored.filter((t) => !likes[slug]?.[t.id])].filter(({ id }) => {
+      if (outlook(id)?.st !== "u") return false;
+      const pos = byId.get(id).pos;
+      perPos[pos] = (perPos[pos] || 0) + 1;
+      return perPos[pos] <= FITS_PER_POS;
+    }).slice(0, FITS_PER_TEAM).map(toRow);
+    const fans = fansFor(slug, { scored, toRow, fits, adminIds: Object.keys(adminTargets[slug] || {}) });
     return {
       slug, data: {
         slug, school: bySlug[slug].school, season, seeds, builtAt: FieldValue.serverTimestamp(),
         roster: roster[slug] || [], signees: (signees[slug] || []).sort((a, b) => (b.rs || 0) - (a.rs || 0) || (a.rr || 9999) - (b.rr || 9999)),
-        needs, wants, targets,
+        needs, wants, targets, fans,
       },
     };
   });
@@ -496,7 +398,20 @@ async function buildPortalPages(db, { seeds = SEEDS, dry = false, log = () => {}
     projectedEntrants: Object.values(entered).filter((n) => n >= seeds / 2).length, maxTeamDocKB: Math.round(Math.max(0, ...sizes) / 1024),
     boardKB: Math.round(JSON.stringify(boardDocs[0].data).length / 1024), statPlayers: statIds.length, statsKB: Math.round(JSON.stringify(statDocs[0].data).length / 1024), durationMs: Date.now() - startedAt, dry,
   };
+  const withFans = teamDocs.filter((t) => t.data.fans.list.length);
+  out.fanTeams = withFans.length;
+  out.fanTeams10 = withFans.filter((t) => t.data.fans.list.length >= 10).length;
   if (dry) return { ...out, sample: { ...teamDocs.find((t) => t.slug === "ohio-state")?.data, targets: simTargets["ohio-state"], drops: drops["ohio-state"] } };
+  await saveToday(db, days, Object.fromEntries(withFans.map((t) => [t.slug, t.data.fans.list.map((x) => x.id)])));
+  // Only the sim signings: nothing else on the team docs changes.
+  if (fansOnly) {
+    for (let i = 0; i < teamDocs.length; i += 100) {
+      const batch = db.batch();
+      teamDocs.slice(i, i + 100).forEach((t) => batch.set(db.collection("compSnapshots").doc(`_portal_${t.slug}`), { fans: t.data.fans }, { mergeFields: ["fans"] }));
+      await batch.commit();
+    }
+    return { ...out, fansOnly, durationMs: Date.now() - startedAt };
+  }
 
   const prevStats = (await db.collection("compSnapshots").doc("_portal_stats").get()).data();
   // The sim's suggestions, projected entrants included: admin only

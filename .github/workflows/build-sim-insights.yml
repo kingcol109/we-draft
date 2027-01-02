@@ -33,6 +33,14 @@ jobs:
         env:
           GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
 
+      # The Portal Sim's Community tab: this week and all time
+      # (scripts/buildPortalInsights.mjs → compSnapshots/_portal_insights).
+      - name: Build Portal Sim insights
+        if: always()
+        run: node scripts/buildPortalInsights.mjs
+        env:
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+
       # /mocks' list of written mocks: a card's worth of each public mock
       # (scripts/buildMockHub.mjs → compSnapshots/_mockHub), so the page
       # doesn't download every mock whole. A few dozen reads a run.

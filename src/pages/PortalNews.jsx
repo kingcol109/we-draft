@@ -43,6 +43,10 @@ import { FLIP_CSS } from "../components/ScoutCard";
 import { placedShots, newsShot } from "../components/PortalNewsGraphic";
 import { fetchPortalManual } from "../utils/portalData";
 // (PortalSimBanner — the "where should he go?" banner — is out of the list for now: user, 2026-11-19.)
+import { usePortalBeta } from "../utils/portalRelease";
+import FanFavorites from "../components/portal/FanFavorites";
+import { fetchPortalMock } from "../utils/portalMock";
+import { getSiteSnapshot } from "../utils/siteSnapshots";
 import { PortalBoardBanner } from "../components/PortalPromo";
 import { portalTeamSlug } from "../utils/portalTeams";
 import { activePortalSeason } from "../utils/eligibility";
@@ -98,6 +102,15 @@ export default function PortalNews({ view = "news" }) {
   // before entries carried it) and who has no ESPN id on his photos: his
   // ESPN headshot and career path fall back on it.
   const [cfbdIds, setCfbdIds] = useState({});
+  // Where fans send each player (the mock portal), and the schools it names.
+  const { on: portalBeta } = usePortalBeta();
+  const [mock, setMock] = useState(null); // { players, byId, byWd…, teams }
+  useEffect(() => {
+    if (!portalBeta) { setMock(null); return undefined; }
+    let live = true;
+    Promise.all([fetchPortalMock(), getSiteSnapshot("_cfbTeams")]).then(([m, t]) => { if (live && m) setMock({ ...m, teams: t?.teams || {} }); }).catch((e) => console.error("Mock portal load error:", e));
+    return () => { live = false; };
+  }, [portalBeta]);
 
   useEffect(() => {
     let live = true;
@@ -214,9 +227,11 @@ export default function PortalNews({ view = "news" }) {
       e = { ...e, note: o.text };
       if (o.cut) more = { to: `/portal/${portalTeamSlug(e.to)}#${e.slug}`, label: `What ${e.to} is getting` };
     }
+    const inMock = mock && (mock.byWd.get(e.id) || mock.byId.get(String(e.cfbdId || "")));
+    const fans = inMock?.odds?.length ? { odds: inMock.odds, teams: mock.teams } : null;
     return graphicView(e)
-    ? <PlayerRow entry={e} i={i} photos={photos[e.id]} player={profiles[e.id]} schools={schools} isMobile={isMobile} served={served} more={more} />
-    : <HeadshotRow entry={e} photos={photos[e.id]} player={profiles[e.id]} schools={schools} isMobile={isMobile} more={more} />;
+    ? <PlayerRow entry={e} i={i} photos={photos[e.id]} player={profiles[e.id]} schools={schools} isMobile={isMobile} served={served} more={more} fans={fans} />
+    : <HeadshotRow entry={e} photos={photos[e.id]} player={profiles[e.id]} schools={schools} isMobile={isMobile} more={more} fans={fans} />;
   };
   const listRows = (list) => list.map((e, i) => (
     <Fragment key={e.id}>
@@ -335,6 +350,7 @@ export default function PortalNews({ view = "news" }) {
                   {listRows(entered)}
                 </Section>
               )}
+              {portalBeta && show !== "out" && <FanFavorites mock={mock} pos={pos} isMobile={isMobile} />}
               {committed.length > 0 && show !== "in" && (
                 <Section status="committed" count={committed.length} isMobile={isMobile} sub="The commitments that change what a team can be next season.">
                   {listRows(committed)}

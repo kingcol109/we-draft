@@ -58,6 +58,7 @@
 // window.
 import { mergeConfig, defaultTier } from "./config.js";
 import * as M from "./models.js";
+import { interestBySchool } from "./interest.js";
 
 // ── Seeded randomness ──
 function hash(str) {
@@ -100,7 +101,7 @@ export function initPortalSim(pool, opts = {}) {
   // targets: the admin's recommended targets (config/portalTargets teams —
   // { [slug]: { [pid]: rank } }): CPU schools chase theirs; yours show up as
   // staff recommendations. boardOrder: the user's board, in his order.
-  const state = { seed, cfg, season: pool.season, window: 0, windows: cfg.windows, phase: "ready", userTeams, live: !!opts.live, teams: {}, players: {}, log: [], recs: {}, targets: opts.targets || {}, boardOrder: {}, rankWas: {} };
+  const state = { seed, cfg, season: pool.season, window: 0, windows: cfg.windows, phase: "ready", userTeams, live: !!opts.live, teams: {}, players: {}, log: [], recs: {}, targets: opts.targets || {}, likes: interestBySchool(opts.live ? opts.interest : null), boardOrder: {}, rankWas: {} };
   pool.teams.forEach((t) => {
     // An FCS school (graded FCS players' home) sits below tier 5 and never
     // recruits or retains.
@@ -617,7 +618,9 @@ export function nearBonus(state, slug, p) {
 export function staffBonus(state, slug, p) {
   const built = p.coach?.[slug] || 0;
   const rec = state.recs?.[slug]?.[p.id] && p.evals?.[slug] != null ? state.cfg.staff.recBoost : 0;
-  return built + rec + nearBonus(state, slug, p);
+  // A school he's known to like (interest.js): worth being right next door.
+  const like = state.likes?.[slug]?.[p.id] ? state.cfg.staff?.near?.max || 0 : 0;
+  return built + rec + like + nearBonus(state, slug, p);
 }
 
 // The user puts a coach on a player on his board (pid null: off him).
@@ -805,8 +808,9 @@ function staffRecs(state) {
     let longshots = 0;
     // Recent blue-chip recruits who haven't played much: upside, not a plug-in.
     const upside = (p) => (p.role === "reserve" || p.role === "none") && M.recruitLevel(p, cfg) != null && ((p.rStars || 0) >= 4 || (p.rRank && p.rRank <= 250));
-    // The admin's targets for your school (always, top of the list).
-    Object.entries(state.targets?.[slug] || {}).forEach(([pid, rank]) => {
+    // The admin's targets for your school, and who's known to like it
+    // (always, top of the list).
+    Object.entries({ ...(state.likes?.[slug] || {}), ...(state.targets?.[slug] || {}) }).forEach(([pid, rank]) => {
       const p = state.players[pid];
       if (!p || p.status !== "portal" || p.team === slug || p.cut?.[slug] || used.has(pid)) return;
       const miles = M.milesBetween(p.home, team.loc);
@@ -1467,7 +1471,7 @@ export function opinionOf(state, slug, pid) {
   return z * (state.cfg.cpu.opinionSd ?? 0.45);
 }
 // His level as a school sees him.
-export const seenEff = (state, slug, p) => effOf(p, state.cfg) + opinionOf(state, slug, p.id) + (state.targets?.[slug]?.[p.id] != null ? state.cfg.staff?.targetLike ?? 0 : 0);
+export const seenEff = (state, slug, p) => effOf(p, state.cfg) + opinionOf(state, slug, p.id) + (state.targets?.[slug]?.[p.id] != null ? state.cfg.staff?.targetLike ?? 0 : 0) + (state.likes?.[slug]?.[p.id] ? 0.25 : 0);
 
 // A school's wants, most important first:
 // [{ pos, sub (CB / S, OT / IOL — starters only), kind: hole | upgrade |

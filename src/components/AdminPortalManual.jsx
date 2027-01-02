@@ -30,14 +30,14 @@
 // bumps), Withdrew → withdrawPortal, dated from the entry. Clear entry leaves
 // his record alone. "Sync player pages" re-applies every entry (older ones).
 import { useEffect, useMemo, useState } from "react";
-import { doc, getDoc, Timestamp, updateDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { activePortalSeason } from "../utils/eligibility";
-import { enterPortal, resolvePortal, withdrawPortal } from "../utils/portalMoves";
 import { fetchPortalBoard, lastNameOf, loadPortalPool, manualKey, starsWithLocks } from "../utils/portalData";
 import TransferStars from "./TransferStars";
-import { removeCompletely, saveManual } from "../utils/portalManualStore";
+import { mirrorEntry, removeCompletely, saveManual } from "../utils/portalManualStore";
 import { portalMovePages, recachePages } from "../utils/recachePage";
+import PortalPasteList from "./PortalPasteList";
 
 const BLUE = "#0055a5";
 const GOLD = "#f6a21d";
@@ -104,36 +104,7 @@ export default function AdminPortalManual({ allPlayers = [] }) {
   // Mirror an entry onto the We-Draft player's own record. Returns a note
   // for the admin, or "" when there's nothing to do (not a We-Draft player,
   // or his record already matches).
-  const syncPlayer = async (e) => {
-    if (!e?.wd) return "";
-    const ref = doc(db, "players", e.wd);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return `${e.n}: no We-Draft record (${e.wd}).`;
-    const p = snap.data();
-    const at = (ms) => (ms ? Timestamp.fromMillis(ms) : undefined);
-    let write;
-    if (e.st === "u") {
-      if (p.InPortal) return "";
-      if (p.PortalCommittedAt && p.School && p.School !== e.from)
-        return `${e.n}: his record has him committed to ${p.School} — undo that in the player editor.`;
-      write = enterPortal({ ...p, School: e.from || p.School }).write;
-      if (e.d) write.PortalEnteredAt = at(e.d);
-    } else if (e.st === "c") {
-      if (!p.InPortal && p.School === e.to) return "";
-      const base = { ...p, PortalOriginalSchool: p.PortalOriginalSchool || e.from || p.School };
-      write = resolvePortal(base, e.to).write;
-      if (e.cd) write.PortalCommittedAt = at(e.cd);
-      if (!p.PortalEnteredAt && e.d) write.PortalEnteredAt = at(e.d);
-      if (!p.PortalCycle) write.PortalCycle = String(activePortalSeason());
-    } else if (e.st === "w") {
-      if (!p.InPortal && p.PortalWithdrawnAt) return "";
-      write = withdrawPortal(p).write;
-      if (e.cd) write.PortalWithdrawnAt = at(e.cd);
-      if (!p.PortalEnteredAt && e.d) write.PortalEnteredAt = at(e.d);
-    } else return "";
-    await updateDoc(ref, write);
-    return `${e.n}: player page updated (${STATUS[e.st][0].toLowerCase()}${e.st === "c" ? ` · ${e.to}` : ""}).`;
-  };
+  const syncPlayer = async (e) => (await mirrorEntry(e)).note; // (utils/portalManualStore.js)
 
   const [note, setNote] = useState("");
   const syncAll = async () => {
@@ -234,6 +205,8 @@ export default function AdminPortalManual({ allPlayers = [] }) {
       </div>
       {error && <div style={{ marginBottom: "10px", color: "#c0392b", fontWeight: 800, fontSize: "13px" }}>{error}</div>}
       {note && <div style={{ marginBottom: "10px", color: GREEN, fontWeight: 800, fontSize: "13px" }}>{note}</div>}
+
+      <PortalPasteList onDone={(r) => setEntries(r.entries)} />
 
       {/* ── Add ── */}
       <div style={{ border: "2px solid " + BLUE, borderRadius: "12px", overflow: "hidden", background: "#fff", marginBottom: "18px" }}>

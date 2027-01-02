@@ -28,8 +28,9 @@ import LoadingSpinner from "../LoadingSpinner";
 import TransferStars from "../TransferStars";
 import {
   savePortalSim, setPortalSimVisibility, deletePortalSim, loadMyPortalSims, loadRecentPortalSims,
-  portalInsights, portalTotals, loadPortalResults, gradeIndex, WEEK_MS, CLASSES_PATH, COMMUNITY_PATH, RECENT_PATH, SIM_PATH,
+  portalInsights, loadPublishedInsights, portalTotals, loadPortalResults, gradeIndex, WEEK_MS, CLASSES_PATH, COMMUNITY_PATH, RECENT_PATH, SIM_PATH,
 } from "../../utils/portalSim/publicSims";
+import { usePortalBeta } from "../../utils/portalRelease";
 import { SIM_YEAR } from "../../utils/draftSim/years";
 
 const BLUE = "#0055a5";
@@ -39,7 +40,7 @@ const LINE = "#1f2b42";
 export const PANEL = { background: "#0e1626", border: `1px solid ${LINE}`, borderRadius: 16, overflow: "hidden" };
 const SITE = "https://we-draft.com";
 // The sim's own money format (utils/portalSim/data.js money), without pulling in its loader.
-const money = (n) => (n >= 1e6 ? `$${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${Math.round(n || 0)}`);
+const money = (n) => (n >= 999.5e6 ? `$${(n / 1e9).toFixed(n >= 1e10 ? 1 : 2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${Math.round(n || 0)}`);
 export const gradeColor = (g = "") => (g.startsWith("A") ? "#7ee2a8" : g.startsWith("B") ? "#9fc3ff" : g.startsWith("C") ? GOLD : "#ff8a7a");
 const VERDICT_COLOR = { "Much Better": "#2ee08a", "Got Better": "#7ee2a8", "Made Whole": "#9fc3ff", "Got Worse": "#ff9f43", "Much Worse": "#ff6b5b" };
 const fmtPct = (v) => `${v > 0 ? "+" : ""}${(v || 0).toFixed(1)}%`;
@@ -294,19 +295,25 @@ const Masthead = ({ title, isMobile, children }) => (
 );
 
 // Every finished run counts, shared or not (user, 2026-11-18) —
-// portalSimResults (utils/portalSim/publicSims.js): totals over all of them,
-// the lists from the newest INSIGHTS_SAMPLE.
+// portalSimResults (utils/portalSim/publicSims.js): published every few hours
+// from all of them (loadPublishedInsights); without that, totals over all of
+// them and the lists from the newest INSIGHTS_SAMPLE.
 function Insights({ branding, isMobile }) {
-  const [period, setPeriod] = useState("all");
+  const { on: beta, ready } = usePortalBeta();
+  const [picked, setPeriod] = useState("");
+  const period = picked || (beta ? "week" : "all");
   const [data, setData] = useState(undefined); // { totals, runs } | null
   // "This week" from a fixed moment per load.
   const [now] = useState(() => Date.now());
   useEffect(() => {
+    if (!ready) return undefined;
     let live = true;
     setData(undefined);
     const since = period === "week" ? now - WEEK_MS : 0;
-    Promise.all([portalTotals(since), loadPortalResults({ since })])
-      .then(([totals, runs]) => {
+    (beta ? loadPublishedInsights().catch(() => null) : Promise.resolve(null))
+      .then(async (pub) => {
+        if (pub) { if (live) setData(pub[period]); return; }
+        const [totals, runs] = await Promise.all([portalTotals(since), loadPortalResults({ since })]);
         if (!live) return;
         // Sums unavailable (index still building): add up the loaded runs.
         const add = (k) => runs.reduce((t, r) => t + (Number(r[k]) || 0), 0);
@@ -314,8 +321,8 @@ function Insights({ branding, isMobile }) {
       })
       .catch((e) => { console.error("Portal insights load error:", e); if (live) setData(null); });
     return () => { live = false; };
-  }, [period, now]);
-  const ins = useMemo(() => (data ? portalInsights(data.runs) : null), [data]);
+  }, [period, now, beta, ready]);
+  const ins = useMemo(() => (data ? data.ins || portalInsights(data.runs) : null), [data]);
   // Most signed → their We-Draft profiles (user, 2026-11-22), from each
   // player's old team page roster (cached reads; no profile → no link).
   const [profiles, setProfiles] = useState({});
@@ -345,7 +352,7 @@ function Insights({ branding, isMobile }) {
     <div style={{ display: "grid", gap: 14 }}>
       {head}
       <Masthead title="PORTAL INSIGHTS" isMobile={isMobile}>
-        {[["week", "THIS WEEK"], ["all", "ALL TIME"]].map(([k, t]) => <button key={k} type="button" onClick={() => setPeriod(k)} aria-pressed={period === k} style={chip(period === k)}>{t}</button>)}
+        <span style={{ display: "flex", gap: 6 }}>{[["week", "THIS WEEK"], ["all", "ALL TIME"]].map(([k, t]) => <button key={k} type="button" onClick={() => setPeriod(k)} aria-pressed={period === k} style={{ ...chip(period === k), ...(isMobile ? { padding: "8px 12px" } : {}) }}>{t}</button>)}</span>
       </Masthead>
       {data === undefined ? <LoadingSpinner label="Loading insights" size={32} minHeight="30vh" />
         : !data || !ins || data.totals.runs === 0 ? (
@@ -431,8 +438,8 @@ function Insights({ branding, isMobile }) {
                       <PlayerFace id={p.id} size={isMobile ? 38 : 44} logo={darkLogo(branding[p.from])} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         {profiles[p.id]
-                          ? <Link to={`/player/${profiles[p.id]}`} title="We-Draft.com profile" style={{ display: "block", color: "#fff", fontWeight: 900, fontSize: isMobile ? 13 : 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textDecoration: "underline", textDecorationColor: "rgba(255,255,255,0.3)", textUnderlineOffset: 3 }}>{p.name}</Link>
-                          : <div style={{ color: "#fff", fontWeight: 900, fontSize: isMobile ? 13 : 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>}
+                          ? <Link to={`/player/${profiles[p.id]}`} title="We-Draft.com profile" style={{ display: "block", color: "#fff", fontWeight: 900, fontSize: isMobile ? 13 : 15, lineHeight: 1.15, ...(isMobile ? {} : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }), textDecoration: "underline", textDecorationColor: "rgba(255,255,255,0.3)", textUnderlineOffset: 3 }}>{p.name}</Link>
+                          : <div style={{ color: "#fff", fontWeight: 900, fontSize: isMobile ? 13 : 15, lineHeight: 1.15, ...(isMobile ? {} : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{p.name}</div>}
                         <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3, minWidth: 0 }}>
                           <TransferStars stars={p.stars} size="sm" />
                           <span style={{ color: "#9fc3ff", fontSize: 11, fontWeight: 900 }}>{p.pos}</span>
@@ -514,7 +521,8 @@ function RecentClasses({ branding, isMobile }) {
 }
 
 // ── Final screen: Save to Profile (public by default, a switch to private). ──
-export function SaveClassButton({ makeRec }) {
+// visibility: "private" keeps a beta run off Recent Classes (the user can share it from My Classes).
+export function SaveClassButton({ makeRec, visibility = "public" }) {
   const { user, profile, login } = useAuth();
   const [state, setState] = useState("idle"); // idle | waiting | saving | saved | error
   const [saved, setSaved] = useState(null);
@@ -523,8 +531,8 @@ export function SaveClassButton({ makeRec }) {
     setState("saving");
     try {
       const rec = makeRec();
-      const id = await savePortalSim(uid, profile?.username, rec);
-      setSaved({ ...rec, id, visibility: "public" });
+      const id = await savePortalSim(uid, profile?.username, rec, visibility);
+      setSaved({ ...rec, id, visibility });
       setState("saved");
     } catch (e) {
       console.error("Portal class save error:", e);
@@ -574,7 +582,8 @@ export function SaveClassButton({ makeRec }) {
 
 // ── Final screen: the class as a branded image (Instagram's 4:5, 720 × 900
 // captured at 1.5×), with Save image, X, Messages and Copy. ──
-export function ShareClass({ rec, branding, isMobile }) {
+// Story: the image (Portal Frenzy has its own, FrenzyStory.jsx).
+export function ShareClass({ rec, branding, isMobile, Story = ClassStory }) {
   const cardRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [image, setImage] = useState(null);
@@ -607,7 +616,7 @@ export function ShareClass({ rec, branding, isMobile }) {
       <button type="button" onClick={() => { setOpen(true); build(); }} style={{ ...action, padding: "9px 16px", fontSize: 12, background: "rgba(0,0,0,0.35)", borderColor: "rgba(255,255,255,0.55)" }}>
         <ShareIcon name="download" size={14} />SAVE IMAGE / SHARE
       </button>
-      {createPortal(<div style={{ position: "absolute", left: -9999, top: 0 }} aria-hidden="true"><ClassStory ref={cardRef} rec={rec} branding={branding} /></div>, document.body)}
+      {createPortal(<div style={{ position: "absolute", left: -9999, top: 0 }} aria-hidden="true"><Story ref={cardRef} rec={rec} branding={branding} /></div>, document.body)}
       <ShareSheet dark open={open} onClose={() => setOpen(false)} title="Share your portal class"
         preview={<ShareImagePreview src={image} alt="Your portal class, ready to share" failed={failed} />}
         below={isMobile ? <div className="wdss-text">{text}</div> : null}

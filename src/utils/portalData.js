@@ -78,7 +78,7 @@ export const fetchPortalLocks = () => cached("locks", () => read("config", "port
 // The admin's recommendations. fresh: skip the session cache (admin).
 export function fetchPortalTargets({ fresh = false } = {}) {
   if (fresh) delete once.targets;
-  return cached("targets", () => read("config", "portalTargets").then((d) => ({ teams: d?.teams || {}, players: d?.players || {} })));
+  return cached("targets", () => read("config", "portalTargets").then((d) => ({ teams: d?.teams || {}, players: d?.players || {}, skip: d?.skip || {} })));
 }
 
 // A player's stars: his lock (by pool id, or We-Draft id), else the built grade.

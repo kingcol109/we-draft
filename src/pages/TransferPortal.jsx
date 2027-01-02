@@ -73,6 +73,7 @@ import PortalSimButton from "../components/portalSim/PortalSimButton";
 import DepartureIcon, { GRAD_ICON, NFL_ICON } from "../components/DepartureIcon";
 import { CareerStop, useCareerPath } from "../components/PlayerEligibilityInfo";
 import { useHeadshot } from "../components/draftSim/simHeadshots";
+import { usePortalBeta } from "../utils/portalRelease";
 import { activePortalSeason, currentDraftClass, seasonsLeft } from "../utils/eligibility";
 import { isUnreleasedSlug, isUnreleasedYear, useIsAdmin } from "../utils/prospectYears";
 import {
@@ -93,6 +94,7 @@ import { classOf } from "../utils/portalPress";
 import { leavingText } from "../utils/portalLeaving";
 import { averageGradesFor } from "../utils/communityGrades";
 import { classSlugs, draftEligible, groupKey, isFirstRound, nextSchool, nextYearRoster, withSpecialists } from "../utils/rosterYear";
+import TeamTargets from "../components/portal/TeamTargets";
 import PortalDirectory from "../components/portal/PortalDirectory";
 import { loadPortalNewsBoard } from "../utils/portalNews";
 
@@ -266,6 +268,7 @@ function FitLine({ text, max, min = 12, style }) {
 export default function TransferPortal({ view = "board", embedded = false }) {
   const isUpdates = view === "updates";
   const { isAdmin } = useIsAdmin();
+  const { on: portalBeta } = usePortalBeta();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const { position: posParam, tab: tabParam, year: yearParam } = useParams();
@@ -1813,100 +1816,150 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const needLevel = (v) => (v >= 2.5 ? ["Needs Upgrade", "#c0392b"] : v >= 1.5 ? ["Needs Talent", "#e67e22"] : v >= 0.5 ? ["Needs Depth", "#d4a017"] : ["Set", "#2e7d32"]);
   // (No kickers or punters: user, 2026-12-27.)
   const needs = Object.entries(teamPage?.needs || {}).filter(([pos]) => pos !== "K" && pos !== "P").sort((a, b) => b[1] - a[1]);
-  const wantsAt = (pos) => (teamPage?.wants || []).filter((w) => w.pos === pos);
-  const NeedsCard = teamCard(`${T} Team Needs`, "Portal Sim projection", (
-    <div style={{ padding: isMobile ? "8px 12px 12px" : "10px 18px 14px" }}>
-      <div style={{ fontSize: "12px", fontWeight: 700, color: "#5b6b84", marginBottom: "8px", lineHeight: 1.5 }}>
-        What the We-Draft.com Portal Sim expects {T} to need once players leave for the NFL Draft and the portal: starting spots to fill, starters to upgrade, and depth it&apos;s short on.
-      </div>
-      {needs.map(([pos, v]) => {
-        const [label, color] = needLevel(v);
-        const ws = wantsAt(pos);
-        return (
-          <div key={pos} style={{ display: "grid", gridTemplateColumns: isMobile ? "44px 1fr 70px" : "52px 1fr 86px minmax(0, 1.2fr)", alignItems: "center", gap: isMobile ? "8px" : "12px", padding: "6px 0", borderTop: "1px solid #f0f2f6" }}>
-            <span style={{ fontSize: "13px", fontWeight: 900, color: tc1 }}>{pos}</span>
-            <span style={{ height: "9px", borderRadius: "5px", background: "#eef1f5", overflow: "hidden" }}>
-              <span style={{ display: "block", height: "100%", width: `${Math.min(100, (v / 3) * 100)}%`, background: color, borderRadius: "5px" }} />
-            </span>
-            <span style={{ fontSize: "11px", fontWeight: 900, color, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</span>
-            {!isMobile && (
-              <span style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                {ws.map((w) => <span key={`${w.sub}${w.kind}`} style={{ fontSize: "11px", fontWeight: 900, color: tc1, background: `color-mix(in srgb, ${tc1} 9%, #fff)`, borderRadius: "999px", padding: "2px 8px", whiteSpace: "nowrap" }}>{WANT_LABEL[w.kind]}{w.sub ? ` · ${w.sub}` : ""}</span>)}
-              </span>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  ));
-  // A target row. t: { id, n, pos, sub, from, s, e, ht, wt, st, slug }.
-  const chipStyle = (color, bg) => ({ fontSize: "11px", fontWeight: 900, color, background: bg, borderRadius: "999px", padding: "2px 8px", whiteSpace: "nowrap" });
-  const TargetRow = ({ t, rank, chips }) => {
-    const [first, ...rest] = String(t.n || "").split(" ");
-    // Stars only for a player actually in the portal (the sim's targets are
-    // mostly players still on rosters — ordered by stars, never shown).
-    const p = { id: t.id, poolId: t.id, First: first, Last: rest.join(" "), Slug: t.slug, Position: t.pos, SubPosition: t.sub, from: t.from, elig: t.e ?? null, HeightInches: t.ht, Weight: t.wt, State: t.st, stars: t.s, status: t.live ? "uncommitted" : "", hideStars: !t.live };
-    const chipNodes = <div style={{ marginTop: "5px", display: "flex", flexWrap: "wrap", gap: "4px" }}>{chips.map(([text, color, bg]) => <span key={text} style={chipStyle(color, bg)}>{text}</span>)}</div>;
-    const stAbbr = t.st ? (String(t.st).length === 2 ? String(t.st).toUpperCase() : STATE_ABBR[t.st] || "") : "";
-    if (isMobile) {
-      return <MobileRow p={p} toNode={<ToCell p={{}} size={26} />} left={<span style={{ width: 18, flexShrink: 0, textAlign: "right", fontSize: "13px", fontWeight: 900, color: rank <= 3 ? GOLD : "#8a97ab" }}>{rank}</span>} extra={chipNodes} />;
-    }
-    return (
-      <div className="wdb-row" style={{ display: "flex", alignItems: "center", gap: "14px", padding: "11px 18px", background: "#fff" }}>
-        <div style={{ width: 28, flexShrink: 0, textAlign: "right", fontSize: "15px", fontWeight: 900, color: rank <= 3 ? GOLD : "#8a97ab", fontVariantNumeric: "tabular-nums" }}>{rank}</div>
-        <div style={{ width: 52, flexShrink: 0, display: "flex", justifyContent: "center" }}>{p.hideStars ? null : <TransferStars stars={t.s} />}</div>
-        <EligChip p={p} />
-        <span style={{ flexShrink: 0, width: 52, textAlign: "center", fontSize: "14px", fontWeight: 900, color: BLUE, background: "#eaf1ff", padding: "5px 0", borderRadius: "6px" }}>{t.sub || t.pos || "—"}</span>
-        {/* From → ? (where he lands is still open), as on the board. */}
-        <div style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: "4px", padding: "5px 7px", borderRadius: "10px", background: "#f7f9fc", border: "1px solid #eef1f5" }}>
-          <SchoolMark name={t.from} size={34} title={`From ${t.from}`} />
-          <span aria-hidden="true" style={{ color: "#b8c2d1", fontWeight: 900, fontSize: "14px" }}>→</span>
-          <ToCell p={{}} size={34} />
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <NameLink p={p} hover style={{ color: BLUE, fontWeight: 900, fontSize: "20px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, display: "block" }} />
-          {chipNodes}
-        </div>
-        {/* Size up big, then his home state as its /hs silhouette (user
-            2026-11-21) — the state's name on hover. */}
-        <div style={{ flexShrink: 0, textAlign: "right", lineHeight: 1.2 }}>
-          {t.ht && <div style={{ fontSize: "19px", fontWeight: 900, color: INK, fontVariantNumeric: "tabular-nums" }}>{formatHeight(t.ht)}</div>}
-          {t.wt && <div style={{ fontSize: "15px", fontWeight: 800, color: "#5b6b84", fontVariantNumeric: "tabular-nums" }}>{t.wt} lbs</div>}
-        </div>
-        <div style={{ width: 48, flexShrink: 0, display: "flex", justifyContent: "center" }}>
-          {stAbbr && <StateShape abbr={stAbbr} size={44} glow={false} title={stateName(stAbbr)} />}
-        </div>
-      </div>
-    );
-  };
-  // Recommended Targets (user, 2026-11-17): the admin's picks, plus the
-  // sim's picks once they're actually IN the portal — We-Draft.com doesn't
-  // project who will enter (the full sim list is admin only). One list:
-  // stars, then the admin's order, then last name (sortRecommendations).
+  // Recommended Targets (user, 2027-01-02): one list. The admin's hand-added
+  // players first (stars, then the admin's order), then the players users
+  // sign most for the school in the Portal Sim (teamPage.fans,
+  // server/portal/fanTargets.js), up to SIM_SPOTS; a school without enough
+  // runs fills the rest with the sim's own fits. Sim players only once
+  // they're IN the portal: We-Draft.com doesn't project who will enter.
+  // Hidden by the admin (config/portalTargets skip) = off the list.
+  const SIM_SPOTS = 20;
   const inPortalNow = new Set(all.filter((x) => x.status === "uncommitted" && x.poolId).map((x) => String(x.poolId)));
-  const adminRecs = (team && recs ? teamRecommendations(recs, teamSlug, locks) : []).map((t) => ({ ...t, live: inPortalNow.has(String(t.id)) ? 1 : 0 }));
+  // Committed or withdrew since the last build: off the list at once.
+  const gone = new Set(all.filter((x) => x.status !== "uncommitted" && x.poolId && !inPortalNow.has(String(x.poolId))).map((x) => String(x.poolId)));
+  const isGone = (t) => gone.has(String(t.id)) || ["c", "w"].includes(manualByPid.get(String(t.id))?.st);
+  const fanList = teamPage?.fans?.list || [];
+  const fanOf = new Map(fanList.map((t) => [String(t.id), t]));
+  const adminRecs = (team && recs ? teamRecommendations(recs, teamSlug, locks) : []).filter((t) => !isGone(t))
+    .map((t) => ({ ...t, src: "pick", ...(({ sims, pct, mi, kind, fit, wd } = {}) => ({ sims, pct, mi, kind, fit, wd }))(fanOf.get(String(t.id))), live: inPortalNow.has(String(t.id)) ? 1 : 0 }));
   const recIds = new Set(adminRecs.map((r) => String(r.id)));
   // In-portal sim picks (the build's, plus manual entries made since).
-  const simLive = (teamPage?.targets || [])
-    .filter((t) => !recIds.has(String(t.id)) && !["c", "w"].includes(manualByPid.get(String(t.id))?.st) && (t.live || inPortalNow.has(String(t.id))))
-    .map((t) => ({ ...t, rank: 0, live: 1, s: starsWithLocks(locks, { id: t.id, stars: t.s }) }));
-  const recList = sortRecommendations([...adminRecs, ...simLive]);
-  const FIT = { starter: "Would start", rotation: "Rotation", depth: "Depth" };
-  const recChips = (t) => [
-    [t.kind ? `${t.sub || t.pos} · ${WANT_LABEL[t.kind] || "Need"}` : t.sub || t.pos, tc1, `color-mix(in srgb, ${tc1} 9%, #fff)`],
-    ...(FIT[t.fit] ? [[FIT[t.fit], BLUE, "#eaf1ff"]] : []),
-    ...(!t.kind && t.from ? [[`From ${t.from}`, "#5b6b84", "#eef1f5"]] : []),
-    ...(t.live ? [["In the Portal", "#2e7d32", "#e8f5e9"]] : []),
-  ];
-  const TargetsView = team && (teamPage === undefined ? <LoadingSpinner label="Loading" size={32} minHeight="240px" /> : !teamPage ? notBuilt : (
-    <>
-      {teamCard(`${T} Recommended Targets`, `${recList.length} player${recList.length === 1 ? "" : "s"}`, (
-        recList.length === 0
-          ? teamEmpty(isAdmin ? "No recommendations yet. Add them in Admin → Players → Transfer Portal → Targets; the sim's picks join as they enter the portal." : `No recommended targets for ${T} yet.`)
-          : <div>{recList.map((t, i) => <TargetRow key={t.id} t={t} rank={i + 1} chips={recChips(t)} />)}</div>
-      ))}
-      <div id="needs" style={{ scrollMarginTop: 90 }}>{NeedsCard}</div>
-    </>
+  const simRows = (list, src) => list
+    .filter((t) => !recIds.has(String(t.id)) && !recs?.skip?.[teamSlug]?.[t.id] && !isGone(t) && (t.live || inPortalNow.has(String(t.id))))
+    .map((t) => ({ ...t, src, rank: 0, live: 1, s: starsWithLocks(locks, { id: t.id, stars: t.s }) }));
+  const fanRows = simRows(fanList, "fan").slice(0, SIM_SPOTS);
+  const fanIds = new Set(fanRows.map((t) => String(t.id)));
+  const fitRows = sortRecommendations(simRows(teamPage?.fans?.fits || teamPage?.targets || [], "fit").filter((t) => !fanIds.has(String(t.id))).slice(0, SIM_SPOTS - fanRows.length));
+  const recList = [...adminRecs, ...fanRows, ...fitRows];
+  // What left at each position, for the needs.
+  const leftAt = {};
+  departing.forEach((r) => { leftAt[r.pos] = (leftAt[r.pos] || 0) + 1; });
+  // Targets who've picked a school: the build's, then anyone since (his own
+  // record or a manual entry says so before the next one).
+  const recRow = (t) => ({ ...t, got: 0 });
+  const builtResults = (teamPage?.fans?.results || []).filter((r) => manualByPid.get(String(r.id))?.st !== "u" && !inPortalNow.has(String(r.id)));
+  const resultIds = new Set(builtResults.map((r) => String(r.id)));
+  const newResults = [...fanList.map((t, i) => ({ ...recRow(t), rank: i + 1 })), ...(team && recs ? teamRecommendations(recs, teamSlug, locks).map(recRow) : [])]
+    .filter((t) => !resultIds.has(String(t.id)) && gone.has(String(t.id)))
+    .map((t) => ({ ...t, move: all.find((x) => x.status === "committed" && String(x.poolId) === String(t.id)) }))
+    .filter((t, i, l) => t.move && l.findIndex((x) => String(x.id) === String(t.id)) === i)
+    .map(({ move: m, ...t }) => ({ ...t, to: m.to, ms: m.committedMs, got: portalTeamSlug(m.to) === teamSlug ? 1 : 0 }));
+  const targetResults = [...newResults, ...builtResults].sort((x, y) => (y.ms || 0) - (x.ms || 0));
+  const teamInk = inkOn(tc1);
+  const publicRecs = (() => {
+    // Recommended Targets (user, 2026-11-17): the admin's picks, plus the
+    // sim's picks once they're actually IN the portal — We-Draft.com doesn't
+    // project who will enter (the full sim list is admin only). One list:
+    // stars, then the admin's order, then last name (sortRecommendations).
+    const adminRecs = (team && recs ? teamRecommendations(recs, teamSlug, locks) : []).map((t) => ({ ...t, live: inPortalNow.has(String(t.id)) ? 1 : 0 }));
+    const recIds = new Set(adminRecs.map((r) => String(r.id)));
+    // In-portal sim picks (the build's, plus manual entries made since).
+    const simLive = (teamPage?.targets || [])
+      .filter((t) => !recIds.has(String(t.id)) && !["c", "w"].includes(manualByPid.get(String(t.id))?.st) && (t.live || inPortalNow.has(String(t.id))))
+      .map((t) => ({ ...t, rank: 0, live: 1, s: starsWithLocks(locks, { id: t.id, stars: t.s }) }));
+    return sortRecommendations([...adminRecs, ...simLive]);
+  })();
+  // What everyone but admins and Sim Beta users sees until the new Targets
+  // pages open (utils/portalRelease.js); goes away with the switch.
+  const publicTargets = () => {
+    const wantsAt = (pos) => (teamPage?.wants || []).filter((w) => w.pos === pos);
+    const NeedsCard = teamCard(`${T} Team Needs`, "Portal Sim projection", (
+      <div style={{ padding: isMobile ? "8px 12px 12px" : "10px 18px 14px" }}>
+        <div style={{ fontSize: "12px", fontWeight: 700, color: "#5b6b84", marginBottom: "8px", lineHeight: 1.5 }}>
+          What the We-Draft.com Portal Sim expects {T} to need once players leave for the NFL Draft and the portal: starting spots to fill, starters to upgrade, and depth it&apos;s short on.
+        </div>
+        {needs.map(([pos, v]) => {
+          const [label, color] = needLevel(v);
+          const ws = wantsAt(pos);
+          return (
+            <div key={pos} style={{ display: "grid", gridTemplateColumns: isMobile ? "44px 1fr 70px" : "52px 1fr 86px minmax(0, 1.2fr)", alignItems: "center", gap: isMobile ? "8px" : "12px", padding: "6px 0", borderTop: "1px solid #f0f2f6" }}>
+              <span style={{ fontSize: "13px", fontWeight: 900, color: tc1 }}>{pos}</span>
+              <span style={{ height: "9px", borderRadius: "5px", background: "#eef1f5", overflow: "hidden" }}>
+                <span style={{ display: "block", height: "100%", width: `${Math.min(100, (v / 3) * 100)}%`, background: color, borderRadius: "5px" }} />
+              </span>
+              <span style={{ fontSize: "11px", fontWeight: 900, color, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</span>
+              {!isMobile && (
+                <span style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                  {ws.map((w) => <span key={`${w.sub}${w.kind}`} style={{ fontSize: "11px", fontWeight: 900, color: tc1, background: `color-mix(in srgb, ${tc1} 9%, #fff)`, borderRadius: "999px", padding: "2px 8px", whiteSpace: "nowrap" }}>{WANT_LABEL[w.kind]}{w.sub ? ` · ${w.sub}` : ""}</span>)}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    ));
+    // A target row. t: { id, n, pos, sub, from, s, e, ht, wt, st, slug }.
+    const chipStyle = (color, bg) => ({ fontSize: "11px", fontWeight: 900, color, background: bg, borderRadius: "999px", padding: "2px 8px", whiteSpace: "nowrap" });
+    const TargetRow = ({ t, rank, chips }) => {
+      const [first, ...rest] = String(t.n || "").split(" ");
+      // Stars only for a player actually in the portal (the sim's targets are
+      // mostly players still on rosters — ordered by stars, never shown).
+      const p = { id: t.id, poolId: t.id, First: first, Last: rest.join(" "), Slug: t.slug, Position: t.pos, SubPosition: t.sub, from: t.from, elig: t.e ?? null, HeightInches: t.ht, Weight: t.wt, State: t.st, stars: t.s, status: t.live ? "uncommitted" : "", hideStars: !t.live };
+      const chipNodes = <div style={{ marginTop: "5px", display: "flex", flexWrap: "wrap", gap: "4px" }}>{chips.map(([text, color, bg]) => <span key={text} style={chipStyle(color, bg)}>{text}</span>)}</div>;
+      const stAbbr = t.st ? (String(t.st).length === 2 ? String(t.st).toUpperCase() : STATE_ABBR[t.st] || "") : "";
+      if (isMobile) {
+        return <MobileRow p={p} toNode={<ToCell p={{}} size={26} />} left={<span style={{ width: 18, flexShrink: 0, textAlign: "right", fontSize: "13px", fontWeight: 900, color: rank <= 3 ? GOLD : "#8a97ab" }}>{rank}</span>} extra={chipNodes} />;
+      }
+      return (
+        <div className="wdb-row" style={{ display: "flex", alignItems: "center", gap: "14px", padding: "11px 18px", background: "#fff" }}>
+          <div style={{ width: 28, flexShrink: 0, textAlign: "right", fontSize: "15px", fontWeight: 900, color: rank <= 3 ? GOLD : "#8a97ab", fontVariantNumeric: "tabular-nums" }}>{rank}</div>
+          <div style={{ width: 52, flexShrink: 0, display: "flex", justifyContent: "center" }}>{p.hideStars ? null : <TransferStars stars={t.s} />}</div>
+          <EligChip p={p} />
+          <span style={{ flexShrink: 0, width: 52, textAlign: "center", fontSize: "14px", fontWeight: 900, color: BLUE, background: "#eaf1ff", padding: "5px 0", borderRadius: "6px" }}>{t.sub || t.pos || "—"}</span>
+          {/* From → ? (where he lands is still open), as on the board. */}
+          <div style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: "4px", padding: "5px 7px", borderRadius: "10px", background: "#f7f9fc", border: "1px solid #eef1f5" }}>
+            <SchoolMark name={t.from} size={34} title={`From ${t.from}`} />
+            <span aria-hidden="true" style={{ color: "#b8c2d1", fontWeight: 900, fontSize: "14px" }}>→</span>
+            <ToCell p={{}} size={34} />
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <NameLink p={p} hover style={{ color: BLUE, fontWeight: 900, fontSize: "20px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, display: "block" }} />
+            {chipNodes}
+          </div>
+          {/* Size up big, then his home state as its /hs silhouette (user
+              2026-11-21) — the state's name on hover. */}
+          <div style={{ flexShrink: 0, textAlign: "right", lineHeight: 1.2 }}>
+            {t.ht && <div style={{ fontSize: "19px", fontWeight: 900, color: INK, fontVariantNumeric: "tabular-nums" }}>{formatHeight(t.ht)}</div>}
+            {t.wt && <div style={{ fontSize: "15px", fontWeight: 800, color: "#5b6b84", fontVariantNumeric: "tabular-nums" }}>{t.wt} lbs</div>}
+          </div>
+          <div style={{ width: 48, flexShrink: 0, display: "flex", justifyContent: "center" }}>
+            {stAbbr && <StateShape abbr={stAbbr} size={44} glow={false} title={stateName(stAbbr)} />}
+          </div>
+        </div>
+      );
+    };
+    const recList = publicRecs;
+    const FIT = { starter: "Would start", rotation: "Rotation", depth: "Depth" };
+    const recChips = (t) => [
+      [t.kind ? `${t.sub || t.pos} · ${WANT_LABEL[t.kind] || "Need"}` : t.sub || t.pos, tc1, `color-mix(in srgb, ${tc1} 9%, #fff)`],
+      ...(FIT[t.fit] ? [[FIT[t.fit], BLUE, "#eaf1ff"]] : []),
+      ...(!t.kind && t.from ? [[`From ${t.from}`, "#5b6b84", "#eef1f5"]] : []),
+      ...(t.live ? [["In the Portal", "#2e7d32", "#e8f5e9"]] : []),
+    ];
+    return team && (teamPage === undefined ? <LoadingSpinner label="Loading" size={32} minHeight="240px" /> : !teamPage ? notBuilt : (
+      <>
+        {teamCard(`${T} Recommended Targets`, `${recList.length} player${recList.length === 1 ? "" : "s"}`, (
+          recList.length === 0
+            ? teamEmpty(isAdmin ? "No recommendations yet. Add them in Admin → Players → Transfer Portal → Targets; the sim's picks join as they enter the portal." : `No recommended targets for ${T} yet.`)
+            : <div>{recList.map((t, i) => <TargetRow key={t.id} t={t} rank={i + 1} chips={recChips(t)} />)}</div>
+        ))}
+        <div id="needs" style={{ scrollMarginTop: 90 }}>{NeedsCard}</div>
+      </>
+    ));
+  };
+  const TargetsView = !portalBeta ? publicTargets() : team && (teamPage === undefined || !recs || loading ? <LoadingSpinner label="Loading" size={32} minHeight="240px" /> : !teamPage ? notBuilt : (
+    <TeamTargets T={T} teamSlug={teamSlug} team={team} teams={teams} list={recList} results={targetResults} needs={needs} left={leftAt} fans={teamPage.fans}
+      updated={Math.max(teamPage.fans?.updated || 0, toMs(teamPage.builtAt))} needLevel={needLevel} c1={tc1} c2={tc2} ink={teamInk} hidden={(t) => !!recs?.skip?.[teamSlug]?.[t.id] || isGone(t)} isMobile={isMobile} isAdmin={isAdmin} />
   ));
 
   // ── Transfers: the page itself (user, 2026-12-27) ──
@@ -1918,7 +1971,6 @@ export default function TransferPortal({ view = "board", embedded = false }) {
   const teamUpdated = Math.max(0, ...teamMoves.map((m) => m.ms), toMs(commits?.teams?.[teamSlug]?.at), ...(incomingRows || []).map((r) => toMs(commitNoteAt(commits, { wd: r.wd || r.id, pid: r.poolId }))));
   const summary = team && incomingRows ? teamPortalSummary({ school: T, season: SEASON, incoming: incomingRows, leaving: leavingRows, needs: topNeeds }) : "";
   const videoRow = teamVideo && incomingRows?.find((r) => (r.wd || r.id) === teamVideo.pid);
-  const teamInk = inkOn(tc1);
   const VideoInline = !rail && teamVideo ? (
     <PortalVideo found={teamVideo} isMobile={isMobile} color={tc1} gold={tc2} ink={teamInk}
       player={videoRow && { name: fullName(videoRow), slug: pageOf(videoRow) ? videoRow.Slug : "", line: `${videoRow.Position}, ${videoRow.from} to ${T}` }} />
@@ -2158,9 +2210,13 @@ export default function TransferPortal({ view = "board", embedded = false }) {
     if (isTeam) {
       const name = T || teamSlug.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
       const url = `${base}/${teamSlug}${tabPath ? `/${tabPath}` : ""}`;
-      if (teamTab === "targets") return {
+      if (teamTab === "targets" && !portalBeta) return {
         url, title: `${name} Transfer Portal Targets ${SEASON} and Team Needs | We-Draft.com`,
-        description: `${name} transfer portal targets for ${SEASON}: ${recList.length ? `${joinNames([...recList.slice(0, 3).map((t) => t.n), ...(recList.length > 3 ? ["more"] : [])])}, with` : "recommended targets with"} transfer star ratings, plus the team needs they would fill, position by position.`,
+        description: `${name} transfer portal targets for ${SEASON}: ${publicRecs.length ? `${joinNames([...publicRecs.slice(0, 3).map((t) => t.n), ...(publicRecs.length > 3 ? ["more"] : [])])}, with` : "recommended targets with"} transfer star ratings, plus the team needs they would fill, position by position.`,
+      };
+      if (teamTab === "targets") return {
+        url, title: `${name} Transfer Portal Targets ${SEASON}: Who Fans Want & Team Needs | We-Draft.com`,
+        description: `${name} transfer portal targets for ${SEASON}: ${recList.length ? `${joinNames([...recList.slice(0, 3).map((t) => t.n), ...(recList.length > 3 ? ["more"] : [])])}, with` : "the players fans want most, with"} how often fans sign them, where the mock portal has each one, and the team needs they would fill.`,
       };
       if (isNext) return {
         url, title: `${name} Football Roster ${NEXT_SEASON}: Returning Players & Depth Chart | We-Draft.com`,

@@ -41,7 +41,7 @@ const btn = (on, color = BLUE) => ({
 // What a matched We-Draft player needs, given the portal entry. A past
 // season's uncommitted entry is left alone — CFBD keeps players who
 // withdrew and stayed listed as uncommitted forever.
-function recommend(entry, p, year) {
+export function recommend(entry, p, year) {
   // PortalIgnore (players doc): the admin's word that CFBD has him wrong
   // (user, 2026-12-23 — Eli Finley kept getting moved in). Never recommended
   // in or out, and his CFBD entry stays matched to him, so the public portal

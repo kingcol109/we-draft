@@ -41,6 +41,10 @@
 // Country filters adds sortable Stats (not OL) and Info (height, weight, HS
 // stars, state, eligibility) views.
 //
+// Two modes (user, 2027-01-02): PORTAL FRENZY, the default — the real portal
+// on a live clock (components/portalSim/PortalFrenzy.jsx, run.mode "frenzy")
+// — and PORTAL PERIOD, the longer game this file holds (LiveSim).
+//
 // INFRASTRUCTURE FIRST (user, 2026-11-14) — the models are placeholders
 // (utils/portalSim/models.js, config.js). Layout follows the Draft Sim: a
 // team-colored stage header, then the Console (tabs).
@@ -54,6 +58,7 @@ import LoadingSpinner from "../components/LoadingSpinner";
 import TransferStars from "../components/TransferStars";
 import usePortalSim from "../components/portalSim/usePortalSim";
 import PlayerCard from "../components/portalSim/PlayerCard";
+import PortalFrenzy from "../components/portalSim/PortalFrenzy";
 import { Briefing, StaffStrip, OnHim, RecQuote, RecChip, OddsTag, lastOf, CoachChip, NeedCards, WR_BG, GRID, MONO } from "../components/portalSim/StaffParts";
 import { ROLE_SHORT, ROLE_COLOR, marketReport } from "../utils/portalSim/staff";
 import { DndContext, DragOverlay, PointerSensor, TouchSensor, useSensor, useSensors } from "@dnd-kit/core";
@@ -73,6 +78,8 @@ import PortalTutorial from "../components/portalSim/PortalTutorial";
 import { useScrollLock } from "../utils/scrollLock";
 import { CLASSES_PATH, COMMUNITY_PATH, RECENT_PATH, recordPortalResult } from "../utils/portalSim/publicSims";
 import { portalSimYear } from "../utils/portalSim/meta";
+import { STAT_COLS } from "../utils/portalSim/stats";
+import { PORTAL_PUBLIC, usePortalBeta } from "../utils/portalRelease";
 import { useFullscreenHandoff } from "../components/SiteFullscreenButton";
 
 const BLUE = "#0055a5";
@@ -208,16 +215,18 @@ export default function PortalSim({ page = null }) {
   useNavTuck(!!run && !isMobile);
 
   // The pool loads for the sim itself — the community pages only need branding.
+  // Portal Frenzy is for admins and Sim Beta users until it opens.
+  const { on: beta, ready } = usePortalBeta();
   const needData = !page || !!run;
   useEffect(() => {
-    if (!needData || data) return;
-    loadPortalSim().then(setData).catch((e) => setFailed(e.message || "Couldn't load the Transfer Portal Sim."));
-  }, [needData, data]);
+    if (!ready || !needData || data) return;
+    loadPortalSim({ beta }).then(setData).catch((e) => setFailed(e.message || "Couldn't load the Transfer Portal Sim."));
+  }, [ready, beta, needData, data]);
   useEffect(() => { document.documentElement.classList.add("wd-sim-dark"); return () => document.documentElement.classList.remove("wd-sim-dark"); }, []);
   // /portalsim/ohio-state starts as that team.
   useEffect(() => {
-    if (data && teamParam && !run && data.branding[teamParam] && !data.pool.teams.find((t) => t.slug === teamParam)?.fcs) setRun({ team: teamParam, seed: Math.floor(Math.random() * 1e9), live: false, frequency: "default", windows: mergeConfig(data.config).windows });
-  }, [data, teamParam, run]);
+    if (data && teamParam && !run && data.branding[teamParam] && !data.pool.teams.find((t) => t.slug === teamParam)?.fcs) setRun({ mode: beta ? "frenzy" : "period", team: teamParam, seed: Math.floor(Math.random() * 1e9), live: false, frequency: "default", windows: mergeConfig(data.config).windows });
+  }, [data, teamParam, run, beta]);
   // A new run starts on its own tab.
   useEffect(() => { setDoneTab(null); setFinished(false); }, [run]);
 
@@ -228,6 +237,7 @@ export default function PortalSim({ page = null }) {
   const tabBody = (t, v, onView) => (t === "classes"
     ? <MyClasses branding={branding} isMobile={isMobile} />
     : <PortalCommunity view={v} onView={onView} branding={branding} isMobile={isMobile} />);
+  const Sim = run?.mode === "frenzy" ? PortalFrenzy : LiveSim;
   const doneAway = run && doneTab && doneTab !== "new";
   // Before the run starts (the Ready screen) the first tab is "New Portal";
   // once it's closed, "This Portal" — its Final.
@@ -252,7 +262,7 @@ export default function PortalSim({ page = null }) {
             : run ? (
               <>
                 <div style={doneAway ? { display: "none" } : undefined}>
-                  <LiveSim key={`${run.team}-${run.seed}-${run.frequency}-${run.windows}`} data={data} run={run} isMobile={isMobile} tabs={doneTabs}
+                  <Sim key={`${run.mode}-${run.team}-${run.seed}-${run.frequency}-${run.windows}`} data={data} run={run} isMobile={isMobile} tabs={doneTabs}
                     onDone={() => { setFinished(true); setDoneTab((t) => t || "new"); }}
                     onSettings={() => { setRun(null); navigate("/portalsim"); }} onRerun={() => setRun({ ...run, seed: Math.floor(Math.random() * 1e9) })} onOptions={(o) => setRun({ ...run, ...o })} />
                 </div>
@@ -267,9 +277,11 @@ export default function PortalSim({ page = null }) {
               : (
                 <>
                   <SimTabs tab="new" onTab={setTab} isMobile={isMobile} />
-                  <Setup data={data} isMobile={isMobile} onStart={(r) => { setRun(r); navigate(`/portalsim/${r.team}`); }} />
+                  <Setup data={data} beta={beta} isMobile={isMobile} onStart={(r) => { setRun(r); navigate(`/portalsim/${r.team}`); }} />
                 </>
               )}
+        {/* (user, 2027-01-02) On every screen of the sim. */}
+        {beta && <p style={{ margin: "28px auto 0", maxWidth: 720, textAlign: "center", color: "#aab7cc", fontSize: 13, fontWeight: 700, lineHeight: 1.5 }}>Player prices and school budgets are made up for fun. They aren&apos;t real NIL figures, offers or reports.</p>}
       </div>
     </div>
   );
@@ -314,9 +326,14 @@ function Choice({ label, note, options, value, onChange, on = BLUE, apart = [], 
 // pool, the mode (projected — a disclaimer: these aren't We-Draft.com
 // projections; real — opens in January), the run's settings and the way
 // to the real Transfer Portal.
-function Setup({ data, isMobile, onStart }) {
+function Setup({ data, beta, isMobile, onStart }) {
   const [team, setTeam] = useState("");
+  const [mode, setMode] = useState("frenzy"); // "frenzy" | "period"
+  const frenzy = beta && mode === "frenzy";
   const [live, setLive] = useState(false);
+  // Frenzy: real commitments are locked in, unless the run starts the portal over.
+  const [scratch, setScratch] = useState(false);
+  const committed = data.pool.players.filter((p) => p.live && p.realTo).length;
   const [frequency, setFrequency] = useState("default");
   const cfg = mergeConfig(data.config);
   const windows = cfg.windows;
@@ -332,7 +349,7 @@ function Setup({ data, isMobile, onStart }) {
   // The real-portal mode opens when the real portal does (January) — a few
   // early entries don't count (cfg.liveOpens players). Every run uses the
   // real entries regardless (data.js).
-  const liveClosed = live && liveCount < (cfg.liveOpens ?? 150);
+  const liveClosed = !frenzy && live && liveCount < (cfg.liveOpens ?? 150);
   const season = data.pool.season ? data.pool.season + 1 : "";
   const chip = (text) => <span style={{ fontSize: isMobile ? 11 : 12, fontWeight: 900, letterSpacing: "0.06em", padding: "5px 11px", borderRadius: 999, background: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.14)", whiteSpace: "nowrap" }}>{text}</span>;
   const modeBtn = (on, onClick, children) => (
@@ -359,24 +376,46 @@ function Setup({ data, isMobile, onStart }) {
             </div>
           </div>
           <div style={{ color: "rgba(255,255,255,0.86)", fontWeight: 700, fontSize: isMobile ? 13 : 16, maxWidth: 720, marginTop: isMobile ? 12 : 16, lineHeight: 1.45 }}>
-            {live
+            {frenzy
+              ? <>The real {season} portal, on a clock. Set your board, then out-recruit every FBS school in two 90-second periods.</>
+              : live
               ? <>Take over a program in the real {season} transfer portal: see who left and why, then work {windows} portal windows against every FBS school.</>
               : <>Take over any FBS program: decide who you can keep from the NFL, fight to hold the players who want out, then work {windows} portal windows while every school chases its needs with its NIL budget.</>}
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 14 }}>
             {chip(`${fbs} FBS programs`)}
-            {chip(`${data.pool.players.length.toLocaleString("en-US")} players`)}
-            {chip(`${windows} portal windows`)}
+            {frenzy ? chip(`${(scratch ? liveCount : liveCount - committed).toLocaleString("en-US")} players available`) : chip(`${data.pool.players.length.toLocaleString("en-US")} players`)}
+            {chip(frenzy ? "About 5 minutes" : `${windows} portal windows`)}
           </div>
+
+          {/* The two games. */}
+          {beta && <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(2, minmax(0, 340px))", gap: 8, marginTop: 16 }}>
+            {modeBtn(frenzy, () => setMode("frenzy"), <span><span style={{ display: "block", fontSize: 16 }}>Portal Frenzy{PORTAL_PUBLIC ? "" : " (beta)"}</span><span style={{ fontWeight: 700, fontSize: 12, opacity: 0.85 }}>Fast and live, with the real portal</span></span>)}
+            {modeBtn(!frenzy, () => setMode("period"), <span><span style={{ display: "block", fontSize: 16 }}>Portal Period</span><span style={{ fontWeight: 700, fontSize: 12, opacity: 0.85 }}>The full offseason, window by window</span></span>)}
+          </div>}
+
+          {frenzy && committed > 0 && (
+            <div style={{ display: "flex", marginTop: 14 }}>
+              <SettingsToggle summary={scratch ? "Starting from scratch" : "Real portal, up to date"}>
+                <div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {modeBtn(!scratch, () => setScratch(false), <>Up to date</>)}
+                    {modeBtn(scratch, () => setScratch(true), <>Start from scratch</>)}
+                  </div>
+                  <div style={{ marginTop: 8, fontSize: 13, fontWeight: 700, lineHeight: 1.45 }}>{scratch ? "Everyone who entered is available, and every school has its full budget." : `${committed.toLocaleString("en-US")} real commitment${committed === 1 ? " is" : "s are"} locked in, and paid for.`}</div>
+                </div>
+              </SettingsToggle>
+            </div>
+          )}
 
           {/* Mode and frequency, tucked into Settings (user, 2026-12-16). The
               projected-portal disclaimer stays out in the open. */}
-          {!live && (
+          {!frenzy && !live && (
             <div style={{ marginTop: 14, fontSize: 12, fontWeight: 700, color: "rgba(255,255,255,0.75)", maxWidth: 720, lineHeight: 1.45 }}>
               <b style={{ color: "#fff" }}>For simulation purposes only.</b> These are not We-Draft.com projections — every entry, offer and commitment in the projected portal is generated by the sim.
             </div>
           )}
-          <div style={{ display: "flex", marginTop: 14 }}>
+          {!frenzy && <div style={{ display: "flex", marginTop: 14 }}>
             <SettingsToggle summary={`${live ? "Real portal" : "Projected portal"}${live ? "" : ` · ${FREQ_OPTIONS.find(([k]) => k === frequency)?.[1]} frequency`}`}>
               <div>
                 <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.14em", opacity: 0.8, marginBottom: 6 }}>PORTAL</div>
@@ -392,11 +431,11 @@ function Setup({ data, isMobile, onStart }) {
               </div>
               {!live && <Choice label="Transfer frequency" note={FREQ_NOTE[frequency]} options={FREQ_OPTIONS} value={frequency} onChange={setFrequency} apart={["crazy"]} />}
             </SettingsToggle>
-          </div>
+          </div>}
 
           {/* How it works, and the real thing. */}
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
-          <PortalTutorial isMobile={isMobile} />
+          {!frenzy && <PortalTutorial isMobile={isMobile} />}
           <Link to="/portal" style={{ display: "inline-flex", alignItems: "center", gap: 10, padding: isMobile ? "10px 14px" : "11px 18px", borderRadius: 999, background: "#fff", color: BLUE, textDecoration: "none", fontWeight: 900, fontSize: isMobile ? 12 : 13, letterSpacing: "0.06em", textTransform: "uppercase", boxShadow: "0 6px 18px rgba(0,0,0,0.35)" }}>
             <img src="/logos/transfer-portal.svg" alt="" aria-hidden="true" style={{ width: 20, height: 20, filter: "invert(19%) sepia(93%) saturate(2400%) hue-rotate(198deg) brightness(92%)" }} />
             Real Transfer Portal →
@@ -433,7 +472,7 @@ function Setup({ data, isMobile, onStart }) {
           {b ? b.School : "Pick a program"}
           {liveClosed && <div style={{ fontSize: 11, fontWeight: 800, color: GOLD }}>The real portal opens in January</div>}
         </div>
-        <button type="button" disabled={!team || liveClosed} onClick={() => onStart({ team, seed: Math.floor(Math.random() * 1e9), live, frequency: live ? "default" : frequency, windows })} style={{
+        <button type="button" disabled={!team || liveClosed} onClick={() => onStart({ mode: frenzy ? "frenzy" : "period", team, seed: Math.floor(Math.random() * 1e9), scratch: frenzy && scratch, live, frequency: live ? "default" : frequency, windows })} style={{
           border: "none", borderRadius: 999, padding: "11px 22px", fontWeight: 900, fontSize: 14, letterSpacing: "0.06em", textTransform: "uppercase", fontFamily: "inherit",
           background: team && !liveClosed ? (b?.Color2 || GOLD) : "#1a2438", color: "#fff", cursor: team && !liveClosed ? "pointer" : "default",
         }}>Continue →</button>
@@ -931,18 +970,6 @@ function PortalTab({ sim, team, brand, isMobile }) {
 
 // ── Info / Stats views (a single position picked) — sortable tables ──
 const ftIn = (i) => (i ? `${Math.floor(i / 12)}'${i % 12}"` : null);
-const pctFmt = (v) => (v == null ? null : `${(v <= 1 ? v * 100 : v).toFixed(1)}%`);
-const intFmt = (v) => (v == null ? null : Math.round(v).toLocaleString("en-US"));
-const decFmt = (v) => (v == null ? null : Number(v).toFixed(1));
-const RECV = [["rec", "Rec"], ["recYds", "Yds", intFmt], ["recYpr", "YPR", decFmt], ["recTd", "TD"], ["rushYds", "Rush", intFmt]];
-const FRONT = [["tkl", "Tkl"], ["solo", "Solo"], ["tfl", "TFL"], ["sacks", "Sacks"], ["hur", "Hur"], ["pd", "PD"], ["int", "INT"]];
-const STAT_COLS = {
-  QB: [["passCmp", "Cmp"], ["passAtt", "Att"], ["passPct", "Pct", pctFmt], ["passYds", "Yds", intFmt], ["passTd", "TD"], ["passInt", "INT"], ["passYpa", "Y/A", decFmt], ["rushYds", "Rush", intFmt], ["rushTd", "Ru TD"]],
-  RB: [["rushCar", "Car"], ["rushYds", "Yds", intFmt], ["rushYpc", "YPC", decFmt], ["rushTd", "TD"], ["rec", "Rec"], ["recYds", "Rec Yds", intFmt], ["recTd", "Rec TD"]],
-  WR: RECV, TE: RECV, DL: FRONT, EDGE: FRONT, LB: FRONT,
-  DB: [["tkl", "Tkl"], ["int", "INT"], ["pd", "PD"], ["tfl", "TFL"], ["solo", "Solo"], ["sacks", "Sacks"]],
-  "K/P": [["fgm", "FGM"], ["fga", "FGA"], ["fgPct", "FG%", pctFmt], ["fgLong", "Long"], ["xpm", "XPM"], ["punts", "Punts"], ["puntYpp", "Avg", decFmt], ["puntIn20", "In 20"]],
-};
 const INFO_COLS = [["ht", "Ht", ftIn], ["wt", "Wt"], ["rStars", "HS ★", (v) => (v ? `${v}★` : null)], ["state", "State"], ["elig", "Yrs"], ["role", "Last yr", (v, p) => ROLE_LABEL[p.role]]];
 const INFO_KEYS = new Set(["ht", "wt", "rStars", "state", "elig"]);
 const tableCols = (f) => (f.view === "info" ? INFO_COLS : f.view === "stats" ? STAT_COLS[f.pos] || [] : null);

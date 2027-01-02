@@ -27,7 +27,7 @@ import {
 const DESK_LIVE = true;
 
 export default function usePortalSim({ data, team, seed, live = false, frequency = "default", windows = 7 }) {
-  const [state, setState] = useState(() => initPortalSim(data.pool, { config: data.config, tiers: data.tiers, factors: data.factors, targets: data.targets, userTeams: [team], seed, live, frequency, windows }));
+  const [state, setState] = useState(() => initPortalSim(data.pool, { config: data.config, tiers: data.tiers, factors: data.factors, targets: data.targets, interest: data.interest, userTeams: [team], seed, live, frequency, windows }));
   const [phase, setPhase] = useState("ready");
   const [recap, setRecap] = useState(null);
   const [error, setError] = useState("");

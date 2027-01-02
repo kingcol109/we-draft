@@ -12,6 +12,8 @@
 // (transfer stars), bio (his facts, when he has no players doc), statLine
 // (his season as one line, when there are no stats to box).
 // teamPage: the row is already on his new team's page (no link to itself).
+// fans: { odds: [[slug, %]], teams } — where fans send him, his top three in
+// the mock portal (utils/portalMock.js), while he's in the portal.
 // more: { to, label } — "read the rest", under a shortened write-up.
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -23,6 +25,7 @@ import TransferStars from "../TransferStars";
 import { fetchPortalTeamPage } from "../../utils/portalData";
 import { portalTeamSlug } from "../../utils/portalTeams";
 import { seasonsLeft } from "../../utils/eligibility";
+import { OddsTiles } from "./FanBits";
 import { isProjected, newsStatusOf, newsDate, statsTitleOf, eligibilityText } from "../../utils/portalNews";
 
 const GOLD = "#f6a21d";
@@ -152,6 +155,10 @@ function Destinations({ e, schools, isMobile }) {
     </div>
   );
 }
+// Where fans send him: his top three in the mock portal.
+function FanOdds({ e, fans, isMobile }) {
+  return e.status === "entered" && !e.projected && fans?.odds?.length ? <OddsTiles odds={fans.odds} teams={fans.teams} isMobile={isMobile} /> : null;
+}
 // His stats on the row — or, while he's in the portal and the admin has
 // named some, his potential destinations instead.
 function RowFacts({ e, t, schools, isMobile }) {
@@ -200,7 +207,7 @@ function Actions({ e, t, isMobile, teamPage = false }) {
   );
 }
 
-export function PlayerRow({ entry: e, i, photos, player, schools, isMobile, served = false, version = "", teamPage = false, more = null }) {
+export function PlayerRow({ entry: e, i, photos, player, schools, isMobile, served = false, version = "", teamPage = false, more = null, fans = null }) {
   const fromDoc = schools[e.from];
   const toDoc = e.to ? schools[e.to] : null;
   // His colors: his new school's once he's committed, his old one's while he's in the portal.
@@ -225,6 +232,7 @@ export function PlayerRow({ entry: e, i, photos, player, schools, isMobile, serv
           <Bio e={e} p={player} />
           <Route e={e} schools={schools} isMobile />
           <Note note={e.note} color={t.c1} size={16} more={more} />
+          <FanOdds e={e} fans={fans} isMobile />
           <RowFacts e={e} t={t} schools={schools} isMobile />
           <Actions e={e} t={t} isMobile teamPage={teamPage} />
         </div>
@@ -246,6 +254,7 @@ export function PlayerRow({ entry: e, i, photos, player, schools, isMobile, serv
           <Route e={e} schools={schools} big />
           <Note note={e.note} color={t.c1} size={15} more={more} />
           <div style={{ marginTop: "auto", display: "grid", gap: 12 }}>
+            <FanOdds e={e} fans={fans} />
             <RowFacts e={e} t={t} schools={schools} />
             <Actions e={e} t={t} teamPage={teamPage} />
           </div>
@@ -302,7 +311,7 @@ function useNewsCareer(e, profile, espnId) {
 // 3 (utils/portalNews.js projectedGraphicIds), or anyone with no action shot
 // placed. His headshot (ours, else ESPN's, else his school's logo), his name,
 // note, stats and career path.
-export function HeadshotRow({ entry: e, photos, player, schools, isMobile, teamPage = false, more = null }) {
+export function HeadshotRow({ entry: e, photos, player, schools, isMobile, teamPage = false, more = null, fans = null }) {
   const committed = e.status === "committed";
   const home = committed ? schools[e.to] : schools[e.from];
   const t = themeOf(home);
@@ -341,6 +350,7 @@ export function HeadshotRow({ entry: e, photos, player, schools, isMobile, teamP
       <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
         <Route e={e} schools={schools} isMobile={isMobile} />
         <Note note={e.note} color={t.c1} size={isMobile ? 15 : 14} more={more} />
+        <FanOdds e={e} fans={fans} isMobile={isMobile} />
         <Stats e={e} t={t} isMobile={isMobile} />
         {career.length > 0 && (
           <div>

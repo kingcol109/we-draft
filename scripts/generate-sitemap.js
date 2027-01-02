@@ -39,6 +39,8 @@ const REDRAFT_RELEASED = "2026-12-26";
 // Unreleased draft classes — admin-only, kept out of the sitemap. Keep in sync
 // with src/utils/prospectYears.js UNRELEASED_YEARS.
 const UNRELEASED_YEARS = ["2030"];
+// The mock portal and the new Targets pages: same switch as the site.
+const PORTAL_PUBLIC = JSON.parse(fs.readFileSync(new URL("../src/utils/portalRelease.json", import.meta.url), "utf8")).public === true;
 const DYNASTY_RELEASED = false; // same switch as src/utils/dynasty/release.js
 
 /**
@@ -400,6 +402,8 @@ for (const doc of allTeams) {
     // Transfer Portal board, updates feed and position boards (team pages
     // are with portalPages below). Released 2026-11-18.
     { path: "/portal", priority: 0.8, lastmod: today },
+    ...(PORTAL_PUBLIC ? [{ path: "/portal/mock", priority: 0.75, lastmod: today },
+      ...["qb", "rb", "wr", "te", "ol", "edge", "dl", "lb", "db"].map((pos) => ({ path: `/portal/mock/${pos}`, priority: 0.55, lastmod: today }))] : []),
     { path: "/portal/news/updates", priority: 0.6, lastmod: today },
     ...["qb", "rb", "wr", "te", "ol", "edge", "dl", "lb", "db", "k", "p"].map((pos) => ({ path: `/portal/${pos}`, priority: 0.55, lastmod: today })),
     { path: "/mocks", priority: 0.7, lastmod: today },
@@ -716,7 +720,8 @@ for (const doc of allTeams) {
     { path: `/portal/${slug}`, priority: 0.7, lastmod: portalDay(slug) },
     { path: `/portal/${slug}/roster`, priority: 0.6, lastmod: portalDay(slug) },
     { path: `/portal/${slug}/roster/${activePortalSeason() + 1}`, priority: 0.5, lastmod: portalDay(slug) },
-    { path: `/portal/${slug}/targets`, priority: 0.6, lastmod: portalDay(slug) },
+    { path: `/portal/${slug}/targets`, priority: PORTAL_PUBLIC ? 0.7 : 0.6, lastmod: PORTAL_PUBLIC ? today : portalDay(slug) },
+    ...(PORTAL_PUBLIC ? [{ path: `/portal/mock/${slug}`, priority: 0.55, lastmod: today }] : []),
   ]);
   const allUrls = [...staticPages, ...communityBoardPages, ...teamPages, ...nflPages, ...portalSimPages, ...portalPages, ...hsPages, ...(MAPS_RELEASED ? mapPages : []), ...weeklyMockPages, ...riserPages, ...prospectPages, ...playerNewsPages, ...portalNewsPages, ...staffPages, ...playerPages, ...comparisonPages, ...newsPages, ...gamePages];
   const chunks = [];

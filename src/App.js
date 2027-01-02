@@ -24,6 +24,7 @@ import PlayerHeaderShell from "./components/PlayerHeaderShell";
 import { NFL_PLAYER_PAGES } from "./utils/nflPlayerSlugs";
 import { prefetchPlayerFromUrl } from "./utils/playerPrefetch";
 import { isUnreleasedYear, isUnreleasedSlug, useIsAdmin } from "./utils/prospectYears";
+import { PORTAL_PUBLIC } from "./utils/portalRelease";
 import { DYNASTY_RELEASED } from "./utils/dynasty/release";
 import { classIntroPath } from "./utils/classIntro";
 import { EARLY_LOOK } from "./utils/earlyLook";
@@ -90,6 +91,10 @@ const RecruitSim = lazy(() => import("./pages/RecruitSim"));
 const TransferPortal = lazy(() => import("./pages/TransferPortal"));
 // /portal/news (+ /in, /out, /{pos}, /{pos}/in|out, /updates) — Portal News (utils/portalNews.js): the portal's editorial pages; all indexable.
 const PortalNews = lazy(() => import("./pages/PortalNews"));
+// /portal/mock (/{pos} or /{team}) — the mock portal, every school run by its fans.
+const PortalMock = lazy(() => import("./pages/PortalMock"));
+// Admins and Sim Beta users until it opens (utils/portalRelease.json).
+const portalBeta = (page) => (PORTAL_PUBLIC ? page : <SimRoute deniedTo="/portal">{page}</SimRoute>);
 // /hs/rankings — the high school leaderboards (also unlisted; admin link).
 const HighSchoolRankings = lazy(() => import("./pages/HighSchoolRankings"));
 // /hs and /hs/{state} (/hs/ga) — states / high schools that produce the most
@@ -404,6 +409,9 @@ function MainLayout() {
             <Route path="/portal/news/updates" element={<PortalNews view="updates" />} />
             <Route path="/portal/news/:pos" element={<PortalNews />} />
             <Route path="/portal/news/:pos/:side" element={<PortalNews />} />
+            <Route path="/portal/mock" element={portalBeta(<PortalMock />)} />
+            <Route path="/portal/mock/week/:date" element={portalBeta(<PortalMock />)} />
+            <Route path="/portal/mock/:key" element={portalBeta(<PortalMock />)} />
             <Route path="/portal/:position" element={<TransferPortal />} />
             <Route path="/portal/:position/:tab" element={<TransferPortal />} />
             {/* The depth chart a season ahead: /portal/ohio-state/roster/2028. */}

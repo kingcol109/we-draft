@@ -23,7 +23,7 @@ const WEB_API_KEY = "AIzaSyCdxYPX6WjKEd_x8nKPqpXuqPAsE6k8op4";
 // the Draft Sim's main pages, dated by the Weekly Mock (AdminWeeklyMock.jsx).
 // The Transfer Portal's team pages and Portal News, on a commitment or its
 // write-up (src/utils/recachePage.js).
-const ALLOWED = [/^\/portal\/[a-z0-9-]{2,60}(\/(targets|roster))?$/, /^\/portal\/news(\/[a-z]{2,4})?\/(in|out)$/, /^\/nfl\/[a-z]{2,3}$/, /^\/player\/[a-z0-9-]+\/news$/, /^\/draftsim(\/2028)?$/];
+const ALLOWED = [/^\/portal\/[a-z0-9-]{2,60}(\/(targets|roster))?$/, /^\/portal\/mock\/[a-z0-9-]{1,60}$/, /^\/portal\/news(\/[a-z]{2,4})?\/(in|out)$/, /^\/nfl\/[a-z]{2,3}$/, /^\/player\/[a-z0-9-]+\/news$/, /^\/draftsim(\/2028)?$/];
 
 async function uidFromToken(idToken) {
   const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${WEB_API_KEY}`, {

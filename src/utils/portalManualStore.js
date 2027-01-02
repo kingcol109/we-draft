@@ -7,11 +7,11 @@
 //   entry { pid (Portal Sim pool id) | —, wd (We-Draft id) | —, n, pos, sub, from, s (stars), e, ht, wt,
 //           state, slug, st "u" | "c" | "w", d (entered, ms), to + cd (committed / withdrew, ms), at }
 //   key   manualKey(entry) — the pool id, else "m:name|school".
-import { deleteField, doc, FieldPath, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import { deleteField, doc, FieldPath, getDoc, setDoc, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { activePortalSeason } from "./eligibility";
-import { removeFromPortal } from "./portalMoves";
-import { manualKey, starsWithLocks } from "./portalData";
+import { applyMove, enterPortal, removeFromPortal, resolvePortal, withdrawPortal } from "./portalMoves";
+import { manualKey, manualStands, starsWithLocks } from "./portalData";
 
 export const MANUAL_REF = () => doc(db, "config", "portalManual");
 
@@ -25,6 +25,71 @@ export async function loadManual() {
 export async function saveManual(key, entry) {
   if (!(await getDoc(MANUAL_REF())).exists()) await setDoc(MANUAL_REF(), { entries: {} });
   await updateDoc(MANUAL_REF(), new FieldPath("entries", key), entry === null ? deleteField() : entry);
+}
+
+const SAID = { u: "uncommitted", c: "committed", w: "withdrew" };
+/** A We-Draft player's own record, brought to what an entry says (the player editor's writes, dated from
+ *  the entry). → { note: what happened, "" when his record already said so; id, player: his record after }. */
+export async function mirrorEntry(e) {
+  if (!e?.wd) return { note: "" };
+  const ref = doc(db, "players", e.wd);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return { note: `${e.n}: no We-Draft record (${e.wd}).`, failed: true };
+  const p = snap.data();
+  const at = (ms) => (ms ? Timestamp.fromMillis(ms) : undefined);
+  let move;
+  const extra = {};
+  if (e.st === "u") {
+    if (p.InPortal) return { note: "" };
+    if (p.PortalCommittedAt && p.School && p.School !== e.from) return { note: `${e.n}: his record has him committed to ${p.School} — undo that in the player editor.`, failed: true };
+    move = enterPortal({ ...p, School: e.from || p.School });
+    if (e.d) extra.PortalEnteredAt = at(e.d);
+  } else if (e.st === "c") {
+    if (!p.InPortal && p.School === e.to) return { note: "" };
+    move = resolvePortal({ ...p, PortalOriginalSchool: p.PortalOriginalSchool || e.from || p.School }, e.to);
+    if (e.cd) extra.PortalCommittedAt = at(e.cd);
+    if (!p.PortalEnteredAt && e.d) extra.PortalEnteredAt = at(e.d);
+    if (!p.PortalCycle) extra.PortalCycle = String(activePortalSeason());
+  } else if (e.st === "w") {
+    if (!p.InPortal && p.PortalWithdrawnAt) return { note: "" };
+    move = withdrawPortal(p);
+    if (e.cd) extra.PortalWithdrawnAt = at(e.cd);
+    if (!p.PortalEnteredAt && e.d) extra.PortalEnteredAt = at(e.d);
+  } else return { note: "" };
+  await updateDoc(ref, { ...move.write, ...extra });
+  return { note: `${e.n}: player page updated (${SAID[e.st]}${e.st === "c" ? ` · ${e.to}` : ""}).`, id: e.wd, player: { id: e.wd, ...applyMove(p, move), ...extra } };
+}
+
+/** Many entries at once (a pasted list, an approved report). We-Draft players move on their own record;
+ *  everyone else goes in config/portalManual in one write, marked src "list" so they're cleared out again
+ *  once CFBD says the same (the doc can't grow forever: about 1,200 entries).
+ *  board: CFBD's entries (fetchPortalBoard). → { players: [records after], entries (now), notes, failed (n) } */
+export async function saveMany(list, { board = [] } = {}) {
+  const ours = list.filter((e) => e.wd);
+  const rest = list.filter((e) => !e.wd);
+  const players = [];
+  const notes = [];
+  let failed = 0;
+  for (const e of ours) {
+    try {
+      const r = await mirrorEntry(e);
+      if (r.player) players.push(r.player);
+      if (r.failed) { failed += 1; notes.push(r.note); }
+    } catch (err) { failed += 1; notes.push(`${e.n}: ${err.message}`); }
+  }
+  const before = await loadManual();
+  const cfbd = new Map(board.filter((e) => e.id).map((e) => [String(e.id), e]));
+  const fresh = Object.fromEntries(rest.map((e) => [manualKey(e), { ...e, src: "list" }]));
+  const same = (e, c) => c && (!manualStands(e, c) || (c.st === e.st && (e.st !== "c" || c.to === e.to)));
+  const done = Object.entries(before).filter(([k, e]) => e.src === "list" && e.pid && !fresh[k] && same(e, cfbd.get(String(e.pid)))).map(([k]) => k);
+  const args = [...Object.entries(fresh).flatMap(([k, e]) => [new FieldPath("entries", k), e]), ...done.flatMap((k) => [new FieldPath("entries", k), deleteField()])];
+  if (args.length) {
+    if (!(await getDoc(MANUAL_REF())).exists()) await setDoc(MANUAL_REF(), { entries: {} });
+    await updateDoc(MANUAL_REF(), ...args);
+  }
+  const entries = { ...before, ...fresh };
+  done.forEach((k) => delete entries[k]);
+  return { players, entries, notes, failed };
 }
 
 /** Out of the portal as if he was never in it: his manual entry, his We-Draft record's portal fields,

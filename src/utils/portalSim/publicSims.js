@@ -15,8 +15,9 @@
 //     grade, rank, of (classes ranked), eff (money-efficiency grade), spent,
 //     verdict, pct (roster strength change, %), lost, toNfl, kept,
 //     signings: [{ id, name, pos, stars, from (slug), fromSchool, nil, w }] }
-import { addDoc, collection, count, doc, getAggregateFromServer, getDocs, limit, orderBy, query, serverTimestamp, sum, Timestamp, where, writeBatch } from "firebase/firestore";
+import { addDoc, collection, count, doc, getAggregateFromServer, getDoc, getDocs, limit, orderBy, query, serverTimestamp, sum, Timestamp, where, writeBatch } from "firebase/firestore";
 import { db } from "../../firebase";
+import { INSIGHTS_DOC } from "./insights.js";
 import { countPortalSim } from "./usage";
 
 export const SIM_PATH = "/portalsim";
@@ -34,12 +35,12 @@ const pickRec = (rec) => Object.fromEntries(KEYS.filter((k) => rec[k] !== undefi
 const publicCopy = (uid, username, sim) => ({ ...pickRec(sim), uid, username: username || "", createdAt: sim.createdAt || serverTimestamp() });
 
 // rec: classRecord's shape → the new class's id.
-export async function savePortalSim(uid, username, rec) {
+export async function savePortalSim(uid, username, rec, visibility = "public") {
   const ref = doc(collection(db, "users", uid, MINE));
-  const sim = { ...pickRec(rec), visibility: "public", createdAt: serverTimestamp() };
+  const sim = { ...pickRec(rec), visibility, createdAt: serverTimestamp() };
   const batch = writeBatch(db);
   batch.set(ref, sim);
-  batch.set(publicRef(ref.id), publicCopy(uid, username, sim));
+  if (visibility === "public") batch.set(publicRef(ref.id), publicCopy(uid, username, sim));
   await batch.commit();
   return ref.id;
 }
@@ -141,50 +142,13 @@ export async function loadPortalResults({ since = 0, max = INSIGHTS_SAMPLE } = {
   return (await getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => !isCrazy(r));
 }
 
-// Positions as Insights groups them: OT / IOL → OL, CB / S → DB, K and P together.
-const POS_GROUP = { OT: "OL", IOL: "OL", OG: "OL", C: "OL", CB: "DB", S: "DB", K: "K/P", P: "K/P" };
-export const POS_ORDER = ["QB", "RB", "WR", "TE", "OL", "DL", "EDGE", "LB", "DB", "K/P"];
-const groupOf = (pos) => POS_GROUP[pos] || pos;
-
-// runs: portalSimResults docs → the lists.
-//   topTeams     the schools users run, most first
-//   topPlayers   the transfers signed most (total times) and the 3
-//                schools users take each to most (dests)
-//   mostValued   the transfer users pay the most NIL on average
-//                (signed 2+ times when anyone has been)
-//   positions    how users value each position: average NIL per signing
-//                and its share of all NIL spent
-export function portalInsights(runs) {
-  const teams = {};
-  const players = {};
-  const pos = {};
-  let nilAll = 0;
-  runs.forEach((s) => {
-    teams[s.team] = teams[s.team] || { t: s.team, school: s.school, n: 0 };
-    teams[s.team].n += 1;
-    (s.signings || []).forEach((p) => {
-      const k = String(p.id);
-      const e = (players[k] = players[k] || { ...p, n: 0, to: {}, nil: 0 });
-      e.n += 1;
-      e.nil += p.nil || 0;
-      e.to[s.team] = (e.to[s.team] || 0) + 1;
-      const g = groupOf(p.pos);
-      const x = (pos[g] = pos[g] || { pos: g, n: 0, nil: 0 });
-      x.n += 1;
-      x.nil += p.nil || 0;
-      nilAll += p.nil || 0;
-    });
-  });
-  const all = Object.values(players).map((p) => {
-    // Where users take him, most often first (user, 2026-11-22: show the
-    // top 3) — dests [{ t, n }]; dest / destN stay for older readers.
-    const dests = Object.entries(p.to).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, n]) => ({ t, n }));
-    return { ...p, avgNil: p.nil / p.n, dest: dests[0].t, destN: dests[0].n, dests };
-  });
-  const topTeams = Object.values(teams).sort((a, b) => b.n - a.n);
-  const topPlayers = [...all].sort((a, b) => b.n - a.n || b.stars - a.stars || b.avgNil - a.avgNil).slice(0, 10);
-  const repeat = all.some((p) => p.n >= 2) ? all.filter((p) => p.n >= 2) : all;
-  const mostValued = [...repeat].sort((a, b) => b.avgNil - a.avgNil)[0] || null;
-  const positions = POS_ORDER.filter((g) => pos[g]).map((g) => ({ ...pos[g], avg: pos[g].nil / pos[g].n, share: nilAll ? pos[g].nil / nilAll : 0 }));
-  return { runs: runs.length, topTeams, topPlayers, mostValued, positions };
+// The lists themselves: insights.js. Published every few hours from EVERY
+// run (scripts/buildPortalInsights.mjs, user 2027-01-02: this week and all
+// time showed the same runs, the newest 500): { week, all }, each { totals,
+// ins }, or null when there isn't a recent one.
+export { portalInsights, POS_ORDER } from "./insights.js";
+const INSIGHTS_FRESH = 12 * 3600000;
+export async function loadPublishedInsights() {
+  const d = (await getDoc(doc(db, "compSnapshots", INSIGHTS_DOC))).data();
+  return d?.data && Date.now() - d.at < INSIGHTS_FRESH ? JSON.parse(d.data) : null;
 }

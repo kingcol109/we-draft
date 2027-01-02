@@ -27,6 +27,11 @@
 //   POST { action: "filmBox", gameId }  Film Manager — a film put on its game
 //                                 saves that game's box score (server/film/box.js,
 //                                 one CFBD call; compSnapshots/_filmBox_{id})
+//   GET  (Vercel cron, CRON_SECRET)  the same sync on its own, every 30
+//                                 minutes while the portal is busy (BUSY
+//                                 below; free outside it). The team pages
+//                                 rebuild only when something moved, or
+//                                 every REBUILD_MS for the fan lists.
 // Neither writes to players; the admin applies every change.
 //
 // Auth: the caller's Firebase ID token (Authorization: Bearer <token>),
@@ -40,6 +45,28 @@
 // grants nothing by itself.
 const WEB_API_KEY = "AIzaSyCdxYPX6WjKEd_x8nKPqpXuqPAsE6k8op4";
 
+// The stretches the schedule runs in, month-day: the January window and the
+// spring one, with room either side.
+const BUSY = [["01-02", "02-05"], ["04-10", "05-10"]];
+const REBUILD_MS = 3 * 3600000;
+const isBusy = (now = new Date()) => { const d = now.toLocaleDateString("en-CA", { timeZone: "America/New_York" }).slice(5); return BUSY.some(([a, b]) => d >= a && d <= b); };
+function cronAuthorized(header, secret) {
+  if (!secret || !header) return false;
+  const a = Buffer.from(String(header));
+  const b = Buffer.from(`Bearer ${secret}`);
+  return a.length === b.length && require("crypto").timingSafeEqual(a, b);
+}
+async function scheduledSync(db) {
+  const { runPortalSync } = require("../server/portal/sync");
+  const { activeSeason, lastChange } = require("../server/portal/schedule");
+  const year = activeSeason();
+  const synced = await runPortalSync(db, { year });
+  const since = await lastChange(db);
+  if (!synced.changed && since.builtAt > since.movedAt && Date.now() - since.builtAt < REBUILD_MS) return { ...synced, pages: "no change" };
+  const { buildPortalPages } = require("../server/portal/public");
+  return { ...synced, pages: await buildPortalPages(db) };
+}
+
 async function uidFromToken(idToken) {
   const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${WEB_API_KEY}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken }),
@@ -49,6 +76,18 @@ async function uidFromToken(idToken) {
 }
 
 module.exports = async function handler(req, res) {
+  if (req.method === "GET") {
+    if (!cronAuthorized(req.headers.authorization, process.env.CRON_SECRET)) return res.status(401).json({ error: "unauthorized" });
+    // Starts with the new portal pages (src/utils/portalRelease.js).
+    if (!require("../src/utils/portalRelease.json").public) return res.status(200).json({ skipped: "not released" });
+    if (!isBusy()) return res.status(200).json({ skipped: "the portal is quiet" });
+    try {
+      return res.status(200).json(await scheduledSync(require("../scripts/firebaseAdmin").getFirestore()));
+    } catch (e) {
+      console.error("scheduled portal-sync failed:", e.stack || e.message);
+      return res.status(500).json({ error: "sync failed" });
+    }
+  }
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   const token = (req.headers.authorization || "").replace(/^Bearer /, "");
   if (!token) return res.status(401).json({ error: "unauthorized" });

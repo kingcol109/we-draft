@@ -6,10 +6,12 @@
     { "path": "/api/bot-render-clear", "schedule": "41 * * * *" },
     { "path": "/api/instagram", "schedule": "0 * * * *" },
     { "path": "/api/weekly-email", "schedule": "*/10 * * * 2-4" },
-    { "path": "/api/hoops", "schedule": "10 11 * 1-6,11,12 *" }
+    { "path": "/api/hoops", "schedule": "10 11 * 1-6,11,12 *" },
+    { "path": "/api/portal-sync", "schedule": "*/30 * * 1,2,4,5 *" }
   ],
   "functions": {
     "api/live-ingest.js": { "maxDuration": 300, "includeFiles": "src/utils/liveStats.mjs" },
+    "api/portal-report.js": { "maxDuration": 15 },
     "api/portal-sync.js": { "maxDuration": 120, "includeFiles": "{src/utils/portalStars.mjs,src/utils/portalSim/**,src/utils/portalTeams.js,src/utils/portalPress.js,src/utils/portalLeaving.js,src/utils/highSchoolMatch.js,src/utils/portalStats.js,src/utils/draftSim/draftHistory.json}" },
     "api/live-chat.js": { "maxDuration": 15, "includeFiles": "src/utils/chatFilter.mjs" },
     "api/stream-manager.js": { "maxDuration": 30, "includeFiles": "{server/stream-manager/assets/BebasNeue-Regular.ttf,src/assets/Logo2.png}" },

@@ -25,18 +25,22 @@ import { expandPool } from "./pool.js";
 import { buildFactors } from "./factors.js";
 import { mergeConfig } from "./config.js";
 import { attachDraftGrades, attachLocks } from "./attach.js";
+import { INTEREST_DOC, interestOfDoc } from "./interest.js";
 
 export { attachDraftGrades, attachLocks };
 
-let loading = null;
-export function loadPortalSim() {
-  if (!loading) {
-    loading = (async () => {
-      const [teamsSnap, cfgSnap, locksSnap, targetsSnap, branding, grades, records, draft] = await Promise.all([
+// beta: with the new portal work (utils/portalRelease.js): interest schools,
+// and players who have withdrawn since the pool was built taken out.
+const loads = {};
+export function loadPortalSim({ beta = true } = {}) {
+  if (!loads[beta]) {
+    loads[beta] = (async () => {
+      const [teamsSnap, cfgSnap, locksSnap, targetsSnap, interestSnap, branding, grades, records, draft] = await Promise.all([
         getDoc(doc(db, "portalSimPool", "teams")),
         getDoc(doc(db, "config", "portalSim")).catch(() => null),
         getDoc(doc(db, "config", "portalGrades")).catch(() => null),
         getDoc(doc(db, "config", "portalTargets")).catch(() => null),
+        beta ? getDoc(doc(db, ...INTEREST_DOC)).catch(() => null) : null,
         getSiteSnapshot("_cfbTeams"),
         getSiteSnapshot("_grades"),
         import("./teamRecords.json").then((m) => m.default || m),
@@ -49,7 +53,7 @@ export function loadPortalSim() {
       const pool = expandPool(teamsDoc, chunks);
       attachDraftGrades(pool, grades?.rows);
       attachLocks(pool, locksSnap?.data()?.rows);
-      await markRealPortal(pool).catch((e) => console.error("Portal Sim: real portal load", e));
+      await markRealPortal(pool, beta).catch((e) => console.error("Portal Sim: real portal load", e));
       // FCS schools' branding rides in the pool.
       const brands = { ...(branding?.teams || {}) };
       pool.teams.forEach((t) => { if (t.fcs && t.brand) brands[t.slug] = t.brand; });
@@ -61,25 +65,27 @@ export function loadPortalSim() {
         // The admin's recommended targets (Transfer Portal → Targets):
         // CPU schools chase theirs, yours show up as staff recommendations.
         targets: targetsSnap?.data()?.teams || {},
+        // The schools players are known to like (interest.js).
+        interest: interestOfDoc(interestSnap?.data()),
         config: admin.config || {},
         branding: brands,
         records, // team records (the desk's historian)
       };
-    })().catch((e) => { loading = null; throw e; });
+    })().catch((e) => { loads[beta] = null; throw e; });
   }
-  return loading;
+  return loads[beta];
 }
 
 // Mark the pool's players who are really in the portal: p.live, and
 // p.realTo (a school slug) once they've committed. Withdrawn: left alone.
-async function markRealPortal(pool) {
+async function markRealPortal(pool, beta) {
   const cycle = String((Number(pool.season) || new Date().getFullYear()) + 1);
   const byId = new Map(pool.players.map((p) => [String(p.id), p]));
   const byWd = new Map(pool.players.filter((p) => p.wdId).map((p) => [p.wdId, p]));
   const [inSnap, cycleSnap, board, manual] = await Promise.all([
     getDocs(query(collection(db, "players"), where("InPortal", "==", true))),
     getDocs(query(collection(db, "players"), where("PortalCycle", "==", cycle))),
-    fetchPortalBoard().catch(() => ({ entries: [] })),
+    fetchPortalBoard().catch(() => null),
     fetchPortalManual().catch(() => ({})),
   ]);
   const real = new Map(); // pool id → { st: "u" | "c", to }
@@ -92,7 +98,7 @@ async function markRealPortal(pool) {
     if (!w.InPortal && w.PortalWithdrawnAt) return;
     real.set(String(pp.id), w.InPortal ? { st: "u" } : { st: "c", to: w.School || "" });
   });
-  const cfbd = new Map((board.entries || []).filter((e) => e.id).map((e) => [String(e.id), e]));
+  const cfbd = new Map((board?.entries || []).filter((e) => e.id).map((e) => [String(e.id), e]));
   Object.values(manual || {}).forEach((m) => {
     if (!m.pid || (m.wd && covered.has(m.wd)) || real.has(String(m.pid)) || !manualStands(m, cfbd.get(String(m.pid)))) return;
     if (m.st === "u") real.set(String(m.pid), { st: "u" });
@@ -102,6 +108,10 @@ async function markRealPortal(pool) {
     if (real.has(id) || e.st === "w") return;
     real.set(id, e.st === "u" ? { st: "u" } : { st: "c", to: e.to || "" });
   });
+  // The pool carries its own flag from the day it was built: off for anyone
+  // who's withdrawn or been taken out since. (A failed board load leaves
+  // the players only it knows about alone.)
+  if (beta) pool.players.forEach((p) => { if (p.live && !real.has(String(p.id)) && (p.wdId || board?.entries?.length)) { p.live = false; p.realTo = null; } });
   real.forEach((r, id) => {
     const p = byId.get(id);
     if (!p) return;
@@ -110,5 +120,5 @@ async function markRealPortal(pool) {
   });
 }
 
-// "$1.2M", "$450K".
-export const money = (n) => (n >= 1e6 ? `$${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${Math.round(n || 0)}`);
+// "$1.25B", "$1.2M", "$450K".
+export const money = (n) => (n >= 999.5e6 ? `$${(n / 1e9).toFixed(n >= 1e10 ? 1 : 2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${Math.round(n || 0)}`);

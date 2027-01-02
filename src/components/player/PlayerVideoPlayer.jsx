@@ -13,9 +13,15 @@
 // Members (ad-free — wd-no-ads keeps Mediavine out entirely), ad blockers, a
 // video with no MediavineId, or a target Mediavine still hasn't filled after
 // a few seconds all get the YouTube version in the same spot instead.
-// "Watch on YouTube" always sits under it.
+// Under it: his video's title, linked to it on YouTube, and one Subscribe
+// button for the channel (user, 2027-01-02; it was "Watch on YouTube").
 import { useEffect, useRef, useState } from "react";
 import { useAdsState } from "../../ads/adRuntime";
+
+// sub_confirmation: the channel opens with YouTube's own subscribe pop-up up.
+const SUBSCRIBE_URL = "https://www.youtube.com/@kingcoldsports?sub_confirmation=1";
+// Counted in Google Analytics: video_subscribe_click / video_title_click.
+const count = (event, title) => { try { window.gtag?.("event", event, { video_title: title || "", page_path: window.location.pathname }); } catch { /* blocked */ } };
 
 const FILL_WAIT_MS = 6000;
 const PLAY_WAIT_MS = 30000;
@@ -136,21 +142,19 @@ export default function PlayerVideoPlayer({ video: picked, fallback = null, colo
           <YouTubeLite key={`${video.video}|${play}`} autoPlay={play > 0} url={video.video} thumb={video.thumb} title={video.title} />
         </div>
       )}
-      {(video.title || video.video) && (
       <div style={{ padding: "10px 12px 12px" }}>
         {video.title && (
-          <div style={{ fontWeight: 900, fontSize: 13, lineHeight: 1.25, color: "#111827", textTransform: "uppercase", letterSpacing: ".02em" }}>{video.title}</div>
+          <div style={{ fontWeight: 900, fontSize: 13, lineHeight: 1.25, color: "#111827", textTransform: "uppercase", letterSpacing: ".02em" }}>
+            {video.video ? <a href={video.video} target="_blank" rel="noopener noreferrer" title="Watch on YouTube" onClick={() => count("video_title_click", video.title)} style={{ color: "inherit", textDecoration: "none" }}>{video.title}</a> : video.title}
+          </div>
         )}
-        {video.video && (
-          <a href={video.video} target="_blank" rel="noopener noreferrer"
+          <a href={SUBSCRIBE_URL} target="_blank" rel="noopener noreferrer" onClick={() => count("video_subscribe_click", video.title)}
             style={{ marginTop: video.title ? 10 : 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "9px 12px", borderRadius: 8,
               background: "#ff0033", color: "#fff", fontWeight: 900, fontSize: 12, letterSpacing: ".08em", textTransform: "uppercase", textDecoration: "none" }}>
             <svg width="18" height="13" viewBox="0 0 18 13" aria-hidden="true"><rect width="18" height="13" rx="3.5" fill="#fff" /><path d="M7 3.6v5.8L12 6.5z" fill="#ff0033" /></svg>
-            Watch on YouTube
+            Subscribe on YouTube
           </a>
-        )}
       </div>
-      )}
     </div>
   );
 }

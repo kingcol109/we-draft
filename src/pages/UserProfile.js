@@ -63,7 +63,8 @@ const GAMES = [["draftclass", "My Draft Class"], ["sim", "Draft Sim"], ["wepick"
 // The Beta tab's entries — shown to Sim Beta users and admins.
 const BETA_ITEMS = [
   { to: "/sim", icon: "🎮", title: "Football Sim", blurb: "Call plays against live defenses and run full drives in the Football Simulation Lab." },
-  { to: "/portalsim", icon: "🔁", title: "Transfer Portal Sim", blurb: "Run a transfer portal cycle — entries, offers, and commitments across every window." },
+  { to: "/portalsim", icon: "🔁", title: "Transfer Portal Sim", blurb: "Try Portal Frenzy: the real transfer portal on a live clock. Set your board, then out-recruit every FBS school in about five minutes." },
+  { to: "/portal/mock", icon: "🔮", title: "Mock Portal", blurb: "Where fans send every player in the transfer portal, with a new edition every Monday." },
   { to: "/recruitsim", icon: "📋", title: "Recruit Sim", blurb: "Run a recruiting season — scout 3,000 prospects, manage a board and NIL, and sign a class." },
 ];
 const SIM_VIEWS = [["profile", "Profile"], ["drafts", "My Drafts"]];
